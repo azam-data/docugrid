@@ -10,8 +10,8 @@ use std::sync::{Arc, PoisonError};
 
 use docugrid_ast::{BlockContent, BlockId, Inline, ListItem};
 use docugrid_typeset::{
-    Caret, CellSpan, ExportPreset, LiveCall, LiveReply, Merges, Slot, TextPlace, TextPos,
-    TypesetError, prepare_live,
+    Caret, CellSpan, ExportPreset, LiveCall, LiveDocument, LiveReply, Merges, Slot, TextPlace,
+    TextPos, TypesetError, prepare_live,
 };
 
 use super::{Result, Session, Step, typeset_message};
@@ -27,6 +27,10 @@ impl<H: Host> Session<H> {
     /// changes shown or all `accepted`.
     pub(super) fn live_layout(&mut self, accepted: bool) -> Step {
         let input = self.snapshot(true, !accepted);
+        let document = LiveDocument {
+            file: self.doc.number,
+            id: self.doc.package.open_id().to_string(),
+        };
         let timeout = self.config.preview_timeout;
         let live = Arc::clone(&self.live);
         let figures = Arc::clone(&self.figures);
@@ -40,6 +44,7 @@ impl<H: Host> Session<H> {
                 Err(e) => return Response::error(typeset_message(&e)),
             };
             let call = LiveCall::Update {
+                document,
                 text: prepared.text,
             };
             match live.live(Some(prepared.prepared), call, timeout) {

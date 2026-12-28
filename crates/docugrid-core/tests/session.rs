@@ -3,9 +3,11 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dgd_vault::crypto::KdfParams;
+use docugrid_core::print::{Order, PageChoice, PrintAsk, PrintPages, Printer};
 use docugrid_core::{FileKind, Host, Session, SessionConfig};
 use serde_json::{Value, json};
 
@@ -16,6 +18,47 @@ struct FakeHost {
     save: VecDeque<PathBuf>,
     links: Vec<String>,
     asked: Vec<FileKind>,
+    /// What the print dialog answers; none for Cancel.
+    printer: Option<PageChoice>,
+    /// The sheets that came out, and the jobs' names.
+    printed: Arc<Mutex<Printed>>,
+}
+
+/// A stand-in for a printer: it draws each page as a real one would, and
+/// keeps what it drew.
+#[derive(Debug, Default)]
+struct Printed {
+    jobs: Vec<String>,
+    /// For each sheet: the page (from 0), its size in millimetres, and
+    /// whether anything dark was drawn on it.
+    sheets: Vec<(usize, (f64, f64), bool)>,
+}
+
+#[derive(Debug)]
+struct PaperTray {
+    choice: PageChoice,
+    out: Arc<Mutex<Printed>>,
+}
+
+impl Printer for PaperTray {
+    fn name(&self) -> String {
+        "Test printer".into()
+    }
+    fn choice(&self) -> PageChoice {
+        self.choice.clone()
+    }
+    fn print(self: Box<Self>, pages: &PrintPages, order: &Order) -> Result<(), String> {
+        for run in &order.runs {
+            let size = pages.size_mm(run.page).ok_or("no such page")?;
+            let picture = pages.draw(run.page, 50.0).ok_or("not drawn")?;
+            assert_eq!(picture.bgrx.len(), picture.width * picture.height * 4);
+            let dark = picture.bgrx.chunks_exact(4).any(|p| p[0] < 128);
+            for _ in 0..run.times {
+                self.out.lock().unwrap().sheets.push((run.page, size, dark));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Host for FakeHost {
@@ -30,6 +73,15 @@ impl Host for FakeHost {
     fn open_link(&mut self, url: &str) -> Result<(), String> {
         self.links.push(url.to_owned());
         Ok(())
+    }
+    fn choose_printer(&mut self, ask: &PrintAsk) -> Result<Option<Box<dyn Printer>>, String> {
+        self.printed.lock().unwrap().jobs.push(ask.title.clone());
+        Ok(self.printer.clone().map(|choice| {
+            Box::new(PaperTray {
+                choice,
+                out: Arc::clone(&self.printed),
+            }) as Box<dyn Printer>
+        }))
     }
 }
 
@@ -268,6 +320,109 @@ fn exports_layered_pdf_and_word_copy() {
     let bytes = std::fs::read(&docx).unwrap();
     assert!(bytes.starts_with(b"PK"));
     assert!(s.host_mut().asked.contains(&FileKind::Docx));
+}
+
+#[test]
+fn prints_the_pages_of_the_pdf_on_the_chosen_printer() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000001",
+            json!([{"type":"text","text":"Liquidity stayed strong"}]),
+        ),
+    );
+    // Cancel in the dialog prints nothing.
+    let r = call(&mut s, &json!({"cmd":"print"}));
+    assert_eq!(kind(&r), "cancelled", "{r}");
+    assert!(s.host_mut().printed.lock().unwrap().sheets.is_empty());
+
+    // Page 1 twice, uncollated, and pages 3 to 5 that the report hasn't.
+    s.host_mut().printer = Some(PageChoice {
+        ranges: vec![(1, 1), (3, 5)],
+        copies: 2,
+        collate: false,
+    });
+    let r = call(&mut s, &json!({"cmd":"print","signback_marks":false}));
+    assert_eq!(kind(&r), "printed", "{r}");
+    assert_eq!(r["printer"], "Test printer");
+    assert_eq!(r["sheets"], 2);
+    let warned = r["warnings"].as_array().unwrap();
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("weren't printed")),
+        "{r}"
+    );
+    let printed = s.host_mut().printed.lock().unwrap();
+    assert_eq!(printed.sheets.len(), 2);
+    let (page, (w, h), dark) = printed.sheets[0];
+    assert_eq!(page, 0);
+    assert!(
+        (w - 210.0).abs() < 0.5 && (h - 297.0).abs() < 0.5,
+        "{w} x {h}"
+    );
+    assert!(dark, "the text is on the page");
+    assert_eq!(printed.jobs.len(), 2);
+}
+
+#[test]
+fn a_group_prints_as_its_one_pdf() {
+    let mut s = session();
+    let sec = first_section(&mut s);
+    insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000001",
+            json!([{"type":"text","text":"Dhaka"}]),
+        ),
+    );
+    let r = call(&mut s, &json!({"cmd":"add_document","title":"Khulna"}));
+    assert_ne!(kind(&r), "error", "{r}");
+    s.host_mut().printer = Some(PageChoice::default());
+    let r = call(
+        &mut s,
+        &json!({"cmd":"print","group":{"title":"Branch pack","cover":true}}),
+    );
+    assert_eq!(kind(&r), "printed", "{r}");
+    let printed = s.host_mut().printed.lock().unwrap();
+    // The cover, then a page for each document.
+    assert_eq!(printed.sheets.len(), 3, "{printed:?}");
+    assert_eq!(printed.jobs, ["Branch pack"]);
+    let pages: Vec<usize> = printed.sheets.iter().map(|s| s.0).collect();
+    assert_eq!(pages, [0, 1, 2]);
+}
+
+#[test]
+fn without_a_printer_the_answer_says_so() {
+    let mut s = Session::new(OnlyFiles, SessionConfig::default()).unwrap();
+    let r: Value = serde_json::from_str(&s.call(r#"{"cmd":"print"}"#)).unwrap();
+    assert_eq!(kind(&r), "error", "{r}");
+    assert!(
+        r["message"].as_str().unwrap().contains("Export a PDF"),
+        "{r}"
+    );
+}
+
+/// A host with no printer, as the harness and the command line are.
+#[derive(Debug)]
+struct OnlyFiles;
+
+impl Host for OnlyFiles {
+    fn pick_open(&mut self, _: FileKind) -> Option<PathBuf> {
+        None
+    }
+    fn pick_save(&mut self, _: FileKind, _: &str) -> Option<PathBuf> {
+        None
+    }
+    fn open_link(&mut self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[test]
@@ -1155,6 +1310,53 @@ fn calc_tables_feed_the_data_panel_without_loops() {
     );
     assert_eq!(j["left_rows"], 3, "{j}");
     assert_eq!(j["matched_rows"], 2, "{j}");
+}
+
+/// With the real data engine; `settings_ops_tests.rs` has the rest.
+#[test]
+fn views_read_the_settings_of_the_open_document() {
+    let mut s = session();
+    let mut ok = |request: Value| {
+        let r = call(&mut s, &request);
+        assert_ne!(kind(&r), "error", "{request}: {r}");
+        r
+    };
+    let r = ok(json!({"cmd":"data_paste","name":"Sales",
+        "text":"Period,Year,Closed,Amount\nQ3,2026,2026-09-30,10\nQ4,2026,2026-12-31,20\nQ4,2025,2025-12-31,5\n"}));
+    let base = r["pipelines"][0]["id"].clone();
+    let compare = |column: &str, op: &str, setting: &str| {
+        json!({"op":"filter","condition":{"kind":"compare","op":op,
+            "left":{"kind":"column","name":column},"right":{"kind":"setting","name":setting}}})
+    };
+    let steps = json!([
+        compare("Period", "eq", "Period"),
+        compare("Year", "eq", "Year"),
+        compare("Closed", "le", "As at"),
+    ]);
+    ok(json!({"cmd":"data_add_view","input":base,"name":"Now","steps":steps}));
+    let set = |name: &str, kind: &str, value: Value| json!({"cmd":"set_document_setting","name":name,"value":{"type":kind,"value":value}});
+    ok(set("Period", "text", json!("Q4")));
+    ok(set("Year", "number", json!(2026)));
+    ok(set("As at", "date", json!("2026-12-31")));
+    let r = ok(json!({"cmd":"data_state"}));
+    let view = r["pipelines"][1]["id"].clone();
+    let r = ok(json!({"cmd":"data_preview","pipeline":view}));
+    assert_eq!(r["total"], 1, "{r}");
+    let distinct = json!({"cmd":"data_distinct","pipeline":base,"column":"Amount",
+        "steps":[compare("Period", "eq", "Period")]});
+    assert_eq!(ok(distinct)["values"], json!([5, 20]));
+    ok(json!({"cmd":"data_send_to_calc","pipeline":view,"table":"Now"}));
+    let amount = json!({"cmd":"resolve_pills","references":["Now[Amount]"]});
+    assert_eq!(ok(amount.clone())["values"], json!(["20"]));
+
+    // Another document of the file, for the year before.
+    let first = ok(json!({"cmd":"state"}))["document"].clone();
+    ok(json!({"cmd":"add_document","title":"Last year"}));
+    ok(set("Year", "number", json!(2025)));
+    assert_eq!(ok(amount.clone())["values"], json!(["5"]));
+    let r = ok(json!({"cmd":"switch_document","id":first}));
+    assert_eq!(r["state"]["broken"], json!([]));
+    assert_eq!(ok(amount)["values"], json!(["20"]));
 }
 
 #[test]
@@ -3966,7 +4168,8 @@ fn the_report_look_changes_what_it_is_given() {
         json!({"body_size_pt":40}),
         json!({"heading_size_pt":[12,11]}),
         json!({"text_color":"red"}),
-        json!({"font":"Arial"}),
+        json!({"font":"a;b"}),
+        json!({"leading_em":1}),
     ] {
         let r = call(&mut s, &json!({"cmd":"set_report_look","look":bad}));
         assert_eq!(r["kind"], "error", "{r}");
@@ -4193,6 +4396,295 @@ fn saves_keep_a_version_by_the_hour_when_asked() {
     assert_eq!(call(&mut s, &newest)["changes"], json!([]));
 }
 
+fn go_to(s: &mut Session<FakeHost>, id: &Value) -> Value {
+    let r = call(s, &json!({"cmd":"switch_document","id":id}));
+    assert_eq!(kind(&r), "document", "{r}");
+    r
+}
+
+/// A file with several documents (Phase MD): each with its text, undo steps
+/// and versions, all with the same tables.
+#[test]
+fn a_file_holds_several_documents() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let ok = |r: Value| {
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    for (row, value) in [(1, "Branch"), (2, "Dhaka")] {
+        let cell = json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":row,"col":1,"input":value});
+        ok(call(&mut s, &cell));
+    }
+    ok(call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Sheet1","range":{"top":1,"left":1,"bottom":2,"right":1},"name":"Sales","header":true}),
+    ));
+    let table = |id: &str| json!({"id":id,"content":{"type":"table","table":"Sales"}});
+    let first = call(&mut s, &json!({"cmd":"state"}))["document"].clone();
+    type_text(&mut s, "b1", "Quarterly text");
+    let section = first_section(&mut s);
+    ok(insert(&mut s, &section, 0, table("t1")));
+
+    let add = json!({"cmd":"add_document","title":"Monthly","group":"Monthly report"});
+    let r = ok(call(&mut s, &add));
+    let second = r["state"]["document"].clone();
+    assert_eq!(
+        (&r["state"]["title"], &r["state"]["documents"]),
+        (&json!("Monthly"), &json!(2))
+    );
+    assert_eq!(r["state"]["can_undo"], false);
+    // The same block ids do no harm in another document.
+    type_text(&mut s, "b1", "Monthly text");
+    let section = first_section(&mut s);
+    ok(insert(&mut s, &section, 0, table("t1")));
+    ok(call(&mut s, &json!({"cmd":"keep_version","name":"Sent"})));
+
+    // Each has its own undo steps, and a rename in Calc is followed by both.
+    let rename = json!({"cmd":"calc_rename_table","table":"Sales","name":"Income"});
+    ok(call(&mut s, &rename));
+    let text = |v: &Value| v["document"].to_string();
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Quarterly text") && text(&r).contains("Income"));
+    assert_eq!(
+        (&r["state"]["broken"], &r["state"]["can_undo"]),
+        (&json!([]), &json!(true))
+    );
+    let versions_here = call(&mut s, &json!({"cmd":"versions"}));
+    assert_eq!(versions(&versions_here), []);
+    // The rename is a step of the other document's too, so it is undone there.
+    let r = call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(r["message"].as_str().unwrap().contains("Monthly"), "{r}");
+    // An older text comes back with the table's new name.
+    let gone =
+        json!({"cmd":"edit","label":"Delete","commands":[{"op":"remove_block","block":"t1"}]});
+    ok(call(&mut s, &gone));
+    go_to(&mut s, &second);
+    ok(call(&mut s, &json!({"cmd":"calc_undo"})));
+    go_to(&mut s, &first);
+    let r = ok(call(&mut s, &json!({"cmd":"undo"})));
+    assert!(
+        text(&r).contains("Sales") && !text(&r).contains("Income"),
+        "{r}"
+    );
+    go_to(&mut s, &second);
+    ok(call(&mut s, &json!({"cmd":"calc_redo"})));
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Income"));
+    let used = ok(call(
+        &mut s,
+        &json!({"cmd":"calc_referenced_by","table":"Income"}),
+    ));
+    assert!(used.to_string().contains("of Monthly"), "{used}");
+
+    // All of it is in the file, open where it was left.
+    let file = dir.path().join("Reports.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut s = session_in(dir.path());
+    s.host_mut().open.push_back(file);
+    let r = call(&mut s, &json!({"cmd":"open_document"}));
+    assert_eq!(r["state"]["document"], first, "{r}");
+    let r = go_to(&mut s, &second);
+    assert_eq!(r["state"]["dirty"], false, "looking changes nothing");
+    let list = call(&mut s, &json!({"cmd":"documents"}));
+    assert_eq!(
+        list["groups"],
+        json!([
+            {"name":"Documents","documents":[{"id":first,"name":"Untitled report","open":false}]},
+            {"name":"Monthly report","documents":[{"id":second,"name":"Monthly","open":true}]}
+        ])
+    );
+
+    // Going back changes this document's text and nothing of the others.
+    set_text(&mut s, "b1", "Changed");
+    let kept = call(&mut s, &json!({"cmd":"versions"}));
+    let back = json!({"cmd":"restore_version","id":kept["versions"][0]["id"]});
+    let r = ok(call(&mut s, &back));
+    assert!(text(&r).contains("Monthly text"));
+    assert_eq!(r["state"]["documents"], 2);
+    let tables = call(&mut s, &json!({"cmd":"calc_overview"}));
+    assert!(tables.to_string().contains("Income"), "{tables}");
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Quarterly text"));
+}
+
+/// The Documents panel (Phase MD): documents are copied, named, moved and
+/// deleted, and a delete is taken back with all that was the document's.
+#[test]
+fn documents_are_arranged_deleted_and_brought_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let ok = |r: Value| {
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    /// Each group with its documents, the open one with a star.
+    fn shape(s: &mut Session<FakeHost>) -> String {
+        let r = call(s, &json!({"cmd":"documents"}));
+        let group = |g: &Value| {
+            let documents = g["documents"].as_array().unwrap().iter();
+            let names = documents.map(|d| {
+                let star = if d["open"] == true { "*" } else { "" };
+                format!("{}{star}", d["name"].as_str().unwrap())
+            });
+            let names: Vec<String> = names.collect();
+            format!("{}: {}", g["name"].as_str().unwrap(), names.join(", "))
+        };
+        let groups: Vec<String> = r["groups"].as_array().unwrap().iter().map(group).collect();
+        groups.join("; ")
+    }
+    type_text(&mut s, "b1", "First text");
+    let first = call(&mut s, &json!({"cmd":"state"}))["document"].clone();
+    let only = call(&mut s, &json!({"cmd":"delete_document","id":first}));
+    assert!(only["message"].as_str().unwrap().contains("at least one"));
+    ok(call(&mut s, &json!({"cmd":"keep_version","name":"Sent"})));
+
+    // A copy goes after its document and opens; the versions stay.
+    let r = ok(call(
+        &mut s,
+        &json!({"cmd":"duplicate_document","id":first}),
+    ));
+    let copy = r["state"]["document"].clone();
+    assert!(r["document"].to_string().contains("First text"));
+    assert_eq!(r["state"]["document_name"], "Untitled report (copy)");
+    assert_eq!(versions(&call(&mut s, &json!({"cmd":"versions"}))), []);
+    set_text(&mut s, "b1", "Copy text");
+    let name = json!({"cmd":"rename_document","id":copy,"name":" October "});
+    let r = ok(call(&mut s, &name));
+    assert_eq!(
+        (kind(&r), &r["state"]["dirty"]),
+        ("documents", &json!(true))
+    );
+    ok(call(&mut s, &json!({"cmd":"add_group","name":"Memos"})));
+    ok(call(
+        &mut s,
+        &json!({"cmd":"move_document","id":first,"group":"memos"}),
+    ));
+    ok(call(
+        &mut s,
+        &json!({"cmd":"move_group","name":"Memos","at":0}),
+    ));
+    let all = "Memos: Untitled report; Documents: October*";
+    assert_eq!(shape(&mut s), all);
+    for bad in [
+        json!({"cmd":"rename_group","name":"Memos","to":"documents"}),
+        json!({"cmd":"add_group","name":" "}),
+        json!({"cmd":"move_document","id":"gone","group":"Memos"}),
+        json!({"cmd":"restore_deleted"}),
+    ] {
+        let r = call(&mut s, &bad);
+        assert_eq!(kind(&r), "error", "{bad}");
+        assert!(r["message"].as_str().unwrap().ends_with('.'), "{r}");
+    }
+
+    // The group goes with its document. The open one stays open.
+    let r = ok(call(&mut s, &json!({"cmd":"delete_group","name":"Memos"})));
+    assert_eq!((kind(&r), &r["deleted"]), ("documents", &json!("Memos")));
+    assert_eq!(shape(&mut s), "Documents: October*");
+    // Saved without it, and brought back with its undo steps and version.
+    s.host_mut().save.push_back(dir.path().join("Reports.dgd"));
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let r = ok(call(&mut s, &json!({"cmd":"restore_deleted"})));
+    assert_eq!(r["deleted"], Value::Null);
+    assert_eq!(shape(&mut s), all);
+    let r = go_to(&mut s, &first);
+    assert!(r["document"].to_string().contains("First text"));
+    assert_eq!(r["state"]["can_undo"], true);
+    let kept = call(&mut s, &json!({"cmd":"versions"}));
+    assert_eq!(versions(&kept).len(), 1);
+    let back = json!({"cmd":"restore_version","id":kept["versions"][0]["id"]});
+    ok(call(&mut s, &back));
+
+    // Deleting the open document opens the next.
+    let r = ok(call(&mut s, &json!({"cmd":"delete_document","id":first})));
+    assert_eq!((kind(&r), &r["state"]["document"]), ("document", &copy));
+    assert_eq!(shape(&mut s), "Memos: ; Documents: October*");
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    ok(call(&mut s, &json!({"cmd":"restore_deleted"})));
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+
+    let mut s = session_in(dir.path());
+    s.host_mut().open.push_back(dir.path().join("Reports.dgd"));
+    ok(call(&mut s, &json!({"cmd":"open_document"})));
+    assert_eq!(shape(&mut s), all);
+    go_to(&mut s, &first);
+    // The one before going back is kept too.
+    assert_eq!(versions(&call(&mut s, &json!({"cmd":"versions"}))).len(), 2);
+}
+
+/// A Calc step made with an edit of a document that was deleted waits for
+/// the document; a rename in Calc reaches it all the same.
+#[test]
+fn calc_and_a_deleted_document_stay_in_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let ok = |r: Value| {
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    for (row, value) in [(1, "Branch"), (2, "Dhaka")] {
+        let cell = json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":row,"col":1,"input":value});
+        ok(call(&mut s, &cell));
+    }
+    let table = json!({"cmd":"calc_create_table","sheet":"Sheet1","range":{"top":1,"left":1,"bottom":2,"right":1},"name":"Sales","header":true});
+    ok(call(&mut s, &table));
+    let first = call(&mut s, &json!({"cmd":"state"}))["document"].clone();
+    ok(call(&mut s, &json!({"cmd":"add_document","title":"Memo"})));
+    let memo = call(&mut s, &json!({"cmd":"state"}))["document"].clone();
+    let section = first_section(&mut s);
+    let block = json!({"id":"t1","content":{"type":"table","table":"Sales"}});
+    ok(insert(&mut s, &section, 0, block));
+    // A step of both.
+    let rename = |to: &str| json!({"cmd":"calc_rename_table","table":to,"name":if to == "Sales" {"Income"} else {"Revenue"}});
+    ok(call(&mut s, &rename("Sales")));
+    ok(call(&mut s, &json!({"cmd":"delete_document","id":memo})));
+    let r = call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(
+        r["message"].as_str().unwrap().contains("bring it back"),
+        "{r}"
+    );
+    ok(call(&mut s, &rename("Income")));
+    ok(call(&mut s, &json!({"cmd":"restore_deleted"})));
+    let r = go_to(&mut s, &memo);
+    assert!(r["document"].to_string().contains("Revenue"));
+    ok(call(&mut s, &json!({"cmd":"calc_undo"})));
+    let r = ok(call(&mut s, &json!({"cmd":"calc_undo"})));
+    assert!(!r.to_string().contains("Revenue"), "{r}");
+    let r = call(&mut s, &json!({"cmd":"document"}));
+    assert!(r["document"].to_string().contains("Sales"), "{r}");
+    go_to(&mut s, &first);
+}
+
+/// Saving keeps a version of each document that was edited.
+#[test]
+fn a_save_keeps_a_version_of_each_edited_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let on = json!({"cmd":"set_writing_settings","keep_versions":true});
+    call(&mut s, &on);
+    let mut ids = vec![call(&mut s, &json!({"cmd":"state"}))["document"].clone()];
+    type_text(&mut s, "b1", "One");
+    for title in ["Two", "Three"] {
+        let r = call(&mut s, &json!({"cmd":"add_document","title":title}));
+        ids.push(r["state"]["document"].clone());
+    }
+    s.host_mut().save.push_back(dir.path().join("Reports.dgd"));
+    let count = |s: &mut Session<FakeHost>, id: &Value| {
+        go_to(s, id);
+        versions(&call(s, &json!({"cmd":"versions"}))).len()
+    };
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    assert!(ids.iter().all(|id| count(&mut s, id) == 1));
+    let r = call(&mut s, &json!({"cmd":"drop_versions"}));
+    assert_eq!(versions(&r), []);
+    assert_eq!(count(&mut s, &ids[0]), 1, "only the open document's went");
+    // Not one of a document that nobody touched.
+    set_text(&mut s, "b1", "One more");
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    assert_eq!(count(&mut s, &ids[2]), 0);
+}
+
 /// A template's pivot tables are first worked out without the data engine:
 /// a refresh with it gives the same (Phase 12).
 #[test]
@@ -4271,4 +4763,156 @@ fn a_refresh_gives_the_pivots_of_a_template_again() {
     for ((table, was), now) in tables.iter().zip(first).zip(shown(&mut s)) {
         assert_eq!(was, now, "{table}");
     }
+}
+
+/// A document's own changes to the look go over the file's, which still
+/// reaches the rest of it (Phase MD).
+#[test]
+fn a_document_changes_the_look_for_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_in(dir.path());
+    let ok = |s: &mut _, request: Value| {
+        let r = call(s, &request);
+        assert_ne!(kind(&r), "error", "{r}");
+        r
+    };
+    let style = |look: Value| {
+        let mut style = json!({"name":"Key"});
+        style
+            .as_object_mut()
+            .unwrap()
+            .extend(look.as_object().unwrap().clone());
+        style
+    };
+    let house = style(json!({"text":{"bold":true},"format":{"space_before_pt":12}}));
+    ok(&mut s, json!({"cmd":"save_style","style":house}));
+    let first = call(&mut s, &json!({"cmd":"state"}))["document"].clone();
+    let r = ok(&mut s, json!({"cmd":"add_document","title":"Memo"}));
+    let memo = r["state"]["document"].clone();
+    assert_eq!(
+        r["state"].get("own_look").or(r["state"].get("file_look")),
+        None
+    );
+
+    let mut block = paragraph("p-own", json!([{"type":"text","text":"Up"}]));
+    block["format"] = json!({"style":"key"});
+    let section = first_section(&mut s);
+    ok(
+        &mut s,
+        json!({"cmd":"edit","label":"Style","commands":[
+        {"op":"insert_block","section":section,"index":0,"block":block}]}),
+    );
+    let picture = |s: &mut _| ok(s, json!({"cmd":"preview","max_pages":1}))["pages"].clone();
+    let before = picture(&mut s);
+    let look = json!({"body_size_pt":12,"heading_size_pt":[17,13.5,9]});
+    ok(
+        &mut s,
+        json!({"cmd":"set_report_look","look":look,"scope":"document"}),
+    );
+    let own = style(json!({"text":{"color":"#112233"},"format":{"space_before_pt":12}}));
+    let r = ok(
+        &mut s,
+        json!({"cmd":"save_style","id":"key","style":own,"scope":"document"}),
+    );
+    assert_eq!(
+        r["state"]["own_look"],
+        json!({"type":{"body_size_pt":12.0,"heading_size_pt":[null,null,9.0,null,null,null]},
+            "styles":{"key":{"text":{"color":"#112233"},"not_from_file":["bold"]}}})
+    );
+    assert_eq!(
+        r["state"]["file_look"]["styles"]["key"]["text"],
+        json!({"bold":true})
+    );
+    assert_ne!(picture(&mut s), before);
+
+    // The other document has the file's look, and changes it for both.
+    let r = go_to(&mut s, &first);
+    assert_eq!(r["state"]["type_look"]["body_size_pt"], 10.5);
+    assert_eq!(r["state"]["styles"]["key"]["text"], json!({"bold":true}));
+    let look = json!({"body_size_pt":11,"heading_color":"#14532D"});
+    ok(&mut s, json!({"cmd":"set_report_look","look":look}));
+    let house = style(json!({"text":{"bold":true,"italic":true},"format":{"space_before_pt":20}}));
+    ok(&mut s, json!({"cmd":"save_style","id":"key","style":house}));
+    let r = go_to(&mut s, &memo);
+    let type_look = &r["state"]["type_look"];
+    assert_eq!(
+        (
+            &type_look["body_size_pt"],
+            &type_look["heading_color"],
+            &type_look["heading_size_pt"][5]
+        ),
+        (&json!(12.0), &json!("#14532D"), &json!(9.0))
+    );
+    assert_eq!(
+        r["state"]["styles"]["key"],
+        json!({"name":"Key","kind":"paragraph","text":{"italic":true,"color":"#112233"},"format":{"space_before_pt":20}})
+    );
+
+    // Its undo is the document's own, whatever happened to the file's look.
+    let r = ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(
+        r["state"]["styles"]["key"]["text"],
+        json!({"bold":true,"italic":true})
+    );
+    ok(&mut s, json!({"cmd":"redo"}));
+
+    for (refused, why) in [
+        (
+            json!({"cmd":"save_style","style":own,"scope":"document"}),
+            "whole file",
+        ),
+        (
+            json!({"cmd":"save_style","id":"key","style":{"name":"Other"},"scope":"document"}),
+            "same name",
+        ),
+        (
+            json!({"cmd":"save_style","id":"gone","style":own,"scope":"document"}),
+            "no longer",
+        ),
+        (
+            json!({"cmd":"set_report_look","look":{"body_size_pt":40},"scope":"document"}),
+            "6 to 24",
+        ),
+    ] {
+        let r = call(&mut s, &refused);
+        assert!(r["message"].as_str().unwrap().contains(why), "{r}");
+    }
+
+    // A copy has the changes too, and so has the file when it is opened again.
+    let r = ok(&mut s, json!({"cmd":"duplicate_document","id":memo}));
+    let copy = r["state"]["document"].clone();
+    let r = go_to(&mut s, &copy);
+    assert_eq!(r["state"]["own_look"]["type"]["body_size_pt"], 12.0, "{r}");
+    let path = dir.path().join("Look.dgd");
+    s.host_mut().save.push_back(path.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let mut s = session_in(dir.path());
+    s.host_mut().open.push_back(path);
+    ok(&mut s, json!({"cmd":"open_document"}));
+    go_to(&mut s, &memo);
+
+    // Back to the file's look, part by part.
+    let r = ok(&mut s, json!({"cmd":"follow_file_look","style":"key"}));
+    assert_eq!(r["state"]["own_look"].get("styles"), None);
+    ok(&mut s, json!({"cmd":"set_document_font","font":"Lora"}));
+    let r = ok(
+        &mut s,
+        json!({"cmd":"set_document_font","font":null,"scope":"document"}),
+    );
+    assert_eq!(r["state"]["own_look"]["type"]["font"], "Noto Sans");
+    assert_eq!(r["state"]["type_look"]["font"], json!(null));
+    let r = ok(&mut s, json!({"cmd":"follow_file_look"}));
+    assert_eq!(
+        r["state"].get("own_look").or(r["state"].get("file_look")),
+        None
+    );
+    assert_eq!(r["state"]["type_look"]["font"], "Lora");
+
+    // Set as the file has it, a style is no change.
+    let house = r["state"]["styles"]["key"].clone();
+    let r = ok(
+        &mut s,
+        json!({"cmd":"save_style","id":"key","style":house,"scope":"document"}),
+    );
+    assert_eq!(r["state"].get("own_look"), None);
 }

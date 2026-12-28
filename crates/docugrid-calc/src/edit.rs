@@ -454,6 +454,8 @@ impl CalcWorkbook {
         self.tables.clone_from(&s.tables);
         self.formulas.clone_from(&s.formulas);
         self.broken.clone_from(&s.broken);
+        // The settings may have changed since.
+        self.rewrite_settings();
         self.model.evaluate();
         Ok(())
     }
@@ -589,6 +591,11 @@ impl CalcWorkbook {
     /// A bad or taken name.
     pub fn check_free_name(&self, name: &str, skip: Option<&str>) -> Result<()> {
         check_new_name(name)?;
+        if crate::settings::is_settings(name) {
+            return Err(CalcError::Table(format!(
+                "the name {name} is kept for the document's settings"
+            )));
+        }
         match self.name_taken(name, skip) {
             Some(why) => Err(CalcError::Table(why)),
             None => Ok(()),

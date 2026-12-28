@@ -1,8 +1,9 @@
 //! One open document and everything around it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use dgd_dataworker::client::{Worker, WorkerOptions};
@@ -29,11 +30,8 @@ use docugrid_pipeline::{
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
 };
 use docugrid_renderworker::client::{PoolOptions, RenderPool};
-use docugrid_typeset::{
-    CompileError, Conformance, DocumentOptions, Input, Layer, LayerOptions, RenderOptions, Theme,
-    TypesetError,
-};
 use docugrid_typeset::{FigureCache, LiveCall, LiveRunner, Runner};
+use docugrid_typeset::{Input, Layer, Theme, TypesetError};
 
 #[path = "calc_ops.rs"]
 mod calc_ops;
@@ -45,20 +43,30 @@ mod chart_ops;
 mod cite_ops;
 #[path = "data_ops.rs"]
 mod data_ops;
+#[path = "documents_ops.rs"]
+mod documents_ops;
+#[path = "export_ops.rs"]
+mod export_ops;
 #[path = "find_ops.rs"]
 mod find_ops;
 #[path = "hidden_ops.rs"]
 mod hidden_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
+#[path = "merge_ops.rs"]
+mod merge_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
+#[path = "print_ops.rs"]
+mod print_ops;
 #[path = "proof_ops.rs"]
 mod proof_ops;
 #[path = "safety_ops.rs"]
 mod safety_ops;
 #[path = "saved_ops.rs"]
 mod saved_ops;
+#[path = "settings_ops.rs"]
+mod settings_ops;
 #[path = "signback_ops.rs"]
 mod signback_ops;
 #[path = "sql_ops.rs"]
@@ -74,18 +82,20 @@ use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily
 
 use crate::agent_log::{AgentLog, AgentOutcome};
 use crate::data::ResolvedData;
+use crate::docsettings::calc_values;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
-    ColumnSummary, DataView, DocState, FileFormat, ImageView, LinkedFileView, MAX_PREVIEW_ROWS,
-    MAX_REQUEST_BYTES, PageLook, PdfLayer, PipelineView, Preset, RelationshipView, Request,
-    Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView, SeriesColumn, SheetView, SourceView,
-    TableView, TypeLook,
+    ColumnSummary, DataView, DocState, FileFormat, FileLook, ImageView, LinkedFileView, LookScope,
+    MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, MergeRow, PageLook, PdfLayer, PipelineView,
+    RelationshipView, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView,
+    SeriesColumn, SheetView, SourceView, TableView, TypeLook,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
+use export_ops::{ExportOf, PdfLook};
 use safety_ops::{Changes, Draft, Stamp};
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
@@ -189,8 +199,10 @@ impl std::fmt::Debug for Step {
     }
 }
 
-/// The open document.
+/// The open file.
 struct OpenDoc {
+    /// Tells it from the files opened before, for the layouts kept.
+    number: u64,
     package: Package,
     history: History,
     theme: Theme,
@@ -236,29 +248,53 @@ struct OpenDoc {
     /// Which tables still have sample figures; `None`: to be looked up
     /// again, after a Calc change. Edits of the text leave it be.
     samples: Option<Samples>,
+    /// The file's documents beside the open one (Phase MD).
+    documents: documents_ops::Documents,
+    /// Each document's rows of the views that read its settings.
+    setting_rows: settings_ops::SettingRows,
+}
+
+/// A number for a file being opened that none had before.
+fn next_file_number() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// A document with one empty paragraph, so the editor has somewhere to type.
+fn blank_document(title: &str) -> Result<Document> {
+    let mut document = Document::new(title).map_err(|e| e.to_string())?;
+    if let Some(section) = document.sections.first_mut() {
+        section.blocks.push(plain_block(
+            docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
+            BlockContent::Paragraph {
+                style: docugrid_ast::ParagraphStyle::Normal,
+                align: docugrid_ast::Align::Start,
+                inlines: Vec::new(),
+            },
+        ));
+    }
+    Ok(document)
+}
+
+/// A block with nothing set but what is in it.
+fn plain_block(id: docugrid_ast::BlockId, content: BlockContent) -> Block {
+    Block {
+        id,
+        dir: docugrid_ast::Direction::Auto,
+        lang: None,
+        span: None,
+        format: Default::default(),
+        track: Default::default(),
+        content,
+    }
 }
 
 impl OpenDoc {
     fn new() -> std::result::Result<Self, String> {
-        let mut document = Document::new("Untitled report").map_err(|e| e.to_string())?;
-        // Start with one empty paragraph so the editor has somewhere to type.
-        if let Some(section) = document.sections.first_mut() {
-            section.blocks.push(Block {
-                id: docugrid_ast::BlockId::generate().map_err(|e| e.to_string())?,
-                dir: docugrid_ast::Direction::Auto,
-                lang: None,
-                span: None,
-                format: Default::default(),
-                track: Default::default(),
-                content: BlockContent::Paragraph {
-                    style: docugrid_ast::ParagraphStyle::Normal,
-                    align: docugrid_ast::Align::Start,
-                    inlines: Vec::new(),
-                },
-            });
-        }
+        let document = blank_document("Untitled report")?;
         let queries = empty_queries();
         Ok(Self {
+            number: next_file_number(),
             package: Package::new(document),
             history: History::new(DEFAULT_HISTORY_LIMIT),
             theme: Theme::default(),
@@ -284,6 +320,8 @@ impl OpenDoc {
             agent_log: AgentLog::default(),
             versions: versions_ops::Versions::default(),
             samples: None,
+            documents: documents_ops::Documents::default(),
+            setting_rows: settings_ops::SettingRows::default(),
         })
     }
 
@@ -313,6 +351,7 @@ impl OpenDoc {
             None => AgentLog::default(),
         };
         let versions = versions_ops::Versions::read(&package)?;
+        let setting_rows = settings_ops::SettingRows::read(&package)?;
         let mut assets = AssetStore::new();
         let names: Vec<String> = package
             .part_names()
@@ -333,8 +372,10 @@ impl OpenDoc {
             }
         }
         let mut calc = calc;
+        calc.set_settings(calc_values(&package.document().settings));
         calc.evaluate();
         Ok(Self {
+            number: next_file_number(),
             history: History::new(DEFAULT_HISTORY_LIMIT),
             trust: TrustGate::for_document(&queries),
             theme,
@@ -359,6 +400,8 @@ impl OpenDoc {
             agent_log,
             versions,
             samples: None,
+            documents: documents_ops::Documents::default(),
+            setting_rows,
             package,
         })
     }
@@ -428,6 +471,23 @@ pub(crate) fn views_using_link(q: &DataQueries, id: &Id) -> Vec<String> {
 
 /// Drops the links of tables that are gone. A link that a remaining table
 /// still reads through is not dropped silently: the change is refused.
+/// The views whose rows may differ with the queries `new`: those with other
+/// steps or another input, and those that read a source that changed.
+fn changed_views(old: &DataQueries, new: &DataQueries) -> std::collections::BTreeSet<Id> {
+    let same = |p: &Pipeline| {
+        let reads_same = |i: &PipelineInput| match i {
+            PipelineInput::Source(id) => old.source(id) == new.source(id),
+            PipelineInput::Pipeline(_) => true,
+        };
+        old.pipeline(&p.id)
+            .is_some_and(|o| (&o.input, &o.steps, &o.off) == (&p.input, &p.steps, &p.off))
+            && p.inputs().all(reads_same)
+            && old.relationships == new.relationships
+    };
+    let changed = new.pipelines.iter().filter(|p| !same(p));
+    changed.map(|p| p.id.clone()).collect()
+}
+
 fn drop_dangling_links(old: &DataQueries, q: &mut DataQueries) -> Result<()> {
     let gone: Vec<docugrid_pipeline::Relationship> = q
         .relationships
@@ -520,7 +580,13 @@ pub struct Session<H: Host> {
     writing: Writing,
     /// The spellchecker and the words ignored until the app closes.
     speller: proof_ops::Speller,
+    /// Stands in for the data engine.
+    #[cfg(test)]
+    test_engine: Option<TestEngine>,
 }
+
+#[cfg(test)]
+type TestEngine = Box<dyn Fn(&DataQueries, &Id) -> Result<Rows> + Send>;
 
 impl<H: Host> std::fmt::Debug for Session<H> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -549,6 +615,8 @@ impl<H: Host> Session<H> {
             None => without_worker(config.layout_in_app),
         };
         Ok(Self {
+            #[cfg(test)]
+            test_engine: None,
             runner,
             live,
             figures: Arc::default(),
@@ -674,6 +742,31 @@ impl<H: Host> Session<H> {
                 self.stop_engine();
                 reply(self.document_response())
             }
+            Request::Documents => reply(self.documents_answer()),
+            Request::SwitchDocument { id } => reply(self.switch_document(&id)?),
+            Request::AddDocument { title, group } => {
+                reply(self.add_document(&title, group.as_deref())?)
+            }
+            Request::DuplicateDocument { id } => reply(self.duplicate_document(&id)?),
+            Request::RenameDocument { id, name } => {
+                reply(self.rename_document(&id, name.as_deref())?)
+            }
+            Request::MoveDocument { id, group, at } => reply(self.move_document(&id, &group, at)?),
+            Request::DeleteDocument { id } => reply(self.delete_document(&id)?),
+            Request::AddGroup { name } => {
+                reply(self.arrange_documents(|list| list.add_group(&name))?)
+            }
+            Request::RenameGroup { name, to } => {
+                reply(self.arrange_documents(|list| list.rename_group(&name, &to))?)
+            }
+            Request::MoveGroup { name, at } => {
+                reply(self.arrange_documents(|list| list.move_group(&name, at))?)
+            }
+            Request::DeleteGroup { name } => reply(self.delete_group(&name)?),
+            Request::RestoreDeleted => reply(self.restore_deleted()?),
+            Request::SetDocumentSetting { name, value } => {
+                reply(self.set_document_setting(&name, value)?)
+            }
             Request::OpenDocument => reply(self.open_document()?),
             Request::RecentFiles => reply(self.recent_answer()),
             Request::OpenRecent { id } => reply(self.open_recent(&id)?),
@@ -695,7 +788,9 @@ impl<H: Host> Session<H> {
             Request::Templates => reply(self.templates()),
             Request::TemplatePreview { id } => self.template_preview(&id),
             Request::TemplateOpen { id } => reply(self.template_open(id.as_deref())?),
-            Request::TemplateCreate { values } => reply(self.template_create(&values)?),
+            Request::TemplateCreate { values, add_to } => {
+                reply(self.template_create(&values, add_to.as_deref())?)
+            }
             Request::KeepSampleFigures { tables } => reply(self.keep_sample_figures(&tables)?),
             Request::Unlock {
                 passphrase,
@@ -816,11 +911,11 @@ impl<H: Host> Session<H> {
                 if self.undo_theme()? {
                     return reply(self.document_response());
                 }
-                match self
-                    .doc
-                    .calc_history
-                    .links(self.doc.history.undo_label(), self.doc.history.undo_depth())
-                {
+                match self.doc.calc_history.links(
+                    self.doc.package.open_id(),
+                    self.doc.history.undo_label(),
+                    self.doc.history.undo_depth(),
+                ) {
                     Some(true) => {
                         self.calc_undo()?;
                         return reply(self.document_response());
@@ -846,7 +941,7 @@ impl<H: Host> Session<H> {
                 if self
                     .doc
                     .calc_history
-                    .redo_links(self.doc.history.redo_label())
+                    .redo_links(self.doc.package.open_id(), self.doc.history.redo_label())
                 {
                     self.calc_redo()?;
                     return reply(self.document_response());
@@ -861,7 +956,8 @@ impl<H: Host> Session<H> {
                 max_pages,
                 hidden_layers,
                 changes,
-            } => Ok(self.preview(max_pages, &hidden_layers, changes)),
+                merge_row,
+            } => self.preview(max_pages, &hidden_layers, changes, merge_row.as_ref()),
             Request::PageMap => Ok(self.page_map()),
             Request::LiveLayout { accepted } => Ok(self.live_layout(accepted)),
             Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
@@ -914,8 +1010,35 @@ impl<H: Host> Session<H> {
                 hidden_layers,
                 signback_marks,
                 changes,
-            } => self.export(preset, layers, &hidden_layers, signback_marks, changes),
-            Request::ExportDocx { changes } => self.export_docx(changes),
+                group,
+                merge,
+            } => {
+                let source = ExportOf::asked(group.as_ref(), merge.as_ref())?;
+                let look = PdfLook {
+                    preset,
+                    layers,
+                    hidden: hidden_layers,
+                    signback_marks,
+                };
+                self.export_pdf(&look, changes, source)
+            }
+            Request::ExportDocx {
+                changes,
+                group,
+                merge,
+            } => self.export_docx(changes, ExportOf::asked(group.as_ref(), merge.as_ref())?),
+            Request::MailMergeTable { table, name_by } => {
+                reply(self.mail_merge_table(&table, name_by.as_deref())?)
+            }
+            Request::Print {
+                signback_marks,
+                changes,
+                group,
+                merge,
+            } => {
+                let source = ExportOf::asked(group.as_ref(), merge.as_ref())?;
+                self.print(signback_marks, changes, source)
+            }
             Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
@@ -958,11 +1081,15 @@ impl<H: Host> Session<H> {
                 })
             }
             Request::Fonts => reply(self.fonts()),
-            Request::SetDocumentFont { font } => reply(self.set_document_font(font)?),
-            Request::SetHyphenation { on } => reply(self.set_hyphenation(on)?),
-            Request::SetReportLook { look } => reply(self.set_report_look(look)?),
-            Request::SaveStyle { id, style } => reply(self.save_style(id, *style)?),
+            Request::SetDocumentFont { font, scope } => reply(self.set_document_font(font, scope)?),
+            Request::SetHyphenation { on, scope } => reply(self.set_hyphenation(on, scope)?),
+            Request::SetReportLook { look, scope } => reply(self.set_report_look(look, scope)?),
+            Request::SaveStyle { id, style, scope } => reply(match scope {
+                LookScope::File => self.save_style(id, *style)?,
+                LookScope::Document => self.change_style_here(id, &style)?,
+            }),
             Request::RemoveStyle { id } => reply(self.remove_style(&id)?),
+            Request::FollowFileLook { style } => reply(self.follow_file_look(style.as_ref())?),
             Request::SetRunning {
                 master_page,
                 part,
@@ -1318,6 +1445,7 @@ impl<H: Host> Session<H> {
             Request::TrustApprove { source } => {
                 let id = Id::new(&source).map_err(|e| e.to_string())?;
                 self.doc.trust.approve(&id).map_err(|e| e.to_string())?;
+                self.doc.setting_rows.recheck();
                 reply(Response::State(self.state()))
             }
             Request::TrustApproveAll => {
@@ -1327,6 +1455,7 @@ impl<H: Host> Session<H> {
                         .approve(&f.source)
                         .map_err(|e| e.to_string())?;
                 }
+                self.doc.setting_rows.recheck();
                 reply(Response::State(self.state()))
             }
             Request::RefreshAll => reply(self.refresh_all()?),
@@ -1418,16 +1547,22 @@ impl<H: Host> Session<H> {
     // ----- document state -------------------------------------------------
 
     fn state(&mut self) -> DocState {
+        self.settle_settings();
         let broken = self.broken();
         let samples = match self.doc.samples.take() {
             Some(known) => known,
-            None => samples::tables(self.doc.document(), &self.doc.calc),
+            None => self.sample_tables(),
         };
         self.doc.samples = Some(samples.clone());
         let doc = &self.doc;
         let theme_undo = doc.theme_history.undo_label(&doc.history);
         let theme_redo = doc.theme_history.redo_label(&doc.history);
+        let look = doc.theme_of(doc.document());
+        let own_look = doc.document().look.clone();
         DocState {
+            document: doc.package.open_id().to_string(),
+            document_name: doc.document_label(doc.package.open_id()),
+            documents: doc.package.list().entries().count(),
             title: doc.document().title.clone(),
             file_name: doc.path.as_deref().map(file_name),
             dirty: doc.changes.unsaved(),
@@ -1458,10 +1593,17 @@ impl<H: Host> Session<H> {
                 .iter()
                 .map(|(k, m)| (k.clone(), PageLook::from(m)))
                 .collect(),
-            type_look: TypeLook::from(&doc.theme.typography),
-            styles: doc.theme.styles.clone(),
+            type_look: TypeLook::from(&look.typography),
+            styles: look.styles.clone(),
+            file_look: (!own_look.is_empty()).then(|| FileLook {
+                type_look: TypeLook::from(&doc.theme.typography),
+                styles: doc.theme.styles.clone(),
+            }),
+            own_look,
             endnotes_at: doc.document().endnotes_at,
             details: doc.document().details.clone(),
+            settings: doc.document().settings.clone(),
+            missing_settings: doc.missing_settings(),
             comments: doc.document().comments.len(),
             track_changes: doc.document().track_changes,
             change_authors: change_ops::authors(doc.document()),
@@ -1491,6 +1633,7 @@ impl<H: Host> Session<H> {
                 .into_iter()
                 .map(|r| format!("sparkline {r}")),
         );
+        out.extend(self.doc.setting_rows.problems().iter().cloned());
         // As it is exported: with its tracked changes made.
         let doc = self.doc.document().accepted();
         for id in doc.broken_references() {
@@ -1679,7 +1822,7 @@ impl<H: Host> Session<H> {
     /// Writes the report to `path`, which is its file from then on.
     fn write_file(&mut self, path: PathBuf) -> Result<()> {
         let shared = self.write_parts()?;
-        self.keep_timed(shared)?;
+        self.keep_timed(&shared)?;
         let protection = match &self.doc.master {
             Some(m) => Protection::Encrypted(m),
             None => Protection::None,
@@ -1717,8 +1860,8 @@ impl<H: Host> Session<H> {
     }
 
     /// Puts theme, charts, queries, workbook and assets into the package.
-    /// Answers with the names of the pictures and fonts that the report
-    /// itself uses; those that only its versions use stay too.
+    /// Answers with the names of the pictures and fonts that the documents
+    /// themselves use; those that only its versions use stay too.
     fn write_parts(&mut self) -> Result<std::collections::BTreeSet<String>> {
         // The file is marked as saved here only when every view in it is
         // approved; otherwise it carries no mark.
@@ -1729,6 +1872,9 @@ impl<H: Host> Session<H> {
         };
         self.doc.queries.view_mark = mark;
         let kept_fonts = self.kept_fonts();
+        self.settle_settings();
+        // Tables that read each other in a loop are said at the next refresh.
+        let setting_views = self.setting_views().unwrap_or_default();
         let d = &mut self.doc;
         // Fonts kept in the file: only those it still names.
         let stale: Vec<String> = d
@@ -1770,6 +1916,15 @@ impl<H: Host> Session<H> {
                 .set_part("charts.json", json)
                 .map_err(|e| e.to_string())?;
         }
+        match d.setting_rows_part(&setting_views)? {
+            None => {
+                d.package.remove_part(settings_ops::SETTING_ROWS_PART);
+            }
+            Some(json) => d
+                .package
+                .set_part(settings_ops::SETTING_ROWS_PART, json)
+                .map_err(|e| e.to_string())?,
+        }
         if d.queries.sources.is_empty() && d.queries.pipelines.is_empty() {
             d.package.remove_part("data_queries.json");
         } else {
@@ -1802,13 +1957,17 @@ impl<H: Host> Session<H> {
         for n in stale {
             d.package.remove_part(&n);
         }
-        samples::tidy(d.package.document_mut(), &d.calc);
+        for (_, document) in d.package.documents_mut() {
+            samples::tidy(document, &d.calc);
+        }
         let xlsx = d.calc.to_xlsx().map_err(|e| e.to_string())?;
         d.package
             .set_part("model.xlsx", xlsx)
             .map_err(|e| e.to_string())?;
-        // Keep only pictures the report, or a version of it, still shows.
-        let mut used = used_assets(d.package.document());
+        // Keep only pictures a document, or a version of one, still shows.
+        let documents = d.package.documents();
+        let mut used: std::collections::BTreeSet<String> =
+            documents.flat_map(|(_, doc)| used_assets(doc)).collect();
         used.extend(theme_ops::theme_pictures(&d.theme).map(str::to_owned));
         let stale: Vec<String> = d
             .package
@@ -1910,7 +2069,10 @@ impl<H: Host> Session<H> {
 
     /// The non-bundled fonts the document names, for the sandbox.
     fn doc_fonts(&mut self) -> DocFonts {
-        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        self.fonts_of(self.doc.wanted_families(self.doc.document()))
+    }
+
+    fn fonts_of(&mut self, wanted: BTreeSet<String>) -> DocFonts {
         let mut out = DocFonts::default();
         for family in wanted {
             let faces = match self.doc.font_faces.get(&family) {
@@ -1927,38 +2089,41 @@ impl<H: Host> Session<H> {
     }
 
     /// Font files to keep in the package: only the faces (weight and
-    /// style) the laid-out document draws text with, taken from the fonts
-    /// already kept or from this PC's files when the licence allows keeping
-    /// them in a document. A family's other styles stay out. At most
+    /// style) that the open document, and any other changed since the last
+    /// save, draws text with when laid out, taken from the fonts already kept
+    /// or from this PC's files when the licence allows keeping them in a
+    /// document. A family's other styles stay out. At most
     /// [`MAX_KEPT_FONTS`] bytes in all.
     ///
-    /// If the document cannot be laid out (an error or the time limit), the
-    /// faces cannot be told apart, so every face of the named families is
-    /// kept, as before, rather than lose one.
+    /// For a document that cannot be laid out (an error or the time limit),
+    /// or that is as the last save left it, the faces are not known: those
+    /// already kept of its families stay, and a family of which nothing is
+    /// kept is kept whole, rather than lose a face.
     fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
-        let wanted = pcfonts::wanted_families(self.doc.document(), &self.doc.theme);
+        let families = self.doc.package.documents();
+        let families: Vec<(docugrid_ast::DocumentId, _)> = families
+            .map(|(id, d)| (id.clone(), self.doc.wanted_families(d)))
+            .collect();
+        let mut wanted = std::collections::BTreeSet::new();
+        let mut unknown = std::collections::BTreeSet::new();
+        let mut used = std::collections::BTreeSet::new();
+        for (id, its) in families {
+            if its.is_empty() {
+                continue;
+            }
+            let look =
+                id == *self.doc.package.open_id() || self.doc.edited_elsewhere().contains(&id);
+            match look.then(|| self.used_faces(&id)).flatten() {
+                Some(faces) => used.extend(faces),
+                None => unknown.extend(its.iter().cloned()),
+            }
+            wanted.extend(its);
+        }
         let mut out = BTreeMap::new();
         if wanted.is_empty() {
             return out;
         }
-        let input = self.snapshot(true, true);
-        let used: Option<std::collections::BTreeSet<[u8; 32]>> = docugrid_typeset::used_fonts_with(
-            &*self.runner,
-            input.input(ExportPreset::Digital),
-            self.config.preview_timeout,
-        )
-        .ok()
-        .map(|fonts| {
-            fonts
-                .iter()
-                .filter(|f| wanted.contains(&f.info().family))
-                .map(|f| *blake3::hash(f.data().as_slice()).as_bytes())
-                .collect()
-        });
-        let keep = |bytes: &[u8]| {
-            used.as_ref()
-                .is_none_or(|u| u.contains(blake3::hash(bytes).as_bytes()))
-        };
+        let used = |bytes: &[u8]| used.contains(blake3::hash(bytes).as_bytes());
         let mut total = 0usize;
         let mut covered = std::collections::BTreeSet::new();
         let names: Vec<String> = self
@@ -1974,7 +2139,7 @@ impl<H: Host> Session<H> {
             };
             let families = pcfonts::families_in(bytes);
             if families.iter().any(|f| wanted.contains(f))
-                && keep(bytes)
+                && (used(bytes) || families.iter().any(|f| unknown.contains(f)))
                 && total + bytes.len() <= MAX_KEPT_FONTS
             {
                 total += bytes.len();
@@ -1983,10 +2148,7 @@ impl<H: Host> Session<H> {
             }
         }
         for family in &wanted {
-            // Without the layout, only families not kept at all are added.
-            if used.is_none() && covered.contains(family) {
-                continue;
-            }
+            let whole = unknown.contains(family) && !covered.contains(family);
             let Some(f) = self.installed().iter().find(|f| &f.family == family) else {
                 continue;
             };
@@ -1995,7 +2157,7 @@ impl<H: Host> Session<H> {
             }
             let files = f.files.clone();
             for (bytes, _) in pcfonts::load_family(family, &files) {
-                if !keep(&bytes) {
+                if !whole && !used(&bytes) {
                     continue;
                 }
                 let name = format!(
@@ -2016,6 +2178,28 @@ impl<H: Host> Session<H> {
         out
     }
 
+    /// The font files that the document `id` draws text with, by their
+    /// BLAKE3 hash; `None` when it can't be laid out.
+    fn used_faces(&mut self, id: &docugrid_ast::DocumentId) -> Option<Vec<[u8; 32]>> {
+        let open = self.doc.package.open_id().clone();
+        self.doc.package.switch_to(id);
+        let wanted = self.doc.wanted_families(self.doc.document());
+        let input = self.snapshot(true, true);
+        self.doc.package.switch_to(&open);
+        let fonts = docugrid_typeset::used_fonts_with(
+            &*self.runner,
+            input.input(ExportPreset::Digital),
+            self.config.preview_timeout,
+        )
+        .ok()?;
+        let faces = fonts.iter().filter(|f| wanted.contains(&f.info().family));
+        Some(
+            faces
+                .map(|f| *blake3::hash(f.data().as_slice()).as_bytes())
+                .collect(),
+        )
+    }
+
     /// `lenient`: a value that can't be shown says so in its place, instead
     /// of stopping the render. The tracked changes are there with
     /// `shows_changes` only; else the text is as it is with them accepted.
@@ -2030,16 +2214,25 @@ impl<H: Host> Session<H> {
             } else {
                 document.accepted()
             },
-            theme: self.doc.theme.clone(),
+            theme: self.doc.theme_of(document).into_owned(),
             charts: self.doc.charts.clone(),
-            assets: self.doc.assets.clone(),
+            assets: Arc::new(self.doc.assets.clone()),
             data: if lenient { data.lenient() } else { data },
         }
     }
 
-    fn preview(&mut self, max_pages: u32, hidden: &[PdfLayer], changes: bool) -> Step {
-        let input = self.snapshot(true, changes);
-        self.preview_of(input, max_pages, hidden)
+    fn preview(
+        &mut self,
+        max_pages: u32,
+        hidden: &[PdfLayer],
+        changes: bool,
+        merge_row: Option<&MergeRow>,
+    ) -> Result<Step> {
+        let input = match merge_row {
+            Some(row) => self.merge_copy(row, changes)?,
+            None => self.snapshot(true, changes),
+        };
+        Ok(self.preview_of(input, max_pages, hidden))
     }
 
     /// The first pages of `input`, as pictures.
@@ -2082,20 +2275,16 @@ impl<H: Host> Session<H> {
         }))
     }
 
-    /// What an export says about the report's tracked changes, if it has any.
-    fn changes_note(&self, shown: bool) -> Option<String> {
-        let note = if shown {
-            "it shows the report's tracked changes and who made them"
-        } else {
-            "it shows the text with all tracked changes made; they are still marked in the report"
-        };
-        let any = self.doc.document().has_changes();
-        any.then(|| note.to_owned())
-    }
-
     /// What an export says about sample figures that are still there.
     fn samples_note(&self) -> Option<String> {
-        samples::note(samples::tables(self.doc.document(), &self.doc.calc))
+        samples::note(self.sample_tables())
+    }
+
+    /// The tables with sample figures. The documents share the tables, so it
+    /// doesn't matter which of them came with the template.
+    fn sample_tables(&self) -> Samples {
+        let documents = self.doc.package.documents().map(|(_, d)| d);
+        samples::tables(documents, &self.doc.calc)
     }
 
     /// The figures in these tables are the writer's own: no reminder of
@@ -2104,140 +2293,13 @@ impl<H: Host> Session<H> {
         for table in tables {
             let mark = samples::mark(&self.doc.calc, table)
                 .ok_or_else(|| format!("there is no table named {table}"))?;
-            let document = self.doc.package.document_mut();
-            document.sample_data.retain(|m| *m != mark);
+            for (_, document) in self.doc.package.documents_mut() {
+                document.sample_data.retain(|m| *m != mark);
+            }
         }
         self.doc.samples = None;
         self.doc.changes.mark();
         Ok(Response::State(self.state()))
-    }
-
-    fn export(
-        &mut self,
-        preset: Preset,
-        layers: bool,
-        hidden: &[PdfLayer],
-        signback_marks: bool,
-        changes: bool,
-    ) -> Result<Step> {
-        let mut input = self.snapshot(false, false);
-        let notes = self
-            .changes_note(changes)
-            .into_iter()
-            .chain(self.samples_note());
-        let notes: Vec<String> = notes.collect();
-        // Headings out of order would stop the PDF/UA check with Typst's
-        // own words; say it in plain words first.
-        let headings = input.document.heading_order_problems();
-        if !headings.is_empty() {
-            return Ok(Step::Reply(Response::ExportBlocked { problems: headings }));
-        }
-        // Check before asking where to save.
-        if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
-            return Ok(Step::Reply(match e {
-                CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
-                other => Response::ExportBlocked {
-                    problems: vec![other.to_string()],
-                },
-            }));
-        }
-        if changes && self.doc.document().has_changes() {
-            // All is there that the final text needs; what was taken out may
-            // show something that is gone.
-            input = self.snapshot(true, true);
-            let headings = input.document.heading_order_problems();
-            if !headings.is_empty() {
-                let problems = headings.into_iter();
-                return Ok(Step::Reply(Response::ExportBlocked {
-                    problems: problems
-                        .map(|p| format!("with the tracked changes shown: {p}"))
-                        .collect(),
-                }));
-            }
-        }
-        let suggested = format!("{}.pdf", safe_file_stem(&input.document.title));
-        let Some(path) = self.host.pick_save(FileKind::Pdf, &suggested) else {
-            return Ok(Step::Reply(Response::Cancelled));
-        };
-        let preset = match preset {
-            Preset::Print => ExportPreset::Print,
-            Preset::Digital => ExportPreset::Digital,
-            Preset::PrintShop => ExportPreset::PrintShop,
-        };
-        let options = DocumentOptions {
-            pdf: RenderOptions {
-                conformance: Conformance::PdfA2aAndUa1,
-                created: pdf_date_now(),
-            },
-            timeout: self.config.export_timeout,
-            layers: LayerOptions {
-                enabled: layers,
-                hidden: typeset_layers(hidden),
-                // Marks at the corners of the paper have no place in a
-                // printed book.
-                signback_marks: signback_marks && preset != ExportPreset::PrintShop,
-            },
-        };
-        let runner = Arc::clone(&self.runner);
-        Ok(Step::Later(Box::new(
-            move || match docugrid_typeset::render_document_with(
-                &*runner,
-                input.input(preset),
-                &options,
-            ) {
-                Ok(out) => match write_atomic(&path, &out.pdf) {
-                    Ok(()) => Response::Exported {
-                        file_name: file_name(&path),
-                        pages: out.pages,
-                        warnings: out.warnings.into_iter().chain(notes).collect(),
-                    },
-                    Err(e) => Response::error(scrub_paths(
-                        &format!("could not write the PDF: {e}"),
-                        [path.as_path()],
-                    )),
-                },
-                Err(e) => Response::error(typeset_message(&e)),
-            },
-        )))
-    }
-
-    fn export_docx(&mut self, changes: bool) -> Result<Step> {
-        let mut input = self.snapshot(false, false);
-        let note = self.changes_note(false).filter(|_| !changes);
-        let notes: Vec<String> = note.into_iter().chain(self.samples_note()).collect();
-        if let Err(e) = docugrid_typeset::compile(input.input(ExportPreset::Digital)) {
-            return Ok(Step::Reply(match e {
-                CompileError::BrokenReferences(list) => Response::ExportBlocked { problems: list },
-                other => Response::ExportBlocked {
-                    problems: vec![other.to_string()],
-                },
-            }));
-        }
-        if changes && self.doc.document().has_changes() {
-            input = self.snapshot(true, true);
-        }
-        let suggested = format!("{}.docx", safe_file_stem(&input.document.title));
-        let Some(path) = self.host.pick_save(FileKind::Docx, &suggested) else {
-            return Ok(Step::Reply(Response::Cancelled));
-        };
-        Ok(Step::Later(Box::new(move || {
-            match docugrid_docx::export(input.input(ExportPreset::Print)) {
-                Ok(out) => match write_atomic(&path, &out.bytes) {
-                    Ok(()) => Response::ExportedDocx {
-                        file_name: file_name(&path),
-                        warnings: out.warnings.into_iter().chain(notes).collect(),
-                    },
-                    Err(e) => Response::error(scrub_paths(
-                        &format!("could not write the Word file: {e}"),
-                        [path.as_path()],
-                    )),
-                },
-                Err(docugrid_docx::DocxError::Broken(list)) => {
-                    Response::ExportBlocked { problems: list }
-                }
-                Err(e) => Response::error(e.to_string()),
-            }
-        })))
     }
 
     fn insert_image(&mut self) -> Result<Response> {
@@ -2310,25 +2372,34 @@ impl<H: Host> Session<H> {
     }
 
     fn after_calc_change(&mut self) {
+        self.recalculate();
+        self.doc.changes.mark();
+    }
+
+    /// Works out Calc again, and the charts that read its tables.
+    fn recalculate(&mut self) {
         self.doc.calc.evaluate();
         self.doc.samples = None;
         self.refresh_bound_charts();
-        self.doc.changes.mark();
     }
 
     fn referenced_by(&self, table: &str) -> Vec<String> {
         let lower = table.to_lowercase();
         let mut uses = Vec::new();
-        let doc = self.doc.document();
         let mentions = |r: &str| {
             let r = r.trim().to_lowercase();
             r.starts_with(&format!("{lower}[")) || r == lower
         };
-        for s in &doc.sections {
-            for b in &s.blocks {
+        for (id, doc) in self.doc.package.documents() {
+            let place = if id == self.doc.package.open_id() {
+                String::new()
+            } else {
+                format!(" of {}", self.doc.document_label(id))
+            };
+            for b in doc.sections.iter().flat_map(|s| &s.blocks) {
                 match &b.content {
                     BlockContent::Table { table: t, .. } if t.to_lowercase() == lower => {
-                        uses.push(format!("Table block {}", b.id.as_str()));
+                        uses.push(format!("Table block {}{place}", b.id.as_str()));
                     }
                     _ => {}
                 }
@@ -2339,7 +2410,7 @@ impl<H: Host> Session<H> {
                 kinds.sort_unstable();
                 kinds.dedup();
                 for kind in kinds {
-                    uses.push(format!("{kind} in block {}", b.id.as_str()));
+                    uses.push(format!("{kind} in block {}{place}", b.id.as_str()));
                 }
             }
         }
@@ -2384,43 +2455,63 @@ impl<H: Host> Session<H> {
                     .unwrap_or(0))
             }
             Some(view) => {
-                let rows = self.view_rows(view)?;
+                let rows = self.chart_rows(view)?;
                 fill_from_rows(&rows, b, spec)
             }
         }
     }
 
     /// A Data view's rows for a chart, up to the chart point limit.
-    fn view_rows(&mut self, view: &str) -> Result<Rows> {
+    fn chart_rows(&mut self, view: &str) -> Result<Rows> {
         let id = Id::new(view).map_err(|e| e.to_string())?;
         if self.doc.queries.pipeline(&id).is_none() {
             return Err("there is no such Data view".into());
         }
-        self.check_trust(&id)?;
-        let queries = self.doc.queries.clone();
-        let w = self.engine()?;
-        match w.request(&WorkerRequest::Materialize {
+        let rows = self
+            .view_rows(&id, docugrid_charts::MAX_DATA_POINTS as u64)?
+            .map_err(|(rows, limit)| {
+                format!(
+                    "this view has {rows} rows and a chart takes at most {limit}; add a Group step to summarise it first"
+                )
+            })?;
+        self.keep_rows(&id, &rows);
+        Ok(rows)
+    }
+
+    /// A Data view's rows, worked out by the data engine with the settings
+    /// that count now; how many there are and the limit when that is over
+    /// `max_rows`.
+    fn view_rows(
+        &mut self,
+        view: &Id,
+        max_rows: u64,
+    ) -> Result<std::result::Result<Rows, (u64, u64)>> {
+        self.check_trust(view)?;
+        let queries = self.doc.queries_with_settings();
+        #[cfg(test)]
+        if let Some(answer) = &self.test_engine {
+            return answer(&queries, view).map(Ok);
+        }
+        match self.engine()?.request(&WorkerRequest::Materialize {
             queries,
-            pipeline: id,
-            max_rows: docugrid_charts::MAX_DATA_POINTS as u64,
+            pipeline: view.clone(),
+            max_rows,
         }) {
-            Ok(WorkerResponse::Rows(r)) => Ok(r),
-            Ok(WorkerResponse::TooManyRows { rows, limit }) => Err(format!(
-                "this view has {rows} rows and a chart takes at most {limit}; add a Group step to summarise it first"
-            )),
+            Ok(WorkerResponse::Rows(rows)) => Ok(Ok(rows)),
+            Ok(WorkerResponse::TooManyRows { rows, limit }) => Ok(Err((rows, limit))),
             other => Err(worker_error(other)),
         }
     }
 
-    /// Refreshes charts that read Data views (all of them, or the ones
-    /// reading `only`). Returns problems by chart.
-    fn refresh_view_charts(&mut self, only: Option<&str>) -> Vec<String> {
+    /// Refreshes charts whose Data view is one that `which` picks. Returns
+    /// problems by chart.
+    fn refresh_view_charts(&mut self, which: impl Fn(&str) -> bool) -> Vec<String> {
         let bindings: Vec<(String, ChartBinding)> = self
             .doc
             .charts
             .bindings
             .iter()
-            .filter(|(_, b)| b.view.is_some() && (only.is_none() || b.view.as_deref() == only))
+            .filter(|(_, b)| b.view.as_deref().is_some_and(&which))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let mut problems = Vec::new();
@@ -2608,7 +2699,9 @@ impl<H: Host> Session<H> {
         q.validate(&PipelineLimits::default())
             .map_err(|e| e.to_string())?;
         let sources_changed = q.sources != self.doc.queries.sources;
+        let changed = changed_views(&self.doc.queries, &q);
         self.doc.queries = q;
+        self.forget_rows(&changed);
         self.doc.trust.sync(&self.doc.queries);
         if sources_changed {
             self.sources_version += 1;
@@ -2618,22 +2711,7 @@ impl<H: Host> Session<H> {
     }
 
     pub(super) fn next_data_id(&self, prefix: &str) -> Result<Id> {
-        let taken = |s: &str| {
-            self.doc.queries.sources.iter().any(|x| x.id.as_str() == s)
-                || self
-                    .doc
-                    .queries
-                    .pipelines
-                    .iter()
-                    .any(|x| x.id.as_str() == s)
-        };
-        for n in 1..10_000 {
-            let candidate = format!("{prefix}{n}");
-            if !taken(&candidate) {
-                return Id::new(&candidate).map_err(|e| e.to_string());
-            }
-        }
-        Err("too many data sources".into())
+        self.doc.queries.next_id(prefix)
     }
 
     fn add_source(&mut self, display_name: String, kind: SourceKind) -> Result<(Id, Id)> {
@@ -2902,21 +2980,12 @@ impl<H: Host> Session<H> {
 
     fn send_to_calc(&mut self, pipeline: &str, table: &str) -> Result<Response> {
         let id = Id::new(pipeline).map_err(|e| e.to_string())?;
-        self.check_trust(&id)?;
         self.check_no_loop(&id, table)?;
-        let queries = self.doc.queries.clone();
-        let w = self.engine()?;
-        let rows = match w.request(&WorkerRequest::Materialize {
-            queries,
-            pipeline: id.clone(),
-            max_rows: SEND_TO_CALC_MAX_ROWS,
-        }) {
-            Ok(WorkerResponse::Rows(r)) => r,
-            Ok(WorkerResponse::TooManyRows { rows, limit }) => {
-                return Ok(Response::TooManyRows { rows, limit });
-            }
-            other => return Err(worker_error(other)),
+        let rows = match self.view_rows(&id, SEND_TO_CALC_MAX_ROWS)? {
+            Ok(rows) => rows,
+            Err((rows, limit)) => return Ok(Response::TooManyRows { rows, limit }),
         };
+        self.keep_rows(&id, &rows);
         let n = rows.rows.len() as u64;
         self.load_table(table, &id, rows)?;
         self.after_calc_change();
@@ -2979,9 +3048,14 @@ impl<H: Host> Session<H> {
                 names.join(", ")
             ));
         }
-        let fed = self.refresh_order()?;
+        // The views that read a document's settings come after the others,
+        // once for each document.
+        let own: Vec<String> = self.setting_views()?.iter().map(Id::to_string).collect();
         let mut problems = Vec::new();
-        for (table, pipeline) in fed {
+        for (table, pipeline) in self.refresh_order()? {
+            if own.contains(&pipeline) {
+                continue;
+            }
             match self.send_to_calc(&pipeline, &table) {
                 Ok(Response::TooManyRows { rows, limit }) => {
                     problems.push(format!(
@@ -2993,7 +3067,8 @@ impl<H: Host> Session<H> {
             }
         }
         self.after_calc_change();
-        problems.extend(self.refresh_view_charts(None));
+        problems.extend(self.refresh_view_charts(|view| !own.iter().any(|v| v == view)));
+        problems.extend(self.refresh_setting_rows());
         if problems.is_empty() {
             Ok(Response::State(self.state()))
         } else {
@@ -3014,7 +3089,8 @@ struct RenderInput {
     document: Document,
     theme: Theme,
     charts: ChartSet,
-    assets: AssetStore,
+    /// Shared by the documents of a group.
+    assets: Arc<AssetStore>,
     data: ResolvedData,
 }
 

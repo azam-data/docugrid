@@ -718,6 +718,70 @@ fn invalid_documents_are_refused() {
     assert!(matches!(open_plain(&bytes), Err(VaultError::Ast(_))));
 }
 
+/// A file with several documents (Phase MD).
+#[test]
+fn several_documents_round_trip() {
+    let single = package().to_bytes(Protection::None).unwrap();
+    let opened = open_plain(&single).unwrap();
+    assert_eq!(opened.manifest.format_version, 1);
+    assert!(opened.package.list().is_single());
+
+    let mut pkg = package();
+    let monthly = Document::new("Monthly").unwrap();
+    let id = pkg
+        .add_document(monthly, Some("October".into()), Some("Monthly report"))
+        .unwrap();
+    assert_eq!(pkg.document().title, "ALCO pack Q4", "still the open one");
+    assert!(pkg.switch_to(&id));
+    assert_eq!(pkg.document().title, "Monthly");
+    let m = master(None);
+    for protection in [Protection::None, Protection::Encrypted(&m)] {
+        let bytes = pkg.to_bytes(protection).unwrap();
+        let back = open(&bytes, Expect::Document, Credentials::Master(&m), &limits()).unwrap();
+        assert_eq!(back.manifest.format_version, 2);
+        assert_eq!(back.package, pkg);
+    }
+
+    // The picture of a document that isn't open must be there too.
+    let picture = pkg.part_names().find(|n| n.starts_with("assets/"));
+    let picture = picture.unwrap().to_owned();
+    pkg.remove_part(&picture);
+    assert!(matches!(
+        pkg.to_bytes(Protection::None),
+        Err(VaultError::BadPart { .. })
+    ));
+}
+
+/// A version is one document, whichever is open.
+#[test]
+fn a_version_is_of_one_document() {
+    let mut pkg = package();
+    let first = pkg.open_id().clone();
+    let id = pkg
+        .add_document(Document::new("Monthly").unwrap(), None, None)
+        .unwrap();
+    for (n, id) in [&first, &id].into_iter().enumerate() {
+        let version = pkg.to_version(id).unwrap();
+        pkg.set_part(&format!("versions/{n}.zip"), version).unwrap();
+    }
+    let shared: Vec<String> = pkg.part_names().map(str::to_owned).collect();
+    let version = |name: &str| pkg.from_version(name, &shared, &limits()).unwrap();
+    assert_eq!(version("versions/0.zip").document(), pkg.document());
+    assert_eq!(version("versions/1.zip").document().title, "Monthly");
+    assert!(version("versions/1.zip").list().is_single());
+}
+
+#[test]
+fn a_file_of_a_later_layout_says_so() {
+    let m = String::from_utf8(manifest(false)).unwrap();
+    let m = m.replace(r#""format_version":1"#, r#""format_version":3"#);
+    let part: (&str, &[u8]) = ("something_new.json", b"{}");
+    for extra in [&[][..], &[part]] {
+        let bytes = plain(&zip_with(m.as_bytes(), &document(), extra));
+        assert!(matches!(open_plain(&bytes), Err(VaultError::Newer)));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Disk: atomic saves, recovery drafts, no plaintext spills
 

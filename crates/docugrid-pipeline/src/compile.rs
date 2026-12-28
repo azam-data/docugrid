@@ -568,6 +568,10 @@ impl Compiler<'_> {
         Ok(match e {
             Expr::Column { name } => name.quoted(),
             Expr::Literal { value } => self.param(value)?,
+            // `with_settings` left it: the document hasn't got it.
+            Expr::Setting { name } => {
+                return Err(PipelineError::Setting(name.as_str().to_owned()));
+            }
             Expr::Binary { op, left, right } => {
                 let (l, r) = (self.expr(left)?, self.expr(right)?);
                 match op {

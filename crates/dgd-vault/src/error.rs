@@ -23,6 +23,12 @@ pub enum VaultError {
     /// `document.json` is not a valid Canonical AST.
     #[error("document.json: {0}")]
     Ast(#[from] AstError),
+    /// The list of documents, or one of the documents on it, is not valid.
+    #[error("{name}: {error}")]
+    Listed { name: String, error: AstError },
+    /// A later DocuGrid wrote the file, in a layout this one doesn't know.
+    #[error("a newer version of DocuGrid made this file; update DocuGrid to open it")]
+    Newer,
     /// The ZIP structure is malformed or uses a feature DocuGrid refuses
     /// (ZIP64, comments, prepended data, overlapping entries, ...).
     #[error("malformed package: {0}")]

@@ -21,6 +21,7 @@ mod cite;
 mod command;
 mod comments;
 mod compare;
+mod documents;
 mod error;
 mod find;
 mod format;
@@ -28,7 +29,9 @@ mod history;
 mod index;
 mod list;
 mod model;
+mod ownlook;
 mod review;
+mod settings;
 mod style;
 mod track;
 mod validate;
@@ -37,6 +40,7 @@ pub use accept::accept_blocks;
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
 pub use compare::{Fate, compare_lists, compare_texts};
+pub use documents::{DocumentEntry, DocumentGroup, DocumentId, DocumentList, Removed};
 pub use error::AstError;
 pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use format::{
@@ -53,7 +57,9 @@ pub use model::{
     SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines,
     endnote_number, image_width_mm,
 };
+pub use ownlook::{DocumentLook, StyleChange, TextPart, TypeChange};
 pub use review::{ReviewChange, ReviewPlace};
+pub use settings::{SETTINGS_TABLE, Setting, SettingValue, date_parts, setting};
 pub use style::{
     FormatPart, MAX_STYLES, OwnStyle, StyleId, StyleKind, Styles, styled_blocks, validate_styles,
 };

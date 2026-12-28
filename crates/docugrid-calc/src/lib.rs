@@ -21,6 +21,7 @@ pub mod edit;
 pub mod merges;
 pub mod moveref;
 mod series;
+mod settings;
 pub mod structref;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,6 +38,7 @@ pub use edit::{
     CalcSnapshot, CellLook, CellRange, FormatChange, Location, NamedRange, SheetLayout,
 };
 pub use merges::MergeChange;
+pub use settings::SettingValues;
 pub use structref::{CellContext, Rename, RewriteError, TableGeometry};
 
 /// Most data rows a calc table may hold (blueprint: 50k-row guardrail).
@@ -159,6 +161,8 @@ pub struct CalcWorkbook {
     formulas: BTreeMap<CellAddress, String>,
     /// Formulas that could not be rewritten, with the reason.
     broken: BTreeMap<CellAddress, RewriteError>,
+    /// What `Settings[...]` stands for; not saved with the workbook.
+    settings: SettingValues,
 }
 
 impl std::fmt::Debug for CalcWorkbook {
@@ -299,6 +303,7 @@ impl CalcWorkbook {
             tables: BTreeMap::new(),
             formulas: BTreeMap::new(),
             broken: BTreeMap::new(),
+            settings: SettingValues::default(),
         }
     }
 
@@ -443,6 +448,7 @@ impl CalcWorkbook {
             ctx,
             |name: &str| tables.get(&name.to_lowercase()),
             tables.values(),
+            &self.settings,
         );
         let target = match rewritten {
             Ok(f) => {
@@ -667,9 +673,16 @@ impl CalcWorkbook {
     /// does not resolve, covers several cells, or evaluates to an error).
     pub fn resolve_references(&mut self, references: &[&str]) -> Vec<Option<String>> {
         let mut out = vec![None; references.len()];
-        let wanted: Vec<usize> = (0..references.len())
-            .filter(|&i| is_pill_reference(references[i]))
-            .collect();
+        let mut wanted = Vec::new();
+        for (i, reference) in references.iter().enumerate() {
+            if !is_pill_reference(reference) {
+                continue;
+            }
+            match self.setting_shown(reference) {
+                Some(shown) => out[i] = shown,
+                None => wanted.push(i),
+            }
+        }
         if wanted.is_empty() {
             return out;
         }
@@ -704,6 +717,7 @@ impl CalcWorkbook {
                 ctx,
                 |name: &str| tables.get(&name.to_lowercase()),
                 tables.values(),
+                &self.settings,
             ) else {
                 continue;
             };
@@ -966,6 +980,7 @@ impl CalcWorkbook {
             tables: BTreeMap::new(),
             formulas: BTreeMap::new(),
             broken: BTreeMap::new(),
+            settings: SettingValues::default(),
         };
         if let Some(json) = book.remove_meta()? {
             let meta: Meta = serde_json::from_str(&json)

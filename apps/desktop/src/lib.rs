@@ -14,6 +14,7 @@
 mod editorwin;
 mod host;
 pub mod policy;
+mod printer;
 mod viewkey;
 
 use std::sync::atomic::{AtomicBool, Ordering};

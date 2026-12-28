@@ -6,12 +6,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use dgd_vault::Package;
+use docugrid_ast::setting;
+use docugrid_calc::CalcWorkbook;
+use docugrid_media::Asset;
 use docugrid_pipeline::TrustGate;
 
-use super::{OpenDoc, Result, Session, Step};
+use super::{OpenDoc, Result, Session, Step, documents_ops};
 use crate::host::{FileKind, Host};
 use crate::ipc::{Response, TemplateFieldView, TemplateView};
-use crate::template::{self, Built, Problem, library};
+use crate::template::{self, Built, FileData, Problem, ReportData, library};
 use crate::util::file_name;
 
 /// A template's report, as a document that isn't saved yet.
@@ -25,15 +28,22 @@ fn new_report(built: Built) -> Result<OpenDoc> {
     doc.charts = data.charts;
     doc.trust = TrustGate::for_document(&data.queries);
     doc.queries = data.queries;
-    for asset in built.assets {
-        doc.package
-            .add_asset(asset.format.ext(), asset.bytes.clone())
-            .map_err(|e| e.to_string())?;
-        doc.assets.insert(asset);
-    }
+    doc.add_pictures(built.assets)?;
     doc.theme = built.theme;
     doc.changes.mark();
     Ok(doc)
+}
+
+impl OpenDoc {
+    fn add_pictures(&mut self, pictures: Vec<Asset>) -> Result<()> {
+        for asset in pictures {
+            self.package
+                .add_asset(asset.format.ext(), asset.bytes.clone())
+                .map_err(|e| e.to_string())?;
+            self.assets.insert(asset);
+        }
+        Ok(())
+    }
 }
 
 /// Each problem or warning, with where it is.
@@ -70,6 +80,59 @@ impl<H: Host> Session<H> {
         self.locked = None;
         self.stop_engine();
         Ok(())
+    }
+
+    /// Adds the document of a filled-in template to `group` of the open
+    /// file, with its data and pages, and opens it. The tables, charts and
+    /// key figures are a step of Calc's undo.
+    fn add_from_template(&mut self, mut built: Built, group: &str) -> Result<()> {
+        // The shared views and formulas may read those it hasn't.
+        let its = &mut built.document.settings;
+        for theirs in &self.doc.document().settings {
+            if setting(its, &theirs.name).is_none() {
+                its.push(theirs.clone());
+            }
+        }
+        built.fit(&FileData {
+            calc: &self.doc.calc,
+            charts: &self.doc.charts,
+            queries: &self.doc.queries,
+        });
+        let mut theme = self.doc.theme.clone();
+        built.join_look(&mut theme);
+        theme.validate().map_err(|e| e.to_string())?;
+
+        let step = self.calc_step(&format!("Add {}", built.name));
+        let doc = &mut self.doc;
+        let mut made = ReportData {
+            calc: std::mem::replace(&mut doc.calc, CalcWorkbook::new()),
+            charts: doc.charts.clone(),
+            queries: doc.queries.clone(),
+            samples: Vec::new(),
+        };
+        let done = built.report_data_onto(&mut made).and_then(|()| {
+            let mut document = built.document;
+            document.sample_data = made.samples;
+            let added = doc.package.add_document(document, None, Some(group));
+            added.map_err(documents_ops::refused)
+        });
+        doc.calc = made.calc;
+        // Calc read the new document's settings: its own come back with it.
+        doc.setting_rows.misplaced();
+        let id = match done {
+            Ok(id) => id,
+            Err(e) => {
+                self.take_back(&step);
+                return Err(e);
+            }
+        };
+        doc.charts = made.charts;
+        doc.add_pictures(built.assets)?;
+        doc.show_new(&id)?;
+        // After the switch: the steps left behind put back the look of then.
+        doc.theme = theme;
+        self.add_calc_step(step);
+        self.set_queries(made.queries)
     }
 
     pub(super) fn templates(&self) -> Response {
@@ -141,6 +204,7 @@ impl<H: Host> Session<H> {
     pub(super) fn template_create(
         &mut self,
         values: &BTreeMap<String, String>,
+        add_to: Option<&str>,
     ) -> Result<Response> {
         let Some(mut built) = self.pending_template.clone() else {
             return Ok(Response::error("Pick a template first."));
@@ -151,7 +215,10 @@ impl<H: Host> Session<H> {
                 problems: problems.into_iter().map(|p| p.message).collect(),
             });
         }
-        self.start_from_template(built)?;
+        match add_to {
+            Some(group) => self.add_from_template(built, group)?,
+            None => self.start_from_template(built)?,
+        }
         self.pending_template = None;
         Ok(self.document_response())
     }

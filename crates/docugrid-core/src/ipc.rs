@@ -5,7 +5,9 @@
 //! refused. No answer ever carries a file-system path: files are shown by
 //! file name only, and the user picks files in native dialogs.
 
-use docugrid_ast::{Command, Document, Fate, OwnStyle, SavedText, Sparkline, StyleId, Styles};
+use docugrid_ast::{
+    Command, Document, DocumentLook, Fate, OwnStyle, SavedText, Setting, Sparkline, StyleId, Styles,
+};
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
@@ -265,6 +267,69 @@ pub enum Request {
     /// Start a new untitled document (unsaved changes are the UI's to
     /// confirm first).
     NewDocument,
+    /// The documents in the open file and their groups (Phase MD). They
+    /// share its tables, charts and look.
+    Documents,
+    /// Open another of `documents`, by its `id`. Edits, previews and exports
+    /// are of the open one. Answers like `document`.
+    SwitchDocument { id: String },
+    /// Add an empty document to the file and open it: to the group named
+    /// `group` (made if there is none), else to that of the open document.
+    /// Answers like `document`.
+    AddDocument {
+        title: String,
+        #[serde(default)]
+        group: Option<String>,
+    },
+    /// Add a copy of a document after it, and open the copy: its text,
+    /// comments, settings and details. Answers like `document`.
+    DuplicateDocument { id: String },
+    /// Call a document `name` in the list; without one it goes by its title.
+    /// This and the commands below answer like `documents`.
+    RenameDocument {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Move a document to the group named `group` (made if there is none):
+    /// to place `at` in it, 0 first and counted without the document, or
+    /// to its end.
+    MoveDocument {
+        id: String,
+        group: String,
+        #[serde(default)]
+        at: Option<usize>,
+    },
+    /// Delete a document, with its undo steps and versions.
+    /// `restore_deleted` brings it back until the file is closed. When it
+    /// was the open one, the next is opened and the answer is like
+    /// `document`. The last document can't be deleted.
+    DeleteDocument { id: String },
+    /// Add an empty group of documents.
+    AddGroup { name: String },
+    /// Rename a group.
+    RenameGroup { name: String, to: String },
+    /// Move a group to place `at` in the list, 0 first and counted without
+    /// it.
+    MoveGroup { name: String, at: usize },
+    /// Delete a group with the documents in it, as `delete_document` does
+    /// one.
+    DeleteGroup { name: String },
+    /// Bring back what the last `delete_document` or `delete_group` deleted,
+    /// where it was; the one before it with the next.
+    RestoreDeleted,
+    /// Set a setting of the open document, or take it away without a
+    /// `value` (Phase MD). Settings are named values, such as the period,
+    /// that give each document of the file its own numbers: a live value and
+    /// a Calc formula read one as `Settings[Period]`, a step of a Data view
+    /// as `{"kind": "setting", "name": "Period"}`. The tables and charts of
+    /// those views follow at once. `state` has the settings. Answers like
+    /// `document`.
+    SetDocumentSetting {
+        name: String,
+        #[serde(default)]
+        value: Option<docugrid_ast::SettingValue>,
+    },
     /// Pick a `.dgd` file and open it.
     OpenDocument,
     /// The reports opened or saved lately, newest first (Phase 11).
@@ -325,10 +390,16 @@ pub enum Request {
     },
     /// Make a new, unsaved report from the template `template_open`
     /// checked, filling in its fields by name. A field with `multiline` takes
-    /// several lines, with a line feed between them.
+    /// several lines, with a line feed between them. With `add_to`, a
+    /// group's name, it becomes a document of the open file in that group
+    /// instead (made if there is none): its tables, key figures, charts and
+    /// pages join the file's, or are shared where the file has the same;
+    /// under another name where it has others by that name.
     TemplateCreate {
         #[serde(default)]
         values: BTreeMap<String, String>,
+        #[serde(default)]
+        add_to: Option<String>,
     },
     /// The figures in these tables, which came with a template as samples,
     /// are to stay: they are no longer in the state's
@@ -515,6 +586,9 @@ pub enum Request {
         /// Show the tracked changes, as `export_pdf` does with `changes`.
         #[serde(default)]
         changes: bool,
+        /// Show the copy that a mail merge makes for one row of a table.
+        #[serde(default)]
+        merge_row: Option<MergeRow>,
     },
     /// Page view part 2: where each section and block lands in the PDF,
     /// and the page numbers it prints. Laid out like the PDF (no file).
@@ -629,6 +703,14 @@ pub enum Request {
         /// the final text, with all of them made).
         #[serde(default)]
         changes: bool,
+        /// Export the documents of a group as one PDF, with one sign-back
+        /// mark and one hash (default: the open document).
+        #[serde(default)]
+        group: Option<GroupExport>,
+        /// Mail merge: export the open document once for each row of a
+        /// table.
+        #[serde(default)]
+        merge: Option<MailMerge>,
     },
     /// Export an editable Word copy (asks where).
     ExportDocx {
@@ -636,6 +718,41 @@ pub enum Request {
         /// text, with all of them made).
         #[serde(default)]
         changes: bool,
+        /// Export the documents of a group as one Word file (default: the
+        /// open document).
+        #[serde(default)]
+        group: Option<GroupExport>,
+        /// Mail merge: export the open document once for each row of a
+        /// table.
+        #[serde(default)]
+        merge: Option<MailMerge>,
+    },
+    /// What a mail merge would take from a Calc table: its columns, which
+    /// settings of the open document they fill, and a name for each row.
+    MailMergeTable {
+        table: String,
+        /// The column that names the rows (default: the first).
+        #[serde(default)]
+        name_by: Option<String>,
+    },
+    /// Print the PDF the export would make, of the open document or of a
+    /// group, from the Windows print dialog (asks for the printer, pages
+    /// and copies). People only.
+    Print {
+        /// Draw the 1 mm sign-back corner marks (default on).
+        #[serde(default = "default_true")]
+        signback_marks: bool,
+        /// Show the tracked changes (default: the final text).
+        #[serde(default)]
+        changes: bool,
+        /// Print the documents of a group, as its one PDF would have them
+        /// (default: the open document).
+        #[serde(default)]
+        group: Option<GroupExport>,
+        /// Mail merge: print the open document once for each row of a
+        /// table, as one job.
+        #[serde(default)]
+        merge: Option<MailMerge>,
     },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
     /// printed and signed. Clears any scans from an earlier PDF.
@@ -673,24 +790,46 @@ pub enum Request {
     Fonts,
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
-    SetDocumentFont { font: Option<String> },
+    SetDocumentFont {
+        font: Option<String>,
+        #[serde(default)]
+        scope: LookScope,
+    },
     /// Break long English words at the end of a line with a hyphen, in the
     /// whole report (Phase WP), or only in justified text (`false`).
-    SetHyphenation { on: bool },
-    /// Change the report's look: the sizes and colours of its text and
+    SetHyphenation {
+        on: bool,
+        #[serde(default)]
+        scope: LookScope,
+    },
+    /// Change the report's look: the font, sizes and colours of its text and
     /// headings, and whether headings are numbered (Phase 12). What is left
     /// out stays as it is. `type_look` in the state has them.
-    SetReportLook { look: ReportLook },
+    SetReportLook {
+        look: ReportLook,
+        #[serde(default)]
+        scope: LookScope,
+    },
     /// Change the report's own style `id`, name included, or without `id`
     /// add a new one (Phase 12). The text that uses it follows. The styles
-    /// are in the state, by the ids that the text names them by.
+    /// are in the state, by the ids that the text names them by. For the
+    /// open document alone, `style` is how the file's style `id` looks in
+    /// it; its name and kind are the file's.
     SaveStyle {
         #[serde(default)]
         id: Option<StyleId>,
         style: Box<OwnStyle>,
+        #[serde(default)]
+        scope: LookScope,
     },
     /// Take a style away; text that uses it looks as without it.
     RemoveStyle { id: StyleId },
+    /// Take back what the open document changes of the file's look (Phase
+    /// MD): of the style `style`, or without it of the report's look.
+    FollowFileLook {
+        #[serde(default)]
+        style: Option<StyleId>,
+    },
     /// Replace a Master Page's running header or footer (Phase 10 part 3:
     /// edited in place on the pages). Every section on that Master Page
     /// shows it. `pages` says which of its pages (Phase WP): the first page
@@ -1163,6 +1302,72 @@ pub enum Preset {
     PrintShop,
 }
 
+/// How the documents of a group are put in one file (Phase MD).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GroupExport {
+    /// The group's name (default: the group of the open document).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The title of the file and its cover (default: the group's name).
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Whether page, heading, table and figure numbers start again in each
+    /// document.
+    #[serde(default)]
+    pub numbers: GroupNumbers,
+    /// Put a cover with the title in front.
+    #[serde(default)]
+    pub cover: bool,
+    /// Put a contents list of the documents in front; with numbers that run
+    /// on, their headings are in it too.
+    #[serde(default)]
+    pub contents: bool,
+}
+
+/// The numbers of the pages, headings, tables and figures of a group.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum GroupNumbers {
+    /// They start again in each document.
+    #[default]
+    Restart,
+    /// They run on through the group.
+    RunOn,
+}
+
+/// Mail merge (Phase MD): the open document once for each row of a Calc
+/// table. A document setting with the name of a column has the row's value in
+/// that copy; so has all that reads it. Empty rows are passed over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMerge {
+    /// The Calc table.
+    pub table: String,
+    /// The column that names the files, or the bookmarks in one file
+    /// (default: the first).
+    #[serde(default)]
+    pub name_by: Option<String>,
+    /// Put all the copies in one file, each with its own page numbers
+    /// (default: a file for each row, beside the one asked for and called
+    /// after it and the row).
+    #[serde(default)]
+    pub one_file: bool,
+}
+
+/// One row of a mail merge's table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MergeRow {
+    pub table: String,
+    /// Which one, from 0, as `mail_merge_table` lists them.
+    pub row: usize,
+}
+
 /// A place on the page editor's pages: the piece of text (`run`, in
 /// reading order) and the byte offset in it. Valid until the next
 /// `live_layout`.
@@ -1377,6 +1582,22 @@ pub enum VersionKind {
     Before,
 }
 
+/// A group of the file's documents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GroupView {
+    pub name: String,
+    pub documents: Vec<DocumentView>,
+}
+
+/// One of the file's documents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DocumentView {
+    pub id: String,
+    /// The name the user gave it, or its title.
+    pub name: String,
+    pub open: bool,
+}
+
 /// A version kept in the report's file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VersionView {
@@ -1501,6 +1722,13 @@ pub enum Response {
     /// The recovery copies left behind, newest first.
     RecoveryCopies {
         copies: Vec<RecoveryView>,
+    },
+    /// The documents in the open file, group after group.
+    Documents {
+        groups: Vec<GroupView>,
+        /// The document or group that `restore_deleted` would bring back.
+        deleted: Option<String>,
+        state: DocState,
     },
     /// The versions in the report's file, newest first.
     Versions {
@@ -1714,10 +1942,30 @@ pub enum Response {
         pages: usize,
         warnings: Vec<String>,
     },
+    /// The pages went to the printer.
+    Printed {
+        /// The printer's name.
+        printer: String,
+        /// Sheets sent, copies included.
+        sheets: u64,
+        warnings: Vec<String>,
+    },
     /// A Word copy was written.
     ExportedDocx {
         file_name: String,
         warnings: Vec<String>,
+    },
+    /// A mail merge wrote a file for each row.
+    ExportedFiles {
+        /// Their names, in the order of the rows.
+        file_names: Vec<String>,
+        warnings: Vec<String>,
+    },
+    /// What a mail merge would take from a table.
+    MailMergeTable {
+        columns: Vec<MergeColumn>,
+        /// A name for each row that isn't empty.
+        rows: Vec<String>,
     },
     /// The PDF opened in the sign-back studio.
     SignbackPdf {
@@ -1946,6 +2194,13 @@ impl Response {
 /// Document chrome state.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DocState {
+    /// The `id` of the open document (Phase MD).
+    pub document: String,
+    /// Its name in the list of documents: its title, unless it was given
+    /// another.
+    pub document_name: String,
+    /// How many documents the file has.
+    pub documents: usize,
     pub title: String,
     /// File name only; `None` until first saved.
     pub file_name: Option<String>,
@@ -1975,10 +2230,22 @@ pub struct DocState {
     pub type_look: TypeLook,
     /// The report's own styles (Phase 12), by the ids the text names.
     pub styles: Styles,
+    /// What the open document changes of the look that the file's documents
+    /// share (Phase MD); `type_look` and `styles` have it on top.
+    #[serde(skip_serializing_if = "DocumentLook::is_empty")]
+    pub own_look: DocumentLook,
+    /// The file's look without those changes, when there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_look: Option<FileLook>,
     /// Where the endnotes are printed (Phase WP).
     pub endnotes_at: docugrid_ast::EndnotePlace,
     /// Author, subject and keywords (Phase WP).
     pub details: docugrid_ast::DocumentDetails,
+    /// The open document's settings (Phase MD).
+    pub settings: Vec<docugrid_ast::Setting>,
+    /// Settings that a Data view, a Calc formula or another document of the
+    /// file has and this one hasn't.
+    pub missing_settings: Vec<String>,
     /// How many comments it has, resolved ones too (Phase TC).
     pub comments: usize,
     /// Changes to its text are tracked (Phase TC).
@@ -2120,6 +2387,25 @@ impl From<&MasterPage> for PageLook {
     }
 }
 
+/// What a change to the look is for (Phase MD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum LookScope {
+    /// All documents of the file, but for what each changes itself.
+    #[default]
+    File,
+    /// The open document alone.
+    Document,
+}
+
+/// The look that the documents of a file share.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileLook {
+    pub type_look: TypeLook,
+    pub styles: Styles,
+}
+
 /// What the Report look window sets of the theme's type; `None` leaves a
 /// part as it is.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -2137,6 +2423,10 @@ pub struct ReportLook {
     /// Behind callouts.
     pub callout_fill: Option<String>,
     pub number_headings: Option<bool>,
+    /// The document font; empty for Noto Sans.
+    pub font: Option<String>,
+    /// Breaks long English words with a hyphen.
+    pub hyphenate: Option<bool>,
 }
 
 impl ReportLook {
@@ -2153,6 +2443,10 @@ impl ReportLook {
         set(&mut t.link_color, self.link_color);
         set(&mut t.callout_fill, self.callout_fill);
         set(&mut t.number_headings, self.number_headings);
+        set(&mut t.hyphenate, self.hyphenate);
+        if let Some(font) = self.font {
+            t.font = (!font.is_empty()).then_some(font);
+        }
     }
 }
 
@@ -2406,6 +2700,17 @@ pub struct CellView {
     /// Bold, italic, colours, borders and alignment, when set.
     #[serde(skip_serializing_if = "CellLook::is_plain")]
     pub look: CellLook,
+}
+
+/// A column of a mail merge's table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MergeColumn {
+    pub name: String,
+    /// The setting of the open document that it fills.
+    pub fills: Option<String>,
+    /// A setting that would hold it, with the first row's value; none when
+    /// its name can't be made one.
+    pub setting: Option<Setting>,
 }
 
 /// A merged cell of a table.

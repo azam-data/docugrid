@@ -1,7 +1,7 @@
 // New from template (part 6-6; the list with previews, Phase 12): pick one of
 // the templates beside the program, or a template file, fill in its fields and
-// make the report. The app core reads and checks the templates; here one is a
-// name and an id.
+// make the report, or a document of the open file (Phase MD). The app core
+// reads and checks the templates; here one is a name and an id.
 import { $, closeModal, fill, h, openModal, show, svgUrl, toast } from './dom.js';
 import { call, callInOrder } from './ipc.js';
 import { emit } from './store.js';
@@ -13,7 +13,14 @@ const picker = {
   urls: [],
   /** Counts the lists shown: pictures for an earlier one are dropped. */
   shown: 0,
+  /** The group of the open file that the document goes to; null for a new
+   * report. */
+  group: null,
+  /** Shows what was made. */
+  made: null,
 };
+
+const showReport = (r) => emit('open-answer', r);
 
 /** What the window shows: the list, a template's fields, or what is wrong
  * with one. */
@@ -21,6 +28,8 @@ function showView(view, title, description) {
   $('tpl-title').textContent = title;
   $('tpl-description').textContent = description;
   $('tpl-error').textContent = '';
+  $('tpl-make').textContent = picker.group === null ? 'Make document' : 'Add to this file';
+  show($('tpl-shared'), picker.group !== null && view !== 'problems');
   $(MODAL).firstElementChild.classList.toggle('tpl-wide', view === 'list');
   for (const v of ['list', 'fields', 'problems']) show($(`tpl-${v}`), v === view);
   show($('tpl-browse'), view === 'list');
@@ -55,9 +64,17 @@ async function drawPictures(cards) {
   }
 }
 
-/** The list of templates. main.js opens it, after asking about unsaved
- * changes. */
-export async function openTemplates() {
+/** Opens the window: for a new report, after main.js has asked about unsaved
+ * changes, or for a document in `group` of the open file, which `made`
+ * then shows. */
+export function openTemplates(group = null, made = showReport) {
+  picker.group = group;
+  picker.made = made;
+  return showList();
+}
+
+/** The list of templates. */
+async function showList() {
   const r = await call('templates');
   if (r.kind !== 'templates') {
     toast(r.message, 'error');
@@ -77,7 +94,7 @@ export async function openTemplates() {
   });
   showView(
     'list',
-    'New from template',
+    picker.group === null ? 'New from template' : `New document in “${picker.group}”`,
     cards.length
       ? 'Pick a template. To add your own to this list, put its folder in the templates folder beside DocuGrid.'
       : 'There are no templates in the templates folder beside DocuGrid. You can open a template file from anywhere else.',
@@ -132,19 +149,19 @@ async function make() {
     if (v) values[input.dataset.field] = v;
   }
   $('tpl-make').disabled = true;
-  const r = await callInOrder('template_create', { values });
+  const r = await callInOrder('template_create', picker.group === null ? { values } : { values, add_to: picker.group });
   $('tpl-make').disabled = false;
   if (r.kind === 'template_problems') $('tpl-error').textContent = r.problems.join(' ');
   else if (r.kind === 'error') $('tpl-error').textContent = r.message;
   else {
     close();
-    emit('open-answer', r);
+    picker.made(r);
   }
 }
 
 export function initTemplates() {
   $('tpl-browse').addEventListener('click', () => pick());
-  $('tpl-back').addEventListener('click', openTemplates);
+  $('tpl-back').addEventListener('click', showList);
   $('tpl-make').addEventListener('click', make);
   $('tpl-cancel').addEventListener('click', close);
 }

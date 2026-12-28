@@ -44,7 +44,21 @@ fn shown(path: &std::path::Path) -> String {
 fn instructions(grants: &Grants) -> String {
     let mut text = String::from(
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
-         One document is open at a time; new_document starts one, open_document opens one. \
+         One file is open at a time; new_document starts one, open_document opens one. \
+         A file can hold several documents that share its tables, charts and look, such as a monthly and a \
+         quarterly report: documents lists them in their groups, add_document {title, group} adds an empty one and \
+         opens it, duplicate_document {id} adds a copy, switch_document {id} opens another. rename_document {id, \
+         name}, move_document {id, group, at}, add_group, rename_group {name, to} and move_group {name, at} \
+         arrange them; delete_document {id} and delete_group {name} can be taken back with restore_deleted until \
+         the file is closed. Edits, undo, previews and exports are of the open one; \
+         save writes them all. \
+         Each document has settings of its own, named values such as its period, so that the same data gives each \
+         one its own numbers: set_document_setting {name: \"Period\", value: {type: \"text\"|\"number\"|\"date\", \
+         value: \"Q4 2026\"}} sets one (dates are YYYY-MM-DD; without value it is removed), and state lists them, with \
+         missing_settings that something reads and the document hasn't. A data pill and a Calc formula read one as \
+         Settings[Period]; a filter step of a Data view as {\"op\":\"filter\",\"condition\":{\"kind\":\"compare\",\
+         \"left\":{\"kind\":\"column\",\"name\":\"Period\"},\"op\":\"eq\",\"right\":{\"kind\":\"setting\",\
+         \"name\":\"Period\"}}}. Tables and charts of such a view are worked out for each document. \
          Change it with edit (undo and redo work); text goes in as given, so send curly quotes and \
          dashes where you want them (AutoCorrect is only for typing). \
          find and replace work on its whole text, and \
@@ -76,7 +90,7 @@ fn instructions(grants: &Grants) -> String {
          {accept, ids} accepts or rejects those, or all of them without ids. \
          Templates: templates lists them; template_open {id} (or file, for one of your own) checks one and says \
          which fields it asks for; template_create {values: {field: text}} then makes a new report from it in \
-         place of the open one. \
+         place of the open one, or with add_to: a group's name, a document of the open file. \
          Sample figures: a report made from a template can have some (sample_tables and sample_pivots in the \
          state). Put the real figures in those tables with calc_set_cells, then refresh_all; keep_sample_figures \
          {tables} says that some are right as they are. \
@@ -91,8 +105,8 @@ fn instructions(grants: &Grants) -> String {
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
          set_report_look {look: {body_size_pt 6 to 24, heading_size_pt [Heading 1, 2, 3] or all six, text_color, \
-         heading_color, link_color, callout_fill, number_headings}} changes the look of the whole report; what is \
-         left out stays, and type_look in the state has what it is now. \
+         heading_color, link_color, callout_fill, number_headings, font, hyphenate}} changes the look of the whole \
+         report; what is left out stays, and type_look in the state has what it is now. \
          Headings have a level 1 to 6 and, as paragraphs, align start|center|end|justify. Lists: a list block has ordered, items [{inlines, children}] and look \
          {markers, start, continues}, all optional: markers gives each level's as its first item is written \
          (\"1.\", \"a)\", \"(i)\", \"1.1\" for numbers with those above, or one sign as a bullet), start \
@@ -104,6 +118,12 @@ fn instructions(grants: &Grants) -> String {
          over the style; bold, italic, underline, strike and small_caps turn over what it says; not_from_style \
          [align, space_before, space_after, line_spacing, indents, tabs, page_flow, border, shading, line_numbers, \
          hyphenation, drop_cap] keeps those parts as the paragraph has them, automatic too. \
+         The documents of a file share this look and these styles. scope: \"document\" with set_report_look, \
+         set_document_font, set_hyphenation or save_style (id, and the whole style as it should look) changes it \
+         for the open document alone, which keeps only what differs and follows the file in the rest; without \
+         scope it is for the whole file. The state has the document's changes in own_look and the file's own look \
+         in file_look; follow_file_look {style: id} takes back those to a style, and without style those to the \
+         report's look. \
          Tables: a table block has lines all|rows|header|none (the table's own light lines); calc_format \
          sets a range's look, {\"type\":\"border\",\"value\":{\"edges\":\"all\"|\"outside\"|\"inside\"|\"top\"|\
          \"bottom\"|\"left\"|\"right\",\"line\":{\"style\":\"thin\"|\"medium\"|\"thick\"|\"dashed\"|\"dotted\"|\
@@ -123,7 +143,19 @@ fn instructions(grants: &Grants) -> String {
          from add_image). An image or chart block's place is left, center or right. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
-         Then save or save_as, and export_pdf or export_docx. \
+         Then save or save_as, and export_pdf or export_docx. They export the open document; with \
+         group {name, title, numbers restart|run_on, cover, contents}, all optional, they make one file of \
+         the documents of a group (without a name, of the open document's), each with its own settings and \
+         look: page, heading, table and figure numbers start again in each (restart) or run on, cover and \
+         contents (true) add a cover with the title and a contents list of the group, and problems name \
+         the document they are in. Mail merge: merge {table, name_by, one_file} exports the open document \
+         once for each row of a Calc table that isn't empty, 500 at most. A document setting with a column's \
+         name has the row's value in that copy, and so has all that reads Settings[Name]; the document stays \
+         as it is. It writes a file for each row beside \"file\", called after it and the row's name_by column \
+         (default: the first), never over one that is there; one_file: true puts the copies in one file. \
+         mail_merge_table {table, name_by} says which settings the columns fill, a setting for each column \
+         to add with set_document_setting, and the rows' names; preview's merge_row {table, row} (from 0) \
+         shows one copy. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );
     let mut any = false;

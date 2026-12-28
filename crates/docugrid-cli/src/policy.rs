@@ -71,6 +71,10 @@ const RECOVERY: &str = "recovery copies are for people working in DocuGrid; agen
 /// when a change, an agent's too, was wrong.
 const VERSIONS: &str = "the versions kept in a report are for people working in DocuGrid";
 
+/// Why agents don't print: paper goes to a person's printer from their
+/// dialog.
+const PRINT: &str = "printing is for people at the Windows app; agents can export a PDF";
+
 /// Why agents don't see the writing settings: they are one person's, for
 /// all their reports.
 const WRITING: &str = "the writing settings and the user's own dictionary are for people";
@@ -86,6 +90,19 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::State { .. } => ("state", Policy::Read),
         Request::Document { .. } => ("document", Policy::Read),
         Request::NewDocument { .. } => ("new_document", Policy::Change),
+        Request::Documents { .. } => ("documents", Policy::Read),
+        Request::SwitchDocument { .. } => ("switch_document", Policy::Change),
+        Request::AddDocument { .. } => ("add_document", Policy::Change),
+        Request::DuplicateDocument { .. } => ("duplicate_document", Policy::Change),
+        Request::RenameDocument { .. } => ("rename_document", Policy::Change),
+        Request::MoveDocument { .. } => ("move_document", Policy::Change),
+        Request::DeleteDocument { .. } => ("delete_document", Policy::Change),
+        Request::AddGroup { .. } => ("add_group", Policy::Change),
+        Request::RenameGroup { .. } => ("rename_group", Policy::Change),
+        Request::MoveGroup { .. } => ("move_group", Policy::Change),
+        Request::DeleteGroup { .. } => ("delete_group", Policy::Change),
+        Request::RestoreDeleted { .. } => ("restore_deleted", Policy::Change),
+        Request::SetDocumentSetting { .. } => ("set_document_setting", Policy::Change),
         Request::OpenDocument { .. } => ("open_document", Policy::Open),
         Request::RecentFiles { .. } => ("recent_files", Policy::PeopleOnly(RECENT)),
         Request::OpenRecent { .. } => ("open_recent", Policy::PeopleOnly(RECENT)),
@@ -152,6 +169,8 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::LiveEnd { .. } => ("live_end", Policy::Read),
         Request::ExportPdf { .. } => ("export_pdf", Policy::Export),
         Request::ExportDocx { .. } => ("export_docx", Policy::Export),
+        Request::MailMergeTable { .. } => ("mail_merge_table", Policy::Read),
+        Request::Print { .. } => ("print", Policy::PeopleOnly(PRINT)),
         Request::SignbackOpenPdf { .. } => ("signback_open_pdf", Policy::Open),
         Request::SignbackAddScan { .. } => ("signback_add_scan", Policy::Open),
         Request::SignbackErase { .. } => ("signback_erase", Policy::Change),
@@ -168,6 +187,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::SetReportLook { .. } => ("set_report_look", Policy::Change),
         Request::SaveStyle { .. } => ("save_style", Policy::Change),
         Request::RemoveStyle { .. } => ("remove_style", Policy::Change),
+        Request::FollowFileLook { .. } => ("follow_file_look", Policy::Change),
         Request::SetRunning { .. } => ("set_running", Policy::Change),
         Request::SetPageSetup { .. } => ("set_page_setup", Policy::Change),
         Request::InsertImage { .. } => ("insert_image", Policy::Open),
@@ -297,6 +317,19 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("state", Policy::Read),
     ("document", Policy::Read),
     ("new_document", Policy::Change),
+    ("documents", Policy::Read),
+    ("switch_document", Policy::Change),
+    ("add_document", Policy::Change),
+    ("duplicate_document", Policy::Change),
+    ("rename_document", Policy::Change),
+    ("move_document", Policy::Change),
+    ("delete_document", Policy::Change),
+    ("add_group", Policy::Change),
+    ("rename_group", Policy::Change),
+    ("move_group", Policy::Change),
+    ("delete_group", Policy::Change),
+    ("restore_deleted", Policy::Change),
+    ("set_document_setting", Policy::Change),
     ("open_document", Policy::Open),
     ("recent_files", Policy::PeopleOnly(RECENT)),
     ("open_recent", Policy::PeopleOnly(RECENT)),
@@ -363,6 +396,8 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("live_end", Policy::Read),
     ("export_pdf", Policy::Export),
     ("export_docx", Policy::Export),
+    ("mail_merge_table", Policy::Read),
+    ("print", Policy::PeopleOnly(PRINT)),
     ("signback_open_pdf", Policy::Open),
     ("signback_add_scan", Policy::Open),
     ("signback_erase", Policy::Change),
@@ -379,6 +414,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("set_report_look", Policy::Change),
     ("save_style", Policy::Change),
     ("remove_style", Policy::Change),
+    ("follow_file_look", Policy::Change),
     ("set_running", Policy::Change),
     ("set_page_setup", Policy::Change),
     ("insert_image", Policy::Open),

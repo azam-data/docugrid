@@ -66,7 +66,7 @@ full check. No planned feature was dropped.
 | Word processor basics: page, paragraph, notes, tables, versions | 1 (WP) | 8 | 12 |
 | Comments and track changes, done | 1 (TC) | 7 (13d, and 6 in v3) | 6 |
 | Templates, own styles, list formats and the report's look, done | 1 (12) | 6 | 5 |
-| Several documents in one file, printing and mail merge | 1 (MD) | 7 | 7 |
+| Several documents in one file, printing and mail merge, done | 1 (MD) | 7 | 7 |
 | Known limits from v1, and an easier ribbon | 1 (13) | 5 (13d moved to TC) | 7 |
 | Free-layout pages, text wrap, sidebars and picture tools | 2 (14, 15) | 11 | 10 |
 | Sign-back on any PDF | 1 (16) | 4 | 3 |
@@ -441,6 +441,9 @@ One pull request, branch `phase-md`. The plan:
   combined PDF. The Help pages, the guide and the phase's full check are
   done in this last session; the agent commands and MCP tools come with
   each part.
+
+All seven sessions are done (December 2026); `phase-md-notes.md` has the key
+files, decisions and known limits of each.
 
 Risks found in the code (2026-12-21), which put the estimate for MD-1 to
 MD-5 at 6 rather than 4:

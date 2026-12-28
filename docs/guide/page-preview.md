@@ -26,4 +26,4 @@ Press `Ctrl+P`, or click **Page preview** on the **View** tab of the ribbon. The
 - See headers, footers and page numbers from the master page.
 - Check that Bangla and Arabic letters join and run in the right direction.
 
-The **Publish** panel shows the same pages, and that is where you make the PDF. See [Export a PDF](export-pdf.md).
+The **Publish** panel shows the same pages, and that is where you make the PDF. See [Export or print a report](export-pdf.md).

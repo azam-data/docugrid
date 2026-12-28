@@ -1,13 +1,15 @@
 //! Calc editing requests (Phase 4b-2): one undo step per change, renames
 //! carried into the document as one joint step, and the impact check.
 
-use docugrid_ast::Transaction;
+use std::collections::BTreeMap;
+
+use docugrid_ast::{DocumentId, Transaction};
 use docugrid_calc::{
     CalcSnapshot, CalcWorkbook, CellLook, CellRange, MergeChange, Rename, structref,
 };
 use docugrid_charts::ChartSet;
 
-use super::{Result, Session, parse_cell_input};
+use super::{Result, Session, documents_ops::renamed_block, parse_cell_input};
 use crate::calcdoc;
 use crate::host::Host;
 use crate::ipc::{CalcTarget, CellView, ImpactView, Request, Response, TableEdit};
@@ -25,8 +27,58 @@ pub(super) struct CalcStep {
     label: String,
     calc: CalcSnapshot,
     charts: ChartSet,
-    /// The document step made with it (label and undo depth), if any.
-    doc_link: Option<(String, usize)>,
+    /// The document step made with it, if any.
+    doc_link: Option<DocLink>,
+    /// The rename that it was: the other documents follow it both ways.
+    renamed: Option<Renamed>,
+    /// Which rows of views that read document settings the copy has
+    /// (`SettingRows::placings`).
+    placings: u64,
+}
+
+/// A step in the undo steps of one of the file's documents.
+#[derive(Debug, Clone)]
+struct DocLink {
+    document: DocumentId,
+    label: String,
+    /// The undo depth just after it.
+    depth: usize,
+}
+
+/// A [`Rename`] to keep.
+#[derive(Debug, Clone)]
+struct Renamed {
+    old: CalcTarget,
+    new: String,
+}
+
+impl Renamed {
+    fn of(rename: Rename<'_>) -> Self {
+        let (old, new) = match rename {
+            Rename::Sheet { old, new } => (CalcTarget::Sheet(old.to_owned()), new),
+            Rename::Table { old, new } => (CalcTarget::Table(old.to_owned()), new),
+            Rename::Name { old, new } => (CalcTarget::Name(old.to_owned()), new),
+        };
+        Self {
+            old,
+            new: new.to_owned(),
+        }
+    }
+
+    /// The rename as it was made, or the one that takes it back.
+    fn rename(&self, back: bool) -> Rename<'_> {
+        let (CalcTarget::Sheet(old) | CalcTarget::Table(old) | CalcTarget::Name(old)) = &self.old;
+        let (old, new) = if back {
+            (self.new.as_str(), old.as_str())
+        } else {
+            (old.as_str(), self.new.as_str())
+        };
+        match self.old {
+            CalcTarget::Sheet(_) => Rename::Sheet { old, new },
+            CalcTarget::Table(_) => Rename::Table { old, new },
+            CalcTarget::Name(_) => Rename::Name { old, new },
+        }
+    }
 }
 
 /// Calc's undo and redo stacks.
@@ -53,23 +105,36 @@ impl CalcHistory {
             self.undo.remove(0);
         }
     }
+    /// Steps made together with an edit of one of `documents`, which are
+    /// gone, are Calc's alone from now on.
+    pub(super) fn unlink(&mut self, documents: &BTreeMap<DocumentId, docugrid_ast::Document>) {
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.doc_link
+                .take_if(|link| documents.contains_key(&link.document));
+        }
+    }
     /// Whether the next document redo belongs to the next Calc redo.
-    pub(super) fn redo_links(&self, label: Option<&str>) -> bool {
+    pub(super) fn redo_links(&self, open: &DocumentId, label: Option<&str>) -> bool {
         label.is_some_and(|label| {
             self.redo
                 .last()
                 .and_then(|s| s.doc_link.as_ref())
-                .is_some_and(|(l, _)| l == label)
+                .is_some_and(|l| l.document == *open && l.label == label)
         })
     }
 
     /// Whether the top document step belongs to a Calc step.
-    pub(super) fn links(&self, label: Option<&str>, depth: usize) -> Option<bool> {
+    pub(super) fn links(
+        &self,
+        open: &DocumentId,
+        label: Option<&str>,
+        depth: usize,
+    ) -> Option<bool> {
         let label = label?;
         let hit = |s: &CalcStep| {
             s.doc_link
                 .as_ref()
-                .is_some_and(|(l, d)| l == label && *d == depth)
+                .is_some_and(|l| l.document == *open && l.label == label && l.depth == depth)
         };
         if self.undo.last().is_some_and(hit) {
             Some(true)
@@ -92,7 +157,62 @@ impl<H: Host> Session<H> {
             calc: self.doc.calc.snapshot(),
             charts: self.doc.charts.clone(),
             doc_link: None,
+            renamed: None,
+            placings: self.doc.setting_rows.placings(),
         }
+    }
+
+    /// Puts the workbook and the charts back as `step` has them. Its rows
+    /// may be of another document: the next look at the state sees to them.
+    fn restore_step(&mut self, step: &CalcStep) -> Result<()> {
+        self.doc
+            .calc
+            .restore(&step.calc)
+            .map_err(|e| e.to_string())?;
+        self.doc.charts = step.charts.clone();
+        if step.placings != self.doc.setting_rows.placings() {
+            self.doc.setting_rows.misplaced();
+        }
+        Ok(())
+    }
+
+    /// Puts Calc back as it was before `step`, which came to nothing.
+    pub(super) fn take_back(&mut self, step: &CalcStep) {
+        let _ = self.doc.calc.restore(&step.calc);
+    }
+
+    /// Keeps `step`, taken before a change that has been made.
+    pub(super) fn add_calc_step(&mut self, step: CalcStep) {
+        self.doc.calc_history.push(step);
+        self.after_calc_change();
+    }
+
+    /// The open document's last step, as the one made with a Calc step.
+    fn doc_link(&self, label: &str) -> DocLink {
+        DocLink {
+            document: self.doc.package.open_id().clone(),
+            label: label.to_owned(),
+            depth: self.doc.history.undo_depth(),
+        }
+    }
+
+    /// A Calc step that also changed a document can only be taken back, or
+    /// made again, with that document open.
+    fn check_open(&self, link: &DocLink, verb: &str) -> Result<()> {
+        if link.document == *self.doc.package.open_id() {
+            return Ok(());
+        }
+        if self.doc.documents.was_deleted(&link.document) {
+            return Err(format!(
+                "\"{}\" also changed a document that was deleted; bring it back to {verb} it",
+                link.label
+            ));
+        }
+        Err(format!(
+            "\"{}\" also changed the document {}; open that document to {verb} it",
+            link.label,
+            self.doc.document_label(&link.document)
+        ))
     }
 
     /// Runs one Calc change as one undo step; on failure nothing changes.
@@ -143,7 +263,7 @@ impl<H: Host> Session<H> {
                     },
                 )
                 .map_err(|e| format!("the document could not follow: {e}"))?;
-            step.doc_link = Some((label.to_owned(), self.doc.history.undo_depth()));
+            step.doc_link = Some(self.doc_link(label));
         }
         self.doc.charts = next;
         self.doc.calc_history.push(step);
@@ -176,7 +296,7 @@ impl<H: Host> Session<H> {
         });
         match done {
             Ok(v) => {
-                step.doc_link = Some((label.to_owned(), self.doc.history.undo_depth()));
+                step.doc_link = Some(self.doc_link(label));
                 self.doc.calc_history.push(step);
                 self.after_calc_change();
                 Ok(v)
@@ -188,7 +308,7 @@ impl<H: Host> Session<H> {
         }
     }
 
-    /// A rename in Calc plus every use in the document and charts, as one
+    /// A rename in Calc plus every use in the documents and charts, as one
     /// joint undo step.
     fn calc_rename(
         &mut self,
@@ -209,23 +329,18 @@ impl<H: Host> Session<H> {
                 }
             }
         }
-        let mut map = |r: &str| structref::rename_refs(r, rename);
-        let table = |t: &str| match rename {
-            Rename::Table { old, new } if t.eq_ignore_ascii_case(old) => Some(new.to_owned()),
-            _ => None,
-        };
         let doc = self.doc.document();
         let mut commands: Vec<docugrid_ast::Command> = doc
             .sections
             .iter()
             .flat_map(|s| &s.blocks)
-            .filter_map(|b| calcdoc::rename_block(b, &mut map, &table))
+            .filter_map(|b| renamed_block(b, rename))
             .map(|block| docugrid_ast::Command::ReplaceBlock { block })
             .collect();
         let texts = doc.saved_texts.iter();
         commands.extend(
             texts
-                .filter_map(|t| calcdoc::rename_saved_text(t, &mut map, &table))
+                .filter_map(|t| calcdoc::rename_saved_text(t, |b| renamed_block(b, rename)))
                 .map(|text| docugrid_ast::Command::SaveText { text, index: None }),
         );
         if !commands.is_empty() {
@@ -242,9 +357,12 @@ impl<H: Host> Session<H> {
                 self.doc.charts = step.charts;
                 return Err(format!("the document could not follow the rename: {e}"));
             }
-            step.doc_link = Some((label.to_owned(), self.doc.history.undo_depth()));
+            step.doc_link = Some(self.doc_link(label));
         }
         let doc_changed = step.doc_link.is_some();
+        let open = self.doc.package.open_id().clone();
+        self.doc.rename_in_documents(rename, Some(&open));
+        step.renamed = Some(Renamed::of(rename));
         self.doc.calc_history.push(step);
         self.after_calc_change();
         Ok(self.calc_changed(doc_changed, None))
@@ -263,30 +381,31 @@ impl<H: Host> Session<H> {
         let Some(step) = self.doc.calc_history.undo.last() else {
             return Ok(self.calc_changed(false, None));
         };
-        if let Some((label, depth)) = &step.doc_link
-            && (self.doc.history.undo_label() != Some(label.as_str())
-                || self.doc.history.undo_depth() != *depth)
-        {
-            return Err(format!(
-                "\"{label}\" also changed the report, which has been edited since; undo those edits in the document first"
-            ));
+        if let Some(link) = &step.doc_link {
+            self.check_open(link, "undo")?;
+            if self.doc.history.undo_label() != Some(link.label.as_str())
+                || self.doc.history.undo_depth() != link.depth
+            {
+                return Err(format!(
+                    "\"{}\" also changed the report, which has been edited since; undo those edits in the document first",
+                    link.label
+                ));
+            }
         }
         let Some(step) = self.doc.calc_history.undo.pop() else {
             return Ok(self.calc_changed(false, None));
         };
         let mut redo = self.calc_step(&step.label);
-        redo.doc_link = step.doc_link.clone();
-        self.doc
-            .calc
-            .restore(&step.calc)
-            .map_err(|e| e.to_string())?;
-        self.doc.charts = step.charts;
-        let doc_changed = step.doc_link.is_some();
+        redo.doc_link.clone_from(&step.doc_link);
+        redo.renamed.clone_from(&step.renamed);
+        self.restore_step(&step)?;
+        let mut doc_changed = step.doc_link.is_some();
         if doc_changed {
             let doc = self.doc.package.document_mut();
             self.doc.history.undo(doc).map_err(|e| e.to_string())?;
             self.doc.theme_history.forget_later(&self.doc.history);
         }
+        doc_changed |= self.follow_rename(step.renamed.as_ref(), step.doc_link.as_ref(), true);
         self.doc.calc_history.redo.push(redo);
         self.after_calc_change();
         Ok(self.calc_changed(doc_changed, None))
@@ -297,34 +416,47 @@ impl<H: Host> Session<H> {
         let Some(step) = self.doc.calc_history.redo.last() else {
             return Ok(self.calc_changed(false, None));
         };
-        if let Some((label, _)) = &step.doc_link
-            && self.doc.history.redo_label() != Some(label.as_str())
-        {
-            return Err(format!(
-                "\"{label}\" also changed the report, which has been edited since, so it cannot be redone"
-            ));
+        if let Some(link) = &step.doc_link {
+            self.check_open(link, "redo")?;
+            if self.doc.history.redo_label() != Some(link.label.as_str()) {
+                return Err(format!(
+                    "\"{}\" also changed the report, which has been edited since, so it cannot be redone",
+                    link.label
+                ));
+            }
         }
         let Some(step) = self.doc.calc_history.redo.pop() else {
             return Ok(self.calc_changed(false, None));
         };
         let mut undo = self.calc_step(&step.label);
-        self.doc
-            .calc
-            .restore(&step.calc)
-            .map_err(|e| e.to_string())?;
-        self.doc.charts = step.charts;
-        let doc_changed = step.doc_link.is_some();
-        if doc_changed {
+        self.restore_step(&step)?;
+        let mut doc_changed = step.doc_link.is_some();
+        if let Some(link) = &step.doc_link {
             let doc = self.doc.package.document_mut();
             self.doc.history.redo(doc).map_err(|e| e.to_string())?;
-            undo.doc_link = step
-                .doc_link
-                .map(|(l, _)| (l, self.doc.history.undo_depth()));
+            undo.doc_link = Some(self.doc_link(&link.label));
         }
+        doc_changed |= self.follow_rename(step.renamed.as_ref(), step.doc_link.as_ref(), false);
+        undo.renamed = step.renamed;
         // Keep the redo stack: push straight onto undo.
         self.doc.calc_history.undo.push(undo);
         self.after_calc_change();
         Ok(self.calc_changed(doc_changed, None))
+    }
+
+    /// The documents follow a rename that is undone (`back`) or redone; the
+    /// one of `link` has just done so by its own undo step. True when the
+    /// open document changed.
+    fn follow_rename(
+        &mut self,
+        renamed: Option<&Renamed>,
+        link: Option<&DocLink>,
+        back: bool,
+    ) -> bool {
+        renamed.is_some_and(|r| {
+            let except = link.map(|l| &l.document);
+            self.doc.rename_in_documents(r.rename(back), except)
+        })
     }
 
     /// Where a sheet, table or named cell is used.
@@ -374,7 +506,8 @@ impl<H: Host> Session<H> {
         let in_tables = |t: &str| tables.iter().any(|x| x.eq_ignore_ascii_case(t));
         let mut sentences = 0;
         let mut table_blocks = 0;
-        for b in self.doc.document().sections.iter().flat_map(|s| &s.blocks) {
+        let documents = self.doc.package.documents();
+        for b in documents.flat_map(|(_, d)| d.sections.iter().flat_map(|s| &s.blocks)) {
             if calcdoc::block_refs(b).iter().any(|r| uses_ref(r)) {
                 sentences += 1;
             }

@@ -36,7 +36,7 @@ export function formFromLook(look) {
     form.small ||= size !== form[`h${i + 1}`];
     form[`h${i + 1}`] = size;
   });
-  return { ...form, numbers: look.number_headings };
+  return { ...form, numbers: look.number_headings, font: look.font ?? '', hyphenate: look.hyphenate };
 }
 
 const within = (size, least, most) => size >= least && size <= most;
@@ -56,6 +56,8 @@ export function lookFromForm(values) {
       link_color: values.link.toUpperCase(),
       callout_fill: values.callout.toUpperCase(),
       number_headings: values.numbers,
+      font: values.font,
+      hyphenate: values.hyphenate,
     },
   };
 }

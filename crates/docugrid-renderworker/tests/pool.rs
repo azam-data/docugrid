@@ -69,6 +69,50 @@ fn same_results_as_in_the_app() {
     }
 }
 
+/// Phase MD: a group goes through the worker document by document, and the
+/// worker that joined it goes with the PDFs it was sent.
+#[test]
+fn a_group_is_the_same_as_in_the_app() {
+    use docugrid_typeset::{Group, Input, Member, NoData, Theme, render_group_with};
+    let pool = pool();
+    let mut document = docugrid_ast::Document::new("October").unwrap();
+    document.details.author = "Rahim".into();
+    let theme = Theme::default();
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &NoData,
+        charts: &Default::default(),
+        assets: &docugrid_media::AssetStore::new(),
+        preset: docugrid_typeset::ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    };
+    let member = Member {
+        title: "October",
+        input,
+    };
+    let group = Group {
+        title: "Pack",
+        front: Some(input),
+        members: &[member, member],
+        run_on: true,
+    };
+    let Job::Pdf { pdf, layers } = pdf_job() else {
+        unreachable!()
+    };
+    let options = docugrid_typeset::DocumentOptions {
+        pdf,
+        timeout: LIMIT,
+        layers,
+    };
+    let here = render_group_with(&LocalRunner, &group, &options).unwrap();
+    let there = render_group_with(&pool, &group, &options).unwrap();
+    assert_eq!(here.pages, 3);
+    assert_eq!(here, there);
+    // The next job gets a worker as before.
+    pool.run(doc(SAMPLE), &Job::PageMap, LIMIT).unwrap();
+}
+
 #[test]
 fn extra_fonts_and_files_are_sent_once() {
     let pool = pool();
@@ -238,6 +282,7 @@ fn the_page_editor_keeps_its_layout_in_a_worker() {
         pool.live(
             Some(doc(markup)),
             LiveCall::Update {
+                document: docugrid_typeset::LiveDocument::default(),
                 text: TextMap::default(),
             },
             LIMIT,

@@ -25,6 +25,7 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 - [Cite sources and make an index](references.md)
 - [See the real pages](page-preview.md)
 - [Start from a template](templates.md)
+- [Keep several documents in one file](several-documents.md)
 
 ## Numbers and tables
 
@@ -44,7 +45,8 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 
 ## Sharing
 
-- [Export a PDF](export-pdf.md)
+- [Export or print a report](export-pdf.md)
+- [Make a letter for each row of a table](mail-merge.md)
 - [Check signed paper copies](sign-back.md)
 - [Let an AI agent use DocuGrid](agents.md)
 

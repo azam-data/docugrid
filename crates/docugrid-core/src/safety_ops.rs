@@ -131,6 +131,7 @@ impl OpenDoc {
         self.stamp = Stamp::of(&path);
         self.path = Some(path);
         self.changes = Changes::default();
+        self.documents_saved();
         self.old_master = None;
         self.recovered = false;
         self.draft = None;

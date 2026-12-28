@@ -109,6 +109,22 @@ impl Exported {
 
     /// Draws page `index` (0-based) at `dpi` on white.
     pub fn render(&self, index: usize, dpi: f64) -> Option<Rgb> {
+        let (w, h, data) = self.render_rgba(index, dpi)?;
+        let mut out = Rgb::new(w, h);
+        for (px, chunk) in out.v.iter_mut().zip(data.chunks_exact(4)) {
+            *px = [
+                f32::from(chunk[0]) / 255.0,
+                f32::from(chunk[1]) / 255.0,
+                f32::from(chunk[2]) / 255.0,
+            ];
+        }
+        Some(out)
+    }
+
+    /// Draws page `index` (0-based) at `dpi` on white, as width, height and
+    /// rows of RGBA bytes from the top. The background is opaque white, so
+    /// premultiplied and straight colours are the same.
+    pub fn render_rgba(&self, index: usize, dpi: f64) -> Option<(usize, usize, Vec<u8>)> {
         let page = self.pdf.pages().get(index)?;
         let pb = self.boxes[index];
         let (w, h) = pb.pixels(dpi);
@@ -122,16 +138,6 @@ impl Exported {
         };
         let cache = RenderCache::new();
         let pixmap = hayro::render(page, &cache, &InterpreterSettings::default(), &settings);
-        let data = pixmap.data_as_u8_slice();
-        let mut out = Rgb::new(w, h);
-        for (px, chunk) in out.v.iter_mut().zip(data.chunks_exact(4)) {
-            // Opaque white background: premultiplied equals straight.
-            *px = [
-                f32::from(chunk[0]) / 255.0,
-                f32::from(chunk[1]) / 255.0,
-                f32::from(chunk[2]) / 255.0,
-            ];
-        }
-        Some(out)
+        Some((w, h, pixmap.data_as_u8_slice().to_vec()))
     }
 }

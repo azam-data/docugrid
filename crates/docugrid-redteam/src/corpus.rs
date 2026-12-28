@@ -443,6 +443,7 @@ pub fn corpus(ctx: &Ctx) -> Vec<Case> {
     not_dgd(&mut v);
     escapes(&mut v, ctx);
     zip_tricks(&mut v);
+    several_documents(&mut v);
     bombs(&mut v);
     bad_parts(&mut v);
     assets(&mut v, ctx);
@@ -671,6 +672,187 @@ fn zip_tricks(v: &mut Vec<Case>) {
             Entry::deflated(b"manifest.json", &manifest()),
             odd,
         ])),
+    ));
+}
+
+/// A file with this list of documents (Phase MD) and these documents.
+fn listed_file(list: &Value, documents: &[(&str, Vec<u8>)], extra: Vec<Entry>) -> Vec<u8> {
+    let mut m = manifest_value(false, false);
+    m["format_version"] = json!(2);
+    let mut entries = vec![
+        Entry::deflated(b"manifest.json", m.to_string().as_bytes()),
+        Entry::deflated(b"documents.json", list.to_string().as_bytes()),
+    ];
+    for (id, document) in documents {
+        let name = format!("documents/{id}.json");
+        entries.push(Entry::deflated(name.as_bytes(), document));
+    }
+    entries.extend(extra);
+    plain(&Archive::of(entries))
+}
+
+/// A list with these documents in one group.
+fn list_of(open: &str, ids: &[&str]) -> Value {
+    let documents: Vec<Value> = ids.iter().map(|id| json!({ "id": id })).collect();
+    json!({"open": open, "groups": [{"name": "Reports", "documents": documents}]})
+}
+
+/// A document that shows its setting `name`.
+fn with_setting(name: &str, value: &str) -> Vec<u8> {
+    let pill = json!({"type": "data_pill", "reference": format!("Settings[{name}]")});
+    let mut doc = doc_value("Settings", json!([para("p1", json!([pill]))]));
+    doc["settings"] = json!([{"name": name, "value": {"type": "text", "value": value}}]);
+    doc.to_string().into_bytes()
+}
+
+/// A document with these changes to the file's look.
+fn with_look(look: &Value) -> Vec<u8> {
+    let mut doc = doc_value("Look", json!([para("p1", json!([text("x")]))]));
+    doc["look"] = look.clone();
+    with_parts(doc.to_string().into_bytes(), Vec::new())
+}
+
+fn several_documents(v: &mut Vec<Case>) {
+    const G: &str = "Several documents";
+    let two = list_of("a", &["a", "b"]);
+    let both = [("a", plain_doc()), ("b", plain_doc())];
+    let link = json!([para(
+        "p1",
+        json!([{
+            "type": "text", "text": "x", "marks": {"link": "javascript:alert(1)"}
+        }])
+    )]);
+    let hostile = doc_value("Other", link).to_string().into_bytes();
+    let many: Vec<String> = (0..201).map(|n| format!("d{n}")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let mut named = two.clone();
+    named["groups"][0]["documents"][1]["name"] = json!("x\u{202e}\n<script>");
+    let rows = json!({"b": {"settings": [], "views": {"v": {"columns": ["A"], "types": [], "rows": [[1, 2]]}}}});
+    let mut run = two.clone();
+    run["run_on_open"] = json!("calc.exe");
+    let cases = [
+        (
+            "documents-both-layouts",
+            "A list of documents and a document.json that nothing shows",
+            listed_file(
+                &two,
+                &both,
+                vec![Entry::deflated(b"document.json", &plain_doc())],
+            ),
+        ),
+        (
+            "documents-unlisted",
+            "A document that is not on the list, carried along unseen",
+            listed_file(&list_of("a", &["a"]), &both, Vec::new()),
+        ),
+        (
+            "documents-missing",
+            "A list naming a document that is not there",
+            listed_file(&two, &both[..1], Vec::new()),
+        ),
+        (
+            "documents-twice",
+            "A list naming one document twice",
+            listed_file(&list_of("a", &["a", "b", "b"]), &both, Vec::new()),
+        ),
+        (
+            "documents-open-unknown",
+            "A list whose open document is not on it",
+            listed_file(&list_of("c", &["a", "b"]), &both, Vec::new()),
+        ),
+        (
+            "documents-path-id",
+            "A document id that is a path",
+            listed_file(&list_of("a", &["a", "../../b"]), &both, Vec::new()),
+        ),
+        (
+            "documents-too-many",
+            "A list of more documents than a file may hold",
+            listed_file(&list_of("d0", &many), &[], Vec::new()),
+        ),
+        (
+            "documents-hostile-name",
+            "A document name with a line break, markup and a direction mark",
+            listed_file(&named, &both, Vec::new()),
+        ),
+        (
+            "documents-list-unknown-field",
+            "A list of documents with an extra field",
+            listed_file(&run, &both, Vec::new()),
+        ),
+        (
+            "documents-hostile-behind",
+            "A script link in a document that is not the open one",
+            listed_file(&two, &[("a", plain_doc()), ("b", hostile)], Vec::new()),
+        ),
+        (
+            "settings-ragged-rows",
+            "Kept rows of a document that are not a table",
+            listed_file(
+                &two,
+                &both,
+                vec![Entry::deflated(
+                    b"setting_rows.json",
+                    rows.to_string().as_bytes(),
+                )],
+            ),
+        ),
+        (
+            "settings-hostile-name",
+            "A document setting whose name would end the reference to it",
+            with_parts(with_setting("A]+Sheet1!B[2", "x"), Vec::new()),
+        ),
+        (
+            "look-hostile-font",
+            "A document's own font whose name would end the markup around it",
+            with_look(&json!({"type": {"font": "x\"); #read(\"C:/secret"}})),
+        ),
+        (
+            "look-style-link",
+            "A document's change to a style that brings a script link",
+            with_look(&json!({"styles": {"key": {"text": {"link": "javascript:alert(1)"}}}})),
+        ),
+        (
+            "look-huge-size",
+            "A document's own heading of a million points",
+            with_look(&json!({"type": {"heading_size_pt": [1e6, null, null, null, null, null]}})),
+        ),
+        (
+            "documents-old-manifest",
+            "A list of documents in a file that says it has one document",
+            with_parts(
+                plain_doc(),
+                vec![
+                    Entry::deflated(b"documents.json", two.to_string().as_bytes()),
+                    Entry::deflated(b"documents/a.json", &plain_doc()),
+                    Entry::deflated(b"documents/b.json", &plain_doc()),
+                ],
+            ),
+        ),
+    ];
+    for (id, what, bytes) in cases {
+        v.push(refused(G, id, what, bytes));
+    }
+    let markup = "<script>alert(1)</script>";
+    let formula = "\"&HYPERLINK(\"https://example.com\")&\"";
+    v.push(case(
+        G,
+        "settings-formula-text",
+        "A document setting with the text of a formula, shown as text",
+        with_parts(with_setting("Period", formula), Vec::new()),
+        Expect::Opens(rendered(Some(formula))),
+    ));
+    let shown = doc_value("Shown", json!([para("p1", json!([text(markup)]))]));
+    v.push(case(
+        G,
+        "documents-good",
+        "Two documents, the open one with markup as its text",
+        listed_file(
+            &list_of("b", &["a", "b"]),
+            &[("a", plain_doc()), ("b", shown.to_string().into_bytes())],
+            Vec::new(),
+        ),
+        Expect::Opens(rendered(Some(markup))),
     ));
 }
 

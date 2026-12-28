@@ -23,7 +23,9 @@
 
 mod changes;
 mod comments;
+mod group;
 mod lists;
+mod looks;
 mod omml;
 mod own_styles;
 mod page_look;
@@ -35,8 +37,8 @@ use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, BlockTrack, BorderStyle, Change, ChartWidth, Citations,
-    ContentsList, DocumentDetails, EndnotePlace, FormatChange, Indents, IndexTerm, Inline, Lang,
-    Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline,
+    Comment, ContentsList, DocumentDetails, FormatChange, Indents, IndexTerm, Inline, Lang, Marks,
+    ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline,
     TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
 };
 use docugrid_media::Format;
@@ -50,6 +52,8 @@ use docugrid_typeset::{SPARKLINE_WIDTH_EM, draw_sparkline, theme::Generated};
 
 use changes::Changes;
 use comments::Comments;
+pub use group::export_group;
+use group::{Place, Whole};
 pub use omml::{Converted, to_omml};
 use page_look::Behind;
 
@@ -317,6 +321,8 @@ struct Writer<'a> {
     endnotes: Vec<String>,
     /// The lists as Word numbers them, in order.
     lists: Vec<lists::WordList>,
+    /// How many of them are in the documents before this one.
+    lists_before: usize,
     /// The first numbers of the lists that don't start at 1.
     list_starts: BTreeMap<String, u32>,
     targets: BTreeMap<String, Target>,
@@ -331,9 +337,6 @@ struct Writer<'a> {
     restart_pending: bool,
     /// The section's first page is still to be written.
     first_pending: bool,
-    /// Some even pages of the report have headers or footers of their own, or
-    /// something behind the text that changes sides.
-    even_pages: bool,
     /// The headers (`false`) and footers (`true`) written so far, by which
     /// pages they are for: a later section shows them unless it has its own.
     running_kinds: BTreeSet<(bool, &'static str)>,
@@ -355,10 +358,20 @@ struct Writer<'a> {
     cites: Citations<'a>,
     /// Whether a contents list or an index is there for Word to fill.
     needs_update: bool,
+    /// Where the document stands in its group; `None` for one by itself.
+    place: Option<Place>,
+    whole: Whole,
+    /// The tables, figures and equations numbered so far.
+    numbered: (u32, u32, u32),
+    /// The comments of the documents written so far.
+    said: Vec<Comment>,
+    /// Whether they have tracked changes, and Word goes on tracking.
+    has_changes: bool,
+    tracking: bool,
 }
 
 impl<'a> Writer<'a> {
-    fn new(input: Input<'a>) -> Self {
+    fn new(input: Input<'a>, whole: Whole) -> Self {
         Self {
             input,
             rels: Vec::new(),
@@ -368,12 +381,13 @@ impl<'a> Writer<'a> {
             charts: BTreeMap::new(),
             sparklines: BTreeMap::new(),
             images: BTreeMap::new(),
-            comments: Comments::new(input.document),
+            comments: Comments::new(input.document, 0),
             changes: Changes::default(),
             paragraph: own_styles::ParagraphLook::default(),
             footnotes: Vec::new(),
             endnotes: Vec::new(),
             lists: Vec::new(),
+            lists_before: 0,
             list_starts: input
                 .document
                 .list_starts()
@@ -389,7 +403,6 @@ impl<'a> Writer<'a> {
             current: None,
             restart_pending: false,
             first_pending: false,
-            even_pages: pages_used(&input).any(|mp| mp.even_pages.is_some() || mp.look_faces()),
             running_kinds: BTreeSet::new(),
             running_count: 0,
             running_pictures: BTreeMap::new(),
@@ -401,6 +414,12 @@ impl<'a> Writer<'a> {
             part_empty: true,
             cites: Citations::new(input.document),
             needs_update: false,
+            place: None,
+            whole,
+            numbered: (0, 0, 0),
+            said: Vec::new(),
+            has_changes: false,
+            tracking: false,
         }
     }
 
@@ -433,7 +452,8 @@ impl<'a> Writer<'a> {
     /// read the same.
     fn scan(&mut self) {
         let typo = self.input.theme.typography.clone();
-        let (mut tables, mut figures, mut equations) = (0u32, 0u32, 0u32);
+        let (mut tables, mut figures, mut equations) = self.numbered;
+        let mark = self.place.as_ref().map_or_else(String::new, Place::mark);
         let data = self.input.data;
         for (n, block) in self
             .input
@@ -476,11 +496,12 @@ impl<'a> Writer<'a> {
             self.targets.insert(
                 block.id.as_str().to_string(),
                 Target {
-                    bookmark: format!("dg{n}"),
+                    bookmark: format!("dg{mark}{n}"),
                     text,
                 },
             );
         }
+        self.numbered = (tables, figures, equations);
     }
 
     fn bookmark(&mut self, id: &BlockId) -> (String, String) {
@@ -997,11 +1018,12 @@ impl<'a> Writer<'a> {
         let (bs, be) = self.bookmark(&block.id);
         let body = self.inlines(caption, block.lang);
         let keep = if before { "<w:keepNext/>" } else { "" };
+        let from = if self.restarts(seq) { " \\r 1" } else { "" };
         let jc = place.map_or_else(String::new, |p| {
             format!("<w:jc w:val=\"{}\"/>", placement(p))
         });
         format!(
-            "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}{jc}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
+            "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}{jc}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq}{from} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
             esc(supplement),
             esc(number),
             if caption.is_empty() {
@@ -1363,7 +1385,7 @@ impl<'a> Writer<'a> {
                 let _ = write!(
                     out,
                     "<w:p>{props}{}</w:p>",
-                    list_field("INDEX \\e \", \" \\c \"1\"")
+                    list_field(&format!("INDEX{} \\e \", \" \\c \"1\"", self.within()))
                 );
             }
             BlockContent::Contents {
@@ -1395,11 +1417,17 @@ impl<'a> Writer<'a> {
         let (own, instr) = match list {
             ContentsList::Headings => {
                 let n = levels.unwrap_or(BlockContent::USUAL_CONTENTS_LEVELS);
-                let instr = format!("TOC \\o \"1-{n}\" \\h \\z \\u");
+                let instr = format!("TOC \\o \"1-{n}\" \\h \\z \\u{}", self.within());
                 (&typo.contents_title, instr)
             }
-            ContentsList::Tables => (&typo.tables_title, "TOC \\h \\z \\c \"Table\"".into()),
-            ContentsList::Figures => (&typo.figures_title, "TOC \\h \\z \\c \"Figure\"".into()),
+            ContentsList::Tables => (
+                &typo.tables_title,
+                format!("TOC \\h \\z \\c \"Table\"{}", self.within()),
+            ),
+            ContentsList::Figures => (
+                &typo.figures_title,
+                format!("TOC \\h \\z \\c \"Figure\"{}", self.within()),
+            ),
         };
         let title = title.unwrap_or(own);
         if !title.trim().is_empty() {
@@ -1409,7 +1437,8 @@ impl<'a> Writer<'a> {
                 esc(title)
             );
         }
-        let _ = write!(out, "<w:p>{}</w:p>", list_field(&instr));
+        let field = self.group_contents().unwrap_or_else(|| list_field(&instr));
+        let _ = write!(out, "<w:p>{field}</w:p>");
     }
 
     /// The reference list: one paragraph a work, with a hanging indent
@@ -1453,7 +1482,7 @@ impl<'a> Writer<'a> {
     /// mirrored margins for the whole file or not at all, and goes by the
     /// number a page shows.
     fn warn_facing_pages(&mut self) {
-        let mirrored = pages_used(&self.input).any(|mp| mp.mirror_margins);
+        let mirrored = self.whole.mirror_margins;
         if mirrored
             && pages_used(&self.input).any(|mp| {
                 let m = mp.page_margins();
@@ -1462,7 +1491,8 @@ impl<'a> Writer<'a> {
         {
             self.warn("Word mirrors the margins of the whole copy, so pages whose margins do not mirror here can change on even pages");
         }
-        if (mirrored || self.even_pages) && pages_used(&self.input).any(|mp| mp.restart_numbering) {
+        let restart = pages_used(&self.input).any(|mp| mp.restart_numbering);
+        if (mirrored || self.whole.even_pages) && (restart || self.pages_restart(0)) {
             self.warn("Word goes by the page number shown to tell odd pages from even ones, so where the numbers start again, facing pages can differ from the PDF");
         }
     }
@@ -1485,6 +1515,7 @@ impl<'a> Writer<'a> {
             let side = |p: &RunningPair| (if footer { &p.footer } else { &p.header }).clone();
             let other = (if footer { &mp.footer } else { &mp.header }).clone();
             let even = self
+                .whole
                 .even_pages
                 .then(|| mp.even_pages.as_ref().map_or_else(|| other.clone(), side));
             let first = mp
@@ -1590,7 +1621,7 @@ impl<'a> Writer<'a> {
         let words = match part {
             RunningPart::Text { text } => text.clone(),
             RunningPart::PageNumber => return field("PAGE", "1"),
-            RunningPart::PageCount => return field("NUMPAGES", "1"),
+            RunningPart::PageCount => return field(&self.page_count(), "1"),
             RunningPart::DocumentTitle => self.input.document.title.clone(),
             RunningPart::SectionTitle => section.title.clone().unwrap_or_default(),
             RunningPart::Date { style } => {
@@ -1728,6 +1759,9 @@ impl<'a> Writer<'a> {
         restart: bool,
         last: bool,
     ) -> String {
+        let sections = &self.input.document.sections;
+        let is = |s: Option<&Section>| s.is_some_and(|s| s.id == section.id);
+        let (first_section, last_section) = (is(sections.first()), is(sections.last()));
         let (w, h) = mp.paper.size_mm();
         let landscape = (mp.orientation == Orientation::Landscape) != turn;
         let (w, h, orient) = if landscape {
@@ -1755,6 +1789,7 @@ impl<'a> Writer<'a> {
             s.push_str(&self.running_refs(mp, width_mm, (w, h), section));
         }
         // Later parts of the section are not its first page.
+        s.push_str(&self.notes_restart(first_section && self.part_new_page));
         let own_first = mp.first_page.is_some() && std::mem::take(&mut self.first_pending);
         let header_mm = above + self.running_edge_mm(mp, false);
         let footer_mm = self.running_edge_mm(mp, true);
@@ -1812,8 +1847,9 @@ impl<'a> Writer<'a> {
                 if self.part_line { " w:sep=\"1\"" } else { "" }
             );
         }
-        if !last && self.input.document.endnotes_at == EndnotePlace::Section {
-            // The notes wait for the section's last part.
+        if self.endnotes_wait(last, last_section) {
+            // The notes wait for the section's last part, or the last of the
+            // document.
             s.push_str("<w:noEndnote/>");
         }
         if own_first {
@@ -1843,7 +1879,7 @@ impl<'a> Writer<'a> {
                 continue;
             };
             self.current = Some((section.clone(), mp.clone()));
-            self.restart_pending = mp.restart_numbering;
+            self.restart_pending = mp.restart_numbering || self.pages_restart(n);
             self.first_pending = true;
             self.part_new_page = true;
             self.part_empty = true;
@@ -1901,13 +1937,13 @@ impl<'a> Writer<'a> {
             }
             let restart = std::mem::take(&mut self.restart_pending);
             let sect = self.sect_pr(section, &mp, false, restart, true);
-            if n + 1 == count {
+            if n + 1 == count && self.ends_file() {
                 body.push_str(&sect);
             } else {
                 let _ = write!(body, "<w:p><w:pPr>{sect}</w:pPr></w:p>");
             }
         }
-        if body.is_empty() || !body.ends_with("</w:sectPr>") {
+        if self.ends_file() && !body.ends_with("</w:sectPr>") {
             body.push_str("<w:sectPr/>");
         }
         if self.needs_update {
@@ -2134,136 +2170,145 @@ fn details_props(details: &DocumentDetails) -> String {
 /// page or cross-reference does not resolve; chart and picture errors as
 /// the PDF export reports them.
 pub fn export(input: Input<'_>) -> Result<DocxOutput, DocxError> {
-    let mut w = Writer::new(input);
-    w.scan();
-    w.warn_facing_pages();
-    let body = w.body()?;
-    if !w.broken.is_empty() {
-        return Err(DocxError::Broken(w.broken.into_iter().collect()));
-    }
-    let said = comments::parts(&w.input.document.comments);
-    if !said.is_empty() {
-        w.warn("the Word copy has the report's comments in it: delete them before you send it to someone who should not see them");
-    }
-    let changed = w.input.document.has_changes();
-    if changed {
-        w.warn("the Word copy has the report's tracked changes in it, as Word's own: accept or reject them there before you send it to someone who should not see them");
-    }
-    for (name, content_type, relation, xml) in said {
-        w.rel(relation, name.to_owned(), false);
-        w.content_overrides
-            .push((format!("/word/{name}"), content_type));
-        w.parts.push((format!("word/{name}"), xml));
-    }
-    let doc = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {NS}><w:body>{body}</w:body></w:document>"
-    );
-    let rels = rels_xml(
-        r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/>"#,
-        &w.rels,
-    );
+    let mut w = Writer::new(input, Whole::of(&input));
+    let body = w.document(None)?;
+    let styles = w.styles();
+    w.file(&body, &styles, &input.document.title)
+}
 
-    let mut types = String::from(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>"#,
-    );
-    for (part, ct) in &w.content_overrides {
-        let _ = write!(
-            types,
-            "<Override PartName=\"{part}\" ContentType=\"{ct}\"/>"
+impl Writer<'_> {
+    /// The document's `word/styles.xml`.
+    fn styles(&self) -> String {
+        self.with_own_styles(styles(self.input.theme))
+    }
+
+    /// The Word file with `body`, all that was written, called `title`.
+    fn file(self, body: &str, styles: &str, title: &str) -> Result<DocxOutput, DocxError> {
+        let mut w = self;
+        if !w.broken.is_empty() {
+            return Err(DocxError::Broken(w.broken.into_iter().collect()));
+        }
+        let said = comments::parts(&w.said);
+        if !said.is_empty() {
+            w.warn("the Word copy has the report's comments in it: delete them before you send it to someone who should not see them");
+        }
+        if w.has_changes {
+            w.warn("the Word copy has the report's tracked changes in it, as Word's own: accept or reject them there before you send it to someone who should not see them");
+        }
+        for (name, content_type, relation, xml) in said {
+            w.rel(relation, name.to_owned(), false);
+            w.content_overrides
+                .push((format!("/word/{name}"), content_type));
+            w.parts.push((format!("word/{name}"), xml));
+        }
+        let doc = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:document {NS}><w:body>{body}</w:body></w:document>"
         );
-    }
-    types.push_str("</Types>");
+        let rels = rels_xml(
+            r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes" Target="endnotes.xml"/>"#,
+            &w.rels,
+        );
 
-    // Settings of the whole file in Word.
-    let mirror = if pages_used(&w.input).any(|mp| mp.mirror_margins) {
-        "<w:mirrorMargins/>"
-    } else {
-        ""
-    };
-    let even = if w.even_pages {
-        "<w:evenAndOddHeaders/>"
-    } else {
-        ""
-    };
-    let hyphens = if w.input.theme.typography.hyphenate {
-        "<w:autoHyphenation/>"
-    } else {
-        ""
-    };
-    // A page border measured from the text goes round the text alone.
-    let borders = if pages_used(&w.input).any(|mp| mp.border.is_some()) {
-        "<w:bordersDoNotSurroundHeader/><w:bordersDoNotSurroundFooter/>"
-    } else {
-        ""
-    };
-    // Word goes on tracking when the report does.
-    let tracking = if changed && w.input.document.track_changes {
-        "<w:trackRevisions/>"
-    } else {
-        ""
-    };
-    let notes_at = match w.input.document.endnotes_at {
-        EndnotePlace::Report => "<w:pos w:val=\"docEnd\"/>",
-        EndnotePlace::Section => "<w:pos w:val=\"sectEnd\"/>",
-    };
-    let settings = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        let mut types = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/><Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>"#,
+        );
+        for (part, ct) in &w.content_overrides {
+            let _ = write!(
+                types,
+                "<Override PartName=\"{part}\" ContentType=\"{ct}\"/>"
+            );
+        }
+        types.push_str("</Types>");
+
+        // Settings of the whole file in Word.
+        let mirror = if w.whole.mirror_margins {
+            "<w:mirrorMargins/>"
+        } else {
+            ""
+        };
+        let even = if w.whole.even_pages {
+            "<w:evenAndOddHeaders/>"
+        } else {
+            ""
+        };
+        let hyphens = if w.whole.hyphenate {
+            "<w:autoHyphenation/>"
+        } else {
+            ""
+        };
+        // A page border measured from the text goes round the text alone.
+        let borders = if w.whole.page_borders {
+            "<w:bordersDoNotSurroundHeader/><w:bordersDoNotSurroundFooter/>"
+        } else {
+            ""
+        };
+        // Word goes on tracking when the report does.
+        let tracking = if w.tracking {
+            "<w:trackRevisions/>"
+        } else {
+            ""
+        };
+        let notes_at = if w.whole.endnotes_by_section {
+            "<w:pos w:val=\"sectEnd\"/>"
+        } else {
+            "<w:pos w:val=\"docEnd\"/>"
+        };
+        let settings = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}{tracking}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:endnotePr>{notes_at}<w:numFmt w:val="lowerRoman"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
-    );
-    let core = format!(
-        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        );
+        let core = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{}</dc:title>{}</cp:coreProperties>"#,
-        esc(&w.input.document.title),
-        details_props(&w.input.document.details)
-    );
-    let app = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            esc(title),
+            details_props(&w.input.document.details)
+        );
+        let app = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>DocuGrid</Application></Properties>"#;
-    let package_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        let package_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>"#;
 
-    let mut files: Vec<(String, Vec<u8>)> = vec![
-        ("[Content_Types].xml".into(), types.into_bytes()),
-        ("_rels/.rels".into(), package_rels.as_bytes().to_vec()),
-        ("docProps/core.xml".into(), core.into_bytes()),
-        ("docProps/app.xml".into(), app.as_bytes().to_vec()),
-        ("word/document.xml".into(), doc.into_bytes()),
-        ("word/_rels/document.xml.rels".into(), rels.into_bytes()),
-        (
-            "word/styles.xml".into(),
-            w.with_own_styles(styles(w.input.theme)).into_bytes(),
-        ),
-        (
-            "word/numbering.xml".into(),
-            lists::numbering(&w.lists).into_bytes(),
-        ),
-        ("word/settings.xml".into(), settings.into_bytes()),
-    ];
-    for (kind, notes) in [("footnote", &w.footnotes), ("endnote", &w.endnotes)] {
-        let xml = notes_xml(kind, notes);
-        // A link or a picture in a note is looked up in the notes' own
-        // relations, not the document's.
-        let used = |r: &&Rel| xml.contains(&format!("\"{}\"", r.id));
-        let own: Vec<Rel> = w.rels.iter().filter(used).cloned().collect();
-        if !own.is_empty() {
-            files.push((
-                format!("word/_rels/{kind}s.xml.rels"),
-                rels_xml("", &own).into_bytes(),
-            ));
+        let mut files: Vec<(String, Vec<u8>)> = vec![
+            ("[Content_Types].xml".into(), types.into_bytes()),
+            ("_rels/.rels".into(), package_rels.as_bytes().to_vec()),
+            ("docProps/core.xml".into(), core.into_bytes()),
+            ("docProps/app.xml".into(), app.as_bytes().to_vec()),
+            ("word/document.xml".into(), doc.into_bytes()),
+            ("word/_rels/document.xml.rels".into(), rels.into_bytes()),
+            ("word/styles.xml".into(), styles.as_bytes().to_vec()),
+            (
+                "word/numbering.xml".into(),
+                lists::numbering(&w.lists).into_bytes(),
+            ),
+            ("word/settings.xml".into(), settings.into_bytes()),
+        ];
+        for (kind, notes) in [("footnote", &w.footnotes), ("endnote", &w.endnotes)] {
+            let xml = notes_xml(kind, notes);
+            // A link or a picture in a note is looked up in the notes' own
+            // relations, not the document's.
+            let used = |r: &&Rel| xml.contains(&format!("\"{}\"", r.id));
+            let own: Vec<Rel> = w.rels.iter().filter(used).cloned().collect();
+            if !own.is_empty() {
+                files.push((
+                    format!("word/_rels/{kind}s.xml.rels"),
+                    rels_xml("", &own).into_bytes(),
+                ));
+            }
+            files.push((format!("word/{kind}s.xml"), xml.into_bytes()));
         }
-        files.push((format!("word/{kind}s.xml"), xml.into_bytes()));
+        for (name, xml) in std::mem::take(&mut w.parts) {
+            files.push((name, xml.into_bytes()));
+        }
+        for (name, bytes) in std::mem::take(&mut w.media) {
+            files.push((format!("word/{name}"), bytes));
+        }
+        let bytes = zip_files(&files).map_err(DocxError::Zip)?;
+        Ok(DocxOutput {
+            bytes,
+            warnings: w.warnings,
+        })
     }
-    for (name, xml) in std::mem::take(&mut w.parts) {
-        files.push((name, xml.into_bytes()));
-    }
-    for (name, bytes) in std::mem::take(&mut w.media) {
-        files.push((format!("word/{name}"), bytes));
-    }
-    let bytes = zip_files(&files).map_err(DocxError::Zip)?;
-    Ok(DocxOutput {
-        bytes,
-        warnings: w.warnings,
-    })
 }
 
 fn zip_files(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {

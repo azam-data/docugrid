@@ -142,6 +142,16 @@ impl<H: Host> Session<H> {
                 if blocks.len() == 1 { "" } else { "s" }
             ));
         }
+        let shows = |d: &docugrid_ast::Document| {
+            let mut blocks = d.sections.iter().flat_map(|s| &s.blocks);
+            blocks.any(|b| matches!(&b.content, BlockContent::Chart { chart, .. } if chart == id))
+        };
+        if let Some((other, _)) = self.doc.other_documents().find(|(_, d)| shows(d)) {
+            return Err(format!(
+                "chart {old} is also shown in the document {}; remove it there first",
+                self.doc.document_label(other)
+            ));
+        }
         let mut commands = Vec::with_capacity(blocks.len());
         for b in &blocks {
             commands.push(Command::RemoveBlock {

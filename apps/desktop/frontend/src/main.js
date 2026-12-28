@@ -36,6 +36,11 @@ import { initSafety, openRecovery, tellRecovered, autosaveOn, toggleAutosave } f
 import { initSampleFigures } from './samplefigures.js';
 import { initTemplates, openTemplates } from './templates.js';
 import { openDetails } from './details.js';
+import { openSettings } from './settings.js';
+import { askScope } from './lookscope.js';
+import { changeTheme } from './themechange.js';
+import { initDocuments, showDocuments } from './documents.js';
+import { fileTitle } from './documentsmodel.js';
 import { initThumbs } from './thumbs.js';
 import { initComments, newComment } from './comments.js';
 import { initReview } from './review.js';
@@ -77,8 +82,7 @@ on('insert-table', (name) => {
 // ---------------------------------------------------------------- chrome state
 
 function renderState(s) {
-  const name = s.file_name || 'Not saved yet';
-  $('doc-file-name').textContent = `${s.dirty ? '● ' : ''}${name}`;
+  $('doc-file-name').textContent = `${s.dirty ? '● ' : ''}${fileTitle(s)}`;
   $('doc-file-name').title = s.dirty ? 'Unsaved changes' : 'All changes saved';
   document.title = `${s.title} · DocuGrid`;
 
@@ -160,7 +164,7 @@ async function handleDocumentAnswer(r) {
   if (r.kind === 'document') {
     store.pills.clear();
     setState(r.state);
-    setDocument(r.document);
+    setDocument(r.document, r.cursor);
     emit('document-loaded');
     if (store.workspace === 'document') focusDocument();
     tellRecovered(r.state);
@@ -193,12 +197,21 @@ on('open-recent', (id) => openDocument('open_recent', id));
 on('open-recovered', (id) => openDocument('recover', id));
 on('open-answer', handleDocumentAnswer);
 
+function openDocumentsPanel() {
+  showWorkspace('document');
+  showDocuments();
+}
+
 /** The File menu, under its button. */
 function fileMenu(button) {
   const box = button.getBoundingClientRect();
   popMenu(
     [
+      ['Print…', () => emit('print'), 'The open document, from Windows’ print dialog: printer, pages and copies. A group prints from its menu in the Documents panel'],
+      ['Mail merge…', () => emit('mail-merge'), 'The open document once for each row of a Calc table, such as a letter to each branch: as a file each, as one file, or printed'],
+      ['Documents in this file', openDocumentsPanel, 'Several documents in one file, in groups: they share its tables, charts and look'],
       ['Document details…', openDetails, 'Title, author, subject and keywords, for the PDF and the Word copy'],
+      ['Document settings…', openSettings, 'Values such as the period, that views, formulas and live values read to give this document its own numbers'],
       [`${autosaveOn() ? '✓ ' : ''}Autosave`, toggleAutosave, 'Save reports that have a file by themselves, every few minutes'],
       ['Version history…', openVersions, 'Earlier versions kept in the file: compare them, or go back to one'],
       ['Recovered reports…', () => openRecovery(), 'Unsaved changes kept from when DocuGrid closed unexpectedly'],
@@ -608,6 +621,7 @@ async function start() {
   initStatusBar();
   initPageEditor();
   initThumbs();
+  initDocuments();
   initProofing();
   initAutoCorrect();
   initQuickEdit();
@@ -640,11 +654,10 @@ async function start() {
     fitRibbon();
   }
   $('doc-font').addEventListener('change', async (e) => {
-    const r = await callInOrder('set_document_font', { font: e.target.value || null });
-    if (r.kind === 'document') {
-      setState(r.state);
-      emit('theme-changed');
-    } else if (r.kind === 'error') toast(r.message, 'error');
+    const font = e.target.value || null;
+    const scope = await askScope(e.target);
+    const done = scope && (await changeTheme('set_document_font', { font, scope }, 'The font could not be changed.'));
+    if (!done) fillFonts();
   });
   handleDocumentAnswer(await call('document'));
   openRecovery(false);

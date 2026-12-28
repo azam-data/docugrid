@@ -2,7 +2,7 @@
 
 Some reports are printed, signed by hand and scanned back. The **Smart Sign-Back Studio** puts the signatures from the scan onto the original PDF, and warns you if anything else on the paper changed, such as a number written over by hand.
 
-It works only with PDFs exported with **Add sign-back corner marks** ticked (see [Export a PDF](export-pdf.md)). The four tiny corner squares let DocuGrid line the scan up with the PDF.
+It works only with PDFs exported with **Add sign-back corner marks** ticked (see [Export or print a report](export-pdf.md)). The four tiny corner squares let DocuGrid line the scan up with the PDF.
 
 ## 1. Load and line up
 

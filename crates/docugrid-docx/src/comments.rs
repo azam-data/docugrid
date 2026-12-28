@@ -59,9 +59,9 @@ impl Thread {
 }
 
 impl Comments {
-    pub(crate) fn new(document: &Document) -> Self {
+    /// The comments of `document`, numbered from `first` on.
+    pub(crate) fn new(document: &Document, mut first: usize) -> Self {
         let mut out = Self::default();
-        let mut first = 0;
         for c in &document.comments {
             let count = 1 + c.replies.len();
             let thread = Thread {

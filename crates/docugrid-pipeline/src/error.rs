@@ -35,6 +35,9 @@ pub enum PipelineError {
     /// A linked source has not been approved through the Trust Gate this session.
     #[error("source {0:?} has not been approved by the user")]
     NotTrusted(String),
+    /// A step reads a setting that the document hasn't.
+    #[error("this document has no setting named {0}")]
+    Setting(String),
     /// A duplicate ID in `data_queries.json`.
     #[error("duplicate id {0:?}")]
     Duplicate(String),

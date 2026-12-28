@@ -20,6 +20,7 @@ The number appears in a shaded box in the sentence. In the PDF it looks like ord
 In the same box you can type:
 
 - A cell on a sheet, such as `Summary!C2`.
+- A setting of the document, such as `Settings[Period]`. See [Keep several documents in one file](several-documents.md).
 - A column of a table, such as `Capital[Total]`, when it holds one value. Click a table's column in the list under the box to fill it in.
 
 If the box says the reference **does not resolve to one value**, it points at more than one cell, or at nothing. Pick one cell instead.
@@ -28,7 +29,7 @@ To type an ordinary = sign, press `Esc` when the box opens.
 
 ## When a value breaks
 
-If someone deletes the table or cell a value uses, the value shows as broken, and the top bar says how many things are **to fix before export**. The PDF cannot be made until they are fixed. See [Export a PDF](export-pdf.md).
+If someone deletes the table or cell a value uses, the value shows as broken, and the top bar says how many things are **to fix before export**. The PDF cannot be made until they are fixed. See [Export or print a report](export-pdf.md).
 
 ## Add a small chart in the sentence
 

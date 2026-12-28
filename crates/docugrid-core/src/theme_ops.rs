@@ -2,16 +2,25 @@
 //! and Page setup (Phase WP). The theme is a part of the file beside the
 //! document, so its undo steps are kept here, each placed after the
 //! document step it followed: `undo` and `redo` walk both in order.
+//!
+//! What one document changes of the look for itself (Phase MD) is in the
+//! document ([`DocumentLook`]), and so in its own undo.
 
-use docugrid_ast::{AssetRef, Command, History, OwnStyle, SectionId, StyleId, Transaction};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+
+use docugrid_ast::{
+    AssetRef, Command, Document, DocumentLook, History, OwnStyle, SectionId, StyleChange, StyleId,
+    Transaction,
+};
 use docugrid_typeset::Theme;
 use docugrid_typeset::theme::{
     MAX_MASTER_PAGES, MasterPage, Running, RunningPair, RunningPart, ThemeError,
 };
 
-use super::{Result, Session};
+use super::{OpenDoc, Result, Session, pcfonts};
 use crate::host::Host;
-use crate::ipc::{PageSetup, ReportLook, Response, RunningPages, RunningPlace};
+use crate::ipc::{LookScope, PageSetup, ReportLook, Response, RunningPages, RunningPlace};
 
 /// Most theme changes that can be undone.
 const THEME_UNDO_DEPTH: usize = 100;
@@ -57,6 +66,11 @@ impl ThemeHistory {
             .map(|s| s.label.as_str())
     }
 
+    /// Whether a step here is half of one that also edited the document.
+    pub(super) fn has_edits(&self) -> bool {
+        self.undo.iter().chain(&self.redo).any(|s| s.with_edit)
+    }
+
     fn push(&mut self, step: ThemeStep) {
         self.redo.clear();
         self.undo.push(step);
@@ -74,31 +88,135 @@ impl ThemeHistory {
 
 const NO_SUCH_STYLE: &str = "That style is no longer in the report.";
 
+impl OpenDoc {
+    /// The theme that `document` is laid out with: the file's, with the
+    /// document's own changes on top.
+    pub(super) fn theme_of(&self, document: &Document) -> Cow<'_, Theme> {
+        self.theme.with_look(&document.look)
+    }
+
+    /// The font families beyond the bundled ones that `document` names.
+    pub(super) fn wanted_families(&self, document: &Document) -> BTreeSet<String> {
+        pcfonts::wanted_families(document, &self.theme_of(document))
+    }
+
+    /// Whether text of the file, or a change of a document's own, still
+    /// names the style `id`.
+    fn names_style(&self, id: &StyleId) -> bool {
+        let mut documents = self.package.documents();
+        documents.any(|(_, d)| d.named_styles().contains(id))
+    }
+}
+
 impl<H: Host> Session<H> {
     /// Sets the document font (body text and headings). `None`: Noto Sans.
-    pub(super) fn set_document_font(&mut self, font: Option<String>) -> Result<Response> {
-        let mut theme = self.doc.theme.clone();
-        theme.typography.font = font.filter(|f| !f.is_empty());
-        theme.validate().map_err(|e| e.to_string())?;
-        self.change_theme("Document font", theme, None)?;
-        Ok(self.document_response())
+    pub(super) fn set_document_font(
+        &mut self,
+        font: Option<String>,
+        scope: LookScope,
+    ) -> Result<Response> {
+        let look = ReportLook {
+            font: Some(font.unwrap_or_default()),
+            ..ReportLook::default()
+        };
+        self.change_type("Document font", look, scope)
     }
 
     /// Hyphenates the report's long English words, or not (Phase WP).
-    pub(super) fn set_hyphenation(&mut self, on: bool) -> Result<Response> {
-        let mut theme = self.doc.theme.clone();
-        theme.typography.hyphenate = on;
-        self.change_theme("Hyphenation", theme, None)?;
+    pub(super) fn set_hyphenation(&mut self, on: bool, scope: LookScope) -> Result<Response> {
+        let look = ReportLook {
+            hyphenate: Some(on),
+            ..ReportLook::default()
+        };
+        self.change_type("Hyphenation", look, scope)
+    }
+
+    /// Changes the font, sizes and colours of the report's text and
+    /// headings, and whether headings are numbered (Phase 12).
+    pub(super) fn set_report_look(
+        &mut self,
+        look: ReportLook,
+        scope: LookScope,
+    ) -> Result<Response> {
+        self.change_type("Report look", look, scope)
+    }
+
+    /// Puts `look` in the theme, or in the open document what of it differs
+    /// from the theme. One undo step.
+    fn change_type(&mut self, label: &str, look: ReportLook, scope: LookScope) -> Result<Response> {
+        let mut theme = match scope {
+            LookScope::File => self.doc.theme.clone(),
+            LookScope::Document => self.doc.theme_of(self.doc.document()).into_owned(),
+        };
+        look.apply_to(&mut theme.typography);
+        theme.validate().map_err(|e| e.to_string())?;
+        match scope {
+            LookScope::File => self.change_theme(label, theme, None)?,
+            LookScope::Document => {
+                let mut own = self.doc.document().look.clone();
+                own.text = theme.typography.changes_from(&self.doc.theme.typography);
+                self.change_look(label, own)?;
+            }
+        }
         Ok(self.document_response())
     }
 
-    /// Changes the sizes and colours of the report's text and headings, and
-    /// whether headings are numbered (Phase 12). One undo step.
-    pub(super) fn set_report_look(&mut self, look: ReportLook) -> Result<Response> {
-        let mut theme = self.doc.theme.clone();
-        look.apply_to(&mut theme.typography);
-        theme.validate().map_err(|e| e.to_string())?;
-        self.change_theme("Report look", theme, None)?;
+    /// Makes `look` what the open document changes of the file's look, as
+    /// one step of its undo. Nothing happens when it is that already.
+    fn change_look(&mut self, label: &str, look: DocumentLook) -> Result<()> {
+        if look == self.doc.document().look {
+            return Ok(());
+        }
+        let look = Box::new(look);
+        let edit = Transaction::single(label, Command::SetLook { look });
+        let document = self.doc.package.document_mut();
+        self.doc
+            .history
+            .apply(document, edit)
+            .map_err(|e| e.to_string())?;
+        self.doc.changes.mark();
+        Ok(())
+    }
+
+    /// Makes the file's style `id` look as `style` in the open document
+    /// alone (Phase MD).
+    pub(super) fn change_style_here(
+        &mut self,
+        id: Option<StyleId>,
+        style: &OwnStyle,
+    ) -> Result<Response> {
+        let id = id.ok_or(
+            "A new style is always for the whole file. Add it there, then change how it looks in this document.",
+        )?;
+        let file = self.doc.theme.styles.get(&id).ok_or(NO_SUCH_STYLE)?;
+        if file.kind != style.kind || file.name != style.name.trim() {
+            return Err("A style has the same name and kind in the whole file. Only its look can differ in one document.".into());
+        }
+        style
+            .validate(&format!("styles.{id}"))
+            .map_err(|e| e.to_string())?;
+        let change = StyleChange::between(file, style);
+        let mut look = self.doc.document().look.clone();
+        if change.is_empty() {
+            look.styles.remove(&id);
+        } else {
+            look.styles.insert(id, change);
+        }
+        self.change_look("Change a style here", look)?;
+        Ok(self.document_response())
+    }
+
+    /// Takes back the open document's changes to the file's style `style`,
+    /// or without one to the report's look (Phase MD).
+    pub(super) fn follow_file_look(&mut self, style: Option<&StyleId>) -> Result<Response> {
+        let mut look = self.doc.document().look.clone();
+        match style {
+            Some(id) => {
+                look.styles.remove(id);
+            }
+            None => look.text = docugrid_ast::TypeChange::default(),
+        }
+        self.change_look("Back to the file's look", look)?;
         Ok(self.document_response())
     }
 
@@ -120,9 +238,8 @@ impl<H: Host> Session<H> {
             }
             None => {
                 // Not one that text still names from a style taken away.
-                let named = self.doc.document().named_styles();
                 let id = StyleId::from_name(&style.name, |id| {
-                    theme.styles.contains_key(id) || named.contains(id)
+                    theme.styles.contains_key(id) || self.doc.names_style(id)
                 });
                 (id, "New style")
             }

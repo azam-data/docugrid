@@ -123,7 +123,7 @@ impl<H: Host> Session<H> {
         } else {
             None
         };
-        let queries = self.doc.queries.clone();
+        let queries = self.doc.queries_with_settings();
         let r = self.engine()?.request_within(
             &WorkerRequest::Sql {
                 queries,

@@ -25,7 +25,8 @@ export const GUIDE = {
     "inserting",
     "references",
     "page-preview",
-    "templates"
+    "templates",
+    "several-documents"
    ]
   },
   {
@@ -54,6 +55,7 @@ export const GUIDE = {
    "title": "Sharing",
    "pages": [
     "export-pdf",
+    "mail-merge",
     "sign-back",
     "agents"
    ]
@@ -468,6 +470,16 @@ export const GUIDE = {
         "t": "text",
         "v": " makes the PDF in one click."
        }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "File"
+       },
+       {
+        "t": "text",
+        "v": " has the rest: printing, mail merge, the documents in this file, their settings and details, autosave and earlier versions."
+       }
       ]
      ]
     },
@@ -539,7 +551,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " export the PDF or a Word copy, and check signed pages."
+        "v": " export the PDF or a Word copy, print, and check signed pages."
        }
       ]
      ]
@@ -694,6 +706,23 @@ export const GUIDE = {
        "t": "link",
        "v": "Organise with the outline and sections",
        "to": "outline-sections"
+      },
+      {
+       "t": "text",
+       "v": ". A file with several documents also shows its "
+      },
+      {
+       "t": "bold",
+       "v": "Documents"
+      },
+      {
+       "t": "text",
+       "v": " panel there. See "
+      },
+      {
+       "t": "link",
+       "v": "Keep several documents in one file",
+       "to": "several-documents"
       },
       {
        "t": "text",
@@ -7457,7 +7486,7 @@ export const GUIDE = {
       },
       {
        "t": "link",
-       "v": "Export a PDF",
+       "v": "Export or print a report",
        "to": "export-pdf"
       },
       {
@@ -7801,6 +7830,472 @@ export const GUIDE = {
       {
        "t": "text",
        "v": ". An exported PDF or Word file also tells you while sample figures are left."
+      }
+     ]
+    }
+   ]
+  },
+  "several-documents": {
+   "title": "Keep several documents in one file",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A report file can hold more than one document, the way an Excel file holds sheets: a quarterly report, the monthly ones and a board memo, all made from the same numbers. They share the file's tables, charts, data and look. Each has its own text, comments and settings."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "The Documents panel"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
+      },
+      {
+       "t": "bold",
+       "v": "Documents"
+      },
+      {
+       "t": "text",
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "View"
+      },
+      {
+       "t": "text",
+       "v": " tab. The panel opens left of the outline and lists the file's documents, in groups."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Open one:"
+       },
+       {
+        "t": "text",
+        "v": " click its name. "
+       },
+       {
+        "t": "bold",
+        "v": "Undo"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Redo"
+       },
+       {
+        "t": "text",
+        "v": " then work on that document only."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Add one:"
+       },
+       {
+        "t": "text",
+        "v": " click "
+       },
+       {
+        "t": "bold",
+        "v": "+ New"
+       },
+       {
+        "t": "text",
+        "v": ", then "
+       },
+       {
+        "t": "bold",
+        "v": "Empty document…"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "From a template…"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Rename it:"
+       },
+       {
+        "t": "text",
+        "v": " press "
+       },
+       {
+        "t": "code",
+        "v": "F2"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Move it:"
+       },
+       {
+        "t": "text",
+        "v": " drag it, or press "
+       },
+       {
+        "t": "code",
+        "v": "Alt+Shift+Up"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "Alt+Shift+Down"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Everything else:"
+       },
+       {
+        "t": "text",
+        "v": " right-click a document or a group for its menu, with "
+       },
+       {
+        "t": "bold",
+        "v": "Duplicate"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Move to group…"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Delete"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A document you delete can come back until you close the report: click "
+      },
+      {
+       "t": "bold",
+       "v": "Bring it back"
+      },
+      {
+       "t": "text",
+       "v": " at the foot of the panel."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Give each document its own numbers"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A "
+      },
+      {
+       "t": "bold",
+       "v": "document setting"
+      },
+      {
+       "t": "text",
+       "v": " is a named value, such as the period. What reads it shows each document's own numbers."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Open the document and click "
+       },
+       {
+        "t": "bold",
+        "v": "File"
+       },
+       {
+        "t": "text",
+        "v": ", then "
+       },
+       {
+        "t": "bold",
+        "v": "Document settings…"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Type a name, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Period"
+       },
+       {
+        "t": "text",
+        "v": ", and its value, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Q4 2026"
+       },
+       {
+        "t": "text",
+        "v": ". Click "
+       },
+       {
+        "t": "bold",
+        "v": "Save settings"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "In the text, insert the live value "
+       },
+       {
+        "t": "code",
+        "v": "Settings[Period]"
+       },
+       {
+        "t": "text",
+        "v": ". Formulas in Tables & Calc can read it too."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "In the Data Panel, add a "
+       },
+       {
+        "t": "bold",
+        "v": "Filter rows"
+       },
+       {
+        "t": "text",
+        "v": " step and pick "
+       },
+       {
+        "t": "bold",
+        "v": "Setting: Period"
+       },
+       {
+        "t": "text",
+        "v": " in place of a value. Tables and charts made from that view then show the rows of that period."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A new document starts with the settings of the one that was open. Change them there, and the first document keeps its own."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Give a document its own look"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "When a file has several documents, "
+      },
+      {
+       "t": "bold",
+       "v": "Report look"
+      },
+      {
+       "t": "text",
+       "v": " and the style windows ask where a change goes: the whole file, or only this document. A document keeps only what you changed for it and follows the file in the rest. "
+      },
+      {
+       "t": "bold",
+       "v": "Back to the file's look"
+      },
+      {
+       "t": "text",
+       "v": " takes your changes back."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Export or print a group as one file"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Right-click the group in the Documents panel and click "
+       },
+       {
+        "t": "bold",
+        "v": "Export as one file…"
+       },
+       {
+        "t": "text",
+        "v": ". "
+       },
+       {
+        "t": "bold",
+        "v": "Publish"
+       },
+       {
+        "t": "text",
+        "v": " opens with the group chosen."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Pick whether page, table and figure numbers start again in each document or run on."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Tick a cover or a contents list for the group if you want one."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Export PDF…"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Export Word copy (.docx)…"
+       },
+       {
+        "t": "text",
+        "v": ". "
+       },
+       {
+        "t": "bold",
+        "v": "Print…"
+       },
+       {
+        "t": "text",
+        "v": " is there too."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The PDF is one file to sign and check, however many documents are in it."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "A file with several documents can't be opened by an older DocuGrid. It says that a newer version made the file."
       }
      ]
     }
@@ -9269,6 +9764,29 @@ export const GUIDE = {
       [
        {
         "t": "text",
+        "v": "A setting of the document, such as "
+       },
+       {
+        "t": "code",
+        "v": "Settings[Period]"
+       },
+       {
+        "t": "text",
+        "v": ". See "
+       },
+       {
+        "t": "link",
+        "v": "Keep several documents in one file",
+        "to": "several-documents"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
         "v": "A column of a table, such as "
        },
        {
@@ -9342,7 +9860,7 @@ export const GUIDE = {
       },
       {
        "t": "link",
-       "v": "Export a PDF",
+       "v": "Export or print a report",
        "to": "export-pdf"
       },
       {
@@ -10970,7 +11488,7 @@ export const GUIDE = {
    ]
   },
   "export-pdf": {
-   "title": "Export a PDF",
+   "title": "Export or print a report",
    "blocks": [
     {
      "t": "p",
@@ -11075,6 +11593,54 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "Pick what to export"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "What to export"
+      },
+      {
+       "t": "text",
+       "v": " is there when the file has several documents or a Calc table. It starts at "
+      },
+      {
+       "t": "bold",
+       "v": "The open document"
+      },
+      {
+       "t": "text",
+       "v": ". You can also pick a group of documents, as in "
+      },
+      {
+       "t": "link",
+       "v": "Keep several documents in one file",
+       "to": "several-documents"
+      },
+      {
+       "t": "text",
+       "v": ", or a copy for each row of a table, as in "
+      },
+      {
+       "t": "link",
+       "v": "Make a letter for each row of a table",
+       "to": "mail-merge"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
        "v": "1. Pick a preset"
       }
      ]
@@ -11100,6 +11666,25 @@ export const GUIDE = {
        {
         "t": "text",
         "v": " a smaller file for email and screens."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Print shop:"
+       },
+       {
+        "t": "text",
+        "v": " adds bleed and crop marks. See "
+       },
+       {
+        "t": "link",
+        "v": "Set up and design the page",
+        "to": "page-setup"
+       },
+       {
+        "t": "text",
+        "v": "."
        }
       ]
      ]
@@ -11326,7 +11911,83 @@ export const GUIDE = {
      ]
     },
     {
-     "t": "h3",
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Print from DocuGrid"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "File"
+       },
+       {
+        "t": "text",
+        "v": ", then "
+       },
+       {
+        "t": "bold",
+        "v": "Print…"
+       },
+       {
+        "t": "text",
+        "v": ", or click "
+       },
+       {
+        "t": "bold",
+        "v": "Print…"
+       },
+       {
+        "t": "text",
+        "v": " in the Publish panel."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Windows' own print window opens. Pick the printer, the pages and the number of copies, and click "
+       },
+       {
+        "t": "bold",
+        "v": "Print"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The paper has the pages of the PDF, with all its layers. A page larger than the paper is made smaller to fit. You can go on working while it prints."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If the page will be signed and checked later, export the PDF too, with the same settings: the Sign-Back Studio compares the paper with the PDF."
+      }
+     ]
+    },
+    {
+     "t": "h2",
      "c": [
       {
        "t": "text",
@@ -11362,6 +12023,489 @@ export const GUIDE = {
        "t": "link",
        "v": "Common problems and what the messages mean",
        "to": "problems"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    }
+   ]
+  },
+  "mail-merge": {
+   "title": "Make a letter for each row of a table",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A "
+      },
+      {
+       "t": "bold",
+       "v": "mail merge"
+      },
+      {
+       "t": "text",
+       "v": " makes a copy of the open document for each row of a table, each filled with that row's values: a letter to each branch, or a statement for each customer. You write the document once."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "1. Make the table"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In "
+      },
+      {
+       "t": "bold",
+       "v": "Tables & Calc"
+      },
+      {
+       "t": "text",
+       "v": ", make a table with a row for each copy and a column for each thing that changes, such as "
+      },
+      {
+       "t": "italic",
+       "v": "Branch"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "italic",
+       "v": "Manager"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "italic",
+       "v": "Limit"
+      },
+      {
+       "t": "text",
+       "v": ". See "
+      },
+      {
+       "t": "link",
+       "v": "Make tables and put them in the report",
+       "to": "calc-tables"
+      },
+      {
+       "t": "text",
+       "v": ". A table filled from the Data Panel works too."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Empty rows are left out. One mail merge makes 500 copies at most."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "2. Turn the columns into settings"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "File"
+       },
+       {
+        "t": "text",
+        "v": ", then "
+       },
+       {
+        "t": "bold",
+        "v": "Mail merge…"
+       },
+       {
+        "t": "text",
+        "v": ". "
+       },
+       {
+        "t": "bold",
+        "v": "Publish"
+       },
+       {
+        "t": "text",
+        "v": " opens with "
+       },
+       {
+        "t": "bold",
+        "v": "A copy for each row of a table"
+       },
+       {
+        "t": "text",
+        "v": " chosen."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Pick the table."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Add them as settings"
+       },
+       {
+        "t": "text",
+        "v": ". Each column becomes a setting of the document, holding the first row's value for now."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A setting's name has only letters, digits, spaces, "
+      },
+      {
+       "t": "code",
+       "v": "_"
+      },
+      {
+       "t": "text",
+       "v": " and full stops, so a column called "
+      },
+      {
+       "t": "italic",
+       "v": "Limit (Tk)"
+      },
+      {
+       "t": "text",
+       "v": " becomes "
+      },
+      {
+       "t": "italic",
+       "v": "Limit Tk"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "3. Put them in the text"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Go back to the document. Where a value should go, type "
+      },
+      {
+       "t": "code",
+       "v": "="
+      },
+      {
+       "t": "text",
+       "v": " and pick it under "
+      },
+      {
+       "t": "bold",
+       "v": "Settings"
+      },
+      {
+       "t": "text",
+       "v": ", such as "
+      },
+      {
+       "t": "code",
+       "v": "Settings[Branch]"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Tables and charts can change with each copy as well. In the Data Panel, filter a view by the setting, as in "
+      },
+      {
+       "t": "link",
+       "v": "Keep several documents in one file",
+       "to": "several-documents"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "4. Look, then export"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Go to "
+       },
+       {
+        "t": "bold",
+        "v": "Publish"
+       },
+       {
+        "t": "text",
+        "v": " again. Pick a row under "
+       },
+       {
+        "t": "bold",
+        "v": "Show the copy for"
+       },
+       {
+        "t": "text",
+        "v": ", and its pages show on the right."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Under "
+       },
+       {
+        "t": "bold",
+        "v": "Files"
+       },
+       {
+        "t": "text",
+        "v": ", pick "
+       },
+       {
+        "t": "bold",
+        "v": "A file for each row"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "One file with all the copies"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Under "
+       },
+       {
+        "t": "bold",
+        "v": "Name each by its"
+       },
+       {
+        "t": "text",
+        "v": ", pick the column that names the files."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Export PDF…"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Export Word copy (.docx)…"
+       },
+       {
+        "t": "text",
+        "v": ", and choose a folder and a name."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "With the name "
+      },
+      {
+       "t": "italic",
+       "v": "Letter"
+      },
+      {
+       "t": "text",
+       "v": ", the files are called "
+      },
+      {
+       "t": "italic",
+       "v": "Letter - Dhaka.pdf"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "italic",
+       "v": "Letter - Khulna.pdf"
+      },
+      {
+       "t": "text",
+       "v": " and so on. A file that is there already is never replaced: the new one gets a number after its name."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In one file, each copy starts at page 1 and has its own bookmark. "
+      },
+      {
+       "t": "bold",
+       "v": "Print…"
+      },
+      {
+       "t": "text",
+       "v": " sends all the copies to the printer as one job."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Your document stays as it was: only the copies have the other rows' values."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "If it stops"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid checks every row before it asks where to save. A line such as "
+      },
+      {
+       "t": "bold",
+       "v": "Khulna: Due is empty, and its setting holds a date"
+      },
+      {
+       "t": "text",
+       "v": " names the row and the column. Put the value in the table, or change the setting's kind to "
+      },
+      {
+       "t": "bold",
+       "v": "Text"
+      },
+      {
+       "t": "text",
+       "v": " in "
+      },
+      {
+       "t": "bold",
+       "v": "File"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Document settings…"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Numbers that Calc shows with commas or a currency sign are kept as text, so the letter shows them the same way. If a view compares such a number with a column, change the setting's kind to "
+      },
+      {
+       "t": "bold",
+       "v": "Number"
       },
       {
        "t": "text",
@@ -11408,7 +12552,7 @@ export const GUIDE = {
       },
       {
        "t": "link",
-       "v": "Export a PDF",
+       "v": "Export or print a report",
        "to": "export-pdf"
       },
       {

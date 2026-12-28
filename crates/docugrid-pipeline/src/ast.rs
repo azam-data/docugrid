@@ -7,6 +7,8 @@
 //! such as `COPY ... TO`, `ATTACH`, `INSTALL`, `LOAD` or `SET` cannot be
 //! expressed at all.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::PipelineError;
@@ -167,6 +169,9 @@ pub struct PivotFilter {
     /// Values kept; empty when every value is kept.
     #[serde(default)]
     pub keep: Vec<Value>,
+    /// The document setting whose value is kept, in place of `keep`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<ColumnName>,
 }
 
 /// A field in a pivot layout's Values.
@@ -422,6 +427,12 @@ pub enum Expr {
     Literal {
         /// The value.
         value: Value,
+    },
+    /// A setting of the open document, such as its period: each document of
+    /// the file gets its own rows ([`DataQueries::with_settings`]).
+    Setting {
+        /// The setting's name; capitals make no difference.
+        name: ColumnName,
     },
     /// Arithmetic.
     Binary {
@@ -861,6 +872,22 @@ impl Default for Limits {
 pub const MAX_LIMIT_ROWS: u64 = 10_000_000;
 
 impl DataQueries {
+    /// The first of `prefix1`, `prefix2`… that no source or view has as its
+    /// ID.
+    ///
+    /// # Errors
+    /// There are too many.
+    pub fn next_id(&self, prefix: &str) -> Result<Id, String> {
+        let sources = self.sources.iter().map(|s| s.id.as_str());
+        let views = self.pipelines.iter().map(|p| p.id.as_str());
+        let taken: BTreeSet<&str> = sources.chain(views).collect();
+        let next = (1..10_000)
+            .map(|n| format!("{prefix}{n}"))
+            .find(|id| !taken.contains(id.as_str()))
+            .ok_or("too many data sources")?;
+        Id::new(&next).map_err(|e| e.to_string())
+    }
+
     /// Parses and validates `data_queries.json`.
     pub fn from_json(bytes: &[u8], limits: &Limits) -> Result<Self, PipelineError> {
         if bytes.len() > limits.max_json_bytes {
@@ -962,8 +989,10 @@ impl DataQueries {
         }
         self.validate_relationships()?;
         // Compiling each pipeline catches cycles and the depth/total limits.
+        // Whichever document's settings they run with.
+        let queries = self.with_settings(|_| Some(Value::Null(())));
         for p in &self.pipelines {
-            crate::compile::compile(self, &p.id, limits)?;
+            crate::compile::compile(&queries, &p.id, limits)?;
         }
         Ok(())
     }
@@ -1404,7 +1433,7 @@ impl Expr {
     fn walk(&self, b: &mut Budget<'_>, depth: usize) -> Result<(), PipelineError> {
         b.enter(depth)?;
         match self {
-            Expr::Column { .. } => Ok(()),
+            Expr::Column { .. } | Expr::Setting { .. } => Ok(()),
             Expr::Literal { value } => value.validate(b.limits),
             Expr::Binary { left, right, .. } => {
                 left.walk(b, depth + 1)?;

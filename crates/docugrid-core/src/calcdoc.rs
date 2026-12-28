@@ -2,7 +2,7 @@
 //! equations, and table blocks. Used for the impact check before a rename or
 //! delete, and to carry a rename into the document.
 
-use docugrid_ast::{Block, BlockContent, Inline, ListItem, SavedText, Sparkline};
+use docugrid_ast::{Block, BlockContent, Document, Inline, ListItem, SavedText, Sparkline};
 use docugrid_calc::{CalcError, CalcWorkbook};
 
 /// Adds a sheet for a table to stand on by itself, named after it (with a
@@ -20,6 +20,13 @@ pub(crate) fn add_table_sheet(calc: &mut CalcWorkbook, table: &str) -> Result<St
     }
     calc.add_sheet(&sheet)?;
     Ok(sheet)
+}
+
+/// The blocks of a document's text and of its standard texts.
+pub(crate) fn document_blocks(document: &mut Document) -> impl Iterator<Item = &mut Block> {
+    let texts = document.saved_texts.iter_mut().flat_map(|t| &mut t.blocks);
+    let sections = document.sections.iter_mut().flat_map(|s| &mut s.blocks);
+    sections.chain(texts)
 }
 
 /// Every reference a block uses: Data Pills and `{{...}}` in equations.
@@ -60,17 +67,17 @@ pub(crate) fn rename_block(
     })
 }
 
-/// [`rename_block`] for the blocks of a saved text.
+/// A saved text with `renamed` done to its blocks; `None` when nothing
+/// changed.
 pub(crate) fn rename_saved_text(
     t: &SavedText,
-    f: &mut dyn FnMut(&str) -> String,
-    table: &dyn Fn(&str) -> Option<String>,
+    renamed: impl Fn(&Block) -> Option<Block>,
 ) -> Option<SavedText> {
     let mut out = t.clone();
     let mut changed = false;
     for b in &mut out.blocks {
-        if let Some(renamed) = rename_block(b, f, table) {
-            *b = renamed;
+        if let Some(next) = renamed(b) {
+            *b = next;
             changed = true;
         }
     }

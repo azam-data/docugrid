@@ -12,13 +12,15 @@
 //! with where it is, so the writer (or the model) can fix them all in one go.
 
 pub mod data;
+mod fit;
 pub mod library;
 mod pivot;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use docugrid_ast::{
-    Block, BlockContent, Document, Inline, ListItem, SCHEMA_VERSION, StyleKind, Styles,
+    Block, BlockContent, Document, Inline, ListItem, SCHEMA_VERSION, Setting, SettingValue,
+    StyleKind, Styles,
 };
 use docugrid_media::{Asset, ImportOptions};
 use docugrid_typeset::fonts::FAMILIES;
@@ -27,7 +29,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::session::block_references;
-use data::{ReportData, TemplateChart, TemplateData, TemplateFigure, TemplatePivot, TemplateTable};
+pub(crate) use data::ReportData;
+pub(crate) use fit::FileData;
+
+use data::{TemplateChart, TemplateData, TemplateFigure, TemplatePivot, TemplateTable};
 
 /// The `format` every template names.
 pub const FORMAT: &str = "docugrid-template";
@@ -248,8 +253,20 @@ impl Built {
     /// The values filled in don't fit: a chart of a text, say.
     pub(crate) fn report_data(&self) -> Result<ReportData, String> {
         let mut report = Report::default();
-        let made = self.data.build(&mut report);
+        let made = self.data.build(&self.document.settings, &mut report);
         made.ok_or_else(|| report.to_text().trim_end().to_owned())
+    }
+
+    /// Adds them to what the open file has ([`Built::fit`]).
+    ///
+    /// # Errors
+    /// As for [`Built::report_data`]; `made` is then half done.
+    pub(crate) fn report_data_onto(&self, made: &mut ReportData) -> Result<(), String> {
+        let mut report = Report::default();
+        self.data
+            .build_onto(made, &self.document.settings, &mut report)
+            .then_some(())
+            .ok_or_else(|| report.to_text().trim_end().to_owned())
     }
 }
 
@@ -571,6 +588,15 @@ impl<'a> Texts<'a> {
     }
 }
 
+/// The texts among a document's settings.
+fn setting_texts(settings: &mut [Setting]) -> impl Iterator<Item = (String, &mut String)> {
+    let settings = settings.iter_mut().enumerate();
+    settings.filter_map(|(i, s)| match &mut s.value {
+        SettingValue::Text(text) => Some((format!("document.settings[{i}].value"), text)),
+        _ => None,
+    })
+}
+
 /// Finds the [`Texts`] of `doc` and `theme`.
 fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Texts<'a> {
     fn items<'a>(at: &str, list: &'a mut [ListItem], out: &mut Texts<'a>) {
@@ -602,6 +628,7 @@ fn texts_mut<'a>(doc: &'a mut Document, theme: &'a mut Theme) -> Texts<'a> {
     let mut out = Texts::default();
     out.lines
         .push(("document.title".to_owned(), &mut doc.title));
+    out.lines.extend(setting_texts(&mut doc.settings));
     for (si, s) in doc.sections.iter_mut().enumerate() {
         if let Some(t) = s.title.as_mut() {
             out.lines
@@ -800,9 +827,13 @@ fn check_data(doc: &Document, data: &TemplateData, fields: &[Field], report: &mu
         .iter()
         .map(|f| (f.name.clone(), one_line(&f.example)))
         .collect();
+    let mut settings = doc.settings.clone();
+    for (_, text) in setting_texts(&mut settings) {
+        *text = replace_places(text, &examples);
+    }
     let mut filled = data.clone();
     filled.fill(&examples);
-    let Some(mut made) = filled.build(report) else {
+    let Some(mut made) = filled.build(&settings, report) else {
         return;
     };
     let mut used = Vec::new();
@@ -1084,6 +1115,7 @@ pub fn check(
         figures: file.figures,
         pivots: file.pivots,
         charts: file.charts,
+        shared: BTreeSet::new(),
     };
     check_document(
         &mut document,

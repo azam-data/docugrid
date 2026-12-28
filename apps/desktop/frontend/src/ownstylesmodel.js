@@ -174,6 +174,59 @@ export function styleFromForm(values, old, format) {
   return { style };
 }
 
+// ---------------------------------------------------------------- one document's changes
+
+const PART_WORDS = {
+  bold: 'bold',
+  italic: 'italic',
+  underline: 'underline',
+  strike: 'strike-through',
+  small_caps: 'small capitals',
+  color: 'text colour',
+  highlight: 'highlight',
+  font: 'font',
+  size: 'size',
+  script: 'raised or lowered text',
+  letter_spacing: 'letter spacing',
+  align: 'alignment',
+  space_before: 'space above',
+  space_after: 'space below',
+  line_spacing: 'line spacing',
+  indents: 'indents',
+  tabs: 'tab stops',
+  page_flow: 'page flow',
+  border: 'border',
+  shading: 'shading',
+  line_numbers: 'line numbers',
+  hyphenation: 'hyphenation',
+  drop_cap: 'large first letter',
+};
+
+/** The parts of a style that one document changes for itself (Phase MD:
+ * `StyleChange` in the app core), in words. */
+export function styleParts(change) {
+  if (!change) return [];
+  const { text = {}, not_from_file = [], align, format = {} } = change;
+  const parts = new Set([...Object.keys(text).map((k) => ({ size_half_pt: 'size', letter_spacing_tenths_pt: 'letter_spacing' })[k] ?? k), ...not_from_file, ...(format.not_from_style ?? [])]);
+  if (align) parts.add('align');
+  for (const [part, keys] of Object.entries(PARTS)) if (keys.some((k) => format[k] !== undefined)) parts.add(part);
+  return Object.keys(PART_WORDS)
+    .filter((p) => parts.has(p))
+    .map((p) => PART_WORDS[p]);
+}
+
+/** A style in the window after going to another scope: `next`, that scope's,
+ * with what was changed in the window since it showed `before`. */
+export function carryStyle(now, before, next) {
+  const over = (a, b, c, groups) => Object.assign({}, ...groups.map((keys) => pickKeys(keys.every((k) => same(a?.[k], b?.[k])) ? c : a, keys)));
+  return {
+    ...next,
+    text: over(now.text, before.text, next.text, TEXT_KEYS.map((k) => [k])),
+    align: same(now.align ?? 'start', before.align ?? 'start') ? next.align : (now.align ?? 'start'),
+    format: over(now.format, before.format, next.format, Object.values(PARTS)),
+  };
+}
+
 // ---------------------------------------------------------------- the classic editor
 
 /** `text` of a style as CSS. A highlight is for words only. */

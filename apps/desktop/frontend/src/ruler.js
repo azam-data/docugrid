@@ -115,9 +115,15 @@ function layOut(el, axis) {
   }
   // Right-to-left text counts from the right.
   const back = axis === ACROSS && ruler.block?.rtl;
-  el.querySelector('.ruler-scale').replaceChildren(
-    ...rulerMarks(length, unit).map(({ mm, big, label }) => h('span', { class: big ? 'ruler-tick big' : 'ruler-tick', style: { [axis.from]: `${(back ? length - mm : mm) * pxPerMm}px` } }, label)),
-  );
+  const scale = el.querySelector('.ruler-scale');
+  // The marks stay as they are when a redraw changes none of them.
+  const marks = [length, unit, back, pxPerMm].join(' ');
+  if (scale.dataset.marks === marks) {
+    for (const part of [...scale.children]) if (!part.classList.contains('ruler-tick')) part.remove();
+  } else {
+    scale.dataset.marks = marks;
+    scale.replaceChildren(...rulerMarks(length, unit).map(({ mm, big, label }) => h('span', { class: big ? 'ruler-tick big' : 'ruler-tick', style: { [axis.from]: `${(back ? length - mm : mm) * pxPerMm}px` } }, label)));
+  }
   show(el, true);
   return length;
 }

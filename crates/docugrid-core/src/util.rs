@@ -24,6 +24,14 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Resul
     dgd_vault::write_atomic(path, &json)
 }
 
+/// `text` as part of a file's name: signs that Windows refuses are `_`, and
+/// at most 80 characters.
+pub(crate) fn file_name_part(text: &str) -> String {
+    let refused = |c: char| c.is_control() || "<>:\"/\\|?*".contains(c);
+    let name: String = text.replace(refused, "_").chars().take(80).collect();
+    name.trim().trim_end_matches('.').to_owned()
+}
+
 /// A time as milliseconds since 1970 (UTC).
 pub(crate) fn millis(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)

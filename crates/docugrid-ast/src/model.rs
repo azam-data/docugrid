@@ -69,6 +69,8 @@ macro_rules! checked_string {
     };
 }
 
+pub(crate) use checked_string;
+
 pub(crate) fn is_id(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.bytes()
@@ -152,7 +154,7 @@ checked_string!(
     Link, is_link, "links must be https://, mailto: or #block-id"
 );
 
-fn random_id(prefix: char) -> Result<String, AstError> {
+pub(crate) fn random_id(prefix: char) -> Result<String, AstError> {
     let mut raw = [0u8; 12];
     getrandom::fill(&mut raw).map_err(|_| AstError::Random)?;
     let mut s = String::with_capacity(25);
@@ -226,6 +228,14 @@ pub struct Document {
     /// Who wrote the report and what it is about (Phase WP).
     #[serde(default, skip_serializing_if = "DocumentDetails::is_empty")]
     pub details: DocumentDetails,
+    /// The named values that the file's shared data reads to give this
+    /// document its own numbers (Phase MD).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<crate::Setting>,
+    /// What it changes of the look that the file's documents share (Phase
+    /// MD).
+    #[serde(default, skip_serializing_if = "crate::DocumentLook::is_empty")]
+    pub look: crate::DocumentLook,
     /// Marks of the tables whose figures came with a template as samples
     /// (Phase 12): the first [`SAMPLE_MARK_CHARS`] hex digits of the BLAKE3
     /// hash of a table's values. A table that no longer gives its mark has
@@ -1114,6 +1124,8 @@ impl Document {
             endnotes_at: EndnotePlace::Report,
             track_changes: false,
             details: DocumentDetails::default(),
+            settings: Vec::new(),
+            look: crate::DocumentLook::default(),
             sample_data: Vec::new(),
         })
     }

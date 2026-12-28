@@ -93,6 +93,18 @@ fn check_structure(zip: &[u8]) -> Result<Eocd, VaultError> {
     })
 }
 
+/// One entry's data, if it is there and at most `max` bytes, with none of the
+/// checks on the others: to say why a package can't be read.
+pub(crate) fn peek(zip: &[u8], name: &str, max: usize) -> Option<Zeroizing<Vec<u8>>> {
+    check_structure(zip).ok()?;
+    let mut archive = ZipArchive::new(Cursor::new(zip)).ok()?;
+    let entry = archive.by_name(name).ok()?;
+    let mut data = Zeroizing::new(Vec::new());
+    let limit = u64::try_from(max).ok()? + 1;
+    entry.take(limit).read_to_end(&mut data).ok()?;
+    (data.len() <= max).then_some(data)
+}
+
 /// Reads and checks every entry of a package ZIP.
 pub(crate) fn read_entries(zip: &[u8], limits: &VaultLimits) -> Result<Vec<Entry>, VaultError> {
     let eocd = check_structure(zip)?;

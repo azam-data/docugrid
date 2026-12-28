@@ -232,6 +232,7 @@ fn ident(s: &str) -> String {
         || STEP_WORDS.contains(&upper.as_str())
         || SQL_WORDS.contains(&upper.as_str())
         || function_by_name(&upper).is_some()
+        || upper == SETTING
         || window_by_name(&upper).is_some()
         || !reads_as_column(s);
     if !reserved {
@@ -302,6 +303,9 @@ fn function_name(f: Function) -> &'static str {
         Function::ExtractPattern => "EXTRACT_PATTERN",
     }
 }
+
+/// Reads a document setting: `SETTING('Period')`.
+const SETTING: &str = "SETTING";
 
 const ALL_FUNCTIONS: &[Function] = &[
     Function::Abs,
@@ -418,6 +422,9 @@ impl Writer<'_> {
         Ok(match e {
             Expr::Column { name: n } => name(n),
             Expr::Literal { value: v } => value(v)?,
+            Expr::Setting { name } => {
+                format!("{SETTING}({})", value(&Value::Text(name.as_str().into()))?)
+            }
             Expr::Binary { op, left, right } => {
                 let p = prec(e);
                 let l = self.expr(left)?;
@@ -1730,6 +1737,14 @@ fn expr(e: &sql::Expr) -> R<Expr> {
                 );
             }
             let fname = function_word(&f.name)?;
+            if fname == SETTING {
+                return match plain_args(f)?.as_slice() {
+                    [e] if let Some(Value::Text(name)) = literal_value(e) => {
+                        Ok(Expr::Setting { name: col(&name)? })
+                    }
+                    _ => Err("SETTING takes one name in quotes: SETTING('Period')".into()),
+                };
+            }
             let function = function_by_name(&fname).ok_or_else(|| {
                 if matches!(
                     fname.as_str(),

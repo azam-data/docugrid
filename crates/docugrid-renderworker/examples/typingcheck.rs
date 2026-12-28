@@ -322,7 +322,10 @@ fn measure_worker(exe: &Path, chapters: usize, keys: usize) -> Result<Report, St
     };
     let lay_out = |next: LivePrepared| match ask(
         Some(next.prepared),
-        LiveCall::Update { text: next.text },
+        LiveCall::Update {
+            document: docugrid_typeset::LiveDocument::default(),
+            text: next.text,
+        },
     )? {
         LiveReply::Laid {
             pages,

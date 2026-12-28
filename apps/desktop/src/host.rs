@@ -1,10 +1,12 @@
-//! Native dialogs and the system browser, from Rust only.
+//! Native dialogs, the printer and the system browser, from Rust only.
 //!
 //! The web view never sees a path: Rust opens the dialog, keeps the path and
 //! tells the UI the file name.
 
 use std::path::PathBuf;
 
+#[cfg(windows)]
+use docugrid_core::print::{PrintAsk, Printer};
 use docugrid_core::{FileKind, Host};
 
 /// Dialogs parented to the main window.
@@ -54,6 +56,14 @@ impl Host for DesktopHost {
 
     fn open_link(&mut self, url: &str) -> Result<(), String> {
         open::that_detached(url).map_err(|_| "Windows could not open the link".to_owned())
+    }
+
+    fn choose_printer(&mut self, ask: &PrintAsk) -> Result<Option<Box<dyn Printer>>, String> {
+        let owner = self
+            .window
+            .hwnd()
+            .map_err(|_| "The print dialog needs the DocuGrid window.".to_owned())?;
+        crate::printer::choose(owner.0 as isize, ask)
     }
 }
 

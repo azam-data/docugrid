@@ -2,7 +2,7 @@
 // and its words set, as in crates/docugrid-ast/src/style.rs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alignAttrs, formatToShow, formFromStyle, ownFormatCss, shownAlign, shownFormat, shownMarks, styleFromForm, stylesByName, stylesCss } from '../../src/ownstylesmodel.js';
+import { alignAttrs, carryStyle, formatToShow, formFromStyle, ownFormatCss, shownAlign, shownFormat, shownMarks, styleFromForm, styleParts, stylesByName, stylesCss } from '../../src/ownstylesmodel.js';
 import { cleanFormat } from '../../src/paragraphmodel.js';
 
 const styles = {
@@ -89,4 +89,19 @@ test('styles go in the box by name, and in the classic editor as CSS', () => {
 test('a format keeps the style it names, and only parts there are', () => {
   assert.deepEqual(cleanFormat({ style: 'key', not_from_style: ['tabs', 'nonsense', 'align'] }), { style: 'key', not_from_style: ['align', 'tabs'] });
   assert.equal(cleanFormat({ style: 'no spaces', not_from_style: ['tabs'] }), null);
+});
+
+test('what one document changes of a style is said in words', () => {
+  assert.deepEqual(styleParts(undefined), []);
+  const change = { text: { color: '#445566', size_half_pt: 20 }, not_from_file: ['bold'], format: { space_after_pt: 6, not_from_style: ['indents', 'align'] } };
+  assert.deepEqual(styleParts(change), ['bold', 'text colour', 'size', 'alignment', 'space below', 'indents']);
+});
+
+test('going to another scope takes along only what was changed in the window', () => {
+  const file = { name: 'Key', kind: 'paragraph', text: { bold: true, color: '#112233' }, align: 'center', format: { space_before_pt: 12, space_after_pt: 4 } };
+  const here = { ...file, text: { color: '#445566' }, align: 'start', format: { space_before_pt: 12, line_percent: 150 } };
+  // The size is new and the space above is gone; the rest is the document's own.
+  const now = { ...here, text: { color: '#445566', size_half_pt: 30 }, format: { line_percent: 150 } };
+  assert.deepEqual(carryStyle(now, here, file), { ...file, text: { bold: true, color: '#112233', size_half_pt: 30 }, format: { space_after_pt: 4 } });
+  assert.deepEqual(carryStyle(here, here, file), file);
 });

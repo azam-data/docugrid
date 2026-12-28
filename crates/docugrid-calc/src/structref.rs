@@ -19,10 +19,15 @@
 //! | `T[@Col]`, `T[@[Col Name]]`, `T[[#This Row],[Col]]` | the cell in the formula's own row |
 //! | `[@Col]`, `[Col]` | the same, inside the table itself |
 //!
+//! `Settings[Name]` is a document setting, not a table: see
+//! [`crate::SettingValues`].
+//!
 //! Escapes in column names follow Excel: `'[`, `']`, `'#` and `''`.
 //! Text in double quotes and quoted sheet names is copied untouched.
 
 use std::fmt::Write as _;
+
+use crate::settings::{SettingValues, is_settings};
 
 /// A table's position, as the rewriter needs it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -91,6 +96,9 @@ pub enum RewriteError {
     /// No table with this name.
     #[error("there is no table named {0}")]
     UnknownTable(String),
+    /// The document has no setting of this name.
+    #[error("this document has no setting named {0}")]
+    UnknownSetting(String),
     /// No such column in the table.
     #[error("table {table} has no column {column}")]
     UnknownColumn {
@@ -346,13 +354,46 @@ fn resolve(t: &TableGeometry, spec: &Spec, ctx: CellContext<'_>) -> Result<Strin
     Ok(out)
 }
 
+/// The setting that `spec` names in `Settings[...]`.
+fn setting_of(spec: &Spec, pos: usize) -> Result<&str, RewriteError> {
+    let whole = !(spec.all || spec.headers || spec.totals || spec.this_row);
+    match &spec.columns {
+        Some((name, last)) if whole && name == last => Ok(name.trim()),
+        _ => Err(RewriteError::Syntax(pos)),
+    }
+}
+
+/// The name in a reference that is one document setting (`Settings[Period]`)
+/// and nothing else.
+#[must_use]
+pub fn setting_name(reference: &str) -> Option<String> {
+    let reference = reference.trim();
+    let bracket = reference.find('[')?;
+    if !is_settings(&reference[..bracket]) {
+        return None;
+    }
+    let mut p = Parser {
+        chars: reference[bracket..].chars().collect(),
+        pos: 0,
+        ctx: CellContext {
+            sheet: "",
+            row: 0,
+            col: 0,
+        },
+    };
+    let spec = p.spec().ok()?;
+    let name = setting_of(&spec, 0).ok()?.to_owned();
+    p.peek().is_none().then_some(name)
+}
+
 /// Rewrites every structured reference in `formula` (with or without the
-/// leading `=`) to A1 bounds.
+/// leading `=`) to A1 bounds, and those to a document setting to its value.
 pub fn rewrite<'t>(
     formula: &str,
     ctx: CellContext<'_>,
     lookup: impl Fn(&str) -> Option<&'t TableGeometry>,
     tables: impl Iterator<Item = &'t TableGeometry>,
+    settings: &SettingValues,
 ) -> Result<String, RewriteError> {
     let enclosing: Option<&TableGeometry> = tables
         .into_iter()
@@ -421,10 +462,18 @@ pub fn rewrite<'t>(
                 }
                 let ident: String = p.chars[start..p.pos].iter().collect();
                 if p.peek() == Some('[') {
-                    let t =
-                        lookup(&ident).ok_or_else(|| RewriteError::UnknownTable(ident.clone()))?;
                     let spec = p.spec()?;
-                    out.push_str(&resolve(t, &spec, p.ctx)?);
+                    if let Some(t) = lookup(&ident) {
+                        out.push_str(&resolve(t, &spec, p.ctx)?);
+                    } else if is_settings(&ident) {
+                        let name = setting_of(&spec, start)?;
+                        let value = settings
+                            .literal(name)
+                            .ok_or_else(|| RewriteError::UnknownSetting(name.to_owned()))?;
+                        out.push_str(value);
+                    } else {
+                        return Err(RewriteError::UnknownTable(ident));
+                    }
                 } else {
                     out.push_str(&ident);
                 }
@@ -746,6 +795,7 @@ mod tests {
             ctx,
             |n: &str| (n.eq_ignore_ascii_case("loans")).then_some(&t),
             std::iter::once(&t),
+            &SettingValues::default(),
         )
     }
 

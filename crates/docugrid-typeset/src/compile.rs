@@ -494,6 +494,28 @@ fn plain(inlines: &[Inline], data: &dyn DocumentData) -> String {
     s.trim().to_string()
 }
 
+/// A heading's level and words as a contents list has them; none for what is
+/// no heading, or was taken out.
+fn listed_heading(block: &Block, data: &dyn DocumentData) -> Option<(u8, String)> {
+    match &block.content {
+        BlockContent::Heading { level, inlines, .. } if !block.is_gone() => {
+            Some(((*level).clamp(1, 3), plain(inlines, data)))
+        }
+        _ => None,
+    }
+}
+
+/// The headings of a document with their ids, levels and words, in order.
+pub(crate) fn headings(input: Input<'_>) -> Vec<(String, u8, String)> {
+    let blocks = input.document.sections.iter().flat_map(|s| &s.blocks);
+    blocks
+        .filter_map(|b| {
+            let (level, words) = listed_heading(b, input.data)?;
+            Some((b.id.to_string(), level, words))
+        })
+        .collect()
+}
+
 /// What a block id refers to, for cross-references.
 #[derive(Debug, Clone)]
 enum Target {
@@ -809,12 +831,10 @@ impl Ctx<'_> {
                         kind: ElemKind::Anchor,
                     });
                 }
+                let heading = listed_heading(b, self.data());
                 let kind = match &b.content {
                     _ if b.is_gone() => continue,
-                    BlockContent::Heading { level, inlines, .. } => ElemKind::Heading {
-                        level: (*level).clamp(1, 3),
-                        text: plain(inlines, self.data()),
-                    },
+                    _ if let Some((level, text)) = heading => ElemKind::Heading { level, text },
                     BlockContent::Table { caption: c, .. } => ElemKind::Table { text: caption(c) },
                     BlockContent::Chart { caption: c, .. }
                     | BlockContent::Image { caption: c, .. } => {

@@ -1,13 +1,16 @@
 // The report's own styles (Phase 12): named looks for paragraphs and words,
 // made and changed in the Styles window (Home > Styles…) and given to the
 // text from the style box. The app core keeps them in the theme
-// (`save_style`, `remove_style`); `ownstylesmodel.js` knows how they add up.
+// (`save_style`, `remove_style`), or in the open document what it changes of
+// one for itself (Phase MD); `ownstylesmodel.js` knows how they add up.
 import { lookOfMarks } from './ast.js';
 import { dialog } from './calc.js';
 import { $, fill, h, show, toast } from './dom.js';
 import { editorCommands, editorView, formatSelection } from './editor.js';
 import { fontGroups } from './fontlist.js';
-import { ALIGNS, formFromStyle, marksOver, shownAlign, shownFormat, shownMarks, styleFromForm, stylesByName, stylesCss, styleText } from './ownstylesmodel.js';
+import { firstScope, lookIn, ownStyle, scopeChoice } from './lookscope.js';
+import { sharesLook } from './lookscopemodel.js';
+import { ALIGNS, carryStyle, formFromStyle, marksOver, shownAlign, shownFormat, shownMarks, styleFromForm, stylesByName, stylesCss, styleText } from './ownstylesmodel.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
 import { paragraphForm, selectedBlocks } from './paragraph.js';
@@ -131,16 +134,42 @@ function uses(id) {
 const next = (open) => window.setTimeout(open, 0);
 
 /** The window for one style: the one with `id`, or a new one. `from` is
- * what the form starts with. */
-function openStyle(id, from) {
+ * what the form starts with, and `scope` what the change is for. */
+function openStyle(id, from, scope = 'file') {
+  const here = scope === 'document';
   const words = from.kind === 'character';
   const { inputs, text, pick, number, color, tick, read } = formFields('os', formFromStyle(from));
   const fonts = fontGroups(store.fonts, from.text?.font).flatMap((g) => g.options.map((o) => [o.value, o.label]));
   const paragraph = words ? null : paragraphForm(from.format);
   const give = h('input', { id: 'os-give', type: 'checkbox', checked: true });
+  /** `{ style }` as the form has it, or `{ error }`. */
+  const readStyle = () => {
+    const spaced = paragraph?.read() ?? {};
+    return spaced.error ? spaced : styleFromForm(read(), from, spaced.format);
+  };
+  const choice =
+    id &&
+    scopeChoice({
+      scope,
+      own: ownStyle(store.state, id),
+      style: id,
+      pick: (other) => {
+        const { style, error } = readStyle();
+        if (error) {
+          toast(error, 'error');
+          return false;
+        }
+        openStyle(id, carryStyle(style, lookIn(scope).styles[id], lookIn(other).styles[id]), other);
+        $(`look-scope-${other}`).focus();
+        return true;
+      },
+      follow: () => openStyle(id, stylesNow()[id], 'document'),
+    });
   const form = h(
     'div',
     { class: 'page-setup own-style' },
+    choice,
+    !id && sharesLook(store.state) && h('p', { class: 'muted' }, 'A new style is for all documents of the file. One document can change how it looks there afterwards.'),
     text('name', 'Name'),
     heading('Letters'),
     row(pick('font', 'Font', [['', 'The report’s font'], ...fonts]), number('size', 'Size (pt)'), number('spacing', 'Between letters (pt)')),
@@ -157,12 +186,14 @@ function openStyle(id, from) {
           class: 'btn-subtle',
           type: 'button',
           title: 'Fill this in from the text at the cursor',
-          onclick: () => openStyle(id, { ...lookAsStyle(from.kind), name: inputs.name.value }),
+          onclick: () => openStyle(id, { ...lookAsStyle(from.kind), name: inputs.name.value }, scope),
         },
         'Take the look of the selected text',
       ),
   );
   inputs.name.maxLength = 80;
+  inputs.name.disabled = here;
+  if (here) inputs.name.title = 'A style has the same name in the whole file';
   inputs.size.placeholder = 'Usual';
   inputs.spacing.placeholder = 'Usual';
   for (const [on, of] of [['colored', 'color'], ['highlighted', 'highlight']]) {
@@ -171,13 +202,12 @@ function openStyle(id, from) {
     follow();
   }
   dialog(id ? 'Change a style' : `New style for ${words ? 'words' : 'paragraphs'}`, form, [], id ? 'Save' : 'Make it', async () => {
-    const spaced = paragraph?.read() ?? {};
-    const { style, error } = spaced.error ? spaced : styleFromForm(read(), from, spaced.format);
+    const { style, error } = readStyle();
     if (error) {
       toast(error, 'error');
       return false;
     }
-    if (!(await send('save_style', { ...(id && { id }), style }))) return false;
+    if (!(await send('save_style', { ...(id && { id }), style, scope }))) return false;
     if (id) {
       next(openStyles);
     } else {
@@ -187,7 +217,7 @@ function openStyle(id, from) {
     }
     return true;
   });
-  inputs.name.focus();
+  (here ? inputs.font : inputs.name).focus();
 }
 
 function askRemove(id, style) {
@@ -195,7 +225,7 @@ function askRemove(id, style) {
   const used = n ? `${n === 1 ? 'One text uses' : `${n} texts use`} it, and will look as without it.` : 'No text uses it.';
   dialog(
     `Delete the style ${style.name}?`,
-    `${used} Undo brings it back.`,
+    `${used}${store.state.documents > 1 ? ' That is in this document: the style goes from the whole file, and others may use it too.' : ''} Undo brings it back.`,
     [],
     'Delete',
     async () => {
@@ -212,17 +242,21 @@ function askRemove(id, style) {
 export function openStyles() {
   const button = (words, run, tip) => h('button', { class: 'btn-subtle', type: 'button', title: tip ?? null, onclick: run }, words);
   const close = () => show($('modal-calc'), false);
+  const own = (id) => ownStyle(store.state, id).join(', ');
   const line = ([id, style]) =>
     h(
       'div',
       { class: 'own-style-row', dataset: { style: id } },
-      h('span', { class: 'own-style-name' }, style.name),
+      h('span', { class: 'own-style-name' }, style.name, own(id) && h('span', { class: 'muted', title: `This document’s own: ${own(id)}` }, ' · changed here')),
       button('Use', () => {
         close();
         giveStyle(id);
         focusDocument();
       }, style.kind === 'paragraph' ? 'Give it to the selected paragraphs' : 'Give it to the selected words'),
-      button('Change…', () => openStyle(id, style)),
+      button('Change…', () => {
+        const scope = firstScope(ownStyle(store.state, id));
+        openStyle(id, lookIn(scope).styles[id], scope);
+      }),
       button('Delete…', () => askRemove(id, style)),
     );
   const group = (kind) => {

@@ -2151,6 +2151,13 @@ export function promptText(label, value, done) {
   };
 }
 
+/** Puts a live value at the cursor. */
+export function insertLiveValue(reference) {
+  store.pills.delete(reference);
+  insertInline(schema.nodes.data_pill.create({ reference }));
+  schedulePills(0);
+}
+
 // "=" value picker: choose a calc table cell or type a reference.
 export async function openValuePicker(edit = null) {
   const pop = $('popover-value');
@@ -2164,9 +2171,10 @@ export async function openValuePicker(edit = null) {
   const ov = await call('calc_overview');
   if (ov.kind === 'calc_overview') {
     store.overview = ov;
+    const settings = store.state.settings.map((s) => s.name);
     fill(
       list,
-      columnList(ov.tables, (reference) => {
+      columnList([...(settings.length ? [{ name: 'Settings', columns: settings }] : []), ...ov.tables], (reference) => {
         input.value = reference;
         check();
       }),
@@ -2195,7 +2203,7 @@ export async function openValuePicker(edit = null) {
     // reference in place.
     const node = edit ? view.state.doc.nodeAt(edit.pos) : null;
     if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit.pos, null, { reference: ref }));
-    else if (!edit) insertInline(schema.nodes.data_pill.create({ reference: ref }));
+    else if (!edit) insertLiveValue(ref);
     schedulePills(0);
   };
   $('val-insert').onclick = insert;

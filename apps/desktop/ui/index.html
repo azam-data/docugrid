@@ -27,7 +27,7 @@
         <button id="btn-recent" class="btn-subtle" type="button" aria-haspopup="menu" title="Open a report used lately">Recent ▾</button>
         <button id="btn-save" class="btn-subtle" type="button" title="Save (Ctrl+S)">Save</button>
         <button id="btn-save-as" class="btn-subtle" type="button" title="Save under a new name (Ctrl+Shift+S)">Save As</button>
-        <button id="btn-file-menu" class="btn-subtle" type="button" aria-haspopup="menu" title="Document details, autosave and recovered reports">File ▾</button>
+        <button id="btn-file-menu" class="btn-subtle" type="button" aria-haspopup="menu" title="Print, mail merge, the documents in this file, their settings and details, autosave and versions">File ▾</button>
         <div class="divider-v" aria-hidden="true"></div>
         <button id="btn-undo" class="btn-subtle" type="button" disabled>Undo</button>
         <button id="btn-redo" class="btn-subtle" type="button" disabled>Redo</button>
@@ -166,6 +166,7 @@
               <button id="btn-view-classic" class="btn-subtle" type="button" aria-pressed="false" title="The editor of earlier versions, for typing">Classic editor</button>
               <button id="btn-view-ruler" class="btn-subtle" type="button" aria-pressed="true" title="Show or hide the rulers: the page’s margins, and the paragraph’s indents and tab stops">Ruler</button>
               <button id="btn-two-pages" class="btn-subtle" type="button" aria-pressed="false">Two pages</button>
+              <button id="btn-documents" class="btn-subtle" type="button" aria-pressed="false">Documents</button>
               <button id="btn-thumbs" class="btn-subtle" type="button" aria-pressed="false">Thumbnails</button>
               <button id="btn-track" class="btn-subtle" type="button" aria-pressed="false">Track changes</button>
               <button id="btn-comments" class="btn-subtle" type="button" aria-pressed="false">Show comments</button>
@@ -177,6 +178,19 @@
             </div>
           </div>
           <div class="panes-row">
+            <!-- Phase MD: the documents of the file, in their groups. -->
+            <aside id="documents-panel" class="side-panel documents-panel hidden" aria-label="Documents">
+              <div class="panel-header">
+                <span>Documents</span>
+                <button id="btn-document-new" class="btn-subtle ol-head-btn" type="button" aria-haspopup="menu" title="Add a document or a group to this file">+ New ▾</button>
+                <button id="documents-close" class="btn-subtle btn-xs" type="button" aria-label="Close the documents list">✕</button>
+              </div>
+              <div id="document-list" class="document-list" role="tree" aria-label="Documents in this file"></div>
+              <div id="documents-deleted" class="documents-deleted hidden" role="status">
+                <span id="documents-deleted-name" dir="auto"></span>
+                <button id="documents-restore" class="btn-subtle btn-xs" type="button" title="Put it back where it was, with its text, comments and versions">Bring it back</button>
+              </div>
+            </aside>
             <aside id="doc-outline" class="side-panel outline-panel" aria-label="Outline">
               <div class="panel-header">
                 <span>Outline</span>
@@ -431,6 +445,41 @@
           <div id="publish-tab-pdf" class="panes-row">
             <aside class="side-panel publish-controls">
               <div class="panel-header"><span>Export</span></div>
+              <div class="panel-section hidden" id="publish-what">
+                <label class="panel-label" for="select-export-what">What to export</label>
+                <select id="select-export-what"></select>
+                <div id="publish-group" class="hidden">
+                  <div class="muted">The documents of the group in one file, in the order of the Documents panel, each with its own look and numbers. The PDF is one file to sign and check.</div>
+                  <label class="panel-label" for="inp-group-title">Title of the file</label>
+                  <input id="inp-group-title" type="text" maxlength="200" dir="auto">
+                  <label class="panel-label" for="select-group-numbers">Page, heading, table and figure numbers</label>
+                  <select id="select-group-numbers">
+                    <option value="restart">Start again in each document</option>
+                    <option value="run_on">Run on through the group</option>
+                  </select>
+                  <label class="check-row"><input id="chk-group-cover" type="checkbox"> Add a cover with the title</label>
+                  <label class="check-row"><input id="chk-group-contents" type="checkbox"> Add a contents list for the group</label>
+                  <div id="group-contents-note" class="muted"></div>
+                </div>
+                <div id="publish-merge" class="hidden">
+                  <div class="muted">The open document once for each row of a Calc table, such as a letter to each branch. A document setting with the name of a column has the row's value in that copy, and so has all that reads it. Empty rows are left out.</div>
+                  <label class="panel-label" for="select-merge-table">Table</label>
+                  <select id="select-merge-table"></select>
+                  <div id="merge-columns"></div>
+                  <div id="merge-with-table">
+                    <label class="panel-label" for="select-merge-files">Files</label>
+                    <select id="select-merge-files">
+                      <option value="each">A file for each row</option>
+                      <option value="one">One file with all the copies</option>
+                    </select>
+                    <label class="panel-label" for="select-merge-name">Name each by its</label>
+                    <select id="select-merge-name"></select>
+                    <div class="muted">You give one name and folder; each file is called after that name and its row. Print… sends all the copies as one job.</div>
+                    <label class="panel-label" for="select-merge-row">Show the copy for</label>
+                    <select id="select-merge-row"></select>
+                  </div>
+                </div>
+              </div>
               <div class="panel-section">
                 <label class="panel-label" for="select-pdf-preset">Export preset</label>
                 <select id="select-pdf-preset">
@@ -469,7 +518,8 @@
               <div class="panel-section">
                 <button id="btn-export" class="btn-primary" type="button">Export PDF…</button>
                 <button id="btn-export-docx" class="btn-subtle" type="button">Export Word copy (.docx)…</button>
-                <div class="muted">The Word copy is for editing; the PDF stays the record.</div>
+                <button id="btn-print" class="btn-subtle" type="button">Print…</button>
+                <div class="muted">The Word copy is for editing; the PDF stays the record. Print… sends the pages of this PDF to a printer you choose, with every layer shown; to check a signed page later, export the PDF too.</div>
                 <div id="export-status" class="export-status" role="status"></div>
                 <div id="publish-warnings"></div>
               </div>
@@ -477,6 +527,7 @@
             <div class="publish-canvas">
               <div class="publish-canvas-bar">
                 <span class="panel-label">Pages</span>
+                <span id="publish-pages-of" class="muted"></span>
                 <button id="btn-publish-refresh" class="btn-subtle btn-xs" type="button">Redraw</button>
               </div>
               <div id="pdf-preview-canvas" class="preview-pages"></div>
@@ -771,6 +822,7 @@
       <div class="modal-header"><strong id="tpl-title">New from template</strong></div>
       <div class="modal-body">
         <p id="tpl-description" class="muted"></p>
+        <p id="tpl-shared" class="muted hidden">Its tables, charts and page designs are added to this file, or shared where the file has the same ones. Fonts and styles stay this file’s own.</p>
         <div id="tpl-list" class="tpl-list" role="group" aria-label="Templates"></div>
         <div id="tpl-fields" class="tpl-fields hidden"></div>
         <ul id="tpl-problems" class="tpl-problems hidden"></ul>

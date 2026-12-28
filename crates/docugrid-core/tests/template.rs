@@ -399,6 +399,10 @@ fn the_guide_covers_every_key_and_value() {
         "at",
         "body",
         "sample_data",
+        // Only in a document's own `look`, which a template leaves out.
+        "letter_spacing",
+        "not_from_file",
+        "size",
     ];
     let missing: Vec<&String> = words
         .iter()
@@ -590,6 +594,38 @@ fn sample_figures_are_named_until_they_are_replaced_or_kept() {
         &json!({ "cmd": "keep_sample_figures", "tables": ["Deposits"] }),
     );
     assert_eq!(named(&mut s), json!([]));
+}
+
+#[test]
+fn a_pivot_table_and_a_figure_read_a_setting_filled_in_by_a_field() {
+    let mut t = figures();
+    t["fields"].as_array_mut().expect("fields").push(json!(
+        { "name": "month", "label": "Month", "example": "Jan" }));
+    t["document"]["settings"] =
+        json!([{ "name": "Month", "value": { "type": "text", "value": "{{month}}" } }]);
+    t["pivots"]["ByRegion"]["filters"] = json!([{ "column": "Month", "setting": "month" }]);
+    t["figures"]["total"]["formula"] =
+        json!("=SUMIFS(Deposits[Balance], Deposits[Month], Settings[Month])");
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut built = built.expect("built");
+    let values = [("target", "1000"), ("month", "Feb")];
+    let values = values.map(|(k, v)| (k.to_owned(), v.to_owned()));
+    template::fill(&mut built, &BTreeMap::from(values)).expect("filled");
+    let mut s = session(Vec::new());
+    s.start_from_template(built).expect("a report");
+    let ask = json!({"cmd":"resolve_pills","references":["total", "Settings[Month]"]});
+    assert_eq!(call(&mut s, &ask)["values"], json!(["160.0", "Feb"]));
+    let rows = cells(&mut s, "ByRegion");
+    assert_eq!(rows[1], ["North", "110", "1"]);
+
+    t["document"]["settings"] = json!([]);
+    let (report, _) = check(&t);
+    assert!(
+        messages(&report).contains("document.settings"),
+        "{}",
+        messages(&report)
+    );
 }
 
 #[test]
@@ -854,4 +890,112 @@ fn the_list_has_loose_and_broken_templates_but_no_other_files() {
     }
     let r = call(&mut session(Vec::new()), &json!({ "cmd": "templates" }));
     assert_eq!(r["templates"], json!([]));
+}
+
+/// Templates as documents of one file (Phase MD): the second from the same
+/// template shares the first one's data, and what clashes gets a new name.
+#[test]
+fn a_template_joins_the_open_file() {
+    let dir = tempfile::tempdir().expect("folder");
+    std::fs::write(dir.path().join("a.json"), figures().to_string()).expect("written");
+    // The same names for other things.
+    let mut other = figures();
+    other["name"] = json!("Other");
+    other["tables"]["Deposits"]["columns"][0]["name"] = json!("Branch");
+    other["pivots"]["ByMonth"]["rows"] = json!(["Branch"]);
+    other["pivots"]["ByRegion"]["rows"] = json!(["Branch"]);
+    other["charts"]["months"]["category"] = json!("Branch");
+    other["figures"]["total"]["formula"] = json!("=SUM(Deposits[Balance])*2");
+    other["theme"] = json!({ "master_pages": { "report-body": {
+        "label": "Report Body", "header": { "start": [{ "type": "text", "text": "Other" }] } } } });
+    std::fs::write(dir.path().join("b.json"), other.to_string()).expect("written");
+    let mut s = session_with(dir.path());
+    let add = |s: &mut docugrid_core::Session<Picks>, id: &str, group: &str| {
+        let r = call(s, &json!({ "cmd": "template_open", "id": id }));
+        assert_eq!(r["kind"], "template_fields", "{r}");
+        let make =
+            json!({ "cmd": "template_create", "values": { "target": "921" }, "add_to": group });
+        let r = call(s, &make);
+        assert_eq!(r["kind"], "document", "{r}");
+        assert_eq!(r["state"]["broken"], json!([]), "{r}");
+        r
+    };
+    let tables = |s: &mut docugrid_core::Session<Picks>| -> Vec<String> {
+        let r = call(s, &json!({ "cmd": "calc_overview" }));
+        let tables = r["tables"].as_array().expect("tables").iter();
+        let mut names: Vec<String> = tables
+            .map(|t| t["name"].as_str().expect("name").to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let r = add(&mut s, "a.json", "Reports");
+    assert_eq!(r["state"]["documents"], 2);
+    let first = r["state"]["document"].clone();
+    let data = ["ByMonth", "ByRegion", "Deposits", "Limits"];
+    assert_eq!(tables(&mut s), data);
+    let sheets = call(&mut s, &json!({ "cmd": "calc_overview" }))["sheets"].to_string();
+    assert!(sheets.contains("Sheet1"), "the file's own sheet: {sheets}");
+    let state = call(&mut s, &json!({ "cmd": "state" }));
+    assert_eq!(state["sample_tables"], json!(["Deposits"]));
+
+    // Again: only the chart, which is the document's to change, is new.
+    let r = add(&mut s, "a.json", "reports");
+    assert_eq!(tables(&mut s), data);
+    let text = r["document"].to_string();
+    assert!(
+        text.contains("\"months_2\"") && !text.contains("total_2"),
+        "{text}"
+    );
+
+    let r = add(&mut s, "b.json", "Memos");
+    let all = [
+        "ByMonth",
+        "ByMonth_2",
+        "ByRegion",
+        "ByRegion_2",
+        "Deposits",
+        "Deposits_2",
+        "Limits",
+    ];
+    assert_eq!(tables(&mut s), all);
+    let text = r["document"].to_string();
+    for name in [
+        "Deposits_2[Balance]",
+        "ByRegion_2",
+        "months_3",
+        "total_2",
+        "{{total_2}}",
+    ] {
+        assert!(text.contains(name), "{name}: {text}");
+    }
+    assert_eq!(cells(&mut s, "ByRegion_2")[1][0], "North");
+    // Its page has a design of its own; the one before shows none of it.
+    let page = &r["document"]["sections"][0]["master_page"];
+    let pages = r["state"]["master_pages"].as_array().expect("pages");
+    assert!(
+        pages.contains(&json!([page, "Report Body (Other)"])),
+        "{pages:?}"
+    );
+    let back = call(&mut s, &json!({ "cmd": "switch_document", "id": first }));
+    assert_eq!(
+        back["document"]["sections"][0]["master_page"],
+        "report-body"
+    );
+    assert_eq!(back["state"]["broken"], json!([]), "{back}");
+
+    // A step of Calc's undo, and one that comes to nothing changes nothing.
+    call(&mut s, &json!({ "cmd": "calc_undo" }));
+    assert_eq!(tables(&mut s), data);
+    call(&mut s, &json!({ "cmd": "calc_redo" }));
+    assert_eq!(tables(&mut s), all);
+    call(&mut s, &json!({ "cmd": "template_open", "id": "b.json" }));
+    let r = call(
+        &mut s,
+        &json!({ "cmd": "template_create", "add_to": "two\nlines" }),
+    );
+    assert_eq!(r["kind"], "error", "{r}");
+    assert_eq!(tables(&mut s), all);
+    let r = call(&mut s, &json!({ "cmd": "state" }));
+    assert_eq!(r["documents"], 4);
 }
