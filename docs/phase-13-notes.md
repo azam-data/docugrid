@@ -34,6 +34,8 @@ before.
   are written but first run in CI. The window can be tried in jsdom (installed
   outside the repository) with `docugrid-harness`: scripts are in the project
   folder's `.task-notes`.
+- The disk fills up: before clippy or another round of builds, delete the test programs
+  in `target/debug/deps` (files over 20 MB that can be run).
 - The Windows app (`apps/desktop/src`) can't be built here.
 
 ## The seven sessions
@@ -62,8 +64,9 @@ before.
   quotes and capitals match as in the report; replacing is done in the text box. Not
   for agents, who have their text.
 - **Suggestions:** `matchRank` and `suggest`. Tables and columns match on any part, also
-  in Bangla; then functions; SQL's own words on their start only. A finished word
-  offers only longer names of it.
+  in Bangla; then functions; SQL's own words on their start only. Names come before
+  SQL's words only where a table goes (`wantsTable`). A finished word offers only
+  longer names of it.
 - **Tidy up:** `formatSql`. A CASE goes over several lines when it is nested, longer
   than 60 letters, or holds a query or a `--` note. Tidying twice changes nothing.
   The Steps Editor's Tidy up is Rust's (`steptext.rs`) and leaves a CASE on its line.
@@ -84,6 +87,16 @@ before.
   (`__dgRefresh` in the main one, `__dgDataChanged` in an editor's). This replaced a list
   of command names. An editor window also reads the names when it gets the focus, for
   Calc's own edits, which don't raise the number.
+
+**Checked on the cloud machine:** vault, ast, cli and core tests (the six known failures
+only), the red-team group `documents`, clippy, the unit tests, and both editors in jsdom
+(find, replace, suggestions, Tidy up, history, a new source). **Not run:** the Windows app
+(`lib.rs` and `editorwin.rs` were changed and never compiled), Ctrl+Z after the editor's
+own changes (jsdom can't), queries with the real data engine, e2e
+(`data.spec.mjs` has new steps).
+
+**For the guide, in the last session:** the note on the SQL Editor in `data-steps.md`, and
+in `security.md` that a report carries the statements run in it.
 
 ### Known limits
 

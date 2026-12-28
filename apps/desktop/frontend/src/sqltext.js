@@ -22,6 +22,9 @@ const KEYWORD_SET = new Set(KEYWORDS);
 /** Keywords that are also function names. */
 const FUNCTION_WORDS = new Set(['left', 'right', 'replace', 'if', 'range', 'date', 'time', 'timestamp', 'first', 'last', 'grouping', 'any', 'filter']);
 
+/** Keywords that a table's or view's name follows. */
+const TABLE_WORDS = ['from', 'join', 'into', 'update', 'table', 'describe', 'summarize', 'view'];
+
 /** Clauses the formatter starts on a new line. Longest first. */
 const CLAUSES = [
   ['union', 'all'], ['group', 'by'], ['order', 'by'], ['partition', 'by'], ['left', 'join'], ['right', 'join'],
@@ -153,6 +156,14 @@ function keywordBefore(text, pos) {
   return null;
 }
 
+/** Whether a table's name goes at `pos`: right after FROM and the like, or
+ * after a comma there. */
+function wantsTable(text, pos) {
+  if (!TABLE_WORDS.includes(keywordBefore(text, pos))) return false;
+  const last = tokenize(text.slice(0, pos)).findLast((t) => t.kind !== 'ws' && t.kind !== 'comment');
+  return last.text === ',' || TABLE_WORDS.includes(last.text.toLowerCase());
+}
+
 /** Table and view names written in the text (lower case), in order. */
 export function tablesIn(text, names) {
   const seen = [];
@@ -191,7 +202,8 @@ export function matchRank(label, typed) {
  *
  * Tables, columns and functions match on any part of their name, SQL's own
  * words on their start. A table or column whose name holds the text comes
- * before the functions, as there are many of those.
+ * before the functions, as there are many of those, and before SQL's words
+ * where a table's name goes.
  */
 export function suggest(text, pos, ctx, max = 12, force = false) {
   if (insideLiteral(text, pos)) return { start: pos, items: [] };
@@ -223,7 +235,7 @@ export function suggest(text, pos, ctx, max = 12, force = false) {
   const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
   const tables = ctx.tables.map((t) => ({ label: t.name, kind: t.kind || 'table' }));
   const columns = [...(ctx.always || []), ...tablesIn(text, tableNames).flatMap((t) => ctx.columns.get(t) || [])].map(column);
-  const tableFirst = ['from', 'join', 'into', 'update', 'table', 'describe', 'summarize', 'view'].includes(keywordBefore(text, start));
+  const tableFirst = TABLE_WORDS.includes(keywordBefore(text, start));
   const choices = {
     names: tableFirst ? [...tables, ...columns] : [...columns, ...tables],
     words: prefix ? (ctx.keywords || KEYWORDS).map((k) => ({ label: k.toUpperCase(), kind: 'keyword' })) : [],
@@ -234,7 +246,7 @@ export function suggest(text, pos, ctx, max = 12, force = false) {
   const ranks = done
     ? [...at('names', AT_START), ...at('words', AT_START), ...at('functions', AT_START)]
     : [
-        ...at('names', AT_START),
+        ...at('names', ...(wantsTable(text, start) ? [AT_START, AT_WORD, INSIDE] : [AT_START])),
         ...at('words', AT_START),
         ...at('names', AT_WORD, INSIDE),
         ...at('functions', AT_START, AT_WORD, INSIDE),

@@ -21553,6 +21553,7 @@
   ];
   var KEYWORD_SET = new Set(KEYWORDS);
   var FUNCTION_WORDS = /* @__PURE__ */ new Set(["left", "right", "replace", "if", "range", "date", "time", "timestamp", "first", "last", "grouping", "any", "filter"]);
+  var TABLE_WORDS = ["from", "join", "into", "update", "table", "describe", "summarize", "view"];
   var CLAUSES = [
     ["union", "all"],
     ["group", "by"],
@@ -21685,6 +21686,11 @@
     }
     return null;
   }
+  function wantsTable(text2, pos) {
+    if (!TABLE_WORDS.includes(keywordBefore(text2, pos))) return false;
+    const last = tokenize(text2.slice(0, pos)).findLast((t) => t.kind !== "ws" && t.kind !== "comment");
+    return last.text === "," || TABLE_WORDS.includes(last.text.toLowerCase());
+  }
   function tablesIn(text2, names) {
     const seen = [];
     for (const t of tokenize(text2)) {
@@ -21735,7 +21741,7 @@
     const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
     const tables = ctx.tables.map((t) => ({ label: t.name, kind: t.kind || "table" }));
     const columns = [...ctx.always || [], ...tablesIn(text2, tableNames).flatMap((t) => ctx.columns.get(t) || [])].map(column);
-    const tableFirst = ["from", "join", "into", "update", "table", "describe", "summarize", "view"].includes(keywordBefore(text2, start2));
+    const tableFirst = TABLE_WORDS.includes(keywordBefore(text2, start2));
     const choices = {
       names: tableFirst ? [...tables, ...columns] : [...columns, ...tables],
       words: prefix ? (ctx.keywords || KEYWORDS).map((k) => ({ label: k.toUpperCase(), kind: "keyword" })) : [],
@@ -21743,7 +21749,7 @@
     };
     const done = Object.values(choices).some((list3) => list3.some((item2) => item2.label.toLowerCase() === low));
     const ranks = done ? [...at("names", AT_START), ...at("words", AT_START), ...at("functions", AT_START)] : [
-      ...at("names", AT_START),
+      ...at("names", ...wantsTable(text2, start2) ? [AT_START, AT_WORD, INSIDE] : [AT_START]),
       ...at("words", AT_START),
       ...at("names", AT_WORD, INSIDE),
       ...at("functions", AT_START, AT_WORD, INSIDE)

@@ -100,6 +100,9 @@ test('suggestions match any part of a name', () => {
   assert.deepEqual(labels('dat'), ['DATE', 'Due date', 'Outdated', 'date_add', 'to_date']);
   assert.deepEqual(labels('খা'), ['শাখা']);
   assert.deepEqual(suggest('select * from sal', 17, ctx).items.map((x) => x.label), ['q3_sales']);
+  // Where a table goes, its name comes before SQL's words; after it, not.
+  assert.deepEqual(suggest('select * from al', 16, ctx).items.slice(0, 2).map((x) => x.label), ['q3_sales', 'ALL']);
+  assert.equal(suggest('select * from q3_sales al', 25, ctx).items[0].label, 'ALL');
   // A finished word asks for nothing more than longer names of it.
   assert.deepEqual(labels('date'), ['date_add']);
   assert.deepEqual(suggest('select q3_sales.date', 20, ctx).items.map((x) => x.label), ['Due date', 'Outdated']);
