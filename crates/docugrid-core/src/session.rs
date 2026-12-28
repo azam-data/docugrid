@@ -1085,6 +1085,7 @@ impl<H: Host> Session<H> {
             Request::SignbackUndoErase { scan } => reply(self.signback_undo_erase(scan)?),
             Request::SignbackRemoveScan { scan } => reply(self.signback_remove_scan(scan)?),
             Request::SignbackSave { accept_findings } => self.signback_save(accept_findings),
+            Request::SignbackNextRound => self.signback_next_round(),
             Request::SignbackVerify => reply(self.signback_verify()?),
             Request::ResolvePills { references } => {
                 if references.len() > 10_000 {

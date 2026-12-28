@@ -3063,6 +3063,39 @@ fn theme_changes_undo_in_order_with_the_text() {
 }
 
 #[test]
+fn font_changes_are_undone_in_the_file_and_in_one_document() {
+    let mut s = session();
+    let font = |r: &Value| r["state"]["type_look"]["font"].clone();
+    let set = |s: &mut Session<FakeHost>, font: &str, scope: &str| {
+        let r = call(
+            s,
+            &json!({"cmd":"set_document_font","font":font,"scope":scope}),
+        );
+        assert_eq!(r["state"]["undo_label"], "Document font", "{r}");
+    };
+    set(&mut s, "Lora", "file");
+    set(&mut s, "Inter", "document");
+    set(&mut s, "Merriweather", "file");
+    // The document's own font goes over the file's.
+    let mut seen = Vec::new();
+    for cmd in ["undo", "undo", "undo", "redo", "redo", "redo"] {
+        let r = call(&mut s, &json!({"cmd":cmd}));
+        let own = r["state"]["own_look"]["type"]["font"].clone();
+        seen.push((font(&r), own));
+    }
+    let (none, lora, inter) = (json!(null), json!("Lora"), json!("Inter"));
+    let steps = [
+        (inter.clone(), inter.clone()),
+        (lora.clone(), none.clone()),
+        (none.clone(), none.clone()),
+        (lora, none),
+        (inter.clone(), inter.clone()),
+        (inter.clone(), inter),
+    ];
+    assert_eq!(seen, steps);
+}
+
+#[test]
 fn a_pasted_table_and_its_block_are_one_undo_step() {
     // Phase 11: a table pasted into the report becomes a Calc table.
     let mut s = session();

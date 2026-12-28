@@ -1,7 +1,8 @@
 // Smart Sign-Back Review Studio (Publish ▸ Smart Sign-Back Studio).
 // Three steps: load the exported PDF and line up scans of its signed pages,
 // look at the ink and the warnings (and brush away specks), then save the
-// signed PDF with its SHA-256 record. Rust does all the work; this page
+// signed PDF with its SHA-256 record. That PDF can be signed again, in a
+// next round, with the same three steps. Rust does all the work; this page
 // only shows pictures and numbers and never sees a folder path. It also
 // keeps each review on this PC, to go on with later.
 import { call } from './ipc.js';
@@ -9,7 +10,7 @@ import { $, h, fill, show, base64Url, toast } from './dom.js';
 import { whenLabel } from './recentmodel.js';
 
 const studio = {
-  pdf: null, // { file_name, pages, size_bytes, sha256 }
+  pdf: null, // { file_name, pages, size_bytes, sha256, round, signed_pages }
   scans: [], // from Rust, by page; a scan gets its pictures when first shown
   kept: false, // the review is written down on this PC
   selected: null, // scan id
@@ -67,7 +68,7 @@ function sync() {
   const anyInk = studio.scans.some((x) => x.has_ink);
   $('sb-save').disabled = studio.busy || !anyInk || (tamper && !$('sb-accept').checked);
   $('sb-verify').disabled = studio.busy;
-  for (const b of $('sb-reviews').querySelectorAll('button')) b.disabled = studio.busy;
+  for (const b of document.querySelectorAll('#sb-reviews button, #sb-next-round')) b.disabled = studio.busy;
   const sheet = document.querySelector('#sb-canvas .sb-sheet');
   if (sheet) sheet.classList.toggle('brushing', $('sb-brush').checked);
 }
@@ -298,6 +299,12 @@ async function select(id) {
   if (studio.selected === id) renderSheet();
 }
 
+/** Which sign-back round this is, and what is signed already. */
+function roundText({ round, signed_pages: pages }) {
+  const which = pages.length === 1 ? `page ${pages[0]}` : `pages ${pages.join(', ')}`;
+  return `Round ${round}: ${which} signed before. Add the scans of what was signed since.`;
+}
+
 /** Opens a PDF, picked now or one of a kept review, with what is kept of it. */
 async function openPdf(cmd, args) {
   setBusy('Opening the PDF…');
@@ -313,11 +320,13 @@ async function openPdf(cmd, args) {
   studio.pdf = r;
   studio.scans = r.scans;
   studio.kept = r.kept;
-  fill($('sb-result'), r.saved ? h('div', { class: 'muted' }, 'A signed PDF of these scans has been saved.') : null);
+  const saved = 'A signed PDF of these scans has been saved. Open it above to add the signatures of a next round.';
+  fill($('sb-result'), r.saved ? h('div', { class: 'muted' }, saved) : null);
   fill(
     $('sb-pdf'),
     h('div', { class: 'sb-scan-name' }, r.file_name),
     h('div', null, `${r.pages} page${r.pages === 1 ? '' : 's'} · ${kb(r.size_bytes)} · SHA-256 ${r.sha256.slice(0, 12)}…`),
+    r.round > 1 ? h('div', { id: 'sb-round' }, roundText(r)) : null,
   );
   const pages = [h('option', { value: '' }, 'Find the page for me')];
   for (let i = 1; i <= r.pages; i += 1) pages.push(h('option', { value: String(i) }, `Page ${i}`));
@@ -420,7 +429,7 @@ function recordText(rec) {
   ];
   for (const p of rec.pages) {
     lines.push(
-      `Page ${p.page}: scan ${p.scan_sha256}`,
+      `${rec.rounds > 1 ? `Round ${p.round}, page` : 'Page'} ${p.page}: scan ${p.scan_sha256}`,
       `  ink ${p.ink_sha256}`,
       `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? '' : 's'}, ${p.ink_edits} brush stroke${p.ink_edits === 1 ? '' : 's'}`,
     );
@@ -429,16 +438,18 @@ function recordText(rec) {
 }
 
 function recordChecks(rec) {
+  const again = rec.updates_after_original - rec.rounds;
   const line = (ok, yes, no) => h('div', { class: ok ? 'ok-line' : 'preview-warning' }, ok ? `✓ ${yes}` : no);
   return [
     line(rec.original_intact, 'The original export is intact, byte for byte.', 'The original export has changed.'),
     line(rec.original_readable, 'The original export still opens on its own.', 'The original export no longer opens on its own.'),
     line(
-      rec.updates_after_original === 1,
+      again === 0,
       'Nothing was saved over the signed copy.',
-      `The file was saved ${rec.updates_after_original - 1} more time(s) after signing.`,
+      `The file was saved ${again} more time(s) after signing.`,
     ),
-    line(rec.overlay_locked, 'The ink layer is locked.', 'The ink layer is not locked.'),
+    line(rec.overlay_locked, 'The ink is on locked layers.', 'The ink is not on a locked layer.'),
+    rec.rounds > 1 ? h('div', { class: 'muted' }, `Signed back in ${rec.rounds} rounds.`) : null,
   ];
 }
 
@@ -456,8 +467,19 @@ async function save() {
   fill(
     $('sb-result'),
     h('div', { class: 'export-status', role: 'status' }, `Saved ${r.file_name}.`),
-    h('div', null, `Size: ${kb(r.original_bytes)} exported → ${kb(r.signed_bytes)} signed (+${kb(added)}).`),
+    h('div', null, `Size: ${kb(r.original_bytes)} before → ${kb(r.signed_bytes)} signed (+${kb(added)}).`),
     recordChecks(r.record),
+    h(
+      'button',
+      {
+        id: 'sb-next-round',
+        class: 'btn-subtle',
+        type: 'button',
+        title: 'Open the signed PDF here, to add what others sign on it later',
+        onclick: () => openPdf('signback_next_round'),
+      },
+      'Start the next round',
+    ),
     h('span', { class: 'panel-label' }, 'SHA-256 audit record'),
     h('div', { class: 'sb-record', id: 'sb-record' }, recordText(r.record)),
   );

@@ -244,11 +244,6 @@ fn studio_lines_up_cleans_saves_and_verifies() {
     s.host_mut().open.push_back(f.pdf.clone());
     let r = call(&mut s, &json!({"cmd": "signback_verify"}));
     assert_eq!(kind(&r), "error");
-    // The signed copy cannot be signed again.
-    s.host_mut().open.push_back(signed);
-    let r = call(&mut s, &json!({"cmd": "signback_open_pdf"}));
-    assert_eq!(kind(&r), "error");
-    assert!(message(&r).contains("already carries a sign-back record"));
 
     // Swap page 1 for the tampered scan: saving needs the warnings ticked.
     let r = call(&mut s, &json!({"cmd": "signback_remove_scan", "scan": id1}));
@@ -402,6 +397,68 @@ fn a_review_is_kept_between_runs() {
 }
 
 #[test]
+fn a_signed_pdf_goes_round_again() {
+    let f = files();
+    let kept = f.dir.path().join("kept");
+    let mut s = session_keeping(Some(&kept));
+    let r = open_pdf(&mut s, &f.pdf);
+    assert_eq!((&r["round"], &r["signed_pages"]), (&json!(1), &json!([])));
+    let r = call(&mut s, &json!({"cmd": "signback_next_round"}));
+    assert!(message(&r).contains("Save the signed PDF first"), "{r}");
+    add_scan(&mut s, &f.signed_scan);
+    let first = f.dir.path().join("board-pack-signed.pdf");
+    s.host_mut().save.push_back(first.clone());
+    let r = call(&mut s, &json!({"cmd": "signback_save"}));
+    assert_eq!(r["record"]["rounds"], 1, "{r}");
+
+    // The next round starts from the signed PDF, with no scans.
+    let r = call(&mut s, &json!({"cmd": "signback_next_round"}));
+    assert_eq!(kind(&r), "signback_pdf", "{r}");
+    no_path(&r, f.dir.path());
+    assert_eq!(r["file_name"], "board-pack-signed.pdf");
+    assert_eq!((&r["round"], &r["signed_pages"]), (&json!(2), &json!([1])));
+    assert_eq!(r["scans"], json!([]));
+    let two = add_scan(&mut s, &f.upside_down);
+    assert_eq!(
+        (&two["page"], &two["tamper"]),
+        (&json!(2), &json!(false)),
+        "{two}"
+    );
+
+    // It is a review of its own, and goes on after a restart.
+    assert_eq!(reviews(&mut s).len(), 2);
+    drop(s);
+    let mut s = session_keeping(Some(&kept));
+    let r = open_pdf(&mut s, &first);
+    assert_eq!(
+        (&r["round"], &r["scans"][0]["page"]),
+        (&json!(2), &json!(2)),
+        "{r}"
+    );
+    let second = f.dir.path().join("board-pack-signed-2.pdf");
+    s.host_mut().save.push_back(second.clone());
+    let r = call(&mut s, &json!({"cmd": "signback_save"}));
+    let rec = &r["record"];
+    assert_eq!(
+        (&rec["ok"], &rec["rounds"]),
+        (&json!(true), &json!(2)),
+        "{r}"
+    );
+    let signed = rec["pages"].as_array().unwrap().iter();
+    let signed: Vec<_> = signed.map(|p| (&p["round"], &p["page"])).collect();
+    assert_eq!(signed, [(&json!(1), &json!(1)), (&json!(2), &json!(2))]);
+
+    // A signed PDF that was changed since can't go round again.
+    let mut bytes = std::fs::read(&second).unwrap();
+    let at = std::fs::metadata(&first).unwrap().len() as usize - 40;
+    bytes[at] ^= 1;
+    let changed = f.dir.path().join("changed.pdf");
+    std::fs::write(&changed, bytes).unwrap();
+    let r = open_pdf(&mut s, &changed);
+    assert!(message(&r).contains("signed before"), "{r}");
+}
+
+#[test]
 fn studio_refuses_bad_requests() {
     let mut s = session();
     for req in [
@@ -410,6 +467,7 @@ fn studio_refuses_bad_requests() {
         json!({"cmd": "signback_remove_scan", "scan": 9}),
         json!({"cmd": "signback_save"}),
         json!({"cmd": "signback_state"}),
+        json!({"cmd": "signback_next_round"}),
         json!({"cmd": "signback_show_scan", "scan": 9}),
         json!({"cmd": "signback_open_review", "id": "../.."}),
     ] {

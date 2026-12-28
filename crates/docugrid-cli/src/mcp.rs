@@ -159,6 +159,9 @@ fn instructions(grants: &Grants) -> String {
          mail_merge_table {table, name_by} says which settings the columns fill, a setting for each column \
          to add with set_document_setting, and the rows' names; preview's merge_row {table, row} (from 0) \
          shows one copy. \
+         Sign-back: signback_open_pdf takes an exported PDF, or a signed one for its next round; \
+         signback_add_scan checks a scan of a signed page against it, signback_save writes the signed PDF, \
+         and signback_next_round opens that one to add what others sign later. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );
     let mut any = false;

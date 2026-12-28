@@ -10,16 +10,20 @@
 //! here. Checking a scan and merging take seconds, so they run as
 //! [`Step::Later`] jobs that share the studio through a mutex.
 //!
+//! A signed PDF can be opened in turn, for the signatures of the next round:
+//! its scans are compared with it as they would be with an export.
+//!
 //! In the app, the studio is written down after every change, so that a
 //! review can be left and gone on with ([`crate::reviews`]).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use dgd_vault::{read_limited, write_atomic};
 use signback_core::reference::MAX_PDF_BYTES;
 use signback_core::scan::{MAX_SCAN_BYTES, preview_png};
-use signback_core::{Exported, Ink, SignedPage, Verified, raster::Rgb};
+use signback_core::{Exported, Ink, Round, SignedPage, Verified, raster::Rgb};
 
 use super::{Host, Response, Result, Session, Step};
 use crate::host::FileKind;
@@ -41,8 +45,8 @@ const PREVIEW_WIDTH: usize = 700;
 /// Resolution the PDF page is drawn at for the preview.
 const PAGE_PREVIEW_DPI: f64 = 80.0;
 
-const MOVED: &str = "The PDF of this review was moved, renamed or changed. Press Open exported \
-     PDF… and pick it where it is now: the review comes back with it.";
+const MOVED: &str = "The PDF of this review was moved, renamed or changed. Press Open PDF… \
+     and pick it where it is now: the review comes back with it.";
 
 /// What the studio holds between requests.
 pub(super) struct Studio {
@@ -61,8 +65,12 @@ struct StudioPdf {
     bytes: Arc<Vec<u8>>,
     pages: PageSizes,
     sha256: String,
+    /// The sign-back rounds it went through before.
+    rounds: Arc<Vec<Round>>,
     /// A signed PDF was saved since the last change.
     saved: bool,
+    /// Where that was, when it was saved in this session.
+    signed: Option<PathBuf>,
 }
 
 /// Width and height of each page, mm.
@@ -103,6 +111,7 @@ impl Studio {
     fn changed(&mut self) {
         if let Some(pdf) = &mut self.pdf {
             pdf.saved = false;
+            pdf.signed = None;
         }
         self.keep();
     }
@@ -115,6 +124,8 @@ impl Studio {
             pages: pdf.pages.len(),
             size_bytes: pdf.bytes.len() as u64,
             sha256: pdf.sha256.clone(),
+            round: pdf.rounds.len() + 1,
+            signed_pages: signed_pages(&pdf.rounds),
             scans: self.scans.iter().map(|s| self.info(s)).collect(),
             saved: pdf.saved,
             kept: self.kept,
@@ -216,6 +227,15 @@ impl<H: Host> Session<H> {
         }
     }
 
+    /// Opens the signed PDF that was just saved, for the next round.
+    pub(super) fn signback_next_round(&self) -> Result<Step> {
+        let signed = lock(&self.studio).pdf()?.signed.clone();
+        let path = signed.ok_or(
+            "Save the signed PDF first. One that was saved before can be opened like an export.",
+        )?;
+        Ok(self.open_for_review(path, None))
+    }
+
     /// The reviews kept on this PC.
     pub(super) fn signback_reviews(&self) -> Response {
         Response::SignbackReviews {
@@ -263,13 +283,18 @@ impl<H: Host> Session<H> {
     }
 
     pub(super) fn signback_add_scan(&mut self, page: Option<u32>) -> Result<Step> {
-        let (pdf_bytes, pdf_sha, pages) = {
+        let (reference, pages) = {
             let st = lock(&self.studio);
             let pdf = st.pdf()?;
             if st.scans.len() >= MAX_SCANS {
                 return Err(format!("The studio holds at most {MAX_SCANS} scans."));
             }
-            (Arc::clone(&pdf.bytes), pdf.sha256.clone(), pdf.pages.len())
+            let reference = Reference {
+                bytes: Arc::clone(&pdf.bytes),
+                rounds: Arc::clone(&pdf.rounds),
+                sha256: pdf.sha256.clone(),
+            };
+            (reference, pdf.pages.len())
         };
         let page = match page {
             None => None,
@@ -283,8 +308,7 @@ impl<H: Host> Session<H> {
         let scan = read_limited(&path, MAX_SCAN_BYTES).map_err(|e| e.to_string())?;
         let studio = Arc::clone(&self.studio);
         Ok(Step::Later(Box::new(move || {
-            check_scan(&studio, &pdf_bytes, &pdf_sha, &scan, page, name)
-                .unwrap_or_else(Response::error)
+            check_scan(&studio, &reference, &scan, page, name).unwrap_or_else(Response::error)
         })))
     }
 
@@ -370,12 +394,11 @@ impl<H: Host> Session<H> {
             if pages.is_empty() {
                 return Err("None of the scans has any ink left to merge.".into());
             }
-            let stem = pdf.name.strip_suffix(".pdf").unwrap_or(&pdf.name);
             (
                 Arc::clone(&pdf.bytes),
                 pdf.sha256.clone(),
                 pdf.path.clone(),
-                format!("{stem}-signed.pdf"),
+                signed_name(&pdf.name, pdf.rounds.len() + 1),
                 pages,
             )
         };
@@ -384,7 +407,7 @@ impl<H: Host> Session<H> {
         };
         if same_file(&path, &pdf_path) {
             return Err(
-                "Save the signed copy under a new name; the exported PDF stays as it \
+                "Save the signed copy under a new name; the PDF you opened stays as it \
                         was."
                     .into(),
             );
@@ -405,6 +428,7 @@ impl<H: Host> Session<H> {
             let mut st = lock(&studio);
             if let Some(pdf) = st.pdf.as_mut().filter(|p| p.sha256 == pdf_sha) {
                 pdf.saved = true;
+                pdf.signed = Some(path.clone());
                 st.keep();
             }
             drop(st);
@@ -440,13 +464,7 @@ fn open_pdf(studio: &SharedStudio, path: PathBuf, sha256: Option<&str>) -> Resul
         return Err(MOVED.into());
     }
     let exported = Exported::open(&bytes).map_err(|e| e.to_string())?;
-    if signback_core::verify(&bytes).is_ok() {
-        return Err(
-            "This PDF already carries a sign-back record. Open the PDF as it was \
-                    exported, before signing."
-                .into(),
-        );
-    }
+    let rounds = Arc::new(signback_core::rounds(&bytes).map_err(|e| e.to_string())?);
     let pages: PageSizes = (0..exported.page_count())
         .map(|p| {
             exported
@@ -462,6 +480,8 @@ fn open_pdf(studio: &SharedStudio, path: PathBuf, sha256: Option<&str>) -> Resul
         bytes: Arc::new(bytes),
         pages,
         sha256: found,
+        rounds,
+        signed: None,
         saved: restored.as_ref().is_some_and(|r| r.saved),
         path,
     });
@@ -496,16 +516,23 @@ fn ink_view(ink: &Ink) -> Option<InkView> {
     })
 }
 
+/// The PDF a scan is checked against.
+struct Reference {
+    bytes: Arc<Vec<u8>>,
+    rounds: Arc<Vec<Round>>,
+    sha256: String,
+}
+
 fn check_scan(
     studio: &SharedStudio,
-    pdf_bytes: &[u8],
-    pdf_sha: &str,
+    pdf: &Reference,
     scan: &[u8],
     page: Option<usize>,
     name: String,
 ) -> Result<Response> {
-    let exported = Exported::open(pdf_bytes).map_err(|e| e.to_string())?;
-    let mut check = signback_core::check_with(&exported, scan, page).map_err(|e| e.to_string())?;
+    let exported = Exported::open(&pdf.bytes).map_err(|e| e.to_string())?;
+    let mut check = signback_core::check_signed(&exported, &pdf.bytes, &pdf.rounds, scan, page)
+        .map_err(|e| e.to_string())?;
     let aligned_png = preview_png(&check.aligned, PREVIEW_WIDTH);
     // The straightened scan is large; only its preview is kept.
     check.aligned = Rgb::empty();
@@ -515,12 +542,13 @@ fn check_scan(
         .unwrap_or_default();
 
     let mut st = lock(studio);
-    if st.pdf.as_ref().map(|p| p.sha256.as_str()) != Some(pdf_sha) {
+    if st.pdf.as_ref().map(|p| p.sha256.as_str()) != Some(pdf.sha256.as_str()) {
         return Err("A different PDF was opened while the scan was being checked.".into());
     }
     if let Some(other) = st.scans.iter().find(|s| s.check.page == check.page) {
         return Err(format!(
-            "Page {} already has a scan ({}). Remove it first to use this one.",
+            "Page {} already has a scan ({}). Remove it first to use this one. If somebody else \
+             signed this sheet, save the signed PDF and add it in the next round.",
             check.page + 1,
             other.name
         ));
@@ -538,11 +566,34 @@ fn check_scan(
     st.show(id)
 }
 
+/// The pages signed in `rounds`, 1-based and in order.
+fn signed_pages(rounds: &[Round]) -> Vec<usize> {
+    let pages = rounds.iter().flat_map(|r| &r.pages).map(|p| p.page);
+    pages.collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+/// A name for the PDF `name` signed in `round`: `board-signed.pdf`, then
+/// `board-signed-2.pdf`.
+fn signed_name(name: &str, round: usize) -> String {
+    const SIGNED: &str = "-signed";
+    let stem = name.strip_suffix(".pdf").unwrap_or(name);
+    if round == 1 {
+        return format!("{stem}{SIGNED}.pdf");
+    }
+    let stem = match stem.rsplit_once('-') {
+        Some((s, n)) if s.ends_with(SIGNED) && n.parse::<usize>().is_ok() => s,
+        _ => stem,
+    };
+    let stem = stem.strip_suffix(SIGNED).unwrap_or(stem);
+    format!("{stem}{SIGNED}-{round}.pdf")
+}
+
 fn record(v: &Verified) -> SignbackRecord {
     SignbackRecord {
         ok: v.ok(),
         original_intact: v.original_intact,
         original_readable: v.original_readable,
+        rounds: v.rounds.len(),
         updates_after_original: v.updates_after_original,
         overlay_locked: v.overlay_locked,
         original_sha256: v.original_sha256.clone(),
@@ -550,9 +601,9 @@ fn record(v: &Verified) -> SignbackRecord {
         signed_sha256: v.signed_sha256.clone(),
         tool: v.tool.clone(),
         pages: v
-            .pages
-            .iter()
-            .map(|p| SignbackPageRecord {
+            .pages()
+            .map(|(round, p)| SignbackPageRecord {
+                round,
                 page: p.page,
                 scan_sha256: p.scan_sha256.clone(),
                 ink_sha256: p.ink_sha256.clone(),
@@ -569,5 +620,18 @@ fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::signed_name;
+
+    #[test]
+    fn a_signed_copy_is_called_after_its_round() {
+        assert_eq!(signed_name("board.pdf", 1), "board-signed.pdf");
+        assert_eq!(signed_name("board-signed.pdf", 2), "board-signed-2.pdf");
+        assert_eq!(signed_name("board-signed-2.pdf", 3), "board-signed-3.pdf");
+        assert_eq!(signed_name("Q3-2026.pdf", 2), "Q3-2026-signed-2.pdf");
     }
 }

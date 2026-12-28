@@ -200,8 +200,9 @@ fn merge_then_verify_and_tamper_after_signing() {
     assert_eq!(&signed[..pdf.len()], pdf);
     let v = signback_core::verify(&signed).expect("verifies");
     assert!(v.ok(), "{v:?}");
-    assert_eq!(v.pages.len(), 2);
-    assert_eq!(v.pages[0].scan_sha256, checks[0].scan_sha256);
+    assert_eq!(v.rounds.len(), 1);
+    assert_eq!(v.pages().count(), 2);
+    assert_eq!(v.rounds[0].pages[0].scan_sha256, checks[0].scan_sha256);
     assert_eq!(v.updates_after_original, 1);
 
     // The ink shows on the page, and the original page is unchanged elsewhere.
@@ -221,10 +222,6 @@ fn merge_then_verify_and_tamper_after_signing() {
         );
     }
 
-    // A second merge is refused.
-    let again = signback_core::merge(&signed, &pages[..1]).expect_err("already signed");
-    assert!(matches!(again, SignbackError::Merge(_)));
-
     // Saving the file again afterwards is noticed.
     let mut resaved = signed.clone();
     let mut doc = lopdf::Document::load_mem(&signed).unwrap();
@@ -240,6 +237,12 @@ fn merge_then_verify_and_tamper_after_signing() {
     assert!(
         !v.ok() && v.original_intact && v.updates_after_original == 2,
         "{v:?}"
+    );
+    // Such a file can't go round again.
+    let again = signback_core::merge(&resaved, &pages[..1]).expect_err("was changed");
+    assert!(
+        again.to_string().contains("saved again by another program"),
+        "{again}"
     );
 
     // Editing a byte of the original part is caught.
@@ -259,6 +262,91 @@ fn merge_then_verify_and_tamper_after_signing() {
     if let Ok(v) = signback_core::verify(&rewritten) {
         assert!(!v.ok(), "{v:?}");
     }
+}
+
+/// Page 1 of `pdf` on paper.
+fn printed(pdf: &[u8]) -> Rgb {
+    Exported::open(pdf).unwrap().render(0, SCAN_DPI).unwrap()
+}
+
+/// The scan of `sheet` signed at `x_mm`, checked against the PDF `against`.
+fn sign(mut sheet: Rgb, against: &[u8], x_mm: f64, pen: [f32; 3]) -> signback_core::Check {
+    signature(&mut sheet, x_mm, 240.0, pen, 0.5);
+    let rounds = signback_core::rounds(against).expect("can go round");
+    let opened = Exported::open(against).unwrap();
+    signback_core::check_signed(&opened, against, &rounds, &shoot(&sheet, &FLATBED), None)
+        .expect("check")
+}
+
+fn merged(pdf: &[u8], check: &signback_core::Check) -> Vec<u8> {
+    signback_core::merge(pdf, &[SignedPage::from_check(check).unwrap()]).expect("merges")
+}
+
+#[test]
+fn a_signed_pdf_goes_round_again() {
+    let first = merged(exported(), &sign(page(0), exported(), 25.0, BLUE));
+
+    // The signed PDF is printed and signed beside the first signature; or the
+    // same sheet of paper is; or a copy that was printed before.
+    let next = sign(printed(&first), &first, 125.0, BLUE);
+    let mut sheet = page(0);
+    signature(&mut sheet, 25.0, 240.0, BLUE, 0.5);
+    let same = sign(sheet, &first, 125.0, BLACK);
+    let copy = sign(page(0), &first, 125.0, BLACK);
+    for (c, notes) in [(&next, 0), (&same, 0), (&copy, 1)] {
+        let ink = c.ink.as_ref().expect("ink found");
+        assert!(ink.x_mm > 115.0, "the first signature again: {ink:?}");
+        assert!(!c.has_tamper_findings(), "{:?}", c.findings);
+        assert_eq!(c.notes.len(), notes, "{:?}", c.notes);
+    }
+
+    let second = merged(&first, &next);
+    assert!(second.starts_with(&first) && first.starts_with(exported()));
+    let v = signback_core::verify(&second).expect("verifies");
+    assert!(v.ok(), "{v:?}");
+    assert_eq!((v.rounds.len(), v.updates_after_original), (2, 2));
+    assert_eq!(v.original_length, exported().len());
+    assert_eq!(v.rounds[1].length_before, first.len());
+    let scans: Vec<_> = v
+        .pages()
+        .map(|(n, p)| (n, p.page, &p.scan_sha256))
+        .collect();
+    assert_eq!(scans[1], (2, 1, &next.scan_sha256));
+
+    // Both signatures are on the page, each on a locked layer of its own.
+    let ink = |pdf: &[u8], x: std::ops::Range<f64>| {
+        let g = Exported::open(pdf)
+            .unwrap()
+            .render(0, 100.0)
+            .unwrap()
+            .gray();
+        let at = |mm: f64| (mm / 25.4 * 100.0) as usize;
+        (at(235.0)..at(256.0))
+            .flat_map(|y| (at(x.start)..at(x.end)).map(move |x| (x, y)))
+            .filter(|&(x, y)| g.v[y * g.w + x] < 0.6)
+            .count()
+    };
+    assert!(ink(&second, 20.0..80.0) > 200 && ink(&second, 120.0..180.0) > 200);
+    assert_eq!(ink(&first, 120.0..180.0), 0);
+    let layers = docugrid_typeset::layers::read_layers(&second).expect("reads layers");
+    let layers = format!("{layers:?}");
+    for round in 1..=2 {
+        assert!(
+            layers.contains(&signback_core::merge::layer_name(round)),
+            "{layers}"
+        );
+    }
+
+    // A third round, and a change to what the second one added.
+    let third = merged(&second, &sign(printed(&second), &second, 75.0, BLACK));
+    let v = signback_core::verify(&third).unwrap();
+    assert!(v.ok() && v.rounds.len() == 3, "{v:?}");
+    let mut edited = third.clone();
+    edited[first.len() + 40] ^= 1;
+    let v = signback_core::verify(&edited).unwrap();
+    assert!(!v.ok() && !v.original_intact, "{v:?}");
+    let refused = signback_core::rounds(&edited).expect_err("was changed");
+    assert!(refused.to_string().contains("has changed"), "{refused}");
 }
 
 #[test]

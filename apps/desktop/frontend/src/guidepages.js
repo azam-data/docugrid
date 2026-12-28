@@ -12602,11 +12602,19 @@ export const GUIDE = {
        },
        {
         "t": "bold",
-        "v": "Open exported PDF…"
+        "v": "Open PDF…"
        },
        {
         "t": "text",
-        "v": " and pick the PDF exactly as DocuGrid exported it."
+        "v": " and pick the PDF exactly as DocuGrid exported it. If it was signed back before, see "
+       },
+       {
+        "t": "bold",
+        "v": "More signatures later"
+       },
+       {
+        "t": "text",
+        "v": " below."
        }
       ],
       [
@@ -12810,7 +12818,7 @@ export const GUIDE = {
        },
        {
         "t": "bold",
-        "v": "Open exported PDF…"
+        "v": "Open PDF…"
        },
        {
         "t": "text",
@@ -12902,6 +12910,100 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "More signatures later"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A report that several people sign one after another goes through several rounds. Each round adds its ink to the PDF of the round before."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "After you save the signed PDF, click "
+       },
+       {
+        "t": "bold",
+        "v": "Start the next round"
+       },
+       {
+        "t": "text",
+        "v": ". On another day, click "
+       },
+       {
+        "t": "bold",
+        "v": "Open PDF…"
+       },
+       {
+        "t": "text",
+        "v": " and pick the signed PDF."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The studio shows which round it is and which pages are signed already."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Add the scans of what was signed since, look at them and save as before. DocuGrid suggests a name such as "
+       },
+       {
+        "t": "code",
+        "v": "board-signed-2.pdf"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Only the new ink is taken from a scan. It doesn't matter whether people sign the same sheet of paper, a print of the signed PDF, or a copy that was printed before the others signed. For such an older copy, the studio says that the earlier signatures aren't on it."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "One page takes one scan in each round. If two people signed two copies of the same page, save after the first and add the second in the next round."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Use the signed PDF exactly as DocuGrid saved it. If another program saved it again, or added a digital signature or comments, it can't take another round. Put a digital signature on last."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Every round has its own locked layer, and a PDF can have up to 20."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "Check a signed PDF later"
       }
      ]
@@ -12927,7 +13029,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": "."
+       "v": ", for every round, and lists what was signed in each."
       }
      ]
     },
@@ -13194,6 +13296,24 @@ export const GUIDE = {
       {
        "t": "bold",
        "v": "Open in browser"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Reviews of signed pages are kept in DocuGrid's own folder in your Windows account until you delete them. See "
+      },
+      {
+       "t": "link",
+       "v": "Check signed paper copies",
+       "to": "sign-back"
       },
       {
        "t": "text",

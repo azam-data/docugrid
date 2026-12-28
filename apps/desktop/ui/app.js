@@ -18923,6 +18923,31 @@
     return to === void 0 || !count3 ? null : clamp(to, 0, count3 - 1);
   }
 
+  // src/steplabel.js
+  var LABELS = {
+    bold: "Bold",
+    italic: "Italic",
+    underline: "Underline",
+    strike: "Strikethrough",
+    color: "Text colour",
+    highlight: "Highlight",
+    font: "Font",
+    size: "Font size",
+    small_caps: "Small caps",
+    letter_spacing: "Letter spacing",
+    own_style: "Style",
+    link: "Link"
+  };
+  function markLabel(tr) {
+    const names = /* @__PURE__ */ new Set();
+    for (const step2 of tr.steps) {
+      if (!(step2 instanceof AddMarkStep || step2 instanceof RemoveMarkStep)) return null;
+      if (step2.mark.type.name !== "formatted") names.add(step2.mark.type.name);
+    }
+    if (!names.size) return null;
+    return names.size === 1 && LABELS[[...names][0]] || "Formatting";
+  }
+
   // src/editor.js
   var view = null;
   var synced = [];
@@ -20437,7 +20462,7 @@
         view.updateState(state2);
         if ((tr.docChanged || tr.getMeta("commands")) && !tr.getMeta("remote")) {
           if (pasteUnderWay) sendChanges(state2, "Paste", pasteUnderWay.tables);
-          else sendChanges(state2, tr.getMeta("label"), [], tr.getMeta("commands"));
+          else sendChanges(state2, tr.getMeta("label") || markLabel(tr), [], tr.getMeta("commands"));
         }
         const id = blockIdAt(state2);
         if (id !== lastBlockId) {
@@ -29779,8 +29804,8 @@
 
   // src/changesmodel.js
   var DID = { inserted: "Added", deleted: "Taken out", formatted: "Formatted" };
-  var LABELS = { page_break: "Page break", column_break: "Column break" };
-  var signLabel = (kind) => LABELS[kind];
+  var LABELS2 = { page_break: "Page break", column_break: "Column break" };
+  var signLabel = (kind) => LABELS2[kind];
   var changeSaid = ({ kind, author, at }, now) => `${DID[kind]} by ${author}, ${said(at, now)}`;
   function barColor(changes2) {
     const [first] = changes2;
@@ -30179,7 +30204,7 @@
   // src/signback.js
   var studio = {
     pdf: null,
-    // { file_name, pages, size_bytes, sha256 }
+    // { file_name, pages, size_bytes, sha256, round, signed_pages }
     scans: [],
     // from Rust, by page; a scan gets its pictures when first shown
     kept: false,
@@ -30232,7 +30257,7 @@
     const anyInk = studio.scans.some((x) => x.has_ink);
     $("sb-save").disabled = studio.busy || !anyInk || tamper && !$("sb-accept").checked;
     $("sb-verify").disabled = studio.busy;
-    for (const b of $("sb-reviews").querySelectorAll("button")) b.disabled = studio.busy;
+    for (const b of document.querySelectorAll("#sb-reviews button, #sb-next-round")) b.disabled = studio.busy;
     const sheet2 = document.querySelector("#sb-canvas .sb-sheet");
     if (sheet2) sheet2.classList.toggle("brushing", $("sb-brush").checked);
   }
@@ -30445,6 +30470,10 @@
     Object.assign(s, r);
     if (studio.selected === id) renderSheet();
   }
+  function roundText({ round: round2, signed_pages: pages2 }) {
+    const which = pages2.length === 1 ? `page ${pages2[0]}` : `pages ${pages2.join(", ")}`;
+    return `Round ${round2}: ${which} signed before. Add the scans of what was signed since.`;
+  }
   async function openPdf(cmd, args) {
     setBusy("Opening the PDF…");
     const r = await call(cmd, args);
@@ -30458,11 +30487,13 @@
     studio.pdf = r;
     studio.scans = r.scans;
     studio.kept = r.kept;
-    fill($("sb-result"), r.saved ? h("div", { class: "muted" }, "A signed PDF of these scans has been saved.") : null);
+    const saved = "A signed PDF of these scans has been saved. Open it above to add the signatures of a next round.";
+    fill($("sb-result"), r.saved ? h("div", { class: "muted" }, saved) : null);
     fill(
       $("sb-pdf"),
       h("div", { class: "sb-scan-name" }, r.file_name),
-      h("div", null, `${r.pages} page${r.pages === 1 ? "" : "s"} · ${kb(r.size_bytes)} · SHA-256 ${r.sha256.slice(0, 12)}…`)
+      h("div", null, `${r.pages} page${r.pages === 1 ? "" : "s"} · ${kb(r.size_bytes)} · SHA-256 ${r.sha256.slice(0, 12)}…`),
+      r.round > 1 ? h("div", { id: "sb-round" }, roundText(r)) : null
     );
     const pages2 = [h("option", { value: "" }, "Find the page for me")];
     for (let i2 = 1; i2 <= r.pages; i2 += 1) pages2.push(h("option", { value: String(i2) }, `Page ${i2}`));
@@ -30554,7 +30585,7 @@
     ];
     for (const p of rec.pages) {
       lines.push(
-        `Page ${p.page}: scan ${p.scan_sha256}`,
+        `${rec.rounds > 1 ? `Round ${p.round}, page` : "Page"} ${p.page}: scan ${p.scan_sha256}`,
         `  ink ${p.ink_sha256}`,
         `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? "" : "s"}, ${p.ink_edits} brush stroke${p.ink_edits === 1 ? "" : "s"}`
       );
@@ -30562,16 +30593,18 @@
     return lines.join("\n");
   }
   function recordChecks(rec) {
+    const again = rec.updates_after_original - rec.rounds;
     const line = (ok, yes, no) => h("div", { class: ok ? "ok-line" : "preview-warning" }, ok ? `✓ ${yes}` : no);
     return [
       line(rec.original_intact, "The original export is intact, byte for byte.", "The original export has changed."),
       line(rec.original_readable, "The original export still opens on its own.", "The original export no longer opens on its own."),
       line(
-        rec.updates_after_original === 1,
+        again === 0,
         "Nothing was saved over the signed copy.",
-        `The file was saved ${rec.updates_after_original - 1} more time(s) after signing.`
+        `The file was saved ${again} more time(s) after signing.`
       ),
-      line(rec.overlay_locked, "The ink layer is locked.", "The ink layer is not locked.")
+      line(rec.overlay_locked, "The ink is on locked layers.", "The ink is not on a locked layer."),
+      rec.rounds > 1 ? h("div", { class: "muted" }, `Signed back in ${rec.rounds} rounds.`) : null
     ];
   }
   async function save() {
@@ -30588,8 +30621,19 @@
     fill(
       $("sb-result"),
       h("div", { class: "export-status", role: "status" }, `Saved ${r.file_name}.`),
-      h("div", null, `Size: ${kb(r.original_bytes)} exported → ${kb(r.signed_bytes)} signed (+${kb(added)}).`),
+      h("div", null, `Size: ${kb(r.original_bytes)} before → ${kb(r.signed_bytes)} signed (+${kb(added)}).`),
       recordChecks(r.record),
+      h(
+        "button",
+        {
+          id: "sb-next-round",
+          class: "btn-subtle",
+          type: "button",
+          title: "Open the signed PDF here, to add what others sign on it later",
+          onclick: () => openPdf("signback_next_round")
+        },
+        "Start the next round"
+      ),
       h("span", { class: "panel-label" }, "SHA-256 audit record"),
       h("div", { class: "sb-record", id: "sb-record" }, recordText(r.record))
     );
@@ -44578,11 +44622,19 @@
                 },
                 {
                   "t": "bold",
-                  "v": "Open exported PDF…"
+                  "v": "Open PDF…"
                 },
                 {
                   "t": "text",
-                  "v": " and pick the PDF exactly as DocuGrid exported it."
+                  "v": " and pick the PDF exactly as DocuGrid exported it. If it was signed back before, see "
+                },
+                {
+                  "t": "bold",
+                  "v": "More signatures later"
+                },
+                {
+                  "t": "text",
+                  "v": " below."
                 }
               ],
               [
@@ -44786,7 +44838,7 @@
                 },
                 {
                   "t": "bold",
-                  "v": "Open exported PDF…"
+                  "v": "Open PDF…"
                 },
                 {
                   "t": "text",
@@ -44878,6 +44930,100 @@
             "c": [
               {
                 "t": "text",
+                "v": "More signatures later"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A report that several people sign one after another goes through several rounds. Each round adds its ink to the PDF of the round before."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "After you save the signed PDF, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Start the next round"
+                },
+                {
+                  "t": "text",
+                  "v": ". On another day, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Open PDF…"
+                },
+                {
+                  "t": "text",
+                  "v": " and pick the signed PDF."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The studio shows which round it is and which pages are signed already."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Add the scans of what was signed since, look at them and save as before. DocuGrid suggests a name such as "
+                },
+                {
+                  "t": "code",
+                  "v": "board-signed-2.pdf"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Only the new ink is taken from a scan. It doesn't matter whether people sign the same sheet of paper, a print of the signed PDF, or a copy that was printed before the others signed. For such an older copy, the studio says that the earlier signatures aren't on it."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "One page takes one scan in each round. If two people signed two copies of the same page, save after the first and add the second in the next round."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Use the signed PDF exactly as DocuGrid saved it. If another program saved it again, or added a digital signature or comments, it can't take another round. Put a digital signature on last."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Every round has its own locked layer, and a PDF can have up to 20."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
                 "v": "Check a signed PDF later"
               }
             ]
@@ -44903,7 +45049,7 @@
               },
               {
                 "t": "text",
-                "v": "."
+                "v": ", for every round, and lists what was signed in each."
               }
             ]
           },
@@ -45170,6 +45316,24 @@
               {
                 "t": "bold",
                 "v": "Open in browser"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Reviews of signed pages are kept in DocuGrid's own folder in your Windows account until you delete them. See "
+              },
+              {
+                "t": "link",
+                "v": "Check signed paper copies",
+                "to": "sign-back"
               },
               {
                 "t": "text",

@@ -62,7 +62,7 @@ scans from the Phase 5 checks will do). Open **Publish** › **Smart Sign-Back S
 22. Save the signed PDF, then open another exported PDF. The first is on the list, with "signed PDF saved". **Go on**
     brings it back. **Check a signed PDF…** says that the saved copy checks out.
 23. Move or rename the first PDF in Windows and press **Go on**: DocuGrid says it was moved, and the studio stays as it
-    was. Press **Open exported PDF…** and pick it in its new place: the review comes back.
+    was. Press **Open PDF…** and pick it in its new place: the review comes back.
 24. **Delete** on the list asks "Delete for good?" on the button and removes the review on the second press. Taking
     away all scans of the open PDF with ✕ removes its review too: after a restart it isn't listed.
 25. Open a report saved in this version, with a review kept on the PC, in the DocuGrid from before this phase: it opens

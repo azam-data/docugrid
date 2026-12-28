@@ -15,6 +15,9 @@
 //!    SHA-256 fingerprints in the XMP metadata ([`merge`]),
 //! 6. checks those fingerprints later ([`merge::verify`]).
 //!
+//! The signed PDF can go round again for the next signature: it is then what
+//! the next scan is compared with ([`check_signed`]).
+//!
 //! The SHA-256 record shows whether the original export is still intact
 //! byte for byte at the start of the signed file. It is **not** a proof
 //! against a determined forger: anyone can rebuild a file and write new
@@ -32,7 +35,7 @@ pub mod scan;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub use merge::{SignedPage, Verified, merge, verify};
+pub use merge::{Round, SignedPage, Verified, merge, rounds, verify};
 pub use reference::Exported;
 
 /// Side of each corner mark, in millimetres. Must match
@@ -274,6 +277,47 @@ pub fn check_with(
     let mut c = analyse::check(pdf, &picture, page)?;
     c.scan_sha256 = sha256_hex(scan_bytes);
     Ok(c)
+}
+
+/// Like [`check_with`], with a PDF that went through `rounds` already
+/// (`bytes` are the file that `pdf` was opened from).
+///
+/// The sheet in the scan may be a copy printed before the last round, when
+/// several people each sign their own. The page it shows is then compared as
+/// it was at that time, so that the ink that isn't on it doesn't count as
+/// missing print.
+///
+/// # Errors
+/// See [`SignbackError`].
+pub fn check_signed(
+    pdf: &Exported,
+    bytes: &[u8],
+    rounds: &[Round],
+    scan_bytes: &[u8],
+    page: Option<usize>,
+) -> Result<Check, SignbackError> {
+    let mut best = check_with(pdf, scan_bytes, page)?;
+    let signed_in = |r: &&Round| r.pages.iter().any(|p| p.page == best.page + 1);
+    let signed: Vec<usize> = rounds
+        .iter()
+        .filter(signed_in)
+        .map(|r| r.length_before)
+        .collect();
+    for before in signed.into_iter().rev().filter_map(|n| bytes.get(..n)) {
+        let earlier = Exported::open(before)
+            .and_then(|pdf| check_with(&pdf, scan_bytes, Some(best.page)))
+            .ok()
+            .filter(|c| c.match_score > best.match_score);
+        if let Some(mut c) = earlier {
+            c.notes.push(
+                "This sheet was printed before the last signatures were added, so they are not \
+                 on it. It was compared with the PDF as it was then."
+                    .into(),
+            );
+            best = c;
+        }
+    }
+    Ok(best)
 }
 
 /// SHA-256 of `bytes`, in lower-case hex.

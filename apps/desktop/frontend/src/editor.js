@@ -30,6 +30,7 @@ import { bibliographyView, citationView, openBibliography, openCitation } from '
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
 import { columnWidthPt, firstLetterLength, PLACES } from './pagemath.js';
+import { markLabel } from './steplabel.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -1803,7 +1804,7 @@ function mount(state) {
       view.updateState(state);
       if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
         if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
-        else sendChanges(state, tr.getMeta('label'), [], tr.getMeta('commands'));
+        else sendChanges(state, tr.getMeta('label') || markLabel(tr), [], tr.getMeta('commands'));
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {

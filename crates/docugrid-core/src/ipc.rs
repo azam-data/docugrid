@@ -767,7 +767,8 @@ pub enum Request {
         merge: Option<MailMerge>,
     },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
-    /// printed and signed. The scans of an earlier PDF leave the studio; in
+    /// printed and signed, or a signed PDF that was printed and signed
+    /// again: its next sign-back round. The scans of an earlier PDF leave the studio; in
     /// the app, a review of this PDF kept from before comes back.
     SignbackOpenPdf,
     /// The reviews kept on this PC, the last one worked on first.
@@ -803,6 +804,9 @@ pub enum Request {
         #[serde(default)]
         accept_findings: bool,
     },
+    /// Open the signed PDF that `signback_save` just wrote, for the next
+    /// sign-back round; answers like `signback_open_pdf`.
+    SignbackNextRound,
     /// Pick a signed PDF and check its sign-back record.
     SignbackVerify,
     /// Current values of Data Pill references.
@@ -2018,6 +2022,10 @@ pub enum Response {
         pages: usize,
         size_bytes: u64,
         sha256: String,
+        /// The sign-back round its scans are for: 1 for an export.
+        round: usize,
+        /// The pages signed in the rounds before (1-based).
+        signed_pages: Vec<usize>,
         /// Its scans, by page.
         scans: Vec<ScanInfo>,
         /// A signed PDF was saved since the last change.
@@ -2044,6 +2052,7 @@ pub enum Response {
     /// The signed PDF was written.
     SignbackSaved {
         file_name: String,
+        /// Size of the PDF before this round.
         original_bytes: u64,
         signed_bytes: u64,
         record: SignbackRecord,
@@ -2589,7 +2598,7 @@ pub struct BrushStroke {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewView {
     pub id: String,
-    /// The exported PDF's name.
+    /// The name of the PDF: an export, or a signed one.
     pub file_name: String,
     /// When it last changed (milliseconds since 1970, UTC).
     pub at: u64,
@@ -2671,6 +2680,9 @@ pub struct SignbackRecord {
     pub ok: bool,
     pub original_intact: bool,
     pub original_readable: bool,
+    /// How often the PDF was signed back.
+    pub rounds: usize,
+    /// One for each round; more means that it was saved again afterwards.
     pub updates_after_original: usize,
     pub overlay_locked: bool,
     pub original_sha256: String,
@@ -2683,6 +2695,8 @@ pub struct SignbackRecord {
 /// One page's entry in the record.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SignbackPageRecord {
+    /// The round it was signed in: 1 is the first.
+    pub round: usize,
     /// 1-based.
     pub page: usize,
     pub scan_sha256: String,
