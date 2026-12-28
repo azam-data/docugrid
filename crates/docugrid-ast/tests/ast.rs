@@ -581,6 +581,7 @@ fn to_command(doc: &Document, op: &Op, n: usize) -> Command {
                 master_page: "Wide Landscape".into(),
                 title: Some(op.text.clone()),
                 columns: None,
+                canvas: None,
                 blocks: vec![para(&format!("sb{n}"), "x")],
             },
         },

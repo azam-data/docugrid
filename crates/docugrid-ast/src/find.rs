@@ -623,6 +623,7 @@ mod tests {
                 master_page: "report-body".into(),
                 title: None,
                 columns: None,
+                canvas: None,
                 blocks: blocks
                     .into_iter()
                     .enumerate()

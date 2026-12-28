@@ -42,6 +42,14 @@ pub enum Command {
         #[serde(default)]
         columns: Option<SectionColumns>,
     },
+    /// Makes a section free-layout, changes its frames, or (with `None`)
+    /// makes it an ordinary section again (Phase 14). Its blocks must all be
+    /// in frames by the end of the transaction.
+    SetCanvas {
+        section: SectionId,
+        #[serde(default)]
+        canvas: Option<crate::Canvas>,
+    },
     InsertBlock {
         section: SectionId,
         index: usize,
@@ -206,6 +214,7 @@ impl Command {
                     master_page: master_page.clone(),
                     title: title.clone(),
                     columns: None,
+                    canvas: None,
                     blocks: Vec::new(),
                 };
                 validate::validate_section(&probe, "section")?;
@@ -238,6 +247,22 @@ impl Command {
                 Ok(vec![Command::SetSectionColumns {
                     section,
                     columns: old,
+                }])
+            }
+            Command::SetCanvas { section, canvas } => {
+                let si = doc
+                    .section_index(&section)
+                    .ok_or_else(|| AstError::UnknownSection(section.to_string()))?;
+                if canvas.is_some() && doc.sections[si].columns.is_some() {
+                    return Err(AstError::Invalid {
+                        at: "canvas".into(),
+                        reason: "a free-layout section has no text columns",
+                    });
+                }
+                let old = std::mem::replace(&mut doc.sections[si].canvas, canvas);
+                Ok(vec![Command::SetCanvas {
+                    section,
+                    canvas: old,
                 }])
             }
             Command::InsertBlock {

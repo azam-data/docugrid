@@ -669,6 +669,7 @@ impl Document {
         }
         let mut section_ids = HashSet::new();
         let mut block_ids = HashSet::new();
+        let mut frame_ids = HashSet::new();
         for (si, s) in self.sections.iter().enumerate() {
             let at = format!("sections[{si}]");
             if !section_ids.insert(s.id.as_str()) {
@@ -680,6 +681,9 @@ impl Document {
                     return Err(AstError::DuplicateId(b.id.to_string()));
                 }
                 check_block(&mut ctx, &format!("{at}.blocks[{bi}]"), b)?;
+            }
+            if let Some(canvas) = &s.canvas {
+                crate::canvas::check_canvas(&at, s, canvas, &mut frame_ids)?;
             }
         }
         let mut comment_ids = HashSet::new();
@@ -758,6 +762,9 @@ pub(crate) fn validate_section(section: &Section, at: &str) -> Result<(), AstErr
             return Err(AstError::DuplicateId(b.id.to_string()));
         }
         check_block(&mut ctx, &format!("{at}.blocks[{bi}]"), b)?;
+    }
+    if let Some(canvas) = &section.canvas {
+        crate::canvas::check_canvas(at, section, canvas, &mut HashSet::new())?;
     }
     Ok(())
 }

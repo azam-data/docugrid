@@ -430,6 +430,7 @@ mod tests {
                 master_page: "Report Body".into(),
                 title: None,
                 columns: None,
+                canvas: None,
                 blocks: vec![Block {
                     id: BlockId::new("b").unwrap(),
                     dir: crate::Direction::Auto,

@@ -62,21 +62,31 @@ fn apply_atomic(doc: &mut Document, commands: Vec<Command>) -> Result<Vec<Comman
         match command.apply(doc) {
             Ok(inverse) => undo_steps.push(inverse),
             Err(err) => {
-                for inverse in undo_steps.into_iter().rev() {
-                    for c in inverse {
-                        // An inverse of a just-applied command cannot fail;
-                        // if it ever did, the document would be corrupt, so
-                        // stop loudly rather than continue silently.
-                        if let Err(e) = c.apply(doc) {
-                            unreachable!("rollback failed: {e}");
-                        }
-                    }
-                }
+                roll_back(doc, undo_steps);
                 return Err(err);
             }
         }
     }
+    // A block put in, taken out or moved in a free-layout section must come
+    // with the change to its frames, in the same transaction.
+    if let Err(err) = crate::canvas::check_canvases(doc) {
+        roll_back(doc, undo_steps);
+        return Err(err);
+    }
     Ok(undo_steps.into_iter().rev().flatten().collect())
+}
+
+fn roll_back(doc: &mut Document, undo_steps: Vec<Vec<Command>>) {
+    for inverse in undo_steps.into_iter().rev() {
+        for c in inverse {
+            // An inverse of a just-applied command cannot fail; if it ever
+            // did, the document would be corrupt, so stop loudly rather than
+            // continue silently.
+            if let Err(e) = c.apply(doc) {
+                unreachable!("rollback failed: {e}");
+            }
+        }
+    }
 }
 
 impl History {

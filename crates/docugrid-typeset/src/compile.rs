@@ -18,6 +18,7 @@ use docugrid_ast::{
     Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle,
     Placement, Section, Sparkline, index_items, index_mark_at, styled_blocks,
 };
+use docugrid_ast::{Canvas, FrameContent, Shape, TENTHS_PER_MM};
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
 use typst::utils::hash128;
@@ -1258,6 +1259,22 @@ impl Ctx<'_> {
             out,
             ", header: {header}, footer: {footer}, background: {background})"
         );
+        if let Some(canvas) = &section.canvas {
+            // Frames stand where they were put, from the paper's corner.
+            out.push_str("#set page(margin: 0mm, header: none, footer: none)\n");
+            if let Some(span) = self.spans.last_mut() {
+                span.head_end = out.len();
+            }
+            if mp.restart_numbering {
+                out.push_str("#counter(page).update(1)\n");
+            }
+            if self.marks {
+                let _ = writeln!(out, "#metadata({}) <dg-s>", lit(section.id.as_str()));
+            }
+            self.canvas(section, canvas, &mp, out)?;
+            out.push_str("#pagebreak(weak: true)\n\n");
+            return Ok(());
+        }
         // In the head, which each piece of a long section repeats.
         self.line_numbers(&mp, out);
         if let Some(span) = self.spans.last_mut() {
@@ -1390,6 +1407,111 @@ impl Ctx<'_> {
         }
         // Each section starts on a new page.
         out.push_str("#pagebreak(weak: true)\n\n");
+        Ok(())
+    }
+
+    /// The pages of a free-layout section (Phase 14). Each frame is a block
+    /// placed from the page's top left corner; frames are written in the
+    /// order of [`CanvasPage::draw_plan`], so the tagged PDF reads them in
+    /// reading order, and shapes are artifacts.
+    fn canvas(
+        &mut self,
+        section: &Section,
+        canvas: &Canvas,
+        mp: &MasterPage,
+        out: &mut String,
+    ) -> Result<(), CompileError> {
+        let blocks = &*styled_blocks(&section.blocks, &self.input.theme.styles);
+        let position: BTreeMap<&str, usize> = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.id.as_str(), i))
+            .collect();
+        let at = |b: &BlockId| position.get(b.as_str()).copied().unwrap_or(usize::MAX);
+        self.col_breaks = false;
+        self.cut_ok = false;
+        for (pi, page) in canvas.pages.iter().enumerate() {
+            if pi > 0 {
+                out.push_str("#pagebreak()\n");
+            }
+            // The page is there even with nothing on it.
+            out.push_str("#box()\n");
+            for i in page.draw_plan(at).order {
+                let frame = &page.frames[i];
+                let [x, y, w, h] = frame.rect.mm();
+                let inset = f64::from(frame.inset) / TENTHS_PER_MM;
+                let fill = frame
+                    .fill
+                    .as_ref()
+                    .map_or("none".to_string(), |c| rgb(c.as_str()));
+                let stroke = frame.line.as_ref().map_or("none".to_string(), |l| {
+                    format!(
+                        "{}mm + {}",
+                        num(f64::from(l.width) / TENTHS_PER_MM),
+                        rgb(l.color.as_str())
+                    )
+                });
+                let shown = match &frame.content {
+                    FrameContent::Shape { shape } => {
+                        let drawn = match shape {
+                            Shape::Rectangle => format!(
+                                "rect(width: {}mm, height: {}mm, fill: {fill}, stroke: {stroke})",
+                                num(w),
+                                num(h)
+                            ),
+                            Shape::RoundedRectangle => format!(
+                                "rect(width: {}mm, height: {}mm, radius: {}mm, fill: {fill}, stroke: {stroke})",
+                                num(w),
+                                num(h),
+                                num((w.min(h) * 0.15).min(6.0))
+                            ),
+                            Shape::Ellipse => format!(
+                                "ellipse(width: {}mm, height: {}mm, fill: {fill}, stroke: {stroke})",
+                                num(w),
+                                num(h)
+                            ),
+                            Shape::Line => format!(
+                                "line(start: (0mm, 0mm), end: ({}mm, {}mm), stroke: {})",
+                                num(w),
+                                num(h),
+                                if stroke == "none" {
+                                    "0.5pt".into()
+                                } else {
+                                    stroke
+                                }
+                            ),
+                        };
+                        format!("pdf.artifact(kind: \"other\", {drawn})")
+                    }
+                    FrameContent::Blocks { blocks: ids } => {
+                        let (Some(first), Some(last)) = (ids.first(), ids.last()) else {
+                            continue;
+                        };
+                        let range = at(first)..at(last).saturating_add(1);
+                        if range.end > blocks.len() {
+                            continue;
+                        }
+                        // Pictures and charts size themselves to the frame.
+                        self.text_mm = (w - 2.0 * inset).max(1.0);
+                        self.column_mm = self.text_mm;
+                        let mut inner = String::new();
+                        self.blocks(blocks, range, mp, &mut inner)?;
+                        format!(
+                            "block(width: {}mm, height: {}mm, inset: {}mm, fill: {fill}, stroke: {stroke}, clip: true, breakable: false)[\n{inner}]",
+                            num(w),
+                            num(h),
+                            num(inset)
+                        )
+                    }
+                };
+                let _ = writeln!(
+                    out,
+                    "#place(top + left, dx: {}mm, dy: {}mm, {shown})",
+                    num(x),
+                    num(y)
+                );
+            }
+        }
         Ok(())
     }
 

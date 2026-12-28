@@ -136,6 +136,10 @@ checked_string!(
     CommentId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
 );
 checked_string!(
+    /// A frame on a free-layout page (Phase 14): 1–64 of `A–Z a–z 0–9 _ -`.
+    FrameId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
+);
+checked_string!(
     /// A colour, strictly `#RRGGBB`.
     Color, is_color, "colours must be #RRGGBB"
 );
@@ -448,6 +452,11 @@ pub struct Section {
     /// whatever the master page sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<SectionColumns>,
+    /// A free-layout section (Phase 14): its pages are drawn from frames
+    /// placed by hand, and `blocks` holds what the frames show, in reading
+    /// order. `None` is an ordinary section whose blocks flow down the pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<crate::Canvas>,
     pub blocks: Vec<Block>,
 }
 
@@ -1115,6 +1124,7 @@ impl Document {
                 master_page: "report-body".to_string(),
                 title: None,
                 columns: None,
+                canvas: None,
                 blocks: Vec::new(),
             }],
             comments: Vec::new(),
