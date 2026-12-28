@@ -46,3 +46,26 @@ Have a report with two sources in the Data panel, one with a column such as
     Ctrl+F, Ctrl+H and undoing **Tidy up** work there too.
 17. **Fits the screen:** at 1280 × 720 the SQL Editor shows without a scroll bar, with its row of buttons on
     one or two lines and the find bar open.
+
+## The Review Studio keeps its state (session 2)
+
+Have a PDF exported with **Add sign-back corner marks**, two pages of it printed, signed and scanned (the
+scans from the Phase 5 checks will do). Open **Publish** › **Smart Sign-Back Studio**.
+
+18. Open the PDF, add both scans and brush away a speck on one. Under the scans it says **Kept on this PC**.
+    Close DocuGrid: it doesn't ask to save the review.
+19. **After a restart:** the studio lists the PDF under **Reviews kept on this PC**, with "2 scans" and the time.
+    Press **Go on**: both scans are back, with their pictures, warnings and the ink as you left it.
+20. **Undo stroke** still takes back the stroke you made before the restart.
+21. With a scan that has a warning, the tick **I have looked at the warnings on these pages** is empty again, and
+    **Save signed PDF…** waits for it.
+22. Save the signed PDF, then open another exported PDF. The first is on the list, with "signed PDF saved". **Go on**
+    brings it back. **Check a signed PDF…** says that the saved copy checks out.
+23. Move or rename the first PDF in Windows and press **Go on**: DocuGrid says it was moved, and the studio stays as it
+    was. Press **Open exported PDF…** and pick it in its new place: the review comes back.
+24. **Delete** on the list asks "Delete for good?" on the button and removes the review on the second press. Taking
+    away all scans of the open PDF with ✕ removes its review too: after a restart it isn't listed.
+25. Open a report saved in this version, with a review kept on the PC, in the DocuGrid from before this phase: it opens
+    (when it has no SQL history).
+26. **Fits the screen:** at 1280 × 720, with three reviews on the list, the steps on the left scroll and the names don't
+    run over the buttons.

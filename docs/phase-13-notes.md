@@ -127,6 +127,11 @@ in `security.md` that a report carries the statements run in it.
   when it is first shown.
 - The tick for warnings isn't kept: it has to be set again before saving.
 
+**Checked on the cloud machine:** the tests of core, cli and signback, the red-team group `documents`,
+clippy, the unit tests, and the studio in jsdom with a restart in between (`review.mjs` in this session's
+`.task-notes`). **Not run:** the Windows app (`apps/desktop/src/lib.rs` has one new line, never compiled), and e2e
+(`signback.spec.mjs` has new steps; `keepReviews` in `fixtures.mjs` turns keeping on for a test).
+
 ### Known limits
 
 - The kept pictures aren't encrypted, like the recovery copy of a report without a passphrase. The
