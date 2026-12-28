@@ -177,8 +177,9 @@ export const schema = new Schema({
     doc: { content: 'section+' },
     section: {
       content: 'block+',
-      // columns: null or { count: 2..4, gap_mm: 4..20 }.
-      attrs: { id: { default: null }, master_page: { default: 'report-body' }, title: { default: null }, columns: { default: null } },
+      // columns: null or { count: 2..4, gap_mm: 4..20 }. canvas: null, or a
+      // free-layout section's pages and frames as in Rust (Phase 14).
+      attrs: { id: { default: null }, master_page: { default: 'report-body' }, title: { default: null }, columns: { default: null }, canvas: { default: null } },
       isolating: true,
       defining: true,
       toDOM: (node) => {

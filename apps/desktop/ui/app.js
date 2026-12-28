@@ -13541,8 +13541,9 @@
       doc: { content: "section+" },
       section: {
         content: "block+",
-        // columns: null or { count: 2..4, gap_mm: 4..20 }.
-        attrs: { id: { default: null }, master_page: { default: "report-body" }, title: { default: null }, columns: { default: null } },
+        // columns: null or { count: 2..4, gap_mm: 4..20 }. canvas: null, or a
+        // free-layout section's pages and frames as in Rust (Phase 14).
+        attrs: { id: { default: null }, master_page: { default: "report-body" }, title: { default: null }, columns: { default: null }, canvas: { default: null } },
         isolating: true,
         defining: true,
         toDOM: (node) => {
@@ -14074,7 +14075,7 @@
     const sections = doc3.sections.map((s) => {
       const blocks = s.blocks.map(blockToNode);
       if (!blocks.length) blocks.push(schema.nodes.paragraph.create({ id: null }));
-      return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null }, blocks);
+      return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null, canvas: s.canvas ?? null }, blocks);
     });
     return schema.nodes.doc.create(null, sections);
   }
@@ -14265,7 +14266,7 @@
     pmDoc.forEach((sec) => {
       const blocks = [];
       sec.forEach((b) => blocks.push({ id: b.attrs.id, node: b }));
-      sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, node: sec, blocks });
+      sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, canvas: sec.attrs.canvas, node: sec, blocks });
     });
     return sections;
   }
@@ -14276,7 +14277,7 @@
     const newIds = /* @__PURE__ */ new Set();
     for (const s of after) for (const b of s.blocks) newIds.add(b.id);
     const newSectionIds = new Set(after.map((s) => s.id));
-    const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: s.blocks.map((b) => b.id) }));
+    const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, canvas: s.canvas ?? null, blocks: s.blocks.map((b) => b.id) }));
     for (const s of sim) {
       for (const id of [...s.blocks]) {
         if (!newIds.has(id)) {
@@ -14291,7 +14292,7 @@
         const section = { id: s.id, master_page: s.master_page, title: s.title ?? void 0, blocks: [] };
         if (s.columns) section.columns = s.columns;
         cmds.push({ op: "insert_section", index, section });
-        sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: [] });
+        sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, canvas: null, blocks: [] });
         at = index;
       } else if (at !== index) {
         cmds.push({ op: "move_section", section: s.id, index });
@@ -14329,6 +14330,13 @@
           cmds.push({ op: "replace_block", block: nodeToBlock(b.node) });
         }
       });
+    });
+    after.forEach((s) => {
+      const cur = sim.find((x) => x.id === s.id);
+      if (JSON.stringify(cur.canvas ?? null) !== JSON.stringify(s.canvas ?? null)) {
+        cmds.push({ op: "set_canvas", section: s.id, canvas: s.canvas ?? null });
+        cur.canvas = s.canvas ?? null;
+      }
     });
     for (const s of [...sim]) {
       if (!newSectionIds.has(s.id)) {

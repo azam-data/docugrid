@@ -118,7 +118,7 @@ export function docToNode(doc) {
   const sections = doc.sections.map((s) => {
     const blocks = s.blocks.map(blockToNode);
     if (!blocks.length) blocks.push(schema.nodes.paragraph.create({ id: null }));
-    return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null }, blocks);
+    return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null, canvas: s.canvas ?? null }, blocks);
   });
   return schema.nodes.doc.create(null, sections);
 }
@@ -328,7 +328,7 @@ export function snapshot(pmDoc) {
   pmDoc.forEach((sec) => {
     const blocks = [];
     sec.forEach((b) => blocks.push({ id: b.attrs.id, node: b }));
-    sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, node: sec, blocks });
+    sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, canvas: sec.attrs.canvas, node: sec, blocks });
   });
   return sections;
 }
@@ -346,7 +346,7 @@ export function diff(before, after) {
   const newSectionIds = new Set(after.map((s) => s.id));
 
   // A simulation of Rust's document, kept in step with the commands.
-  const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: s.blocks.map((b) => b.id) }));
+  const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, canvas: s.canvas ?? null, blocks: s.blocks.map((b) => b.id) }));
 
   // 1. Blocks that are gone.
   for (const s of sim) {
@@ -365,7 +365,7 @@ export function diff(before, after) {
       const section = { id: s.id, master_page: s.master_page, title: s.title ?? undefined, blocks: [] };
       if (s.columns) section.columns = s.columns;
       cmds.push({ op: 'insert_section', index, section });
-      sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: [] });
+      sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, canvas: null, blocks: [] });
       at = index;
     } else if (at !== index) {
       cmds.push({ op: 'move_section', section: s.id, index });
@@ -406,7 +406,16 @@ export function diff(before, after) {
       }
     });
   });
-  // 5. Remove sections that no longer exist (now empty).
+  // 5. Free-layout frames (Phase 14), after the blocks they show: Rust
+  // checks them against the blocks when the whole transaction is in.
+  after.forEach((s) => {
+    const cur = sim.find((x) => x.id === s.id);
+    if (JSON.stringify(cur.canvas ?? null) !== JSON.stringify(s.canvas ?? null)) {
+      cmds.push({ op: 'set_canvas', section: s.id, canvas: s.canvas ?? null });
+      cur.canvas = s.canvas ?? null;
+    }
+  });
+  // 6. Remove sections that no longer exist (now empty).
   for (const s of [...sim]) {
     if (!newSectionIds.has(s.id)) {
       cmds.push({ op: 'remove_section', section: s.id });
