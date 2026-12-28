@@ -699,10 +699,13 @@
     <div class="modal-footer"><button id="safe-link-open" class="btn-primary" type="button">Open in browser</button></div>
   </div>
 
-  <div id="popover-math" class="floating-popover popover-wide hidden" role="dialog" aria-labelledby="math-title">
+  <div id="popover-math" class="floating-popover eq-box hidden" role="dialog" aria-labelledby="math-title">
     <div id="math-title" class="panel-label">Equation</div>
+    <div id="math-tools" class="eq-tools" role="toolbar" aria-label="Put in the equation"></div>
+    <div id="math-choices" class="eq-choices hidden"></div>
+    <div id="math-drawing" class="eq-drawing"><img id="math-image" alt="The equation as it looks in the report" class="hidden"></div>
     <textarea id="math-latex" rows="3" spellcheck="false" aria-label="LaTeX"></textarea>
-    <div id="math-status" class="muted"></div>
+    <div id="math-status" class="muted" role="status"></div>
     <div class="modal-footer"><button id="math-insert" class="btn-primary" type="button">Done</button></div>
   </div>
 

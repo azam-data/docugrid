@@ -19,6 +19,7 @@ import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
+import { openEquationBox } from './equationbox.js';
 import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
@@ -771,7 +772,7 @@ export const editorCommands = {
       view.dispatch(view.state.tr.insertText(text).scrollIntoView());
       view.focus();
     }, 'inline'),
-  equation: () => openMath(cursorRect(), { inline: false, latex: '' }),
+  equation: (piece) => openMath(cursorRect(), { inline: false, latex: '', piece }),
   inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
   sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
@@ -2247,39 +2248,17 @@ export async function openValuePicker(edit = null) {
   hideOnOutsideClick(pop);
 }
 
-// "$$" / + Eq: LaTeX with live check (and {{Table[Col]}} values).
-function openMath(rect, { inline, latex, pos }) {
-  const pop = $('popover-math');
-  const input = $('math-latex');
-  const status = $('math-status');
-  input.value = latex || '';
-  $('math-title').textContent = inline ? 'Inline equation' : 'Display equation';
-  placeNear(pop, rect);
-  input.focus();
-  let timer = 0;
-  const check = async () => {
-    const r = await call('check_equation', { latex: input.value });
-    if (r.kind !== 'equation') return;
-    status.textContent = r.ok ? 'Looks good.' : r.message;
-    status.classList.toggle('error', !r.ok);
-  };
-  input.oninput = () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(check, 300);
-  };
-  if (input.value) check();
-  else status.textContent = 'LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.';
-  $('math-insert').onclick = () => {
-    show(pop, false);
-    const value = input.value.trim();
-    if (!value) return;
+// "$$" / + Eq: an equation, written in its box (`equationbox.js`). `piece`:
+// what a new one starts with.
+function openMath(rect, { inline, latex, pos, piece }) {
+  const done = (value) => {
     if (pos !== undefined) {
       const node = view.state.doc.nodeAt(pos);
       if (node) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, latex: value }));
     } else if (inline) insertInline(schema.nodes.math_inline.create({ latex: value }));
     else insertBlockAfter(schema.nodes.equation.create({ latex: value }));
   };
-  hideOnOutsideClick(pop);
+  openEquationBox(rect, { inline, latex, piece, done });
 }
 
 // ---------------------------------------------------------------- moving blocks

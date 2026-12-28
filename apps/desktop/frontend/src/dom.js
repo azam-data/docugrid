@@ -94,6 +94,18 @@ export function toast(message, tone = 'info') {
   window.setTimeout(() => t.remove(), tone === 'error' ? 7000 : 3500);
 }
 
+/**
+ * Puts `text` in the text box `box` in place of what is from `start` to `end`, as if typed, so
+ * that Ctrl+Z takes it back in one step (`setRangeText` can't be undone).
+ */
+export function typeOver(box, text, start, end) {
+  if (box.value.slice(start, end) === text) return;
+  box.focus();
+  box.setSelectionRange(start, end);
+  const done = document.execCommand?.(text ? 'insertText' : 'delete', false, text);
+  if (!done) box.setRangeText(text, start, end, 'end');
+}
+
 /** Positions a floating popover next to a rectangle, inside the window. */
 export function placeNear(pop, rect) {
   show(pop, true);

@@ -45,6 +45,8 @@ mod cite_ops;
 mod data_ops;
 #[path = "documents_ops.rs"]
 mod documents_ops;
+#[path = "equation_ops.rs"]
+mod equation_ops;
 #[path = "export_ops.rs"]
 mod export_ops;
 #[path = "find_ops.rs"]
@@ -1108,19 +1110,7 @@ impl<H: Host> Session<H> {
                     svgs: sparklines.iter().map(draw).collect(),
                 })
             }
-            Request::CheckEquation { latex } => {
-                let data = self.doc.resolved();
-                let resolve = |r: &str| {
-                    data.value(r)
-                        .map(str::to_owned)
-                        .or_else(|| docugrid_calc::is_pill_reference(r).then(|| "0".to_owned()))
-                };
-                let result = docugrid_typeset::math::convert(&latex, &resolve);
-                reply(Response::Equation {
-                    ok: result.is_ok(),
-                    message: result.err().map(|e| e.to_string()),
-                })
-            }
+            Request::CheckEquation { latex, draw } => Ok(self.check_equation(&latex, draw)),
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font, scope } => reply(self.set_document_font(font, scope)?),
             Request::SetHyphenation { on, scope } => reply(self.set_hyphenation(on, scope)?),

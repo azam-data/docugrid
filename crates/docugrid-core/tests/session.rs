@@ -3687,6 +3687,24 @@ fn misspellings_on_the_pages_have_boxes() {
 
 /// Phase 11: standard texts kept with the report: put in, renamed with
 /// Calc, undone, and still there after the file is opened again.
+/// Phase 13 part 4.
+#[test]
+fn an_equation_is_checked_and_drawn() {
+    let mut s = session();
+    let mut ask = |latex: &str, draw: Value| {
+        call(&mut s, &json!({"cmd":"check_equation","latex":latex,"draw":draw}))
+    };
+    let checked = ask(r"\frac{a}{2}", Value::Null);
+    assert_eq!(checked, json!({"kind":"equation","ok":true,"message":null}));
+    let own = ask(r"\frac{a}{2}", json!("own_line"));
+    assert_eq!(own["ok"], true, "{own}");
+    assert!(own["svg"].as_str().unwrap().starts_with("<svg"));
+    assert_ne!(ask(r"\frac{a}{2}", json!("in_text"))["svg"], own["svg"]);
+    let bad = ask(r"\frac{a}{", json!("own_line"));
+    assert_eq!((&bad["ok"], &bad["svg"]), (&json!(false), &Value::Null));
+    assert!(bad["message"].is_string());
+}
+
 /// Phase 11 part 7.
 #[test]
 fn sparklines_follow_calc() {

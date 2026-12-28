@@ -23,6 +23,7 @@ import { initUnits } from './units.js';
 import { initCharacters } from './characters.js';
 import { initLists } from './lists.js';
 import { initSymbols } from './symbols.js';
+import { initEquationBox } from './equationbox.js';
 import { initChanges } from './changes.js';
 import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
@@ -658,6 +659,7 @@ async function start() {
   initCharacters();
   initLists();
   initSymbols();
+  initEquationBox();
   initHidden();
   initRecent();
   initTemplates();

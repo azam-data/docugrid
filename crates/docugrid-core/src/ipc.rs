@@ -813,8 +813,13 @@ pub enum Request {
     ResolvePills { references: Vec<String> },
     /// Inline sparklines drawn from what Calc holds now, as SVG.
     DrawSparklines { sparklines: Vec<Sparkline> },
-    /// Check a LaTeX equation (and its `{{pill}}` placeholders).
-    CheckEquation { latex: String },
+    /// Check a LaTeX equation (and its `{{pill}}` placeholders). With
+    /// `draw`, also draw it as it looks in that place of the report.
+    CheckEquation {
+        latex: String,
+        #[serde(default)]
+        draw: Option<docugrid_typeset::EquationPlace>,
+    },
     /// Fonts the typesetter has: bundled, and installed on this PC.
     Fonts,
     /// Set the document font for body text and headings (`None` or empty:
@@ -2073,6 +2078,9 @@ pub enum Response {
     Equation {
         ok: bool,
         message: Option<String>,
+        /// The drawing, where one was asked for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        svg: Option<String>,
     },
     Fonts {
         /// Bundled families.

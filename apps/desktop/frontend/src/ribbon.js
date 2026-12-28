@@ -32,6 +32,7 @@ import { openReportLook } from './reportlook.js';
 import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
 import { blockTabs } from './blocktabs.js';
+import { SEARCHED } from './equationmodel.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
 function press(target) {
@@ -57,6 +58,15 @@ function focusFormula() {
   input.focus();
   input.select();
 }
+
+/** The parts of an equation, for the search: each opens the equation box
+ * and starts with that part. */
+const equationParts = SEARCHED.map(([name, also, piece]) => ({
+  label: `${name} (equation)`,
+  also,
+  tip: `Open the equation box and start with: ${name.toLowerCase()}`,
+  start: () => editorCommands.equation(piece),
+}));
 
 /** The Header and footer button's menu, under the button. */
 function headerMenu(e) {
@@ -165,7 +175,7 @@ const PANELS = {
           name: 'Equations',
           pri: 2,
           items: [
-            { adopt: 'ins-eq', label: 'Equation', icon: '∑', also: 'formula maths latex', tip: 'Insert an equation on its own line' },
+            { adopt: 'ins-eq', label: 'Equation', icon: '∑', also: 'formula maths latex', tip: 'Insert an equation on its own line: press buttons for its parts, or type LaTeX', parts: equationParts },
             { label: 'Inline eq.', icon: '$', also: 'equation formula maths latex', tip: 'Insert an equation inside the line (type $$)', run: () => editorCommands.inlineMath(), keepFocus: true },
           ],
         },
@@ -920,8 +930,10 @@ function buildPanel(name, tabs) {
     tabRow.appendChild(tabBtn);
     const pane = h('div', { id: `rpane-${name}-${tab.id}`, class: 'rpane hidden', role: 'tabpanel' });
     for (const group of tab.groups) {
-      const add = (el, item) =>
-        ribbon.commands.push({ panel: name, tab: tab.id, where: `${tab.label} › ${group.name}`, el, run: item.run, label: item.label || nameOf(el), tip: item.tip || el.title, also: item.also || '' });
+      const add = (el, item) => {
+        const command = { panel: name, tab: tab.id, where: `${tab.label} › ${group.name}`, el, run: item.run, label: item.label || nameOf(el), tip: item.tip || el.title, also: item.also || '' };
+        ribbon.commands.push(command, ...(item.parts || []).map((part) => ({ ...command, ...part })));
+      };
       pane.appendChild(makeGroup(group, add));
     }
     panes.appendChild(pane);
@@ -1057,7 +1069,8 @@ const nameOf = (el) => el.getAttribute('aria-label') || el.title.split(/[:(]/)[0
 const SELECT_FIRST = { table: 'Click in a table on the pages first', image: 'Click a picture first', chart: 'Click a chart first' };
 
 /** Every command of the ribbon, of all panels and tabs: `{ panel, tab, where,
- * label, tip, also, el, run }`. */
+ * label, tip, also, el, run }`. One with `start` is a part of its button's
+ * (an item's `parts`), and is used by that instead of a click. */
 export const ribbonCommands = () => ribbon.commands;
 
 /** Why a command can't be used now, in words, or null when it can. Of
@@ -1073,7 +1086,7 @@ export function whyNot({ panel, tab, el, run, tip }) {
 /** Opens a command's tab and uses it there, so its menu comes up under its
  * button. A box or a list gets the keyboard. A command of another panel is
  * only shown: what is selected in that panel isn't on screen yet. */
-export function useCommand({ panel, tab, el }) {
+export function useCommand({ panel, tab, el, start }) {
   const here = panel === store.workspace;
   if (!here) emit('show-workspace', panel);
   if (ribbon.folded) setFolded(false);
@@ -1082,7 +1095,8 @@ export function useCommand({ panel, tab, el }) {
   if (group.classList.contains('folded')) openFolded(group);
   if (here && panel === 'document') focusDocument();
   if (here && el.matches('button')) {
-    el.click();
+    if (start) start();
+    else el.click();
     return;
   }
   el.focus();

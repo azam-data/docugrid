@@ -6836,21 +6836,121 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ". A small box opens."
+        "v": ". A box opens."
        }
       ],
       [
        {
         "t": "text",
-        "v": "Type the equation in LaTeX, for example "
+        "v": "Press buttons for the parts: "
        },
        {
-        "t": "code",
-        "v": "\\frac{a}{b} \\times 100"
+        "t": "bold",
+        "v": "Fraction"
        },
        {
         "t": "text",
-        "v": ". The box says "
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Root"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Power"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Sum"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Brackets"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Matrix"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Greek"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Signs"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Words"
+       },
+       {
+        "t": "text",
+        "v": " (upright letters with their spaces, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Tier 1 capital"
+       },
+       {
+        "t": "text",
+        "v": "). The equation is drawn above the text as it will look in the report, with a small square for each part that is still empty."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Type into the black square, then press "
+       },
+       {
+        "t": "code",
+        "v": "Tab"
+       },
+       {
+        "t": "text",
+        "v": " for the next one. After the last one, "
+       },
+       {
+        "t": "code",
+        "v": "Tab"
+       },
+       {
+        "t": "text",
+        "v": " goes to the end."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "When the box says "
        },
        {
         "t": "bold",
@@ -6858,13 +6958,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " when it can be drawn, or what is wrong."
-       }
-      ],
-      [
-       {
-        "t": "text",
-        "v": "Click "
+        "v": ", click "
        },
        {
         "t": "bold",
@@ -6872,9 +6966,59 @@ export const GUIDE = {
        },
        {
         "t": "text",
+        "v": " or press "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Enter"
+       },
+       {
+        "t": "text",
         "v": "."
        }
       ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To put something you already typed in a fraction, a root or brackets, select it in the text first, then press the button."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If you know LaTeX, type it in the text yourself, for example "
+      },
+      {
+       "t": "code",
+       "v": "\\frac{a}{b} \\times 100"
+      },
+      {
+       "t": "text",
+       "v": ". The box says what is wrong when it can’t be drawn. For a number from "
+      },
+      {
+       "t": "bold",
+       "v": "Tables & Calc"
+      },
+      {
+       "t": "text",
+       "v": ", type its name in double brackets, for example "
+      },
+      {
+       "t": "code",
+       "v": "{{Loans[Rate]}}"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
      ]
     },
     {

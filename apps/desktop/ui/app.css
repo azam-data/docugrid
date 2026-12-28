@@ -1161,6 +1161,20 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .columns-note { margin-top: 8px; font-size: 11px; color: var(--text-secondary); }
 .floating-plus { position: fixed; z-index: 40; }
 .popover-wide { width: 360px; }
+/* The equation box (Phase 13) */
+.eq-box { width: 480px; }
+.eq-tools { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin: 6px 0; }
+.eq-tool { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; font-size: 10.5px; }
+.eq-face { height: 20px; font-size: 15px; line-height: 20px; white-space: nowrap; }
+.eq-tool[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.eq-choices { border-top: 1px solid var(--border); padding-top: 6px; max-height: 190px; overflow-y: auto; }
+.eq-sizes { display: grid; gap: 4px; width: max-content; margin: 4px 0 8px; }
+.eq-size { width: 26px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: 3px; background: transparent; cursor: pointer; }
+.eq-size.picked { border-color: var(--accent); background: var(--accent-soft); }
+/* As on the page: black on white in the dark theme too. */
+.eq-drawing { display: flex; height: 110px; margin-bottom: 6px; overflow: auto; background: #FFFFFF; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.eq-drawing img { margin: auto; }
+.eq-drawing.old img { opacity: 0.4; }
 .picker-list { max-height: 220px; overflow-y: auto; margin-top: 6px; }
 .picker-group + .picker-group { margin-top: 6px; }
 .picker-title { font-size: 11px; font-weight: 600; color: var(--text-secondary); }

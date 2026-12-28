@@ -99,12 +99,19 @@
   }
   var toastTimer = 0;
   function toast(message, tone = "info") {
-    const box2 = $("toast-container");
-    if (!box2) return;
+    const box3 = $("toast-container");
+    if (!box3) return;
     const t = h("div", { class: `toast toast-${tone}`, role: "status" }, message);
-    box2.appendChild(t);
+    box3.appendChild(t);
     window.clearTimeout(toastTimer);
     window.setTimeout(() => t.remove(), tone === "error" ? 7e3 : 3500);
+  }
+  function typeOver(box3, text2, start2, end) {
+    if (box3.value.slice(start2, end) === text2) return;
+    box3.focus();
+    box3.setSelectionRange(start2, end);
+    const done = document.execCommand?.(text2 ? "insertText" : "delete", false, text2);
+    if (!done) box3.setRangeText(text2, start2, end, "end");
   }
   function placeNear(pop, rect) {
     show(pop, true);
@@ -6899,10 +6906,10 @@
       affinity: affinityFromCoords(node, offset, coords)
     };
   }
-  function elementFromPoint(element2, coords, box2) {
+  function elementFromPoint(element2, coords, box3) {
     let len = element2.childNodes.length;
-    if (len && box2.top < box2.bottom) {
-      for (let startI = Math.max(0, Math.min(len - 1, Math.floor(len * (coords.top - box2.top) / (box2.bottom - box2.top)) - 2)), i2 = startI; ; ) {
+    if (len && box3.top < box3.bottom) {
+      for (let startI = Math.max(0, Math.min(len - 1, Math.floor(len * (coords.top - box3.top) / (box3.bottom - box3.top)) - 2)), i2 = startI; ; ) {
         let child = element2.childNodes[i2];
         if (isElt(child)) {
           let rects = child.getClientRects();
@@ -6926,10 +6933,10 @@
     let elt = (view2.root.elementFromPoint ? view2.root : doc3).elementFromPoint(coords.left, coords.top);
     let pos, affinity = 0;
     if (!elt || !view2.dom.contains(elt)) {
-      let box2 = view2.dom.getBoundingClientRect();
-      if (!inRect(coords, box2))
+      let box3 = view2.dom.getBoundingClientRect();
+      if (!inRect(coords, box3))
         return null;
-      elt = elementFromPoint(view2.dom, coords, box2);
+      elt = elementFromPoint(view2.dom, coords, box3);
       if (!elt)
         return null;
     }
@@ -6943,8 +6950,8 @@
       if (gecko && isElt(node)) {
         offset = Math.min(offset, node.childNodes.length);
         if (offset < node.childNodes.length) {
-          let next2 = node.childNodes[offset], box2;
-          if (next2.nodeName == "IMG" && (box2 = next2.getBoundingClientRect()).right <= coords.left && box2.bottom > coords.top)
+          let next2 = node.childNodes[offset], box3;
+          if (next2.nodeName == "IMG" && (box3 = next2.getBoundingClientRect()).right <= coords.left && box3.bottom > coords.top)
             offset++;
         }
       }
@@ -7090,8 +7097,8 @@
         else
           continue;
         for (let i2 = 0; i2 < boxes.length; i2++) {
-          let box2 = boxes[i2];
-          if (box2.bottom > box2.top + 1 && (dir == "up" ? coords.top - box2.top > (box2.bottom - coords.top) * 2 : box2.bottom - coords.bottom > (coords.bottom - box2.top) * 2))
+          let box3 = boxes[i2];
+          if (box3.bottom > box3.top + 1 && (dir == "up" ? coords.top - box3.top > (box3.bottom - coords.top) * 2 : box3.bottom - coords.bottom > (coords.bottom - box3.top) * 2))
             return false;
         }
       }
@@ -9452,10 +9459,10 @@
       handlers[event.type](view2, event);
   }
   function dispatchKey(view2, event) {
-    let { input } = view2;
-    if (input.lastKeyDispatched || view2.composing)
+    let { input: input2 } = view2;
+    if (input2.lastKeyDispatched || view2.composing)
       return false;
-    input.lastKeyDispatched = true;
+    input2.lastKeyDispatched = true;
     if (typeof event == "string")
       event = keyEvent(event == "Backspace" ? 8 : 13, event);
     return view2.someProp("handleKeyDown", (f) => f(view2, event));
@@ -12799,7 +12806,7 @@
     } else {
       const parts = [[1e3, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
       let left = n;
-      for (const [value2, letters] of parts) for (; left >= value2; left -= value2) out += letters;
+      for (const [value2, letters2] of parts) for (; left >= value2; left -= value2) out += letters2;
     }
     return kind === kind.toUpperCase() ? out.toUpperCase() : out;
   }
@@ -13145,11 +13152,11 @@
     if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${lengthText(MAX_FIRST_MM, unit)}.` };
     const tabs2 = tabsFromRows(values.tabs ?? [], unit);
     if (tabs2.error) return tabs2;
-    const box2 = boxFromForm(values, unit);
-    if (box2.error) return box2;
+    const box3 = boxFromForm(values, unit);
+    if (box3.error) return box3;
     return {
       format: cleanFormat({
-        ...box2,
+        ...box3,
         no_line_numbers: values.no_line_numbers,
         no_hyphenation: values.no_hyphenation,
         drop_cap_lines: Number(values.drop_cap ?? 0),
@@ -13874,24 +13881,24 @@
   }
   function moved(list3, path, inwards) {
     const [i2, ...rest] = path;
-    const put2 = (from, count3, ...items2) => [...list3.slice(0, from), ...items2, ...list3.slice(from + count3)];
+    const put3 = (from, count3, ...items2) => [...list3.slice(0, from), ...items2, ...list3.slice(from + count3)];
     if (!rest.length) {
       if (!inwards || !i2) return null;
       const before = list3[i2 - 1];
       const at = before.childCount > 1 ? before.child(1).childCount : 0;
-      return { items: put2(i2 - 1, 2, withUnder(before, [list3[i2]])), path: [i2 - 1, at] };
+      return { items: put3(i2 - 1, 2, withUnder(before, [list3[i2]])), path: [i2 - 1, at] };
     }
     const under2 = list3[i2].child(1).content.content;
     if (!inwards && rest.length === 1) {
       const [k] = rest;
       const left = under2.slice(0, k);
       const parent = list3[i2].type.create(list3[i2].attrs, [list3[i2].firstChild, ...left.length ? [schema.nodes.sublist.create(null, left)] : []]);
-      return { items: put2(i2, 1, parent, withUnder(under2[k], under2.slice(k + 1))), path: [i2 + 1] };
+      return { items: put3(i2, 1, parent, withUnder(under2[k], under2.slice(k + 1))), path: [i2 + 1] };
     }
     const inner = moved(under2, rest, inwards);
     if (!inner) return null;
     const item2 = list3[i2].type.create(list3[i2].attrs, [list3[i2].firstChild, schema.nodes.sublist.create(null, inner.items)]);
-    return { items: put2(i2, 1, item2), path: [i2, ...inner.path] };
+    return { items: put3(i2, 1, item2), path: [i2, ...inner.path] };
   }
   function moveItem(node, path, inwards) {
     const next2 = moved(node.content.content, path, inwards);
@@ -14144,28 +14151,28 @@
         return;
       }
       const { track: track2 } = marksTo(child.marks);
-      const put2 = (inline2) => out.push(track2 ? { ...inline2, track: track2 } : inline2);
+      const put3 = (inline2) => out.push(track2 ? { ...inline2, track: track2 } : inline2);
       switch (child.type.name) {
         case "data_pill":
-          put2({ type: "data_pill", reference: child.attrs.reference });
+          put3({ type: "data_pill", reference: child.attrs.reference });
           break;
         case "sparkline":
-          put2({ type: "sparkline", ...toAst(child.attrs) });
+          put3({ type: "sparkline", ...toAst(child.attrs) });
           break;
         case "citation":
-          put2(child.attrs.pages ? { type: "citation", source: child.attrs.source, pages: child.attrs.pages } : { type: "citation", source: child.attrs.source });
+          put3(child.attrs.pages ? { type: "citation", source: child.attrs.source, pages: child.attrs.pages } : { type: "citation", source: child.attrs.source });
           break;
         case "math_inline":
-          put2({ type: "math", latex: child.attrs.latex });
+          put3({ type: "math", latex: child.attrs.latex });
           break;
         case "cross_ref":
-          put2({ type: "cross_ref", target: child.attrs.target });
+          put3({ type: "cross_ref", target: child.attrs.target });
           break;
         case "footnote":
-          put2({ type: "footnote", inlines: child.attrs.inlines, ...child.attrs.endnote && { endnote: true } });
+          put3({ type: "footnote", inlines: child.attrs.inlines, ...child.attrs.endnote && { endnote: true } });
           break;
         case "line_break":
-          put2({ type: "line_break" });
+          put3({ type: "line_break" });
           break;
         default:
           break;
@@ -14409,8 +14416,8 @@
   }
   var trackOf = (node) => node.attrs.track || {};
   var endsOf = (node) => {
-    const { inserted: put2, deleted: out } = trackOf(node);
-    return { ...put2 && { inserted: put2 }, ...out && { deleted: out } };
+    const { inserted: put3, deleted: out } = trackOf(node);
+    return { ...put3 && { inserted: put3 }, ...out && { deleted: out } };
   };
   var lookOf = (node) => trackOf(node).formatted ? { formatted: trackOf(node).formatted } : {};
   var isOwn = (node, who) => trackOf(node).inserted?.author === who.author && !trackOf(node).deleted;
@@ -14893,7 +14900,7 @@
   }
   function colorPanel({ current: current5 = "", used = [], noneLabel = "", pick: pick2 }) {
     const cur = normalHex(current5);
-    const choose2 = (hex) => {
+    const choose3 = (hex) => {
       if (hex) rememberColor(hex);
       pick2(hex);
     };
@@ -14924,7 +14931,7 @@
         code2.focus();
         return;
       }
-      choose2(hex);
+      choose3(hex);
     };
     code2.addEventListener("input", () => {
       code2.classList.remove("invalid");
@@ -14946,13 +14953,13 @@
       h(
         "div",
         { class: "cp-theme", role: "group", "aria-label": "Theme colours" },
-        grid.map((row2, r) => h("div", { class: `cp-row${r === 0 ? " cp-row-base" : ""}` }, row2.map((c) => swatch(c.hex, c.name, cur, choose2))))
+        grid.map((row2, r) => h("div", { class: `cp-row${r === 0 ? " cp-row-base" : ""}` }, row2.map((c) => swatch(c.hex, c.name, cur, choose3))))
       ),
       h("div", { class: "panel-label" }, "Standard colours"),
-      h("div", { class: "cp-row", role: "group", "aria-label": "Standard colours" }, STANDARD.map(([hex, name]) => swatch(hex, name, cur, choose2))),
+      h("div", { class: "cp-row", role: "group", "aria-label": "Standard colours" }, STANDARD.map(([hex, name]) => swatch(hex, name, cur, choose3))),
       recents.length ? [
         h("div", { class: "panel-label" }, "Recent colours"),
-        h("div", { class: "cp-row cp-recent", role: "group", "aria-label": "Recent colours" }, recents.map((hex) => swatch(hex, "Recent", cur, choose2)))
+        h("div", { class: "cp-row cp-recent", role: "group", "aria-label": "Recent colours" }, recents.map((hex) => swatch(hex, "Recent", cur, choose3)))
       ] : null,
       h("div", { class: "panel-label" }, "More colours"),
       h("div", { class: "cp-more" }, chooser, code2, h("button", { class: "btn-primary", type: "button", onclick: useCode }, "Use"))
@@ -15094,11 +15101,11 @@
       )
     );
   }
-  function updateFormulaHelp(input) {
+  function updateFormulaHelp(input2) {
     const el = tipElement();
-    const text2 = input.value;
-    const caret = input.selectionStart ?? text2.length;
-    if (input.selectionEnd !== caret) {
+    const text2 = input2.value;
+    const caret = input2.selectionStart ?? text2.length;
+    if (input2.selectionEnd !== caret) {
       hideFormulaHelp();
       return;
     }
@@ -15110,37 +15117,37 @@
       hideFormulaHelp();
       return;
     }
-    tip.input = input;
+    tip.input = input2;
     el.replaceChildren(...[call2 ? syntaxLine(FUNCTIONS.get(call2.name), call2.index) : null, tip.names.length ? nameList() : null].filter(Boolean));
-    placeNear(el, input.getBoundingClientRect());
+    placeNear(el, input2.getBoundingClientRect());
   }
   function acceptName(name) {
-    const input = tip.input;
-    if (!input) return;
-    const caret = input.selectionStart ?? input.value.length;
-    const { typing } = formulaContext(input.value, caret);
+    const input2 = tip.input;
+    if (!input2) return;
+    const caret = input2.selectionStart ?? input2.value.length;
+    const { typing } = formulaContext(input2.value, caret);
     const start2 = caret - typing.length;
-    const after = input.value.slice(caret);
+    const after = input2.value.slice(caret);
     const insert2 = after.startsWith("(") ? name : `${name}(`;
-    input.value = input.value.slice(0, start2) + insert2 + after;
+    input2.value = input2.value.slice(0, start2) + insert2 + after;
     const at = start2 + insert2.length + (after.startsWith("(") ? 1 : 0);
-    input.setSelectionRange(at, at);
-    input.focus();
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input2.setSelectionRange(at, at);
+    input2.focus();
+    input2.dispatchEvent(new Event("input", { bubbles: true }));
   }
-  function attachFormulaHelp(input) {
-    const refresh4 = () => updateFormulaHelp(input);
-    input.addEventListener("input", refresh4);
-    input.addEventListener("click", refresh4);
-    input.addEventListener("keyup", (e) => {
+  function attachFormulaHelp(input2) {
+    const refresh4 = () => updateFormulaHelp(input2);
+    input2.addEventListener("input", refresh4);
+    input2.addEventListener("click", refresh4);
+    input2.addEventListener("keyup", (e) => {
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) refresh4();
     });
-    input.addEventListener("focus", refresh4);
-    input.addEventListener("blur", () => {
-      if (tip.input === input) hideFormulaHelp();
+    input2.addEventListener("focus", refresh4);
+    input2.addEventListener("blur", () => {
+      if (tip.input === input2) hideFormulaHelp();
     });
-    input.addEventListener("keydown", (e) => {
-      if (tip.input !== input || !tip.names.length || e.isComposing) return;
+    input2.addEventListener("keydown", (e) => {
+      if (tip.input !== input2 || !tip.names.length || e.isComposing) return;
       let handled = true;
       if (e.key === "Tab" && !e.shiftKey) acceptName(tip.names[tip.pick]);
       else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -15488,14 +15495,14 @@
   var POINT_AFTER = /[=+\-*/^(,:;&<>]$/;
   function pointTarget() {
     const bar4 = $("calc-formula-display");
-    const input = calc.editing ? calc.editing.input : document.activeElement === bar4 && calc.sel ? bar4 : null;
-    if (!input || !input.value.startsWith("=")) return null;
-    const caret = input.selectionStart ?? input.value.length;
+    const input2 = calc.editing ? calc.editing.input : document.activeElement === bar4 && calc.sel ? bar4 : null;
+    if (!input2 || !input2.value.startsWith("=")) return null;
+    const caret = input2.selectionStart ?? input2.value.length;
     const p = calc.point;
-    if (p && p.input === input && p.end === caret && input.selectionEnd === caret) return input;
-    if (POINT_AFTER.test(input.value.slice(0, caret))) {
-      calc.point = { input, start: caret, end: input.selectionEnd ?? caret, from: null };
-      return input;
+    if (p && p.input === input2 && p.end === caret && input2.selectionEnd === caret) return input2;
+    if (POINT_AFTER.test(input2.value.slice(0, caret))) {
+      calc.point = { input: input2, start: caret, end: input2.selectionEnd ?? caret, from: null };
+      return input2;
     }
     return null;
   }
@@ -15550,8 +15557,8 @@
   }
   function showSelection() {
     const r = selRange();
-    const box2 = $("calc-cell-ref");
-    if (document.activeElement !== box2) box2.value = r ? rangeText(r) : "";
+    const box3 = $("calc-cell-ref");
+    if (document.activeElement !== box3) box3.value = r ? rangeText(r) : "";
     const cell = calc.sel ? cellAt(calc.sel.row, calc.sel.col) : null;
     $("calc-formula-display").value = editText(cell);
     for (const td of document.querySelectorAll("#calc-grid-container td[data-row]")) {
@@ -15626,61 +15633,61 @@
     const td = document.querySelector(`#calc-grid-container td[data-row="${row2}"][data-col="${col2}"]`);
     if (!td) return;
     selectCell(row2, col2, false);
-    const input = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row2}` });
-    input.value = first !== void 0 ? first : editText(cellAt(row2, col2));
-    td.replaceChildren(input);
-    attachFormulaHelp(input);
-    input.focus();
-    if (first === void 0) input.select();
-    calc.editing = { row: row2, col: col2, input };
+    const input2 = h("input", { class: "excel-cell-input", type: "text", "aria-label": `Cell ${columnLetter(col2)}${row2}` });
+    input2.value = first !== void 0 ? first : editText(cellAt(row2, col2));
+    td.replaceChildren(input2);
+    attachFormulaHelp(input2);
+    input2.focus();
+    if (first === void 0) input2.select();
+    calc.editing = { row: row2, col: col2, input: input2 };
     let done = false;
-    const finish = async (commit, dr, dc) => {
+    const finish2 = async (commit, dr, dc) => {
       if (done) return;
       done = true;
       calc.editing = null;
       hideFormulaHelp();
       stopPointing();
-      if (commit) await setCell(row2, col2, input.value);
+      if (commit) await setCell(row2, col2, input2.value);
       else renderGrid();
       $("calc-grid-container").focus({ preventScroll: true });
       if (dr || dc) await move(dr, dc, false);
     };
-    input.addEventListener("keydown", (e) => {
+    input2.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "Enter") {
         e.preventDefault();
-        finish(true, e.shiftKey ? -1 : 1, 0);
+        finish2(true, e.shiftKey ? -1 : 1, 0);
       } else if (e.key === "Tab") {
         e.preventDefault();
-        finish(true, 0, e.shiftKey ? -1 : 1);
+        finish2(true, 0, e.shiftKey ? -1 : 1);
       } else if (e.key === "Escape") {
         e.preventDefault();
-        finish(false);
+        finish2(false);
       } else if (e.key === "F3" && e.shiftKey) {
         e.preventDefault();
         insertFunctionDialog();
       }
     });
-    input.addEventListener("input", () => {
-      $("calc-formula-display").value = input.value;
+    input2.addEventListener("input", () => {
+      $("calc-formula-display").value = input2.value;
       if (calc.point) markPointed(null);
     });
-    input.addEventListener("blur", () => {
+    input2.addEventListener("blur", () => {
       if (calc.dragging === "point") {
-        input.focus();
+        input2.focus();
         return;
       }
       if (calc.holdEdit) return;
-      finish(true);
+      finish2(true);
     });
   }
-  async function setCell(row2, col2, input) {
+  async function setCell(row2, col2, input2) {
     const before = cellAt(row2, col2);
-    if (before && editText(before) === input) {
+    if (before && editText(before) === input2) {
       renderGrid();
       return;
     }
-    const r = await callInOrder("calc_set_cell", { sheet: calc.sheet, row: row2, col: col2, input });
+    const r = await callInOrder("calc_set_cell", { sheet: calc.sheet, row: row2, col: col2, input: input2 });
     if (r.kind === "error") {
       toast(r.message, "error");
       renderGrid();
@@ -15808,8 +15815,8 @@
   }
   function pasteMenuAt(target) {
     const grid = $("calc-grid-container");
-    const box2 = (target || grid.querySelector("td.cell-selected") || grid).getBoundingClientRect();
-    pasteMenu(box2.left, box2.bottom + 2);
+    const box3 = (target || grid.querySelector("td.cell-selected") || grid).getBoundingClientRect();
+    pasteMenu(box3.left, box3.bottom + 2);
   }
   function gridKeys(e) {
     if (calc.editing || !calc.sheet) return;
@@ -15877,8 +15884,8 @@
       editCell(calc.sel.row, calc.sel.col, k);
     }
   }
-  async function setCellFromPages(sheet2, row2, col2, input) {
-    return change("calc_set_cell", { sheet: sheet2, row: row2, col: col2, input });
+  async function setCellFromPages(sheet2, row2, col2, input2) {
+    return change("calc_set_cell", { sheet: sheet2, row: row2, col: col2, input: input2 });
   }
   async function tableEditFromPages(table3, edit, row2, col2) {
     return change("calc_table_edit", { table: table3, edit, row: row2, col: col2 });
@@ -15896,21 +15903,21 @@
     const modal = $("modal-calc");
     const inputs = {};
     const rows2 = fields.map((f) => {
-      let input;
+      let input2;
       if (f.type === "checkbox") {
-        input = h("input", { id: `cd-${f.id}`, type: "checkbox", checked: Boolean(f.value) });
+        input2 = h("input", { id: `cd-${f.id}`, type: "checkbox", checked: Boolean(f.value) });
       } else if (f.type === "textarea") {
-        input = h("textarea", { id: `cd-${f.id}`, rows: 5, spellcheck: "false", placeholder: f.placeholder || "" });
-        input.value = f.value ?? "";
+        input2 = h("textarea", { id: `cd-${f.id}`, rows: 5, spellcheck: "false", placeholder: f.placeholder || "" });
+        input2.value = f.value ?? "";
       } else if (f.type === "select") {
-        input = h("select", { id: `cd-${f.id}` }, f.options.map(([value2, label2]) => h("option", { value: value2 }, label2)));
-        input.value = f.value;
+        input2 = h("select", { id: `cd-${f.id}` }, f.options.map(([value2, label2]) => h("option", { value: value2 }, label2)));
+        input2.value = f.value;
       } else {
-        input = h("input", { id: `cd-${f.id}`, type: f.type || "text", min: f.min, max: f.max });
-        input.value = f.value ?? "";
+        input2 = h("input", { id: `cd-${f.id}`, type: f.type || "text", min: f.min, max: f.max });
+        input2.value = f.value ?? "";
       }
-      inputs[f.id] = input;
-      return f.type === "checkbox" ? h("label", { class: "check-row" }, input, " ", f.label) : h("label", { class: "field" }, h("span", { class: "panel-label" }, f.label), input);
+      inputs[f.id] = input2;
+      return f.type === "checkbox" ? h("label", { class: "check-row" }, input2, " ", f.label) : h("label", { class: "field" }, h("span", { class: "panel-label" }, f.label), input2);
     });
     const ok = h("button", { class: danger ? "btn-danger" : "btn-primary", type: "button" }, okLabel);
     const cancel2 = h("button", { class: "btn-subtle", type: "button" }, "Cancel");
@@ -16172,9 +16179,9 @@
   function mergeMenu(e) {
     if (!needSel()) return;
     const range = selRange();
-    const box2 = e.currentTarget.getBoundingClientRect();
+    const box3 = e.currentTarget.getBoundingClientRect();
     const run2 = (how) => () => change("calc_merge", { sheet: calc.sheet, range, change: how });
-    popMenu(MERGES.map((m) => m && [m[1], run2(m[0]), m[2]]), box2.left, box2.bottom + 2, `Merge ${rangeText(range)}`);
+    popMenu(MERGES.map((m) => m && [m[1], run2(m[0]), m[2]]), box3.left, box3.bottom + 2, `Merge ${rangeText(range)}`);
   }
   var pen = { style: "thin", color: "" };
   var BORDER_EDGES = [
@@ -16382,19 +16389,19 @@
     return document.activeElement === bar4 && calc.sel ? bar4 : null;
   }
   function insertFunction(name, target = formulaInput(), args = "") {
-    let input = target && target.isConnected ? target : null;
-    if (!input) {
+    let input2 = target && target.isConnected ? target : null;
+    if (!input2) {
       if (!calc.sel) {
         toast("Select a cell first.");
         return;
       }
       editCell(calc.sel.row, calc.sel.col, "=");
-      input = calc.editing && calc.editing.input;
-      if (!input) return;
+      input2 = calc.editing && calc.editing.input;
+      if (!input2) return;
     }
-    let v = input.value;
-    let start2 = input.selectionStart ?? v.length;
-    let end = input.selectionEnd ?? start2;
+    let v = input2.value;
+    let start2 = input2.selectionStart ?? v.length;
+    let end = input2.selectionEnd ?? start2;
     if (!v.startsWith("=")) {
       v = "=";
       start2 = 1;
@@ -16402,11 +16409,11 @@
     }
     const lead = POINT_AFTER.test(v.slice(0, start2)) ? "" : "+";
     const head2 = `${lead}${name}(${args}`;
-    input.value = v.slice(0, start2) + head2 + ")" + v.slice(end);
-    input.focus();
+    input2.value = v.slice(0, start2) + head2 + ")" + v.slice(end);
+    input2.focus();
     const caret = start2 + head2.length;
-    input.setSelectionRange(args ? start2 + lead.length + name.length + 1 : caret, caret);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input2.setSelectionRange(args ? start2 + lead.length + name.length + 1 : caret, caret);
+    input2.dispatchEvent(new Event("input", { bubbles: true }));
   }
   function autoSum() {
     const target = formulaInput();
@@ -16436,7 +16443,7 @@
     const target = formulaInput();
     const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group2} functions` });
     const keep = (e) => e.preventDefault();
-    const onKey5 = (e) => {
+    const onKey6 = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -16475,11 +16482,11 @@
     placeNear(menu, button5.getBoundingClientRect());
     button5.setAttribute("aria-expanded", "true");
     document.addEventListener("mousedown", outside, true);
-    document.addEventListener("keydown", onKey5, true);
+    document.addEventListener("keydown", onKey6, true);
     fxMenuClose = () => {
       fxMenuClose = null;
       document.removeEventListener("mousedown", outside, true);
-      document.removeEventListener("keydown", onKey5, true);
+      document.removeEventListener("keydown", onKey6, true);
       button5.setAttribute("aria-expanded", "false");
       menu.remove();
     };
@@ -16652,17 +16659,17 @@
     on("document-loaded", () => {
       calc.clip = null;
     });
-    const box2 = $("calc-cell-ref");
-    box2.addEventListener("keydown", (e) => {
+    const box3 = $("calc-cell-ref");
+    box3.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        nameBoxEnter(box2.value);
+        nameBoxEnter(box3.value);
       } else if (e.key === "Escape") {
         showSelection();
         grid.focus({ preventScroll: true });
       }
     });
-    box2.addEventListener("focus", () => box2.select());
+    box3.addEventListener("focus", () => box3.select());
     const bar4 = $("calc-formula-display");
     attachFormulaHelp(bar4);
     bar4.addEventListener("input", () => {
@@ -17471,6 +17478,303 @@
     return new Slice(fix2(slice.content), slice.openStart, slice.openEnd);
   }
 
+  // src/equationmodel.js
+  var EMPTY = "□";
+  var CURRENT = "■";
+  var FRACTION = ["fraction", "a⁄b", "Fraction", "\\frac{#}{}"];
+  var ROOTS = [
+    ["root", "√", "Square root", "\\sqrt{#}"],
+    ["nth-root", "ⁿ√", "Other root", "\\sqrt[]{#}"]
+  ];
+  var POWERS = [
+    ["power", "xⁿ", "Power", "{#}^{}"],
+    ["index", "xₙ", "Index", "{#}_{}"],
+    ["power-index", "xₙⁿ", "Index and power", "{#}_{}^{}"]
+  ];
+  var SUMS = [
+    ["sum", "∑", "Sum", "\\sum_{}^{}{#}"],
+    ["product", "∏", "Product", "\\prod_{}^{}{#}"],
+    ["integral", "∫", "Integral", "\\int_{}^{}{#}"]
+  ];
+  var BRACKETS = [
+    ["round", "( )", "Round brackets", "\\left( {#} \\right)"],
+    ["square", "[ ]", "Square brackets", "\\left[ {#} \\right]"],
+    ["curly", "{ }", "Curly brackets", "\\left\\{ {#} \\right\\}"],
+    ["absolute", "| |", "Absolute value", "\\left| {#} \\right|"],
+    ["cases", "{ ⋮", "Two cases", "\\begin{cases} {#} & {} \\\\ {} & {} \\end{cases}"]
+  ];
+  var WORDS = ["words", "Aa", "Words", "\\text{#}"];
+  var letters = (faces, names) => names.split(" ").map((name, i2) => [name, [...faces][i2], name, `\\${name} `]);
+  var SMALL = letters("αβγδεζηθικλμνξπρστυφχψω", "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega");
+  var CAPITALS = letters("ΓΔΘΛΞΠΣΥΦΨΩ", "Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega");
+  var SIGNS = [
+    ["times", "×", "Times", "\\times "],
+    ["divide", "÷", "Divided by", "\\div "],
+    ["plus-minus", "±", "Plus or minus", "\\pm "],
+    ["dot", "·", "Dot", "\\cdot "],
+    ["at-most", "≤", "At most", "\\le "],
+    ["at-least", "≥", "At least", "\\ge "],
+    ["not-equal", "≠", "Not equal to", "\\ne "],
+    ["about", "≈", "About", "\\approx "],
+    ["arrow", "→", "Arrow", "\\to "],
+    ["infinity", "∞", "Infinity", "\\infty "],
+    ["partial", "∂", "Partial derivative", "\\partial "],
+    ["in", "∈", "In a set", "\\in "],
+    ["percent", "%", "Per cent", "\\% "],
+    ["dots", "…", "And so on", "\\ldots "]
+  ];
+  var TOOLS = [
+    { id: "fraction", face: "a⁄b", name: "Fraction", piece: FRACTION },
+    { id: "roots", face: "√", name: "Root", groups: [["Roots", ROOTS]] },
+    { id: "powers", face: "xⁿ", name: "Power", groups: [["Powers and indices", POWERS]] },
+    { id: "sums", face: "∑", name: "Sum", groups: [["Sums", SUMS]] },
+    { id: "brackets", face: "( )", name: "Brackets", groups: [["Brackets", BRACKETS]] },
+    { id: "matrix", face: "[⋮⋮]", name: "Matrix", sizes: true },
+    { id: "greek", face: "αΩ", name: "Greek", groups: [["Small letters", SMALL], ["Capital letters", CAPITALS]] },
+    { id: "signs", face: "≤", name: "Signs", groups: [["Signs", SIGNS]] },
+    { id: "words", face: "Aa", name: "Words", piece: WORDS, tip: "Words, in upright letters with their spaces" }
+  ];
+  var SEARCHED = [
+    ["Fraction", "divide over division", FRACTION],
+    ["Square root", "radical", ROOTS[0]],
+    ["Power", "exponent squared", POWERS[0]],
+    ["Sum", "total sigma", SUMS[0]],
+    ["Brackets", "parentheses", "brackets"],
+    ["Matrix", "determinant vector", "matrix"],
+    ["Greek letter", "alpha beta sigma", "greek"]
+  ];
+  var MATRIX_MOST = 5;
+  var MATRIX_KINDS = [
+    ["pmatrix", "( )", "Round"],
+    ["bmatrix", "[ ]", "Square"],
+    ["vmatrix", "| |", "Determinant"],
+    ["matrix", "—", "None"]
+  ];
+  function matrixLatex(rows2, columns, kind) {
+    const row2 = (r) => Array.from({ length: columns }, (_, c) => r + c ? "{}" : "{#}").join(" & ");
+    return `\\begin{${kind}} ${Array.from({ length: rows2 }, (_, r) => row2(r)).join(" \\\\ ")} \\end{${kind}}`;
+  }
+  function emptyBoxes(latex) {
+    const out = [];
+    let i2 = 0;
+    while (i2 < latex.length) {
+      if (latex.startsWith("{{", i2) && latex.includes("}}", i2)) i2 = latex.indexOf("}}", i2) + 2;
+      else if (latex.startsWith("\\sqrt[]", i2)) {
+        out.push(i2 + 6);
+        i2 += 7;
+      } else if (latex[i2] === "\\") i2 += 2;
+      else if (latex.startsWith("{}", i2)) {
+        out.push(i2 + 1);
+        i2 += 2;
+      } else i2 += 1;
+    }
+    return out;
+  }
+  function withBoxes(latex, caret) {
+    let out = "";
+    let from = 0;
+    for (const at of emptyBoxes(latex)) {
+      out += latex.slice(from, at) + (at === caret ? CURRENT : EMPTY);
+      from = at;
+    }
+    return out + latex.slice(from);
+  }
+  function nextStop(latex, caret, back3 = false) {
+    const boxes = emptyBoxes(latex);
+    if (back3) return boxes.findLast((at) => at < caret) ?? null;
+    return boxes.find((at) => at > caret) ?? (caret < latex.length ? latex.length : null);
+  }
+  var BETWEEN = SIGNS.filter(([id]) => id !== "infinity").map(([, , , latex]) => latex.trim());
+  function takesScript(latex) {
+    return /[\p{L}\p{N})\]}]$/u.test(latex) && !BETWEEN.includes(/\\[a-z]+$/i.exec(latex)?.[0]);
+  }
+  function putIn(latex, start2, end, put3) {
+    const chosen = latex.slice(start2, end);
+    let text2 = put3;
+    let from = start2;
+    const before = latex.slice(0, start2).trimEnd();
+    if (put3.startsWith("{#}") && !chosen && takesScript(before)) {
+      from = before.length;
+      text2 = put3.slice(3);
+    }
+    const pad = (s, left) => left.endsWith("{") && s.startsWith("{") ? ` ${s}` : s;
+    const [head2, tail] = text2.split("#");
+    if (tail !== void 0) text2 = head2 + pad(chosen, head2) + tail;
+    text2 = pad(text2, latex.slice(0, from));
+    const box3 = emptyBoxes(text2)[0] ?? text2.length;
+    return { start: from, end, text: text2, caret: from + box3 };
+  }
+  function boxesNote(latex) {
+    const n = emptyBoxes(latex).length;
+    if (!n) return "Looks good.";
+    return n === 1 ? "1 box is still empty. Tab goes to it." : `${n} boxes are still empty. Tab goes to the next one.`;
+  }
+
+  // src/equationbox.js
+  var DRAW_DELAY = 150;
+  var box = { inline: false, rect: null, done: () => {
+  }, kind: MATRIX_KINDS[0][0], timer: 0, asked: null, busy: false, run: 0, url: "" };
+  var input = () => $("math-latex");
+  function setImage(svg2) {
+    const image = $("math-image");
+    if (box.url) URL.revokeObjectURL(box.url);
+    box.url = svg2 ? svgUrl(svg2) : "";
+    if (svg2) image.src = box.url;
+    else image.removeAttribute("src");
+    show(image, Boolean(svg2));
+  }
+  async function draw() {
+    window.clearTimeout(box.timer);
+    const latex = input().value;
+    const wanted = withBoxes(latex, input().selectionStart);
+    if (box.busy || wanted === box.asked) return;
+    box.asked = wanted;
+    const status = $("math-status");
+    if (!latex.trim()) {
+      setImage(null);
+      status.textContent = "Press a button or type LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.";
+      status.classList.remove("error");
+      return;
+    }
+    box.busy = true;
+    const { run: run2 } = box;
+    const r = await call("check_equation", { latex: wanted, draw: box.inline ? "in_text" : "own_line" });
+    box.busy = false;
+    if (run2 === box.run && r.kind === "equation") {
+      if (r.svg) setImage(r.svg);
+      $("math-drawing").classList.toggle("old", !r.ok);
+      status.textContent = r.ok ? boxesNote(latex) : r.message;
+      status.classList.toggle("error", !r.ok);
+    }
+    draw();
+  }
+  function drawSoon() {
+    window.clearTimeout(box.timer);
+    box.timer = window.setTimeout(draw, DRAW_DELAY);
+  }
+  function put(latex) {
+    const text2 = input();
+    const change3 = putIn(text2.value, text2.selectionStart, text2.selectionEnd, latex);
+    typeOver(text2, change3.text, change3.start, change3.end);
+    text2.focus();
+    text2.setSelectionRange(change3.caret, change3.caret);
+    draw();
+  }
+  var pieceButton = ([id, face, name, latex]) => h("button", { class: face.length > 1 ? "symbol wide" : "symbol", type: "button", title: name, "aria-label": name, dataset: { piece: id }, onclick: () => put(latex) }, face);
+  function matrixSizes() {
+    const cells = [];
+    const mark5 = (row2, column) => {
+      for (const c of cells) c.el.classList.toggle("picked", c.row <= row2 && c.column <= column);
+    };
+    for (let row2 = 1; row2 <= MATRIX_MOST; row2 += 1) {
+      for (let column = 1; column <= MATRIX_MOST; column += 1) {
+        const name = `${row2} × ${column} (rows × columns)`;
+        const point = () => mark5(row2, column);
+        const press3 = () => put(matrixLatex(row2, column, box.kind));
+        cells.push({ row: row2, column, el: h("button", { class: "eq-size", type: "button", title: name, "aria-label": name, onmouseenter: point, onfocus: point, onclick: press3 }) });
+      }
+    }
+    const kinds = MATRIX_KINDS.map(
+      ([id, face, name]) => h(
+        "button",
+        {
+          class: "symbol wide",
+          type: "button",
+          title: name,
+          "aria-label": name,
+          "aria-pressed": String(id === box.kind),
+          dataset: { kind: id },
+          onclick: () => {
+            box.kind = id;
+            drawChoices(TOOLS.find((t) => t.sizes));
+          }
+        },
+        face
+      )
+    );
+    return [
+      h("div", { class: "panel-label" }, "Brackets"),
+      h("div", { class: "symbol-grid" }, kinds),
+      h("div", { class: "panel-label" }, "Rows and columns"),
+      h("div", { class: "eq-sizes", style: { gridTemplateColumns: `repeat(${MATRIX_MOST}, auto)` }, onmouseleave: () => mark5(0, 0) }, cells.map((c) => c.el))
+    ];
+  }
+  function drawChoices(tool) {
+    const groups = (list3) => list3.map(([name, pieces]) => [h("div", { class: "panel-label" }, name), h("div", { class: "symbol-grid" }, pieces.map(pieceButton))]);
+    fill($("math-choices"), tool.sizes ? matrixSizes() : groups(tool.groups));
+  }
+  function choose(tool, open3 = true) {
+    for (const el of $("math-tools").children) {
+      if (el.hasAttribute("aria-expanded")) el.setAttribute("aria-expanded", String(open3 && el.dataset.tool === tool?.id));
+    }
+    show($("math-choices"), open3);
+    if (open3) drawChoices(tool);
+    if (box.rect) placeNear($("popover-math"), box.rect);
+  }
+  function toolButton(tool) {
+    const press3 = (e) => {
+      if (tool.piece) put(tool.piece[3]);
+      else choose(tool, e.currentTarget.getAttribute("aria-expanded") !== "true");
+    };
+    return h(
+      "button",
+      { class: "btn-subtle eq-tool", type: "button", title: tool.tip || tool.name, "aria-expanded": tool.piece ? null : "false", dataset: { tool: tool.id }, onclick: press3 },
+      h("span", { class: "eq-face", "aria-hidden": "true" }, tool.face),
+      h("span", null, tool.name)
+    );
+  }
+  function begin(piece2) {
+    if (typeof piece2 === "string") choose(TOOLS.find((t) => t.id === piece2));
+    else if (piece2) put(piece2[3]);
+  }
+  function openEquationBox(rect, { inline: inline2, latex, piece: piece2, done }) {
+    const pop = $("popover-math");
+    if (piece2 && !pop.classList.contains("hidden")) {
+      begin(piece2);
+      return;
+    }
+    Object.assign(box, { inline: inline2, done, asked: null, rect, run: box.run + 1 });
+    $("math-title").textContent = inline2 ? "Inline equation" : "Display equation";
+    input().value = latex || "";
+    setImage(null);
+    $("math-drawing").classList.remove("old");
+    choose(null, false);
+    input().focus();
+    draw();
+    begin(piece2);
+    hideOnOutsideClick(pop);
+  }
+  function finish() {
+    show($("popover-math"), false);
+    const latex = input().value.trim();
+    if (latex) box.done(latex);
+  }
+  function onKey(e) {
+    if (e.isComposing) return;
+    if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      finish();
+    } else if (e.key === "Tab") {
+      const text2 = input();
+      const to = nextStop(text2.value, text2.selectionStart, e.shiftKey);
+      if (to === null) return;
+      e.preventDefault();
+      text2.setSelectionRange(to, to);
+      draw();
+    }
+  }
+  function initEquationBox() {
+    const pop = $("popover-math");
+    fill($("math-tools"), TOOLS.map(toolButton));
+    pop.addEventListener("mousedown", (e) => {
+      if (e.target !== input()) e.preventDefault();
+    });
+    input().addEventListener("input", drawSoon);
+    input().addEventListener("keydown", onKey);
+    for (const event of ["keyup", "mouseup"]) input().addEventListener(event, () => emptyBoxes(input().value).length && drawSoon());
+    $("math-insert").addEventListener("click", finish);
+  }
+
   // src/columnlist.js
   function columnList(tables, pick2) {
     if (!tables.length) return h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.");
@@ -17489,7 +17793,7 @@
     const v = { spark, key: JSON.stringify(spark), el };
     views.add(v);
     if (pictures.has(v.key)) paint(v);
-    else drawSoon();
+    else drawSoon2();
     el.addEventListener("mousedown", (e) => {
       e.preventDefault();
       edit();
@@ -17501,7 +17805,7 @@
     el.classList.toggle("broken", url === null);
     fill(el, url === null ? "#REF!" : url ? h("img", { src: url, alt: "" }) : "…");
   }
-  function drawSoon() {
+  function drawSoon2() {
     window.clearTimeout(timer);
     timer = window.setTimeout(drawAll, 50);
   }
@@ -17517,8 +17821,8 @@
     views.forEach(paint);
     old.forEach((url) => url && URL.revokeObjectURL(url));
   }
-  on("calc-changed", drawSoon);
-  on("document-loaded", drawSoon);
+  on("calc-changed", drawSoon2);
+  on("document-loaded", drawSoon2);
   async function openSparkline(attrs, done) {
     const overview = await call("calc_overview");
     if (overview.kind === "calc_overview") store.overview = overview;
@@ -17592,7 +17896,7 @@
     refreshSoon();
     return { dom, ignoreMutation: () => true, destroy: () => views2.delete(body) };
   }
-  function openIndexTerm(words2, now, put2) {
+  function openIndexTerm(words2, now, put3) {
     const fields = [
       { id: "term", label: "Listed as", value: now?.term ?? [...words2].slice(0, 100).join("") },
       { id: "sub", label: "And under that, as (optional)", value: now?.sub ?? "" },
@@ -17619,7 +17923,7 @@
           }
           places2 = r.matches.map((m) => m.at);
         }
-        const n = put2(made.attrs, places2);
+        const n = put3(made.attrs, places2);
         const where = n > 1 ? ` in ${n} places` : "";
         toast(made.attrs ? `Marked for the index${where}: ${termLabel(made.attrs)}` : `Taken out of the index${where}.`);
         return true;
@@ -17716,7 +18020,7 @@
 
   // src/notes.js
   var look = () => store.state?.type_look;
-  function openNote(attrs, put2, change3 = true) {
+  function openNote(attrs, put3, change3 = true) {
     const endnote = Boolean(attrs.endnote);
     const name = endnote ? "endnote" : "footnote";
     const at = store.state?.endnotes_at || "report";
@@ -17736,7 +18040,7 @@
         toast("Type the note’s text first.", "error");
         return false;
       }
-      put2({ inlines, endnote: change3 ? values.place === "end" : endnote });
+      put3({ inlines, endnote: change3 ? values.place === "end" : endnote });
       if (values.at && values.at !== at) await setEndnotePlace(values.at);
       return true;
     });
@@ -17747,7 +18051,7 @@
     else absorb(r);
   }
   var GROUPS2 = [["heading", "Headings"], ["table", "Tables"], ["figure", "Figures"], ["equation", "Equations"]];
-  function openCrossRef(blocks, target, put2) {
+  function openCrossRef(blocks, target, put3) {
     const all2 = crossRefTargets(blocks, look());
     if (!all2.length) {
       toast("There is no heading, table, figure or equation to refer to yet.");
@@ -17757,14 +18061,14 @@
     const list3 = h("select", { id: "cr-target", size: 10 });
     const there = GROUPS2.filter(([k]) => all2.some((t) => t.kind === k));
     kind.append(...there.map(([value2, label2]) => h("option", { value: value2 }, label2)));
-    const draw7 = () => {
+    const draw8 = () => {
       const mine = all2.filter((t) => t.kind === kind.value);
       list3.replaceChildren(...mine.map((t) => h("option", { value: t.id }, t.line)));
       list3.value = mine.some((t) => t.id === target) ? target : mine[0].id;
     };
     kind.value = all2.find((t) => t.id === target)?.kind ?? there[0][0];
-    kind.onchange = draw7;
-    draw7();
+    kind.onchange = draw8;
+    draw8();
     const body = h(
       "div",
       null,
@@ -17773,11 +18077,11 @@
       h("label", { class: "field" }, h("span", { class: "panel-label" }, "Which one"), list3)
     );
     dialog(target ? "Change cross-reference" : "Cross-reference", body, [], target ? "Change" : "Insert", () => {
-      put2({ target: list3.value });
+      put3({ target: list3.value });
       return true;
     });
   }
-  function openContents(attrs, put2, change3 = true) {
+  function openContents(attrs, put3, change3 = true) {
     const fields = [
       { id: "list", label: "List", type: "select", value: attrs.list, options: LISTS },
       { id: "title", label: "Title (empty for none)", value: contentsTitle(attrs, look()) },
@@ -17789,7 +18093,7 @@
         toast(made.error, "error");
         return false;
       }
-      put2(made.attrs);
+      put3(made.attrs);
       return true;
     });
     const [list3, title, levels] = ["list", "title", "levels"].map((id) => document.getElementById(`cd-${id}`));
@@ -18003,16 +18307,16 @@
       return true;
     });
   }
-  async function openCitation(attrs, put2, change3 = Boolean(attrs)) {
+  async function openCitation(attrs, put3, change3 = Boolean(attrs)) {
     await refresh();
     if (!known.sources.length) {
-      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put2, change3));
+      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put3, change3));
       return;
     }
     const options2 = known.sources.map((v) => [v.source.id, sourceLine(v)]);
     const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
     const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
-    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put2, change3));
+    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put3, change3));
     dialog(
       change3 ? "Change citation" : "Citation",
       h("div", null, h("p", null, "Cites a work. The reference list (References > Reference list) lists the works cited."), add),
@@ -18027,7 +18331,7 @@
           toast("The pages are 40 characters at most.", "error");
           return false;
         }
-        put2({ source: values.source, pages: pages2 || null });
+        put3({ source: values.source, pages: pages2 || null });
         return true;
       }
     );
@@ -18364,9 +18668,9 @@
   }
   function behind(look2) {
     return behindBoxes(look2).map(({ kind, asset, style }) => {
-      const box2 = h(asset ? "img" : "div", { class: `sheet-look sheet-${kind}` });
-      Object.assign(box2.style, style);
-      return asset ? showAsset(box2, asset) : box2;
+      const box3 = h(asset ? "img" : "div", { class: `sheet-look sheet-${kind}` });
+      Object.assign(box3.style, style);
+      return asset ? showAsset(box3, asset) : box3;
     });
   }
   function running(el, r, ctx) {
@@ -18602,12 +18906,12 @@
       height: `${round(Math.max(1, at.bottom - at.top) * scale2)}px`
     };
   }
-  function shadeStyle(box2, scale2 = PX_PER_PT) {
+  function shadeStyle(box3, scale2 = PX_PER_PT) {
     return {
-      left: `${round(box2.left * scale2)}px`,
-      top: `${round(box2.top * scale2)}px`,
-      width: `${round(Math.max(0, box2.right - box2.left) * scale2)}px`,
-      height: `${round(Math.max(0, box2.bottom - box2.top) * scale2)}px`
+      left: `${round(box3.left * scale2)}px`,
+      top: `${round(box3.top * scale2)}px`,
+      width: `${round(Math.max(0, box3.right - box3.left) * scale2)}px`,
+      height: `${round(Math.max(0, box3.bottom - box3.top) * scale2)}px`
     };
   }
   function round(v) {
@@ -18698,9 +19002,9 @@
   function isSelectAllKey(e) {
     return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
   }
-  function scrollToShow(box2, view2, margin2 = 24) {
-    if (box2.top < view2.top + margin2) return box2.top - view2.top - margin2;
-    if (box2.bottom > view2.bottom - margin2) return box2.bottom - view2.bottom + margin2;
+  function scrollToShow(box3, view2, margin2 = 24) {
+    if (box3.top < view2.top + margin2) return box3.top - view2.top - margin2;
+    if (box3.bottom > view2.bottom - margin2) return box3.bottom - view2.bottom + margin2;
     return 0;
   }
   function isInputMethodKey(e) {
@@ -18917,7 +19221,7 @@
   }
   function pageShown(boxes, view2) {
     const line = view2.top + (view2.bottom - view2.top) / 3;
-    const found2 = boxes.find(([, box2]) => box2.bottom > line) || boxes[boxes.length - 1];
+    const found2 = boxes.find(([, box3]) => box3.bottom > line) || boxes[boxes.length - 1];
     return found2 ? found2[0] : 0;
   }
   function thumbSize([w, h2], most = { width: 132, height: 160 }) {
@@ -19131,14 +19435,14 @@
     return (caption2 || []).map((i2) => i2.type === "text" ? i2.text : "").join("");
   }
   function captionInput(node, getPos, label2) {
-    const input = h("input", { class: "caption-input", type: "text", placeholder: label2, value: captionText(node.attrs.caption), "aria-label": label2 });
-    input.addEventListener("change", () => {
+    const input2 = h("input", { class: "caption-input", type: "text", placeholder: label2, value: captionText(node.attrs.caption), "aria-label": label2 });
+    input2.addEventListener("change", () => {
       const pos = getPos();
       const current5 = view.state.doc.nodeAt(pos);
-      const text2 = input.value.trim();
+      const text2 = input2.value.trim();
       view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...current5.attrs, caption: text2 ? [{ type: "text", text: text2 }] : [] }));
     });
-    return input;
+    return input2;
   }
   function setAttr(getPos, attrs) {
     const pos = getPos();
@@ -19590,7 +19894,7 @@
       view.dispatch(view.state.tr.insertText(text2).scrollIntoView());
       view.focus();
     }, "inline"),
-    equation: () => openMath(cursorRect(), { inline: false, latex: "" }),
+    equation: (piece2) => openMath(cursorRect(), { inline: false, latex: "", piece: piece2 }),
     inlineMath: () => openMath(cursorRect(), { inline: true, latex: "" }),
     value: () => openValuePicker(),
     sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
@@ -19975,7 +20279,7 @@
     correct(changes2, label2) {
       const caret = view.state.selection.head;
       const { tr } = view.state;
-      for (const { back: back3, length, put: put2 } of [...changes2].reverse()) tr.insertText(put2, caret - back3, caret - back3 + length);
+      for (const { back: back3, length, put: put3 } of [...changes2].reverse()) tr.insertText(put3, caret - back3, caret - back3 + length);
       view.dispatch(tr.setMeta("label", label2));
       typedAt = view.state.selection.head;
       lastCorrection = { after: view.state.doc, caret };
@@ -20196,8 +20500,8 @@
     view.state.doc.forEach(
       (sec, off) => sec.forEach((node, o) => {
         const pos = off + 1 + o;
-        const box2 = view.nodeDOM(pos)?.getBoundingClientRect?.();
-        if (box2 && box2.bottom >= screen.top - near && box2.top <= screen.bottom + near) out.push({ node, pos });
+        const box3 = view.nodeDOM(pos)?.getBoundingClientRect?.();
+        if (box3 && box3.bottom >= screen.top - near && box3.top <= screen.bottom + near) out.push({ node, pos });
       })
     );
     return out;
@@ -20765,23 +21069,23 @@
   function promptText(label2, value2, done) {
     const modal = $("modal-prompt");
     $("prompt-label").textContent = label2;
-    const input = $("prompt-input");
-    input.value = value2 || "";
+    const input2 = $("prompt-input");
+    input2.value = value2 || "";
     show(modal, true);
-    input.focus();
-    input.select();
-    const finish = (ok) => {
+    input2.focus();
+    input2.select();
+    const finish2 = (ok) => {
       show(modal, false);
       $("prompt-ok").onclick = null;
-      input.onkeydown = null;
-      if (ok) done(input.value.trim());
+      input2.onkeydown = null;
+      if (ok) done(input2.value.trim());
       if (view) view.focus();
     };
-    $("prompt-ok").onclick = () => finish(true);
-    $("prompt-cancel").onclick = () => finish(false);
-    input.onkeydown = (e) => {
-      if (e.key === "Enter") finish(true);
-      if (e.key === "Escape") finish(false);
+    $("prompt-ok").onclick = () => finish2(true);
+    $("prompt-cancel").onclick = () => finish2(false);
+    input2.onkeydown = (e) => {
+      if (e.key === "Enter") finish2(true);
+      if (e.key === "Escape") finish2(false);
     };
   }
   function insertLiveValue(reference) {
@@ -20791,13 +21095,13 @@
   }
   async function openValuePicker(edit = null) {
     const pop = $("popover-value");
-    const input = $("val-ref");
+    const input2 = $("val-ref");
     const result = $("val-result");
     const list3 = $("val-picker-list");
-    input.value = edit ? edit.reference : "";
+    input2.value = edit ? edit.reference : "";
     result.textContent = "Type a reference such as Capital[Total] or Summary!C2, or pick a column.";
     placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
-    input.focus();
+    input2.focus();
     const ov = await call("calc_overview");
     if (ov.kind === "calc_overview") {
       store.overview = ov;
@@ -20805,14 +21109,14 @@
       fill(
         list3,
         columnList([...settings2.length ? [{ name: "Settings", columns: settings2 }] : [], ...ov.tables], (reference) => {
-          input.value = reference;
+          input2.value = reference;
           check();
         })
       );
     }
     let timer6 = 0;
     async function check() {
-      const ref = input.value.trim();
+      const ref = input2.value.trim();
       if (!ref) return null;
       const r = await call("resolve_pills", { references: [ref] });
       const v = r.kind === "pills" ? r.values[0] : null;
@@ -20820,12 +21124,12 @@
       result.classList.toggle("error", v === null);
       return v;
     }
-    input.oninput = () => {
+    input2.oninput = () => {
       window.clearTimeout(timer6);
       timer6 = window.setTimeout(check, 250);
     };
     const insert2 = () => {
-      const ref = input.value.trim();
+      const ref = input2.value.trim();
       show(pop, false);
       if (!ref) return;
       store.pills.delete(ref);
@@ -20835,7 +21139,7 @@
       schedulePills(0);
     };
     $("val-insert").onclick = insert2;
-    input.onkeydown = (e) => {
+    input2.onkeydown = (e) => {
       if (e.key === "Enter") insert2();
       if (e.key === "Escape") {
         show(pop, false);
@@ -20844,38 +21148,15 @@
     };
     hideOnOutsideClick(pop);
   }
-  function openMath(rect, { inline: inline2, latex, pos }) {
-    const pop = $("popover-math");
-    const input = $("math-latex");
-    const status = $("math-status");
-    input.value = latex || "";
-    $("math-title").textContent = inline2 ? "Inline equation" : "Display equation";
-    placeNear(pop, rect);
-    input.focus();
-    let timer6 = 0;
-    const check = async () => {
-      const r = await call("check_equation", { latex: input.value });
-      if (r.kind !== "equation") return;
-      status.textContent = r.ok ? "Looks good." : r.message;
-      status.classList.toggle("error", !r.ok);
-    };
-    input.oninput = () => {
-      window.clearTimeout(timer6);
-      timer6 = window.setTimeout(check, 300);
-    };
-    if (input.value) check();
-    else status.textContent = "LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.";
-    $("math-insert").onclick = () => {
-      show(pop, false);
-      const value2 = input.value.trim();
-      if (!value2) return;
+  function openMath(rect, { inline: inline2, latex, pos, piece: piece2 }) {
+    const done = (value2) => {
       if (pos !== void 0) {
         const node = view.state.doc.nodeAt(pos);
         if (node) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, latex: value2 }));
       } else if (inline2) insertInline(schema.nodes.math_inline.create({ latex: value2 }));
       else insertBlockAfter(schema.nodes.equation.create({ latex: value2 }));
     };
-    hideOnOutsideClick(pop);
+    openEquationBox(rect, { inline: inline2, latex, piece: piece2, done });
   }
   function sectionLevels(doc3) {
     const out = [];
@@ -21817,13 +22098,13 @@
   function spreadCases(tokens, solid) {
     const roles = /* @__PURE__ */ new Map();
     const open3 = [];
-    let letters = 0;
+    let letters2 = 0;
     solid.forEach((k, n) => {
       const word = tokens[k].kind === "word" && tokens[solid[n - 1]]?.text !== "." ? tokens[k].text.toLowerCase() : "";
       const now = open3[open3.length - 1];
       if (word === "case") {
         if (now) now.spread = true;
-        open3.push({ at: k, parts: [], from: letters, spread: Boolean(now) });
+        open3.push({ at: k, parts: [], from: letters2, spread: Boolean(now) });
       } else if (now && (word === "when" || word === "else")) {
         now.parts.push(k);
       } else if (now && word === "select") {
@@ -21831,12 +22112,12 @@
       } else if (now && word === "end") {
         open3.pop();
         const noted = tokens.slice(now.at, k).some((t) => t.kind === "comment" && t.text.startsWith("--"));
-        if (now.spread || noted || letters - now.from > SHORT_CASE) {
+        if (now.spread || noted || letters2 - now.from > SHORT_CASE) {
           roles.set(now.at, "case").set(k, "end");
           now.parts.forEach((p) => roles.set(p, "part"));
         }
       }
-      letters += tokens[k].text.length;
+      letters2 += tokens[k].text.length;
     });
     return roles;
   }
@@ -22047,8 +22328,8 @@
       editor2.leave();
     };
     what.addEventListener("input", () => searchSoon2(true));
-    for (const box2 of [matchCase, wholeWords]) box2.addEventListener("change", () => search2(editor2.from(), true));
-    const onKey5 = (e) => {
+    for (const box3 of [matchCase, wholeWords]) box3.addEventListener("change", () => search2(editor2.from(), true));
+    const onKey6 = (e) => {
       if (e.isComposing) return;
       const mod = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
       const key = e.key.toLowerCase();
@@ -22068,7 +22349,7 @@
     return {
       el,
       open: open3,
-      onKey: onKey5,
+      onKey: onKey6,
       marks: () => ({ matches: matches2, current: current5 }),
       /** The text was typed in: the old matches no longer hold. */
       changed: () => {
@@ -22080,23 +22361,16 @@
   }
 
   // src/sqledit.js
-  function typeOver(box2, text2, start2, end) {
-    if (box2.value.slice(start2, end) === text2) return;
-    box2.focus();
-    box2.setSelectionRange(start2, end);
-    const done = document.execCommand?.(text2 ? "insertText" : "delete", false, text2);
-    if (!done) box2.setRangeText(text2, start2, end, "end");
-  }
-  function sqlEditor(box2, ctx, wantColumns = () => {
+  function sqlEditor(box3, ctx, wantColumns = () => {
   }) {
-    box2.classList.add("sql-input");
-    box2.setAttribute("autocomplete", "off");
-    box2.setAttribute("aria-autocomplete", "list");
-    box2.setAttribute("aria-controls", "dd-sql-complete");
-    box2.setAttribute("wrap", "off");
+    box3.classList.add("sql-input");
+    box3.setAttribute("autocomplete", "off");
+    box3.setAttribute("aria-autocomplete", "list");
+    box3.setAttribute("aria-controls", "dd-sql-complete");
+    box3.setAttribute("wrap", "off");
     const paint8 = h("pre", { class: "sql-hl", "aria-hidden": "true" });
     const gutter = h("pre", { class: "sql-gutter", "aria-hidden": "true" });
-    const el = h("div", { class: "sql-editor" }, gutter, paint8, box2);
+    const el = h("div", { class: "sql-editor" }, gutter, paint8, box3);
     const strip = h("div", { id: "dd-sql-complete", class: "sql-complete", role: "listbox", "aria-label": "Suggestions" });
     const hint = "Suggestions show here as you type. Tab picks one; Ctrl+Space asks for them.";
     let errorAt = null;
@@ -22105,32 +22379,32 @@
     let moved2 = false;
     let own = false;
     const finder = findBar({
-      text: () => box2.value,
-      from: () => box2.selectionStart,
-      selected: () => box2.value.slice(box2.selectionStart, box2.selectionEnd),
-      put: (text2, start2, end) => put2(text2, start2, end),
+      text: () => box3.value,
+      from: () => box3.selectionStart,
+      selected: () => box3.value.slice(box3.selectionStart, box3.selectionEnd),
+      put: (text2, start2, end) => put3(text2, start2, end),
       mark: (go2) => {
-        draw7();
+        draw8();
         if (go2) showMatch();
       },
-      leave: () => box2.focus()
+      leave: () => box3.focus()
     });
-    const draw7 = () => {
+    const draw8 = () => {
       const c = ctx();
       const names = new Set(c.tables.map((t) => t.name.toLowerCase()));
       const fns = new Set(c.functions.map((f) => f.toLowerCase()));
       const kws = c.keywords ? new Set(c.keywords.map((k) => k.toLowerCase())) : void 0;
       const { matches: matches2, current: current5 } = finder.marks();
-      const parts = cutAtMatches(classify(box2.value, names, fns, kws), matches2).map((t) => {
+      const parts = cutAtMatches(classify(box3.value, names, fns, kws), matches2).map((t) => {
         const end = t.start + t.text.length;
         const bad = errorAt !== null && t.kind !== "ws" && t.start <= errorAt && errorAt < Math.max(end, t.start + 1);
         const hit = t.found < 0 ? "" : t.found === current5 ? "sq-hit sq-hit-now" : "sq-hit";
         const cls = [t.cls ? `sq-${t.cls}` : "", bad ? "sq-err" : "", hit].filter(Boolean).join(" ");
         return cls ? h("span", { class: cls }, t.text) : t.text;
       });
-      fill(paint8, parts, box2.value.endsWith("\n") || !box2.value ? " " : null);
-      const lines = box2.value.split("\n").length;
-      const errLine = errorAt === null ? 0 : box2.value.slice(0, errorAt).split("\n").length;
+      fill(paint8, parts, box3.value.endsWith("\n") || !box3.value ? " " : null);
+      const lines = box3.value.split("\n").length;
+      const errLine = errorAt === null ? 0 : box3.value.slice(0, errorAt).split("\n").length;
       const numbers = [];
       for (let n = 1; n <= lines; n += 1) {
         numbers.push(n === errLine ? h("span", { class: "sq-err-line" }, String(n)) : String(n), "\n");
@@ -22139,52 +22413,52 @@
       sync2();
     };
     const sync2 = () => {
-      paint8.scrollTop = box2.scrollTop;
-      paint8.scrollLeft = box2.scrollLeft;
-      gutter.scrollTop = box2.scrollTop;
+      paint8.scrollTop = box3.scrollTop;
+      paint8.scrollLeft = box3.scrollLeft;
+      gutter.scrollTop = box3.scrollTop;
     };
     const showMatch = () => {
       const { matches: matches2, current: current5 } = finder.marks();
       const match = matches2[current5];
       if (!match) return;
-      box2.setSelectionRange(match.start, match.end);
+      box3.setSelectionRange(match.start, match.end);
       const at = paint8.querySelector(".sq-hit-now");
       if (!at) return;
       const { offsetTop: top, offsetLeft: left } = at;
-      if (top < box2.scrollTop || top + at.offsetHeight > box2.scrollTop + box2.clientHeight) box2.scrollTop = Math.max(0, top - box2.clientHeight / 2);
-      if (left < box2.scrollLeft || left + at.offsetWidth > box2.scrollLeft + box2.clientWidth) box2.scrollLeft = Math.max(0, left - box2.clientWidth / 2);
+      if (top < box3.scrollTop || top + at.offsetHeight > box3.scrollTop + box3.clientHeight) box3.scrollTop = Math.max(0, top - box3.clientHeight / 2);
+      if (left < box3.scrollLeft || left + at.offsetWidth > box3.scrollLeft + box3.clientWidth) box3.scrollLeft = Math.max(0, left - box3.clientWidth / 2);
       sync2();
     };
     const close7 = () => {
       list3 = { start: 0, items: [] };
       moved2 = false;
-      box2.removeAttribute("aria-activedescendant");
+      box3.removeAttribute("aria-activedescendant");
       fill(strip, h("span", { class: "muted" }, hint));
     };
-    const put2 = (text2, start2 = 0, end = box2.value.length) => {
+    const put3 = (text2, start2 = 0, end = box3.value.length) => {
       own = true;
-      typeOver(box2, text2, start2, end);
+      typeOver(box3, text2, start2, end);
       own = false;
       errorAt = null;
       finder.changed();
       close7();
-      draw7();
+      draw8();
     };
     const accept = (k = chosen) => {
       const item2 = list3.items[k];
       if (!item2) return;
-      const pos = box2.selectionStart;
+      const pos = box3.selectionStart;
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
-      put2(word + tail, list3.start, pos);
-      wantColumns(box2.value);
+      put3(word + tail, list3.start, pos);
+      wantColumns(box3.value);
     };
     const show3 = (force = false) => {
-      if (box2.selectionStart !== box2.selectionEnd) {
+      if (box3.selectionStart !== box3.selectionEnd) {
         close7();
         return;
       }
-      list3 = suggest(box2.value, box2.selectionStart, ctx(), 12, force);
+      list3 = suggest(box3.value, box3.selectionStart, ctx(), 12, force);
       chosen = 0;
       moved2 = false;
       if (!list3.items.length) {
@@ -22213,9 +22487,9 @@
           )
         )
       );
-      box2.setAttribute("aria-activedescendant", "dd-sql-opt-0");
+      box3.setAttribute("aria-activedescendant", "dd-sql-opt-0");
     };
-    const choose2 = (k) => {
+    const choose3 = (k) => {
       const n = list3.items.length;
       chosen = (k + n) % n;
       moved2 = true;
@@ -22224,29 +22498,29 @@
         b.setAttribute("aria-selected", j === chosen ? "true" : "false");
       });
       strip.children[chosen]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-      box2.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
+      box3.setAttribute("aria-activedescendant", `dd-sql-opt-${chosen}`);
     };
     let timer6 = null;
-    box2.addEventListener("input", (e) => {
+    box3.addEventListener("input", (e) => {
       if (own) return;
       errorAt = null;
-      draw7();
+      draw8();
       finder.changed();
       if (e.inputType === "insertText" || e.inputType === "insertCompositionText") show3();
       else close7();
       clearTimeout(timer6);
-      timer6 = setTimeout(() => wantColumns(box2.value), 400);
+      timer6 = setTimeout(() => wantColumns(box3.value), 400);
     });
-    box2.addEventListener("scroll", sync2);
+    box3.addEventListener("scroll", sync2);
     let blurTimer = null;
-    box2.addEventListener("blur", () => {
+    box3.addEventListener("blur", () => {
       clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
-        if (document.activeElement !== box2) close7();
+        if (document.activeElement !== box3) close7();
       }, 150);
     });
-    box2.addEventListener("focus", () => clearTimeout(blurTimer));
-    box2.addEventListener("keydown", (e) => {
+    box3.addEventListener("focus", () => clearTimeout(blurTimer));
+    box3.addEventListener("keydown", (e) => {
       const open3 = list3.items.length > 0;
       if (e.key === " " && e.ctrlKey) {
         e.preventDefault();
@@ -22259,7 +22533,7 @@
         accept();
       } else if (open3 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.ctrlKey) {
         e.preventDefault();
-        choose2(chosen + (e.key === "ArrowDown" ? 1 : -1));
+        choose3(chosen + (e.key === "ArrowDown" ? 1 : -1));
       } else if (open3 && e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -22271,27 +22545,27 @@
     el.append(finder.el);
     el.addEventListener("keydown", (e) => finder.onKey(e));
     close7();
-    draw7();
+    draw8();
     return {
       el,
       strip,
-      refresh: draw7,
+      refresh: draw8,
       close: close7,
-      put: put2,
+      put: put3,
       openFind: () => finder.open(),
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
         const at = errorPosition(message);
         if (!at) return false;
-        errorAt = base2 + offsetOf(box2.value.slice(base2), at);
-        draw7();
-        box2.focus();
-        box2.setSelectionRange(errorAt, errorAt);
+        errorAt = base2 + offsetOf(box3.value.slice(base2), at);
+        draw8();
+        box3.focus();
+        box3.setSelectionRange(errorAt, errorAt);
         return true;
       },
       clearError() {
         errorAt = null;
-        draw7();
+        draw8();
       }
     };
   }
@@ -22565,9 +22839,9 @@
   };
   var AGGREGATES = ["sum", "average", "count", "count_distinct", "min", "max", "median"];
   var TOTALS = { none: "No totals", grand: "Grand total row", subtotals: "Subtotals and grand total" };
-  function inputName(input) {
-    if (!input || !data.view) return "another source";
-    const id = input.pipeline || input.source;
+  function inputName(input2) {
+    if (!input2 || !data.view) return "another source";
+    const id = input2.pipeline || input2.source;
     const p = data.view.pipelines.find((x) => x.id === id);
     if (p && p.name) return p.name;
     const s = data.view.sources.find((x) => x.id === (p ? p.input : id));
@@ -23382,7 +23656,7 @@
       } else if (key === "filters") {
         const f = { column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
         pb.filters.push(f);
-        draw7();
+        draw8();
         const r = await call("data_distinct", { pipeline: pb.source, column, steps: linkSteps([column]) });
         if (r.kind !== "values") {
           toast(r.message || "Could not list the values.", "error");
@@ -23394,18 +23668,18 @@
       } else {
         pb[key].push({ column });
       }
-      draw7();
+      draw8();
     };
     const move3 = (key, i2, d) => {
       const list3 = pb[key];
       const k = i2 + d;
       if (k < 0 || k >= list3.length) return;
       [list3[i2], list3[k]] = [list3[k], list3[i2]];
-      draw7();
+      draw8();
     };
     const remove4 = (key, i2) => {
       pb[key].splice(i2, 1);
-      draw7();
+      draw8();
     };
     function chip(key, title, item2, i2) {
       const n = pb[key].length;
@@ -23419,7 +23693,7 @@
               "aria-label": `Summary for ${item2.column}`,
               onchange: (e) => {
                 item2.fn = e.target.value;
-                draw7();
+                draw8();
               }
             },
             Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
@@ -23441,7 +23715,7 @@
         else {
           const pick2 = settingSelect(null, item2.setting || "", "the values ticked", (name) => {
             item2.setting = name;
-            draw7();
+            draw8();
           });
           if (pick2) row2.append(pick2);
         }
@@ -23472,7 +23746,7 @@
       }
       return row2;
     }
-    function draw7() {
+    function draw8() {
       fill(
         fieldList,
         pb.fields.length ? null : h("div", { class: "muted" }, "This source has no columns."),
@@ -23500,7 +23774,7 @@
       const p = p0();
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
       Object.assign(pb, { fields: [], types: [], related: /* @__PURE__ */ new Map(), filters: [], rows: [], cols: [], values: [] });
-      draw7();
+      draw8();
       const r = await call("data_preview", { pipeline: pb.source, offset: 0, limit: 1 });
       if (r.kind !== "rows") {
         fill(fieldList, h("div", { class: "preview-warning" }, r.message || "This source could not be read."));
@@ -23526,7 +23800,7 @@
         layout = null;
         await applyLayout(saved);
       }
-      draw7();
+      draw8();
     }
     async function applyLayout(saved) {
       const has = (c) => pb.fields.includes(c);
@@ -23815,8 +24089,8 @@
       const f = await call("data_sql_functions");
       sqlFunctions = f.kind === "sql_functions" ? f.names : [];
     }
-    const box2 = h("textarea", { id: "dd-sql", rows: 6, spellcheck: "false", "aria-label": "SQL", placeholder: `select * from ${t.tables[0].name}` });
-    box2.value = sqlText;
+    const box3 = h("textarea", { id: "dd-sql", rows: 6, spellcheck: "false", "aria-label": "SQL", placeholder: `select * from ${t.tables[0].name}` });
+    box3.value = sqlText;
     let columns = /* @__PURE__ */ new Map();
     const ctx = () => ({ tables: t.tables.map((x) => ({ name: x.name, kind: x.view ? "view" : "table" })), columns, functions: sqlFunctions });
     const wantColumns = async (text2) => {
@@ -23829,16 +24103,16 @@
         if (d.kind === "sql_result") cache.set(name, d.rows.map((r) => r[0]).filter(Boolean));
       }
     };
-    const editor2 = sqlEditor(box2, ctx, wantColumns);
+    const editor2 = sqlEditor(box3, ctx, wantColumns);
     editor2.el.classList.add("sql-main");
     const limit = h("input", { id: "dd-sql-timeout", type: "number", min: 5, max: 300, value: String(t.timeout_secs), "aria-label": "Time limit in seconds" });
     const status = h("p", { id: "dd-sql-status", class: "muted", role: "status" }, "Ctrl+Enter runs the query, or just the selected part.");
     const result = h("div", { id: "dd-sql-result", class: "summary-scroll sql-result" });
     const insert2 = (name) => {
-      const at = box2.selectionStart ?? box2.value.length;
-      editor2.put(name, at, box2.selectionEnd ?? at);
-      box2.focus();
-      wantColumns(box2.value);
+      const at = box3.selectionStart ?? box3.value.length;
+      editor2.put(name, at, box3.selectionEnd ?? at);
+      box3.focus();
+      wantColumns(box3.value);
     };
     const names = h("div", { id: "dd-sql-tables", class: "sql-tables" });
     const undo2 = h("button", { id: "dd-sql-undo", class: "btn-subtle btn-xs", type: "button", title: "Undo the last change to a SQL table or view" }, "Undo last change");
@@ -23871,11 +24145,11 @@
       if (list3.kind === "sql_tables") showTables(list3);
     };
     const refresh4 = async () => {
-      if (!box2.isConnected) return;
+      if (!box3.isConnected) return;
       await showNames();
       columns = /* @__PURE__ */ new Map();
       editor2.refresh();
-      wantColumns(box2.value);
+      wantColumns(box3.value);
     };
     refreshEditor = refresh4;
     const changed = async (r) => {
@@ -23972,21 +24246,21 @@
     historyBtn.onclick = showHistory;
     const tidyBtn = h("button", { id: "dd-sql-format", class: "btn-subtle btn-xs", type: "button", title: "Put each clause on its own line and keywords in capitals. Ctrl+Z takes it back." }, "Tidy up");
     tidyBtn.onclick = () => {
-      const a = box2.selectionStart;
-      const b = box2.selectionEnd;
+      const a = box3.selectionStart;
+      const b = box3.selectionEnd;
       const part = a !== b;
-      const tidy2 = formatSql(part ? box2.value.slice(a, b) : box2.value);
-      editor2.put(tidy2, part ? a : 0, part ? b : box2.value.length);
-      if (part) box2.setSelectionRange(a, a + tidy2.length);
-      box2.focus();
+      const tidy2 = formatSql(part ? box3.value.slice(a, b) : box3.value);
+      editor2.put(tidy2, part ? a : 0, part ? b : box3.value.length);
+      if (part) box3.setSelectionRange(a, a + tidy2.length);
+      box3.focus();
     };
     let running2 = false;
     const run2 = async () => {
       if (running2) return;
-      sqlText = box2.value;
-      const a = box2.selectionStart;
-      const b = box2.selectionEnd;
-      const part = a !== b && box2.value.slice(a, b).trim() ? box2.value.slice(a, b) : null;
+      sqlText = box3.value;
+      const a = box3.selectionStart;
+      const b = box3.selectionEnd;
+      const part = a !== b && box3.value.slice(a, b).trim() ? box3.value.slice(a, b) : null;
       const sql = part ?? sqlText;
       if (!sql.trim()) {
         status.textContent = "Type a query first.";
@@ -24029,7 +24303,7 @@
         )
       );
     };
-    box2.addEventListener("keydown", (e) => {
+    box3.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         run2();
@@ -24069,7 +24343,7 @@
       )
     );
     $("modal-data-card").classList.add("wide");
-    box2.focus();
+    box3.focus();
   }
   var STEP_WORDS = [
     "filter",
@@ -24215,8 +24489,8 @@
     };
     await readColumns();
     let { views: views3 } = r;
-    const box2 = h("textarea", { id: "dd-steps-text", rows: 12, spellcheck: "false", "aria-label": "Applied Steps, each ending with a semicolon" });
-    box2.value = r.text;
+    const box3 = h("textarea", { id: "dd-steps-text", rows: 12, spellcheck: "false", "aria-label": "Applied Steps, each ending with a semicolon" });
+    box3.value = r.text;
     const ctx = () => ({
       tables: views3.map((name) => ({ name, kind: "view" })),
       columns: /* @__PURE__ */ new Map(),
@@ -24224,7 +24498,7 @@
       keywords: STEP_WORDS,
       always: [...cols]
     });
-    const editor2 = sqlEditor(box2, ctx);
+    const editor2 = sqlEditor(box3, ctx);
     editor2.el.classList.add("steps-editor");
     const status = h("p", { id: "dd-steps-status", class: "muted", role: "status" }, "End each step with ;. Ctrl+Enter saves. Nothing changes until you save.");
     const showLineError = (message) => {
@@ -24237,24 +24511,24 @@
     tidyBtn.onclick = async () => {
       editor2.close();
       editor2.clearError();
-      const out = await call("data_tidy_steps_text", { pipeline: p.id, text: box2.value });
+      const out = await call("data_tidy_steps_text", { pipeline: p.id, text: box3.value });
       if (out.kind !== "steps_text") {
         showLineError(`${out.message || "The steps could not be tidied."} Nothing was changed.`);
         return;
       }
       editor2.put(out.text);
-      box2.focus();
+      box3.focus();
       status.className = "muted";
       status.textContent = "Tidied. Nothing is saved until you press Save.";
     };
     let saving = false;
-    let saved = box2.value;
+    let saved = box3.value;
     const save3 = async (close7) => {
       if (saving) return;
       saving = true;
       editor2.close();
       editor2.clearError();
-      const out = await callInOrder("data_set_steps_text", { pipeline: p.id, text: box2.value });
+      const out = await callInOrder("data_set_steps_text", { pipeline: p.id, text: box3.value });
       saving = false;
       if (out.kind === "error") {
         showLineError(`${out.message || "The steps could not be saved."} Nothing was changed.`);
@@ -24268,13 +24542,13 @@
         renderSteps();
         loadPreview();
       }
-      saved = box2.value;
+      saved = box3.value;
       if (close7) close7();
       const n = (currentPipeline()?.steps || []).length;
       toast(`Applied Steps saved: ${n} step${n === 1 ? "" : "s"}.`);
     };
     let closeDialog = null;
-    box2.addEventListener("keydown", (e) => {
+    box3.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         save3(closeDialog);
@@ -24298,7 +24572,7 @@
     };
     showViews();
     refreshEditor = async () => {
-      if (!box2.isConnected) return;
+      if (!box3.isConnected) return;
       const now = await call("data_steps_text", { pipeline: p.id });
       if (now.kind !== "steps_text") return;
       views3 = now.views;
@@ -24307,7 +24581,7 @@
       editor2.refresh();
     };
     const popOut = popOutButton("steps", { pipeline: p.id }, () => {
-      if (box2.value === saved) return true;
+      if (box3.value === saved) return true;
       status.className = "sql-error";
       status.textContent = "Save your changes first, then pop the editor out.";
       return false;
@@ -24329,7 +24603,7 @@
     );
     popOut.closeWith(closeDialog);
     $("modal-data-card").classList.add("wide");
-    box2.focus();
+    box3.focus();
   }
   async function startEditorPage(kind, pipeline) {
     page2 = { kind };
@@ -24865,24 +25139,24 @@
   }
   async function buildPreview() {
     const src = await currentSource();
-    const box2 = $("cc-live-preview");
+    const box3 = $("cc-live-preview");
     $("cc-submit-btn").disabled = true;
     if (!src || src.problem) {
-      fill(box2);
+      fill(box3);
       return;
     }
     const right = new Set([...document.querySelectorAll(".cc-right:checked")].map((i2) => i2.value));
     const series = [...document.querySelectorAll(".cc-value:checked")].map((i2) => ({ column: i2.value, right_axis: cc.kind === "dual_axis_combo" && right.has(i2.value) }));
     const category = $("cc-category").value || null;
     if (!series.length) {
-      fill(box2, h("div", { class: "muted" }, "Tick at least one value column."));
+      fill(box3, h("div", { class: "muted" }, "Tick at least one value column."));
       return;
     }
     const skipTotals = $("cc-skip-totals").checked;
     const args = { kind: cc.kind, category_column: category, series_columns: series, skip_totals: skipTotals };
     const r = src.view ? await call("chart_from_view", { view: src.view, ...args }) : await call("chart_from_table", { table: src.table, ...args });
     if (r.kind !== "chart_spec") {
-      fill(box2, h("div", { class: "preview-warning" }, r.message || "This chart could not be drawn."));
+      fill(box3, h("div", { class: "preview-warning" }, r.message || "This chart could not be drawn."));
       return;
     }
     show($("cc-totals-row"), r.total_rows > 0);
@@ -24898,12 +25172,12 @@
     $("cc-dos-warning").textContent = `This chart has ${r.points.toLocaleString()} points. Charts over ${POINT_WARNING.toLocaleString()} points are hard to read and slow to print; a Group step in the Data Panel can summarise them.`;
     const drawn2 = await call("chart_render", { spec });
     if (drawn2.kind !== "chart") {
-      fill(box2, h("div", { class: "preview-warning" }, drawn2.message || "This chart could not be drawn."));
+      fill(box3, h("div", { class: "preview-warning" }, drawn2.message || "This chart could not be drawn."));
       return;
     }
     if (cc.url) URL.revokeObjectURL(cc.url);
     cc.url = svgUrl(drawn2.svg);
-    fill(box2, h("img", { class: "chart-img", src: cc.url, alt: "Chart preview" }));
+    fill(box3, h("img", { class: "chart-img", src: cc.url, alt: "Chart preview" }));
     cc.spec = spec;
     cc.binding = src.view ? { view: src.view } : { table: src.table };
     Object.assign(cc.binding, { category_column: category, series_columns: series.map((s) => s.column) });
@@ -25339,7 +25613,7 @@
   }
   function takeMode() {
     const mode = pasting.plain ? "text" : pasting.next || "keep";
-    choose(null);
+    choose2(null);
     return mode;
   }
   async function preparePaste(clip, mode) {
@@ -25462,29 +25736,29 @@
   function changeMenu() {
     const { last } = pasting;
     if (!last) return;
-    const box2 = $("paste-options").getBoundingClientRect();
+    const box3 = $("paste-options").getBoundingClientRect();
     const item2 = ([mode, label2, title]) => {
       if (mode === last.mode) return [`✓ ${label2}`, null, "This is how it came in"];
       if (mode === "picture" && !last.clip.image) return [label2, null, "The app you copied from gave no picture of it"];
       return [label2, () => pasteAgain(mode), title];
     };
-    popMenu(MODES.map(item2), box2.left, box2.top - 140, "Change this paste");
+    popMenu(MODES.map(item2), box3.left, box3.top - 140, "Change this paste");
   }
-  function choose(mode) {
+  function choose2(mode) {
     pasting.next = mode;
     if (mode) $("paste-next-text").textContent = `${labelOf(mode)}: press Ctrl+V to paste`;
     show($("paste-next"), mode !== null);
     if (mode) runner.focus();
   }
   function pasteMenu2(target = null) {
-    const box2 = target ? target.getBoundingClientRect() : caretBox();
-    popMenu(MODES.map(([mode, label2, title]) => [label2, () => choose(mode), title]), box2.left, box2.bottom + 2, "Paste");
+    const box3 = target ? target.getBoundingClientRect() : caretBox();
+    popMenu(MODES.map(([mode, label2, title]) => [label2, () => choose2(mode), title]), box3.left, box3.bottom + 2, "Paste");
   }
   function onKeyDown(e) {
     const key = e.key.toLowerCase();
     pasting.plain = (e.ctrlKey || e.metaKey) && e.shiftKey && key === "v";
     if (e.key === "Escape" && (pasting.next || pasting.last)) {
-      choose(null);
+      choose2(null);
       pasting.last = null;
       showOptions();
     }
@@ -25511,13 +25785,13 @@
     );
     $("paste-options").addEventListener("click", changeMenu);
     $("paste-next-cancel").addEventListener("click", () => {
-      choose(null);
+      choose2(null);
       runner.focus();
     });
     on("document-changed", showOptions);
     on("document-loaded", showOptions);
     on("show-workspace", () => {
-      choose(null);
+      choose2(null);
       pasting.last = null;
       showOptions();
     });
@@ -25550,15 +25824,15 @@
     const files = await recentFiles();
     const now = Date.now();
     const items2 = files.map((f) => [f.file_name, () => open2(f), `Last opened or saved: ${whenLabel(f.at, now)}`]);
-    const box2 = button5.getBoundingClientRect();
+    const box3 = button5.getBoundingClientRect();
     popMenu(
       items2.length ? [...items2, null, ["Clear this list", () => recentFiles("forget_recent")]] : [["No recent reports yet", null]],
-      box2.left,
-      box2.bottom + 4,
+      box3.left,
+      box3.bottom + 4,
       "Recent reports"
     );
   }
-  function draw(host, files) {
+  function draw2(host, files) {
     const now = Date.now();
     show(host, files.length > 0);
     fill(
@@ -25581,7 +25855,7 @@
               type: "button",
               title: "Take off this list (the file stays)",
               "aria-label": `Take ${f.file_name} off this list`,
-              onclick: async () => draw(host, await recentFiles("forget_recent", { id: f.id }))
+              onclick: async () => draw2(host, await recentFiles("forget_recent", { id: f.id }))
             },
             "✕"
           )
@@ -25596,7 +25870,7 @@
     host.addEventListener("keydown", (e) => {
       if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
     });
-    recentFiles().then((files) => draw(host, files));
+    recentFiles().then((files) => draw2(host, files));
     return host;
   }
   function initRecent() {
@@ -25926,18 +26200,18 @@
     pageInput().focus({ preventScroll: true });
   }
   function placeInput(caret = null) {
-    const box2 = pageInput();
+    const box3 = pageInput();
     const editor2 = $("page-editor");
     const outer = editor2.getBoundingClientRect();
     if (caret) {
       const r = caret.getBoundingClientRect();
-      box2.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft)}px`;
-      box2.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop)}px`;
-      box2.style.height = `${Math.max(12, Math.round(r.height))}px`;
-      box2.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
+      box3.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft)}px`;
+      box3.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop)}px`;
+      box3.style.height = `${Math.max(12, Math.round(r.height))}px`;
+      box3.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
     } else {
-      box2.style.left = `${Math.round(editor2.scrollLeft)}px`;
-      box2.style.top = `${Math.round(editor2.scrollTop)}px`;
+      box3.style.left = `${Math.round(editor2.scrollLeft)}px`;
+      box3.style.top = `${Math.round(editor2.scrollTop)}px`;
     }
   }
   function drawShade(boxes) {
@@ -25951,9 +26225,9 @@
       fill(
         shade2,
         list3.map((b) => {
-          const box2 = h("div", { class: "live-shade-box" });
-          Object.assign(box2.style, shadeStyle(b, scale()));
-          return box2;
+          const box3 = h("div", { class: "live-shade-box" });
+          Object.assign(box3.style, shadeStyle(b, scale()));
+          return box3;
         })
       );
     });
@@ -26049,9 +26323,9 @@
     if (live.point) track();
   }
   function edgeScroll(clientY) {
-    const box2 = $("page-editor").getBoundingClientRect();
+    const box3 = $("page-editor").getBoundingClientRect();
     const edge = 40;
-    const step2 = clientY < box2.top + edge ? -24 : clientY > box2.bottom - edge ? 24 : 0;
+    const step2 = clientY < box3.top + edge ? -24 : clientY > box3.bottom - edge ? 24 : 0;
     window.clearInterval(live.scrollTimer);
     const moving = () => live.dragging || live.carry;
     if (!step2 || !moving()) return;
@@ -26327,13 +26601,13 @@
     if (!p) return;
     bringIntoView(p.el.querySelector(".live-caret").getBoundingClientRect());
   }
-  function bringIntoView(box2, margin2) {
+  function bringIntoView(box3, margin2) {
     const editor2 = $("page-editor");
     const view2 = editor2.getBoundingClientRect();
-    editor2.scrollTop += scrollToShow(box2, view2, margin2);
+    editor2.scrollTop += scrollToShow(box3, view2, margin2);
     if (editor2.scrollWidth <= editor2.clientWidth) return;
     const across = ({ left, right }) => ({ top: left, bottom: right });
-    editor2.scrollLeft += scrollToShow(across(box2), across(view2));
+    editor2.scrollLeft += scrollToShow(across(box3), across(view2));
   }
   async function typeOnPage(kind, key) {
     const edits = {
@@ -26355,10 +26629,10 @@
     if (text2) typeText(text2);
   }
   function onCompositionEnd(e) {
-    const box2 = pageInput();
-    box2.classList.remove("composing");
+    const box3 = pageInput();
+    box3.classList.remove("composing");
     window.setTimeout(() => {
-      box2.value = "";
+      box3.value = "";
     }, 0);
     if (e.data) typeText(e.data);
   }
@@ -26582,7 +26856,7 @@
     const caret = page3.el.querySelector(".live-caret");
     const outer = editor2.getBoundingClientRect();
     const r = caret.getBoundingClientRect();
-    const box2 = h("input", {
+    const box3 = h("input", {
       class: "page-cell-box",
       type: "text",
       dir: "auto",
@@ -26590,12 +26864,12 @@
       autocomplete: "off",
       "aria-label": `Cell ${columnLetter(info.col)}${info.row} of table ${info.table}`
     });
-    box2.value = value2;
-    box2.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft) - 3}px`;
-    box2.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop) - 3}px`;
-    box2.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
-    live.cellBox = { box: box2, cell, info };
-    box2.addEventListener("keydown", (e) => {
+    box3.value = value2;
+    box3.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft) - 3}px`;
+    box3.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop) - 3}px`;
+    box3.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
+    live.cellBox = { box: box3, cell, info };
+    box3.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.isComposing) return;
       if (e.key === "Escape") {
@@ -26607,11 +26881,11 @@
         finishCell({ key: e.key, shift: e.shiftKey });
       }
     });
-    box2.addEventListener("paste", (e) => e.stopPropagation());
-    box2.addEventListener("blur", () => finishCell(null));
-    editor2.appendChild(box2);
-    box2.focus({ preventScroll: true });
-    box2.setSelectionRange(box2.value.length, box2.value.length);
+    box3.addEventListener("paste", (e) => e.stopPropagation());
+    box3.addEventListener("blur", () => finishCell(null));
+    editor2.appendChild(box3);
+    box3.focus({ preventScroll: true });
+    box3.setSelectionRange(box3.value.length, box3.value.length);
   }
   function closeCellBox() {
     const open3 = live.cellBox;
@@ -26933,7 +27207,7 @@
     const pictures3 = [];
     const name = part === "header" ? "Header" : "Footer";
     const inputs = ["start", "center", "end"].map((slot3) => {
-      const input = h("input", {
+      const input2 = h("input", {
         class: "page-running-slot",
         type: "text",
         dir: "auto",
@@ -26942,11 +27216,11 @@
         "data-slot": slot3,
         "aria-label": `${name} ${slot3 === "center" ? "centre" : slot3}`
       });
-      input.value = runningToText(before[slot3], pictures3);
-      return input;
+      input2.value = runningToText(before[slot3], pictures3);
+      return input2;
     });
     let last = inputs[0];
-    const putIn = (token) => {
+    const putIn2 = (token) => {
       const start2 = last.selectionStart ?? last.value.length;
       const end = last.selectionEnd ?? start2;
       last.setRangeText(token, start2, end, "end");
@@ -26955,7 +27229,7 @@
     const fieldButtons = RUNNING_FIELDS.map(([, token, label2]) => {
       const b = h("button", { type: "button", class: "btn-subtle btn-xs", title: `Puts ${token} in: the PDF prints the ${label2.toLowerCase()} there` }, label2);
       b.addEventListener("mousedown", (ev) => ev.preventDefault());
-      b.addEventListener("click", () => putIn(token));
+      b.addEventListener("click", () => putIn2(token));
       return b;
     });
     const dates = h(
@@ -26965,19 +27239,19 @@
       dateChoices(/* @__PURE__ */ new Date()).map(([token, shown3]) => h("option", { value: token }, shown3))
     );
     dates.addEventListener("change", () => {
-      if (dates.value) putIn(dates.value);
+      if (dates.value) putIn2(dates.value);
       dates.value = "";
     });
     const heights = h("div", { class: "page-running-foot" });
     const drawHeights = () => fill(
       heights,
       pictures3.map((p, i2) => {
-        const input = h("input", { type: "number", min: PICTURE_MM.min, max: PICTURE_MM.max, value: p.height_mm, "aria-label": `Height of picture ${i2 + 1} in millimetres` });
-        input.addEventListener("input", () => {
-          const mm3 = Math.round(Number(input.value));
+        const input2 = h("input", { type: "number", min: PICTURE_MM.min, max: PICTURE_MM.max, value: p.height_mm, "aria-label": `Height of picture ${i2 + 1} in millimetres` });
+        input2.addEventListener("input", () => {
+          const mm3 = Math.round(Number(input2.value));
           if (mm3 >= PICTURE_MM.min && mm3 <= PICTURE_MM.max) p.height_mm = mm3;
         });
-        return h("label", {}, `Picture ${i2 + 1}: `, input, " mm tall");
+        return h("label", {}, `Picture ${i2 + 1}: `, input2, " mm tall");
       })
     );
     drawHeights();
@@ -26987,67 +27261,67 @@
       const r2 = await call("insert_image");
       if (r2.kind === "error") toast(r2.message, "error");
       if (r2.kind !== "image" || live.running !== open3) return;
-      putIn(`{picture ${pictures3.push({ asset: r2.asset, height_mm: PICTURE_MM.usual })}}`);
+      putIn2(`{picture ${pictures3.push({ asset: r2.asset, height_mm: PICTURE_MM.usual })}}`);
       drawHeights();
       place3();
     });
     const done = h("button", { type: "button", class: "btn-primary" }, "Done");
     const cancel2 = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
-    const box2 = h(
+    const box3 = h(
       "div",
       { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look2.label}` },
       h("div", { class: "page-running-head" }, h("strong", {}, [name, look2.label, pagesInWords(look2, pages2)].filter(Boolean).join(" · ")), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
       h(
         "div",
         { class: "page-running-slots" },
-        ...inputs.map((input, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input))
+        ...inputs.map((input2, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input2))
       ),
       h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, dates, addPicture, h("span", { class: "page-running-gap" }), cancel2, done),
       heights
     );
-    const finish = (keep) => {
+    const finish2 = (keep) => {
       if (live.running !== open3) return;
-      const after = keep ? Object.fromEntries(inputs.map((input) => [input.dataset.slot, textToRunning(input.value, pictures3)])) : null;
+      const after = keep ? Object.fromEntries(inputs.map((input2) => [input2.dataset.slot, textToRunning(input2.value, pictures3)])) : null;
       closeRunningBox();
       focusPages();
       if (after && !sameRunning(after, before)) {
         live.keys = live.keys.then(() => setRunning(master, part, pages2, after));
       }
     };
-    for (const input of inputs) {
-      input.addEventListener("focus", () => {
-        last = input;
+    for (const input2 of inputs) {
+      input2.addEventListener("focus", () => {
+        last = input2;
       });
     }
-    box2.addEventListener("keydown", (ev) => {
+    box3.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
       if (ev.isComposing) return;
       if (ev.key === "Escape") {
         ev.preventDefault();
-        finish(false);
+        finish2(false);
       } else if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
         ev.preventDefault();
-        finish(true);
+        finish2(true);
       }
     });
-    box2.addEventListener("paste", (ev) => ev.stopPropagation());
-    done.addEventListener("click", () => finish(true));
-    cancel2.addEventListener("click", () => finish(false));
+    box3.addEventListener("paste", (ev) => ev.stopPropagation());
+    done.addEventListener("click", () => finish2(true));
+    cancel2.addEventListener("click", () => finish2(false));
     const outside = (ev) => {
-      if (!box2.contains(ev.target)) finish(true);
+      if (!box3.contains(ev.target)) finish2(true);
     };
-    const open3 = { box: box2, outside };
+    const open3 = { box: box3, outside };
     live.running = open3;
     document.addEventListener("mousedown", outside, true);
-    editor2.appendChild(box2);
+    editor2.appendChild(box3);
     const outer = editor2.getBoundingClientRect();
     const r = page3.el.getBoundingClientRect();
     const left = r.left - outer.left + editor2.scrollLeft;
     const top = r.top - outer.top + editor2.scrollTop;
-    box2.style.left = `${Math.round(left + 8)}px`;
-    box2.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
+    box3.style.left = `${Math.round(left + 8)}px`;
+    box3.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
     const place3 = () => {
-      box2.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box2.offsetHeight - 6)}px`;
+      box3.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box3.offsetHeight - 6)}px`;
     };
     place3();
     const slot2 = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
@@ -27089,20 +27363,20 @@
     emit("selection-changed");
   }
   var HANDLES = ["nw", "ne", "sw", "se", "w", "e"];
-  function drawFigure(box2 = live.figure) {
+  function drawFigure(box3 = live.figure) {
     for (const el of document.querySelectorAll("#live-pages .live-figure")) el.remove();
-    const p = box2 && live.pages[box2.page];
+    const p = box3 && live.pages[box3.page];
     if (!p) return;
-    const info = editorCommands.figure(box2.block);
+    const info = editorCommands.figure(box3.block);
     const what = info && info.kind === "chart" ? "Chart" : "Picture";
     const frame2 = h(
       "div",
       { class: "live-figure", title: `${what}: drag a handle to resize, Delete removes it` },
       HANDLES.map((handle) => h("div", { class: `live-fig-handle h-${handle}`, "data-handle": handle, "aria-hidden": "true" })),
       h("div", { class: "live-fig-size hidden" }),
-      info && placeButtons(box2.block, what, info.place)
+      info && placeButtons(box3.block, what, info.place)
     );
-    Object.assign(frame2.style, shadeStyle(box2, scale()));
+    Object.assign(frame2.style, shadeStyle(box3, scale()));
     p.el.append(frame2);
   }
   function placeButtons(block3, what, place3) {
@@ -27246,9 +27520,9 @@
       fill(
         host,
         list3.map((m) => {
-          const box2 = h("div", { class: look2(m) });
-          Object.assign(box2.style, shadeStyle(m.at, scale()));
-          return box2;
+          const box3 = h("div", { class: look2(m) });
+          Object.assign(box3.style, shadeStyle(m.at, scale()));
+          return box3;
         })
       );
     });
@@ -27463,8 +27737,8 @@
       }
       await caughtUp();
       const r = place3 ? await call("live_marks", { places: [place3] }) : await call("live_blocks", { blocks: [id] });
-      const box2 = r.marks?.[0]?.at || r.figures?.[0];
-      if (box2) pagesComments.show(box2);
+      const box3 = r.marks?.[0]?.at || r.figures?.[0];
+      if (box3) pagesComments.show(box3);
     }
   };
   var pagesFinal = {
@@ -27520,9 +27794,9 @@
       const editor2 = $("page-editor");
       const from = [editor2.scrollTop, editor2.scrollLeft];
       const view2 = editor2.getBoundingClientRect();
-      const box2 = p.el.getBoundingClientRect();
-      editor2.scrollTop += box2.top - view2.top - PAGE_TOP;
-      if (box2.left < view2.left || box2.right > view2.right) editor2.scrollLeft += box2.left - view2.left - PAGE_TOP;
+      const box3 = p.el.getBoundingClientRect();
+      editor2.scrollTop += box3.top - view2.top - PAGE_TOP;
+      if (box3.left < view2.left || box3.right > view2.right) editor2.scrollLeft += box3.left - view2.left - PAGE_TOP;
       return editor2.scrollTop !== from[0] || editor2.scrollLeft !== from[1];
     }
   };
@@ -27563,9 +27837,9 @@
     const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], zoom));
     if (Math.abs(z - live.zoom) < 1e-6) return;
     const editor2 = $("page-editor");
-    const box2 = editor2.getBoundingClientRect();
-    const ox = clientX === null ? editor2.clientWidth / 2 : clientX - box2.left;
-    const oy = clientY === null ? editor2.clientHeight / 2 : clientY - box2.top;
+    const box3 = editor2.getBoundingClientRect();
+    const ox = clientX === null ? editor2.clientWidth / 2 : clientX - box3.left;
+    const oy = clientY === null ? editor2.clientHeight / 2 : clientY - box3.top;
     const fx = (editor2.scrollLeft + ox) / Math.max(1, editor2.scrollWidth);
     const fy = (editor2.scrollTop + oy) / Math.max(1, editor2.scrollHeight);
     closeRunningBox();
@@ -27648,7 +27922,7 @@
     window.addEventListener("mouseup", onMouseUp);
     editor2.addEventListener("keydown", onKeyDown2);
     editor2.addEventListener("paste", onPaste2);
-    const box2 = h("textarea", {
+    const box3 = h("textarea", {
       id: "page-input",
       class: "page-input",
       "aria-label": "Type on the pages",
@@ -27659,11 +27933,11 @@
       // Part 5: Arabic being composed reads right to left in the box.
       dir: "auto"
     });
-    editor2.appendChild(box2);
+    editor2.appendChild(box3);
     editor2.addEventListener("focus", focusPages);
-    box2.addEventListener("beforeinput", onBeforeInput);
-    box2.addEventListener("compositionstart", () => box2.classList.add("composing"));
-    box2.addEventListener("compositionend", onCompositionEnd);
+    box3.addEventListener("beforeinput", onBeforeInput);
+    box3.addEventListener("compositionstart", () => box3.classList.add("composing"));
+    box3.addEventListener("compositionend", onCompositionEnd);
     setFormatRunner((command) => {
       if (live.mode !== "pages") return command();
       live.keys = live.keys.then(() => formatOnPage(command));
@@ -27811,12 +28085,12 @@
     bar.from = await startOfSelection();
     show($("find-bar"), true);
     if (replacing) showReplace(true);
-    const box2 = $("find-text");
-    if (taken && taken.length <= MAX_TAKEN2 && !/[\n\ufffc]/.test(taken)) box2.value = taken;
-    const field = replacing && box2.value ? $("find-with") : box2;
+    const box3 = $("find-text");
+    if (taken && taken.length <= MAX_TAKEN2 && !/[\n\ufffc]/.test(taken)) box3.value = taken;
+    const field = replacing && box3.value ? $("find-with") : box3;
     field.focus();
     field.select();
-    search(nearest, box2.value !== "");
+    search(nearest, box3.value !== "");
   }
   function closeFind() {
     if (!bar.open) return;
@@ -27833,7 +28107,7 @@
     $("find-more").setAttribute("aria-expanded", String(on_));
     $("find-more").textContent = on_ ? "▾" : "▸";
   }
-  function onKey(e) {
+  function onKey2(e) {
     if (e.isComposing) return;
     if (e.key === "Escape") {
       e.preventDefault();
@@ -27856,7 +28130,7 @@
     $("find-all").addEventListener("click", () => replace2(true));
     $("find-close").addEventListener("click", closeFind);
     $("find-more").addEventListener("click", () => showReplace($("find-replace").classList.contains("hidden")));
-    $("find-bar").addEventListener("keydown", onKey);
+    $("find-bar").addEventListener("keydown", onKey2);
     const again = () => {
       if (bar.open) searchSoon(AGAIN_AFTER_MS, false);
     };
@@ -27895,7 +28169,7 @@
   }
 
   // src/picker.js
-  function picker(input, list3, { rows: rows2, take: take2, leave }) {
+  function picker(input2, list3, { rows: rows2, take: take2, leave }) {
     let shown3 = [];
     let at = -1;
     const mark5 = (i2) => {
@@ -27905,53 +28179,53 @@
         if (shown3.length) el.setAttribute("aria-selected", String(n === i2));
       });
       if (shown3[i2]) {
-        input.setAttribute("aria-activedescendant", list3.children[i2].id);
+        input2.setAttribute("aria-activedescendant", list3.children[i2].id);
         list3.children[i2].scrollIntoView({ block: "nearest" });
-      } else input.removeAttribute("aria-activedescendant");
+      } else input2.removeAttribute("aria-activedescendant");
     };
-    const choose2 = (row2) => {
+    const choose3 = (row2) => {
       if (row2?.why) toast(`${row2.label}: ${row2.why}.`);
       else if (row2) take2(row2);
     };
     const line = (row2, i2) => h(
       "div",
-      { id: `${list3.id}-${i2}`, class: row2.why ? "pick-row off" : "pick-row", role: "option", "aria-disabled": row2.why ? "true" : null, title: row2.tip || null, onclick: () => choose2(row2) },
+      { id: `${list3.id}-${i2}`, class: row2.why ? "pick-row off" : "pick-row", role: "option", "aria-disabled": row2.why ? "true" : null, title: row2.tip || null, onclick: () => choose3(row2) },
       h("span", { class: "pick-label", dir: "auto" }, row2.label),
       row2.keys ? h("kbd", { class: "pick-keys" }, row2.keys) : null,
       h("span", { class: "pick-detail" }, row2.why || row2.detail || "")
     );
-    const draw7 = () => {
-      const found2 = rows2(input.value.trim());
+    const draw8 = () => {
+      const found2 = rows2(input2.value.trim());
       const note = typeof found2 === "string";
       shown3 = note ? [] : found2;
       fill(list3, note ? h("p", { class: "menu-note", role: "status" }, found2) : shown3.map(line));
-      input.setAttribute("aria-expanded", String(shown3.length > 0));
+      input2.setAttribute("aria-expanded", String(shown3.length > 0));
       mark5(shown3.length ? 0 : -1);
     };
     const clear = () => {
-      input.value = "";
+      input2.value = "";
       shown3 = [];
       fill(list3);
-      input.setAttribute("aria-expanded", "false");
+      input2.setAttribute("aria-expanded", "false");
       mark5(-1);
     };
-    input.setAttribute("role", "combobox");
-    input.setAttribute("aria-autocomplete", "list");
-    input.setAttribute("aria-controls", list3.id);
-    input.setAttribute("aria-expanded", "false");
-    input.addEventListener("input", draw7);
-    input.addEventListener("keydown", (e) => {
+    input2.setAttribute("role", "combobox");
+    input2.setAttribute("aria-autocomplete", "list");
+    input2.setAttribute("aria-controls", list3.id);
+    input2.setAttribute("aria-expanded", "false");
+    input2.addEventListener("input", draw8);
+    input2.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
       const step2 = { ArrowDown: 1, ArrowUp: -1 }[e.key];
       if (step2 && shown3.length) mark5((at + step2 + shown3.length) % shown3.length);
-      else if (e.key === "Enter") choose2(shown3[at]);
+      else if (e.key === "Enter") choose3(shown3[at]);
       else if (e.key === "Escape") leave();
       else return;
       e.preventDefault();
       e.stopPropagation();
     });
     list3.addEventListener("mousedown", (e) => e.preventDefault());
-    return { draw: draw7, clear };
+    return { draw: draw8, clear };
   }
 
   // src/goto.js
@@ -27985,10 +28259,10 @@
     await pagesReview.go(null, id);
     if (!pagesFinal.on()) pagesReview.go(place3, id);
   }
-  var box = null;
+  var box2 = null;
   function close3() {
     show($("goto-bar"), false);
-    box.clear();
+    box2.clear();
   }
   function openGoTo() {
     if (store.workspace !== "document") emit("show-workspace", "document");
@@ -27997,10 +28271,10 @@
     show($("goto-bar"), true);
     $("goto-text").focus();
     $("goto-text").select();
-    box.draw();
+    box2.draw();
   }
   function initGoTo() {
-    box = picker($("goto-text"), $("goto-list"), {
+    box2 = picker($("goto-text"), $("goto-list"), {
       rows(text2) {
         const rows2 = goToRows(text2, places);
         if (rows2.length) return rows2;
@@ -28149,23 +28423,23 @@
     h("div", { class: "comment-text", dir: "auto" }, text2)
   ];
   function openForm(id, label2, text2, send2) {
-    const box2 = h("textarea", { rows: 3, dir: "auto", "aria-label": label2 });
-    box2.value = text2;
+    const box3 = h("textarea", { rows: 3, dir: "auto", "aria-label": label2 });
+    box3.value = text2;
     const name = userName() ? null : h("input", { type: "text", maxlength: "80", placeholder: "Your name, shown on your comments", "aria-label": "Your name" });
     const submit2 = async () => {
-      if (!box2.value.trim()) {
-        box2.focus();
+      if (!box3.value.trim()) {
+        box3.focus();
         return;
       }
       if (name && !await setName(name.value)) {
         name.focus();
         return;
       }
-      send2(box2.value.trim());
+      send2(box3.value.trim());
       closeForm();
       focusDocument();
     };
-    const el = h("div", { class: "comment-form" }, box2, name, h("div", { class: "comment-actions" }, button(label2, submit2, "btn-primary"), button("Cancel", cancel)));
+    const el = h("div", { class: "comment-form" }, box3, name, h("div", { class: "comment-actions" }, button(label2, submit2, "btn-primary"), button("Cancel", cancel)));
     el.addEventListener("keydown", (e) => {
       if (e.key === "Escape") cancel();
       else if (e.key === "Enter" && (e.ctrlKey || e.metaKey || e.target === name)) submit2();
@@ -28262,9 +28536,9 @@
     if (margin.now === id || margin.form) return;
     margin.now = id;
     if (go2 && id) {
-      const box2 = margin.marks.find((m) => m.id === id);
+      const box3 = margin.marks.find((m) => m.id === id);
       if (pages()) {
-        if (box2) pagesComments.show(box2.at);
+        if (box3) pagesComments.show(box3.at);
       } else {
         const at = targets().find((t) => t.id === id);
         const y = at && reportComments.box(at.from, Boolean(at.block))?.top;
@@ -28572,14 +28846,14 @@
   };
   function ownReplacement(text2, replacements) {
     let best = null;
-    for (const { typed: typed2, put: put2 } of replacements) {
+    for (const { typed: typed2, put: put3 } of replacements) {
       const start2 = text2.length - typed2.length;
       if (start2 < 0 || best && start2 >= best[0]) continue;
       const prev = text2[start2 - 1];
       if (prev !== void 0 && !OPENS.test(prev) && !/[“”‘’"'\ufffc]/.test(prev)) continue;
       const found2 = text2.slice(start2);
-      if (found2 === typed2) best = [start2, put2];
-      else if (typed2 === typed2.toLowerCase() && found2 === capital(typed2)) best = [start2, capital(put2)];
+      if (found2 === typed2) best = [start2, put3];
+      else if (typed2 === typed2.toLowerCase() && found2 === capital(typed2)) best = [start2, capital(put3)];
     }
     return best;
   }
@@ -28607,13 +28881,13 @@
     if (quotes && QUOTES[last]) changes2.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
     return changes2;
   }
-  var replacementLines = (replacements) => replacements.map(({ typed: typed2, put: put2 }) => `${typed2} = ${put2}`).join("\n");
+  var replacementLines = (replacements) => replacements.map(({ typed: typed2, put: put3 }) => `${typed2} = ${put3}`).join("\n");
   function replacementsFrom(text2) {
     const replacements = [];
     for (const line of text2.split("\n").filter((l) => l.trim())) {
-      const [, typed2, put2] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
-      if (!typed2 || !put2) return { bad: line.trim() };
-      replacements.push({ typed: typed2, put: put2 });
+      const [, typed2, put3] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
+      if (!typed2 || !put3) return { bad: line.trim() };
+      replacements.push({ typed: typed2, put: put3 });
     }
     return { replacements };
   }
@@ -28627,7 +28901,7 @@
     const changes2 = corrections(seen, settings, arabic);
     if (!changes2.length) return;
     reportTyping.correct(
-      changes2.map(({ start: start2, end, put: put2 }) => ({ back: text2.length - start2, length: end - start2, put: put2 })),
+      changes2.map(({ start: start2, end, put: put3 }) => ({ back: text2.length - start2, length: end - start2, put: put3 })),
       "AutoCorrect"
     );
   }
@@ -28659,9 +28933,9 @@
         return askWriting("set_writing_settings", { quotes, dashes, replacements: read.replacements });
       }
     );
-    const box2 = $("cd-replacements");
-    if (add) box2.focus();
-    box2.setSelectionRange(box2.value.length, box2.value.length);
+    const box3 = $("cd-replacements");
+    if (add) box3.focus();
+    box3.setSelectionRange(box3.value.length, box3.value.length);
   }
   function initAutoCorrect() {
     on("writing-settings", ({ quotes, dashes, replacements }) => {
@@ -28844,8 +29118,8 @@
       "Save",
       ({ words: words2 }) => askWriting("set_writing_settings", { words: wordsFrom(words2) })
     );
-    const box2 = $("cd-words");
-    box2.setSelectionRange(box2.value.length, box2.value.length);
+    const box3 = $("cd-words");
+    box3.setSelectionRange(box3.value.length, box3.value.length);
   }
   async function editChecking() {
     const now = await call("writing_settings");
@@ -28958,8 +29232,8 @@
     proof.last = { key: keyOf(issue), spot, caret: pages2 && at.footnote !== void 0 ? caret : spot };
     const marker = pages2 ? pagesFind : reportFind;
     marker.mark([at], 0, true);
-    const box2 = await shownMark();
-    openMenu(issue, box2.left, box2.bottom + 4, () => marker.mark([], -1, false));
+    const box3 = await shownMark();
+    openMenu(issue, box3.left, box3.bottom + 4, () => marker.mark([], -1, false));
   }
   function initProofing() {
     on("writing-settings", takeSettings);
@@ -29004,22 +29278,22 @@
   }
   function caseUnits(text2, how) {
     const out = [];
-    const letters = [...text2];
+    const letters2 = [...text2];
     let start2 = true;
     let stopped = false;
-    letters.forEach((c, i2) => {
-      let put2 = c;
-      if (how === "upper") put2 = c.toUpperCase();
+    letters2.forEach((c, i2) => {
+      let put3 = c;
+      if (how === "upper") put3 = c.toUpperCase();
       else {
-        put2 = c.toLowerCase();
-        const alone = c === "I" && !IN_WORD.test(letters[i2 - 1] ?? " ") && !/[\p{L}\p{M}\p{N}]/u.test(letters[i2 + 1] ?? " ");
-        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put2 = capital2(c);
+        put3 = c.toLowerCase();
+        const alone = c === "I" && !IN_WORD.test(letters2[i2 - 1] ?? " ") && !/[\p{L}\p{M}\p{N}]/u.test(letters2[i2 + 1] ?? " ");
+        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put3 = capital2(c);
       }
       if (how === "title") start2 = !IN_WORD.test(c);
       else if (/\s/.test(c)) start2 = start2 || stopped;
       else if (STOP.test(c)) stopped = true;
       else if (IN_WORD.test(c)) start2 = stopped = false;
-      out.push(put2, ...Array(c.length - 1).fill(""));
+      out.push(put3, ...Array(c.length - 1).fill(""));
     });
     return out;
   }
@@ -29115,16 +29389,16 @@
       const text2 = words($from.parent);
       const $at = doc3.resolve(at);
       const there = $at.parent.isTextblock ? words($at.parent) : "";
-      const put2 = moveSpaces(
+      const put3 = moveSpaces(
         text2.slice($from.parentOffset, $to.parentOffset),
         { before: text2[$from.parentOffset - 1] ?? "", after: text2[$to.parentOffset] ?? "" },
         { left: there[$at.parentOffset - 1] ?? "", right: there[$at.parentOffset] ?? "" }
       );
-      if (put2.takeBefore) cutFrom -= 1;
-      if (put2.takeAfter) cutTo += 1;
+      if (put3.takeBefore) cutFrom -= 1;
+      if (put3.takeAfter) cutTo += 1;
       const inline2 = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
       const space = (s, beside) => s ? [schema.text(s, beside.isText ? beside.marks : [])] : [];
-      const all2 = [...space(put2.lead, inline2.firstChild), ...inline2.content, ...space(put2.trail, inline2.lastChild)];
+      const all2 = [...space(put3.lead, inline2.firstChild), ...inline2.content, ...space(put3.trail, inline2.lastChild)];
       slice = new Slice(Fragment.from(all2), 0, 0);
     }
     slice = withoutDeleted(slice);
@@ -29157,10 +29431,10 @@
         const start2 = Math.max(a, offset);
         const end = Math.min(b, offset + child.nodeSize);
         if (!child.isText || start2 >= end) return;
-        const put2 = units.slice(start2 - a, end - a).join("");
-        if (put2 === child.text.slice(start2 - offset, end - offset)) return;
+        const put3 = units.slice(start2 - a, end - a).join("");
+        if (put3 === child.text.slice(start2 - offset, end - offset)) return;
         const [f2, t2] = [start2, end].map((o) => tr.mapping.map(pos + 1 + o));
-        tr.replaceWith(f2, t2, schema.text(put2, child.marks));
+        tr.replaceWith(f2, t2, schema.text(put3, child.marks));
       });
     }
     if (!tr.docChanged) return true;
@@ -29254,7 +29528,7 @@
     return true;
   }
   async function savedTextMenu(button5) {
-    const box2 = button5.getBoundingClientRect();
+    const box3 = button5.getBoundingClientRect();
     const texts = await savedTexts();
     const items2 = texts.map((t) => [t.name, () => insertBlocks(t.blocks, "Insert saved text"), previewOf(t.blocks, 200)]);
     popMenu(
@@ -29264,8 +29538,8 @@
         ["Save the selected text…", () => saveSelection(texts), "Keep the selected paragraphs, or the one at the cursor, under a name"],
         ["Rename or delete…", items2.length ? () => manage(texts) : null]
       ],
-      box2.left,
-      box2.bottom + 4,
+      box3.left,
+      box3.bottom + 4,
       "Saved text",
       focusDocument
     );
@@ -29438,10 +29712,10 @@
     const known2 = String(mm3 ?? "").trim() !== "";
     return h("input", { type: "number", step: "any", ...attrs, value: known2 ? fromMm(Number(mm3), unit) : null, dataset: { mm: known2 ? mm3 : "", unit } });
   }
-  var isLength = (input) => input.dataset.unit !== void 0;
-  function readLength(input) {
-    const { mm: mm3, unit } = input.dataset;
-    return typedMm(input.value, mm3 === "" ? NaN : Number(mm3), unit);
+  var isLength = (input2) => input2.dataset.unit !== void 0;
+  function readLength(input2) {
+    const { mm: mm3, unit } = input2.dataset;
+    return typedMm(input2.value, mm3 === "" ? NaN : Number(mm3), unit);
   }
   function initUnits() {
     const select3 = $("view-units");
@@ -29458,10 +29732,10 @@
   // src/pageform.js
   function formFields(prefix, values) {
     const inputs = {};
-    const field = (id, label2, input) => {
-      input.id = `${prefix}-${id}`;
-      inputs[id] = input;
-      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input);
+    const field = (id, label2, input2) => {
+      input2.id = `${prefix}-${id}`;
+      inputs[id] = input2;
+      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input2);
     };
     const pick2 = (id, label2, options2) => {
       const select3 = h("select", null, options2.map(([value2, text3]) => h("option", { value: value2 }, text3)));
@@ -29478,11 +29752,11 @@
       return h("label", { class: "check-row" }, inputs[id], " ", label2);
     };
     const read = () => Object.fromEntries(
-      Object.entries(inputs).map(([id, input]) => {
-        if (input.type === "checkbox") return [id, input.checked];
-        if (isLength(input)) return [id, readLength(input)];
-        if (input.type === "number") return [id, input.value.trim() === "" ? NaN : Number(input.value)];
-        return [id, input.value];
+      Object.entries(inputs).map(([id, input2]) => {
+        if (input2.type === "checkbox") return [id, input2.checked];
+        if (isLength(input2)) return [id, readLength(input2)];
+        if (input2.type === "number") return [id, input2.value.trim() === "" ? NaN : Number(input2.value)];
+        return [id, input2.value];
       })
     );
     return { inputs, pick: pick2, text: text2, number, length, color: color2, tick, read };
@@ -29664,8 +29938,8 @@
     if (!sharesLook(store.state)) return null;
     const note = h("p", { class: "muted", role: "status" }, scopeNote(scope, own));
     const radio = (value2) => {
-      const input = h("input", { type: "radio", name: "look-scope", id: `look-scope-${value2}`, value: value2, checked: value2 === scope });
-      input.addEventListener("change", () => {
+      const input2 = h("input", { type: "radio", name: "look-scope", id: `look-scope-${value2}`, value: value2, checked: value2 === scope });
+      input2.addEventListener("change", () => {
         if (pick2(value2) === false) {
           node.querySelector(`#look-scope-${scope}`).checked = true;
           return;
@@ -29673,7 +29947,7 @@
         scope = value2;
         note.textContent = scopeNote(scope, own);
       });
-      return h("label", { class: "check-row" }, input, " ", scopeName(store.state, value2));
+      return h("label", { class: "check-row" }, input2, " ", scopeName(store.state, value2));
     };
     const back3 = async () => {
       if (await changeTheme("follow_file_look", style ? { style } : {}, "The look could not be changed.")) follow4();
@@ -29817,31 +30091,31 @@
 
   // src/pagedesign.js
   var PARTS2 = ["watermark", "background", "border"];
-  function pictureField(label2, input) {
+  function pictureField(label2, input2) {
     const shown3 = h("img", { class: "pd-picture", alt: "" });
-    const choose2 = h("button", { type: "button", class: "btn-subtle btn-xs" });
+    const choose3 = h("button", { type: "button", class: "btn-subtle btn-xs" });
     const remove4 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
-    const draw7 = async () => {
-      choose2.textContent = input.value ? "Change…" : "Choose…";
-      show(remove4, Boolean(input.value));
-      show(shown3, Boolean(input.value));
-      const asset = input.value;
+    const draw8 = async () => {
+      choose3.textContent = input2.value ? "Change…" : "Choose…";
+      show(remove4, Boolean(input2.value));
+      show(shown3, Boolean(input2.value));
+      const asset = input2.value;
       const url = asset && await assetUrl(asset);
-      if (url && input.value === asset) shown3.src = url;
+      if (url && input2.value === asset) shown3.src = url;
     };
-    const put2 = (asset) => {
-      input.value = asset;
-      draw7();
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+    const put3 = (asset) => {
+      input2.value = asset;
+      draw8();
+      input2.dispatchEvent(new Event("input", { bubbles: true }));
     };
-    choose2.addEventListener("click", async () => {
+    choose3.addEventListener("click", async () => {
       const r = await call("insert_image");
       if (r.kind === "error") toast(r.message, "error");
-      else if (r.kind === "image") put2(r.asset);
+      else if (r.kind === "image") put3(r.asset);
     });
-    remove4.addEventListener("click", () => put2(""));
-    draw7();
-    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown3, choose2, remove4));
+    remove4.addEventListener("click", () => put3(""));
+    draw8();
+    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input2, shown3, choose3, remove4));
   }
   function designForm(values, mirrored) {
     const f = formFields("pd", values);
@@ -29974,12 +30248,12 @@
       h("p", null, "The report’s text, with ", h("span", { class: "look-link" }, "a link"), " in it."),
       h("p", { class: "look-callout" }, "A callout.")
     );
-    const draw7 = (look2) => {
+    const draw8 = (look2) => {
       const vars = typeVars({ ...type, ...look2, heading_size_pt: look2.heading_size_pt.length === 3 ? sixSizes(look2.heading_size_pt) : look2.heading_size_pt });
       for (const [name, value2] of Object.entries(vars)) node.style.setProperty(name, value2);
       for (const n of numbers) show(n, look2.number_headings);
     };
-    return { node, draw: draw7 };
+    return { node, draw: draw8 };
   }
   var asRead = (values) => ({ ...values, text: values.text.toLowerCase(), heading: values.heading.toLowerCase(), link: values.link.toLowerCase(), callout: values.callout.toLowerCase() });
   function openReportLook() {
@@ -29998,7 +30272,7 @@
       const { look: look2 } = lookFromForm(read());
       if (look2) sample.draw(look2);
     };
-    const put2 = (values) => {
+    const put3 = (values) => {
       for (const [id, value2] of Object.entries(values)) {
         if (inputs[id].type === "checkbox") inputs[id].checked = value2;
         else inputs[id].value = inputs[id].type === "color" ? value2.toLowerCase() : value2;
@@ -30011,7 +30285,7 @@
       pick: (other) => {
         scope = other;
         const next2 = asRead(formFromLook(lookIn(scope).type_look));
-        put2(carry(read(), before, next2));
+        put3(carry(read(), before, next2));
         before = next2;
       },
       follow: openReportLook
@@ -30021,7 +30295,7 @@
       { class: "page-setup report-look", oninput: follow4 },
       choice2,
       h("p", { class: "muted" }, `This is the look of the whole ${choice2 ? "document" : "report"}. Text with a size, colour or style of its own keeps it.`),
-      h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => put2(formFromReady(r)) }, r.name))),
+      h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => put3(formFromReady(r)) }, r.name))),
       sample.node,
       heading("Font"),
       row(pick2("font", "Document font", [["", "Noto Sans"], ...fonts])),
@@ -30151,17 +30425,17 @@
 
   // src/symbols.js
   var recent2 = [];
-  function put(symbol) {
+  function put2(symbol) {
     editorCommands.symbol(symbol);
     recent2 = withRecent2(recent2, symbol);
     askWriting("set_writing_settings", { symbols: recent2 });
   }
   function button3(symbol, title = symbolName(symbol)) {
     const face = symbolFace(symbol);
-    return h("button", { class: face === symbol ? "symbol" : "symbol wide", type: "button", title, "aria-label": symbolName(symbol), onclick: () => put(symbol) }, face);
+    return h("button", { class: face === symbol ? "symbol" : "symbol wide", type: "button", title, "aria-label": symbolName(symbol), onclick: () => put2(symbol) }, face);
   }
   var group = (name, buttons) => [h("div", { class: "panel-label" }, name), h("div", { class: "symbol-grid" }, buttons)];
-  function draw2() {
+  function draw3() {
     fill($("popover-symbols"), [
       ...recent2.length ? group("Used last", recent2.map((s) => button3(s))) : [],
       ...SYMBOLS.flatMap(([name, list3]) => group(name, list3.map(([s]) => button3(s)))),
@@ -30170,7 +30444,7 @@
   }
   function openSymbols(e) {
     const panel2 = $("popover-symbols");
-    draw2();
+    draw3();
     placeNear(panel2, e.currentTarget.getBoundingClientRect());
     hideOnOutsideClick(panel2);
   }
@@ -44731,10 +45005,10 @@
     );
   }
   function enlarge(b) {
-    const box2 = $("help-zoom");
-    fill(box2, h("img", { src: `help/${b.src}`, alt: b.alt }), h("div", { class: "help-zoom-caption" }, b.alt));
-    show(box2, true);
-    box2.focus();
+    const box3 = $("help-zoom");
+    fill(box3, h("img", { src: `help/${b.src}`, alt: b.alt }), h("div", { class: "help-zoom-caption" }, b.alt));
+    show(box3, true);
+    box3.focus();
   }
   function block2(b) {
     switch (b.t) {
@@ -44807,7 +45081,7 @@
       GUIDE.chapters.map((c) => [h("h2", null, c.title), h("ul", { class: "help-contents" }, c.pages.map(pageLink))])
     );
   }
-  function draw3() {
+  function draw4() {
     if (current4) drawPage(current4);
     else drawContents();
     $("help-back").disabled = back.length === 0;
@@ -44817,13 +45091,13 @@
     if (id !== current4) back.push(current4);
     current4 = id;
     if (id) $("help-search").value = "";
-    draw3();
+    draw4();
   }
   function openHelp(id = null) {
     show($("help-drawer"), true);
     $("rail-help").setAttribute("aria-pressed", "true");
     if (id !== void 0 && id !== current4) go(id);
-    else draw3();
+    else draw4();
     $("help-drawer").focus();
   }
   function closeHelp() {
@@ -44846,14 +45120,14 @@
     $("help-back").addEventListener("click", () => {
       if (!back.length) return;
       current4 = back.pop();
-      draw3();
+      draw4();
     });
     $("help-search").addEventListener("input", () => {
       if (current4) {
         back.push(current4);
         current4 = null;
       }
-      draw3();
+      draw4();
     });
     $("help-zoom").addEventListener("click", () => show($("help-zoom"), false));
     document.addEventListener(
@@ -44899,9 +45173,9 @@
     if (onPages()) pagesBlock.remove(block3);
     else blockMoves.remove(block3);
   });
-  function askText(title, intro, label2, value2, put2) {
+  function askText(title, intro, label2, value2, put3) {
     dialog(title, intro, [{ id: "text", label: label2, value: value2 }], "OK", async ({ text: text2 }) => {
-      if (text2 !== value2) changeReport2(() => put2(text2));
+      if (text2 !== value2) changeReport2(() => put3(text2));
       focusDocument();
       return true;
     });
@@ -45060,14 +45334,14 @@
     emit("context-tab", now ? now.kind : null);
   }
   function initWidth() {
-    const box2 = $("picture-width");
-    box2.addEventListener("change", () => {
-      const width = Math.round(Number(box2.value));
-      if (box2.value && width >= 10 && width <= 100) setFigure({ width })();
+    const box3 = $("picture-width");
+    box3.addEventListener("change", () => {
+      const width = Math.round(Number(box3.value));
+      if (box3.value && width >= 10 && width <= 100) setFigure({ width })();
       else toast("A picture is 10 to 100% of the column wide.");
       later();
     });
-    box2.addEventListener("keydown", (e) => {
+    box3.addEventListener("keydown", (e) => {
       if (e.key === "Escape") showWidth(editorCommands.figure(selected()?.block)?.width);
       if (e.key === "Enter" || e.key === "Escape") focusDocument();
     });
@@ -45097,10 +45371,16 @@
     };
   }
   function focusFormula() {
-    const input = $("calc-formula-display");
-    input.focus();
-    input.select();
+    const input2 = $("calc-formula-display");
+    input2.focus();
+    input2.select();
   }
+  var equationParts = SEARCHED.map(([name, also, piece2]) => ({
+    label: `${name} (equation)`,
+    also,
+    tip: `Open the equation box and start with: ${name.toLowerCase()}`,
+    start: () => editorCommands.equation(piece2)
+  }));
   function headerMenu(e) {
     const r = e.currentTarget.getBoundingClientRect();
     popMenu(
@@ -45202,7 +45482,7 @@
             name: "Equations",
             pri: 2,
             items: [
-              { adopt: "ins-eq", label: "Equation", icon: "∑", also: "formula maths latex", tip: "Insert an equation on its own line" },
+              { adopt: "ins-eq", label: "Equation", icon: "∑", also: "formula maths latex", tip: "Insert an equation on its own line: press buttons for its parts, or type LaTeX", parts: equationParts },
               { label: "Inline eq.", icon: "$", also: "equation formula maths latex", tip: "Insert an equation inside the line (type $$)", run: () => editorCommands.inlineMath(), keepFocus: true }
             ]
           },
@@ -45940,7 +46220,10 @@
       tabRow.appendChild(tabBtn);
       const pane2 = h("div", { id: `rpane-${name}-${tab.id}`, class: "rpane hidden", role: "tabpanel" });
       for (const group2 of tab.groups) {
-        const add = (el, item2) => ribbon.commands.push({ panel: name, tab: tab.id, where: `${tab.label} › ${group2.name}`, el, run: item2.run, label: item2.label || nameOf(el), tip: item2.tip || el.title, also: item2.also || "" });
+        const add = (el, item2) => {
+          const command = { panel: name, tab: tab.id, where: `${tab.label} › ${group2.name}`, el, run: item2.run, label: item2.label || nameOf(el), tip: item2.tip || el.title, also: item2.also || "" };
+          ribbon.commands.push(command, ...(item2.parts || []).map((part) => ({ ...command, ...part })));
+        };
         pane2.appendChild(makeGroup(group2, add));
       }
       panes.appendChild(pane2);
@@ -46054,7 +46337,7 @@
     if (el.disabled) return el.title && el.title !== tip2 ? el.title : "Not possible right now";
     return run2?.target && find(run2.target)?.disabled ? "Not possible right now" : null;
   }
-  function useCommand({ panel: panel2, tab, el }) {
+  function useCommand({ panel: panel2, tab, el, start: start2 }) {
     const here = panel2 === store.workspace;
     if (!here) emit("show-workspace", panel2);
     if (ribbon.folded) setFolded(false);
@@ -46063,7 +46346,8 @@
     if (group2.classList.contains("folded")) openFolded(group2);
     if (here && panel2 === "document") focusDocument();
     if (here && el.matches("button")) {
-      el.click();
+      if (start2) start2();
+      else el.click();
       return;
     }
     el.focus();
@@ -46101,8 +46385,8 @@
     const used = /* @__PURE__ */ new Set();
     const pool = "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789";
     for (const el of visibleCommands(pane2)) {
-      const letters = labelOf2(el).toUpperCase().replace(/[^A-Z]/g, "");
-      let key = [...letters].find((c) => !used.has(c));
+      const letters2 = labelOf2(el).toUpperCase().replace(/[^A-Z]/g, "");
+      let key = [...letters2].find((c) => !used.has(c));
       if (!key) key = [...pool].find((c) => !used.has(c));
       if (!key) break;
       used.add(key);
@@ -46239,7 +46523,7 @@ ${command.tip}`;
     else $("command-text").blur();
   }
   function initCommandSearch(shell) {
-    const input = $("command-text");
+    const input2 = $("command-text");
     const list3 = $("command-list");
     const commands = () => [
       ...ribbonCommands().map((c) => ({ ...c, why: whyNot(c) })),
@@ -46251,10 +46535,10 @@ ${command.tip}`;
       return { label: label2, tip: tip2, why, command, keys: shortcutIn(tip2), detail: there ? `Go to ${PANEL_NAMES[panel2]} › ${where}` : where };
     };
     const close7 = () => {
-      box2.clear();
+      box3.clear();
       show(list3, false);
     };
-    const box2 = picker(input, list3, {
+    const box3 = picker(input2, list3, {
       rows(text2) {
         const found2 = findCommands(commands(), text2, store.workspace).map(row2);
         show(list3, text2 !== "");
@@ -46273,8 +46557,8 @@ ${command.tip}`;
         back2();
       }
     });
-    input.addEventListener("blur", close7);
-    input.addEventListener("input", () => input.value.trim() && placeNear(list3, input.getBoundingClientRect()));
+    input2.addEventListener("blur", close7);
+    input2.addEventListener("input", () => input2.value.trim() && placeNear(list3, input2.getBoundingClientRect()));
   }
   function openCommandSearch() {
     if (!document.querySelector(".modal-backdrop:not(.hidden)")) $("command-text").focus();
@@ -46336,8 +46620,8 @@ ${command.tip}`;
     });
   }
   function caseMenu(e) {
-    const box2 = e.currentTarget.getBoundingClientRect();
-    popMenu(CASES.map(([how, label2]) => [label2, () => toCase(how)]), box2.left, box2.bottom + 4, "Change case", focusDocument);
+    const box3 = e.currentTarget.getBoundingClientRect();
+    popMenu(CASES.map(([how, label2]) => [label2, () => toCase(how)]), box3.left, box3.bottom + 4, "Change case", focusDocument);
   }
   var painter = { look: null, keep: false };
   function setPainter(look2, keep = false) {
@@ -46493,7 +46777,7 @@ ${command.tip}`;
     });
   }
   async function spacingMenu(e) {
-    const box2 = e.currentTarget.getBoundingClientRect();
+    const box3 = e.currentTarget.getBoundingClientRect();
     const node = await blockHere();
     if (!node) return;
     const format3 = shownFormat(node.attrs.format, store.state?.styles);
@@ -46517,8 +46801,8 @@ ${command.tip}`;
         ["Paragraph window…", openParagraph],
         ["Insert a divider line", () => editorCommands.divider()]
       ],
-      box2.left,
-      box2.bottom + 4,
+      box3.left,
+      box3.bottom + 4,
       "Line and paragraph spacing",
       focusDocument
     );
@@ -46585,15 +46869,15 @@ ${command.tip}`;
     return { kind, text: styleText(shownMarks(look2, node?.attrs.format, stylesNow())), align, ...format3 && { format: format3 } };
   }
   function fillBox() {
-    const box2 = $("fmt-style");
-    const now = box2.value;
-    for (const group2 of box2.querySelectorAll("optgroup")) group2.remove();
+    const box3 = $("fmt-style");
+    const now = box3.value;
+    for (const group2 of box3.querySelectorAll("optgroup")) group2.remove();
     for (const [kind, prefix, label2] of [["paragraph", "own:", "My styles"], ["character", "word:", "My styles for words"]]) {
       const styles = stylesByName(stylesNow(), kind);
-      if (styles.length) box2.append(h("optgroup", { label: label2 }, styles.map(([id, s]) => h("option", { value: prefix + id }, s.name))));
+      if (styles.length) box3.append(h("optgroup", { label: label2 }, styles.map(([id, s]) => h("option", { value: prefix + id }, s.name))));
     }
-    box2.value = now;
-    if (box2.selectedIndex < 0) box2.value = "normal";
+    box3.value = now;
+    if (box3.selectedIndex < 0) box3.value = "normal";
   }
   var sheet = null;
   var shown = "";
@@ -46804,12 +47088,12 @@ ${command.tip}`;
   }
   function later2() {
     clearTimeout(ruler.timer);
-    ruler.timer = setTimeout(draw4, 150);
+    ruler.timer = setTimeout(draw5, 150);
   }
   function hide(...rulers) {
     for (const el of rulers) if (el) show(el, false);
   }
-  async function draw4() {
+  async function draw5() {
     if (ruler.dragging) return;
     const at = ruler.on ? pagesRuler.caretPage() : null;
     const page3 = at && pageLook();
@@ -46926,14 +47210,14 @@ ${command.tip}`;
     const words2 = h("span");
     const guide = h("div", { class: `ruler-guide ${axis === ACROSS ? "across" : "down"}` }, words2);
     let margin2 = was;
-    const draw7 = () => {
+    const draw8 = () => {
       guide.style[axis.from] = `${(edge + inward * (margin2 - was)) * pxPerMm}px`;
       words2.textContent = lengthText(margin2, rulerUnit());
     };
     const move3 = (ev) => {
       const px = ev[axis.client] - e[axis.client];
       margin2 = Math.abs(px) < 3 ? was : draggedMargin(setup, key, inward * px / pxPerMm, rulerUnit());
-      draw7();
+      draw8();
     };
     const stop = (ev) => {
       if (ev.type === "keydown" && ev.key !== "Escape") return;
@@ -46948,14 +47232,14 @@ ${command.tip}`;
     };
     ruler.dragging = true;
     page3.el.append(guide);
-    draw7();
+    draw8();
     window.addEventListener("mousemove", move3);
     window.addEventListener("mouseup", stop, true);
     window.addEventListener("keydown", stop, true);
   }
   function mmAt(clientX) {
-    const box2 = ruler.el.querySelector(".ruler-scale").getBoundingClientRect();
-    const mm3 = (clientX - box2.left) / Number(ruler.el.dataset.pxPerMm);
+    const box3 = ruler.el.querySelector(".ruler-scale").getBoundingClientRect();
+    const mm3 = (clientX - box3.left) / Number(ruler.el.dataset.pxPerMm);
     return ruler.block.rtl ? Number(ruler.el.dataset.mm) - mm3 : mm3;
   }
   function onDown(e) {
@@ -47017,7 +47301,7 @@ ${command.tip}`;
     );
   }
   async function charactersMenu(e) {
-    const box2 = e.currentTarget.getBoundingClientRect();
+    const box3 = e.currentTarget.getBoundingClientRect();
     const look2 = await pagesText.read(() => lookHere(editorView()));
     const block3 = await spacedBlock();
     const mark5 = (name) => look2?.marks.find((m) => m.type.name === name);
@@ -47036,8 +47320,8 @@ ${command.tip}`;
           drop === null ? null : () => changeFormat((f) => withFormat(f, { drop_cap_lines: lines || void 0 }))
         ])
       ],
-      box2.left,
-      box2.bottom + 4,
+      box3.left,
+      box3.bottom + 4,
       "Characters",
       focusDocument
     );
@@ -47087,7 +47371,7 @@ ${command.tip}`;
     );
   }
   async function listMenu(e) {
-    const box2 = e.currentTarget.getBoundingClientRect();
+    const box3 = e.currentTarget.getBoundingClientRect();
     const here = await pagesText.read(() => listHere(editorView().state));
     const { ordered, look: look2 } = here?.node.attrs ?? { ordered: false, look: null };
     const level = here ? here.path.length - 1 : 0;
@@ -47109,8 +47393,8 @@ ${command.tip}`;
         ["Move the item in", move3(true), "Under the item above it (Tab at the start of the item)"],
         ["Move the item out", move3(false), "Up a level (Shift+Tab at the start of the item)"]
       ],
-      box2.left,
-      box2.bottom + 4,
+      box3.left,
+      box3.bottom + 4,
       "List formats",
       focusDocument
     );
@@ -47139,8 +47423,8 @@ ${command.tip}`;
   var colorOf2 = (name) => authors().find((a) => a.name === name)?.color || "#6B7280";
   function frame({ left, top, right, bottom, whole: whole3 }, w) {
     const end = right > left ? right : w - left;
-    const box2 = { x: left - FRAME, y: top - FRAME, width: end - left + 2 * FRAME, height: bottom - top + 2 * FRAME };
-    return svg("rect", { ...box2, class: `change-frame ${whole3.kind}`, stroke: colorOf2(whole3.author) });
+    const box3 = { x: left - FRAME, y: top - FRAME, width: end - left + 2 * FRAME, height: bottom - top + 2 * FRAME };
+    return svg("rect", { ...box3, class: `change-frame ${whole3.kind}`, stroke: colorOf2(whole3.author) });
   }
   function bar3({ edge, top, bottom, changes: list3 }) {
     const el = svg("rect", { class: "change-bar", x: edge - BAR, y: top, width: 1.5, height: Math.max(bottom - top, 6), fill: colorOf2(barColor(list3)) });
@@ -47201,7 +47485,7 @@ ${command.tip}`;
   // src/hidden.js
   var AFTER_MS4 = 150;
   var hidden = { on: false, timer: 0, seq: 0 };
-  var SIGNS = { paragraph: "¶", line: "↵" };
+  var SIGNS2 = { paragraph: "¶", line: "↵" };
   var COLUMN_BREAK = 90;
   function drawing2(marks, w, h2) {
     const root = pageDrawing(w, h2);
@@ -47210,7 +47494,7 @@ ${command.tip}`;
       const size = (bottom - top) / 1.2;
       const base2 = top + 0.9 * size;
       if (kind in dots) dots[kind] += `M${x} ${base2 - 0.25 * size}h0`;
-      else if (kind in SIGNS) root.append(svg("text", { x: x + (rtl ? -1 : 1), y: base2, "font-size": size * 0.9, "text-anchor": rtl ? "end" : "start" }, SIGNS[kind]));
+      else if (kind in SIGNS2) root.append(svg("text", { x: x + (rtl ? -1 : 1), y: base2, "font-size": size * 0.9, "text-anchor": rtl ? "end" : "start" }, SIGNS2[kind]));
       else {
         const y = (top + bottom) / 2;
         const long = kind === "page_break" ? w - 2 * x : COLUMN_BREAK;
@@ -47461,7 +47745,7 @@ ${command.tip}`;
       row2.scrollIntoView({ block: "nearest" });
     }
   }
-  function onKey2(e) {
+  function onKey3(e) {
     const row2 = e.target.closest && e.target.closest(".ol-row");
     if (!row2) return;
     const rows2 = [...$("section-list").querySelectorAll(".ol-row")];
@@ -47513,7 +47797,7 @@ ${command.tip}`;
       ol.chartsLoaded = false;
       schedule2(0);
     });
-    $("section-list").addEventListener("keydown", onKey2);
+    $("section-list").addEventListener("keydown", onKey3);
     $("btn-outline-fold").addEventListener("click", () => foldAll(true));
     $("btn-outline-unfold").addEventListener("click", () => foldAll(false));
     new MutationObserver(() => visible() && schedule2(0)).observe($("doc-outline"), { attributes: true, attributeFilter: ["class"] });
@@ -48049,7 +48333,7 @@ ${command.tip}`;
           "aria-label": `Kind of ${row2.name || "the new setting"}`,
           onchange: (e) => {
             row2.type = e.target.value;
-            draw7();
+            draw8();
           }
         },
         Object.entries(SETTING_TYPES).map(([id, label2]) => h("option", { value: id, selected: id === row2.type }, label2))
@@ -48063,16 +48347,16 @@ ${command.tip}`;
       const remove4 = h("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": `Remove ${row2.name}` }, "✕");
       remove4.onclick = () => {
         rows2.splice(rows2.indexOf(row2), 1);
-        draw7();
+        draw8();
       };
       return [name, type, value2, insert2, remove4];
     };
-    const draw7 = () => fill(list3, rows2.flatMap(line));
-    draw7();
+    const draw8 = () => fill(list3, rows2.flatMap(line));
+    draw8();
     const add = h("button", { class: "btn-subtle", type: "button" }, "+ Add a setting");
     add.onclick = () => {
       rows2.push({ name: "", type: "text", text: "", missing: false });
-      draw7();
+      draw8();
       list3.children[list3.children.length - 5].focus();
     };
     const body = h("div", null, INTRO.map((text2) => h("p", { class: "muted" }, text2)), list3, add);
@@ -48184,13 +48468,13 @@ ${command.tip}`;
   var drawing3 = 0;
   function renderProblems() {
     const s = store.state;
-    const box2 = $("publish-problems");
+    const box3 = $("publish-problems");
     if (!s || !s.broken.length) {
-      fill(box2, h("div", { class: "ok-line" }, "✓ Every value, table, chart and picture resolves."));
+      fill(box3, h("div", { class: "ok-line" }, "✓ Every value, table, chart and picture resolves."));
       return;
     }
     fill(
-      box2,
+      box3,
       h("div", { class: "panel-label" }, `${s.broken.length} to fix before export`),
       s.broken.map((b) => h("div", { class: "impact-item problem" }, b))
     );
@@ -48206,7 +48490,7 @@ ${command.tip}`;
   var isGroup = () => isGroupChoice($("select-export-what").value);
   var isMerge = () => $("select-export-what").value === MAIL_MERGE;
   var hasChanges2 = () => Boolean(store.state?.change_authors?.length) || isGroup();
-  var shownChanges = (box2) => hasChanges2() && $(box2).checked;
+  var shownChanges = (box3) => hasChanges2() && $(box3).checked;
   function syncPreset() {
     const shop = $("select-pdf-preset").value === "print_shop";
     show($("print-shop-note"), shop);
@@ -48461,7 +48745,7 @@ ${command.tip}`;
     await settled();
     const now = Date.now();
     const results = h("div", { class: "version-compare" });
-    const draw7 = async (to) => {
+    const draw8 = async (to) => {
       const r = await callInOrder("compare_versions", to ? { from: from.id, to } : { from: from.id });
       if (r.kind === "error") {
         fill(results, h("p", null, r.message));
@@ -48472,12 +48756,12 @@ ${command.tip}`;
     const later3 = versions.filter((v) => v.at > from.at);
     const pick2 = h(
       "select",
-      { id: "version-to", onchange: (e) => draw7(e.target.value) },
+      { id: "version-to", onchange: (e) => draw8(e.target.value) },
       h("option", { value: "" }, "the report as it is now"),
       later3.map((v) => h("option", { value: v.id }, versionTitle(v, now)))
     );
     const intro = h("div", null, h("label", { class: "version-to" }, "Compared with ", pick2), results);
-    await draw7("");
+    await draw8("");
     dialog(`Changes since ${versionTitle(from, now)}`, intro, [], "Back", () => {
       window.setTimeout(openVersions);
       return true;
@@ -48621,8 +48905,8 @@ ${command.tip}`;
       return;
     }
     const list3 = h("div", { class: "recovery-list" });
-    const draw7 = (copies) => fill(list3, copies.map((c) => copyRow(c, draw7)));
-    draw7(r.copies);
+    const draw8 = (copies) => fill(list3, copies.map((c) => copyRow(c, draw8)));
+    draw8(r.copies);
     const intro = h("div", null, h("p", null, "DocuGrid closed before these changes were saved. Open one to look at it, then save it. Any you leave stay here."), list3);
     dialog("Recovered reports", intro, [], "Close", () => true);
   }
@@ -48787,9 +49071,9 @@ ${command.tip}`;
   }
   async function make2() {
     const values = {};
-    for (const input of $("tpl-fields").querySelectorAll("[data-field]")) {
-      const v = input.value.trim();
-      if (v) values[input.dataset.field] = v;
+    for (const input2 of $("tpl-fields").querySelectorAll("[data-field]")) {
+      const v = input2.value.trim();
+      if (v) values[input2.dataset.field] = v;
     }
     $("tpl-make").disabled = true;
     const r = await callInOrder("template_create", picker2.group === null ? { values } : { values, add_to: picker2.group });
@@ -48931,7 +49215,7 @@ ${command.tip}`;
     panel.deleted = r.deleted ?? null;
     panel.drawn = drawnFor(r.state);
     absorb(r);
-    draw5();
+    draw6();
   }
   function openAnswer(r) {
     panel.switching = true;
@@ -48997,15 +49281,15 @@ ${command.tip}`;
     if (store.state.document === doc3.id) then();
   }
   function newMenu(button5, group2) {
-    const box2 = button5.getBoundingClientRect();
+    const box3 = button5.getBoundingClientRect();
     popMenu(
       [
         ["Empty document…", () => newDocument(group2), "Add an empty document to this file"],
         ["From a template…", () => openTemplates(group2 ?? openGroup2(), openAnswer), "Add a letter, memo or report from a template to this file, with the tables and charts it brings"],
         group2 ? null : ["Group…", newGroup, "Add a group to put documents in"]
       ].filter(Boolean),
-      box2.left,
-      box2.bottom + 4,
+      box3.left,
+      box3.bottom + 4,
       "New document"
     );
   }
@@ -49059,8 +49343,8 @@ ${command.tip}`;
     );
   }
   var under = (button5, menu, what) => {
-    const box2 = button5.getBoundingClientRect();
-    menu(what, box2.left, box2.bottom + 2);
+    const box3 = button5.getBoundingClientRect();
+    menu(what, box3.left, box3.bottom + 2);
   };
   function moreButton(menu, what, name) {
     return h(
@@ -49131,9 +49415,9 @@ Click to open. Drag to move. Right-click for more.`,
   function fold(name, folded) {
     if (folded) panel.folded.add(name);
     else panel.folded.delete(name);
-    draw5();
+    draw6();
   }
-  function draw5() {
+  function draw6() {
     if (!panel.open) return;
     const list3 = $("document-list");
     const focused = list3.contains(document.activeElement) ? keyOf2(document.activeElement) : null;
@@ -49153,7 +49437,7 @@ Click to open. Drag to move. Right-click for more.`,
     row2.focus();
   }
   var documentOf = (row2) => panel.groups.flatMap((g) => g.documents).find((d) => d.id === row2?.dataset.document);
-  function onKey3(e) {
+  function onKey4(e) {
     const row2 = e.target.closest(".ol-row");
     if (!row2 || e.target !== row2) return;
     const doc3 = documentOf(row2);
@@ -49187,8 +49471,8 @@ Click to open. Drag to move. Right-click for more.`,
     const row2 = document.elementFromPoint(x, y)?.closest("#document-list .ol-row");
     if (!row2) return null;
     if (row2.dataset.group !== void 0) return { row: row2, mark: "drop-in", to: { group: row2.dataset.group } };
-    const box2 = row2.getBoundingClientRect();
-    const below = y > box2.top + box2.height / 2;
+    const box3 = row2.getBoundingClientRect();
+    const below = y > box3.top + box3.height / 2;
     const to = dropPlace(panel.groups, id, row2.dataset.document, below);
     return to && { row: row2, mark: below ? "drop-below" : "drop-above", to };
   }
@@ -49249,7 +49533,7 @@ Click to open. Drag to move. Right-click for more.`,
     $("documents-close").addEventListener("click", () => showDocuments(false));
     $("btn-document-new").addEventListener("click", (e) => newMenu(e.currentTarget));
     $("documents-restore").addEventListener("click", () => change2("restore_deleted"));
-    $("document-list").addEventListener("keydown", onKey3);
+    $("document-list").addEventListener("keydown", onKey4);
     $("document-list").addEventListener("mousedown", startDrag);
   }
 
@@ -49281,7 +49565,7 @@ Click to open. Drag to move. Right-click for more.`,
     );
     return { el, sheet: sheet2, img, url: null };
   }
-  function draw6() {
+  function draw7() {
     window.clearTimeout(thumbs.timer);
     thumbs.timer = 0;
     if (!active()) return;
@@ -49324,7 +49608,7 @@ Click to open. Drag to move. Right-click for more.`,
   function drawLater() {
     if (!thumbs.open) return;
     window.clearTimeout(thumbs.timer);
-    thumbs.timer = window.setTimeout(draw6, DRAW_AFTER_MS);
+    thumbs.timer = window.setTimeout(draw7, DRAW_AFTER_MS);
   }
   function mark4(i2) {
     const now = thumbs.items[i2];
@@ -49353,7 +49637,7 @@ Click to open. Drag to move. Right-click for more.`,
       thumbs.jumped = null;
     });
   }
-  function onKey4(e) {
+  function onKey5(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") {
       focusDocument();
@@ -49374,7 +49658,7 @@ Click to open. Drag to move. Right-click for more.`,
     show($("page-thumbs"), on2);
     $("btn-thumbs").classList.toggle("btn-active", on2);
     $("btn-thumbs").setAttribute("aria-pressed", String(on2));
-    if (on2) draw6();
+    if (on2) draw7();
     else window.clearTimeout(thumbs.timer);
   }
   function initThumbs() {
@@ -49394,7 +49678,7 @@ Click to open. Drag to move. Right-click for more.`,
       setOpen(false);
       focusDocument();
     });
-    $("thumb-list").addEventListener("keydown", onKey4);
+    $("thumb-list").addEventListener("keydown", onKey5);
     $("page-editor").addEventListener("scroll", onScroll, { passive: true });
     on("page-count", drawLater);
     on("page-pictures", paint7);
@@ -49532,8 +49816,8 @@ Click to open. Drag to move. Right-click for more.`,
     ["Recovered reports…", () => openRecovery(), "Unsaved changes kept from when DocuGrid closed unexpectedly"]
   ];
   function fileMenu(button5) {
-    const box2 = button5.getBoundingClientRect();
-    popMenu(fileItems(), box2.left, box2.bottom + 4, "File");
+    const box3 = button5.getBoundingClientRect();
+    popMenu(fileItems(), box3.left, box3.bottom + 4, "File");
   }
   function shellCommands() {
     const bar4 = ["btn-new", "btn-from-template", "btn-open", "btn-recent", "btn-save", "btn-save-as", "btn-quick-export"].map((id) => {
@@ -49925,6 +50209,7 @@ Click to open. Drag to move. Right-click for more.`,
     initCharacters();
     initLists();
     initSymbols();
+    initEquationBox();
     initHidden();
     initRecent();
     initTemplates();

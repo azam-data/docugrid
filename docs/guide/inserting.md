@@ -39,9 +39,14 @@ Hold `Ctrl` and turn the mouse wheel, or press `Ctrl` and the number pad’s `+`
 ## An equation
 
 1. Click where the equation should go.
-2. On the **Insert** tab, click **Equation**. A small box opens.
-3. Type the equation in LaTeX, for example `\frac{a}{b} \times 100`. The box says **Looks good.** when it can be drawn, or what is wrong.
-4. Click **Done**.
+2. On the **Insert** tab, click **Equation**. A box opens.
+3. Press buttons for the parts: **Fraction**, **Root**, **Power**, **Sum**, **Brackets**, **Matrix**, **Greek**, **Signs** and **Words** (upright letters with their spaces, such as *Tier 1 capital*). The equation is drawn above the text as it will look in the report, with a small square for each part that is still empty.
+4. Type into the black square, then press `Tab` for the next one. After the last one, `Tab` goes to the end.
+5. When the box says **Looks good.**, click **Done** or press `Ctrl+Enter`.
+
+To put something you already typed in a fraction, a root or brackets, select it in the text first, then press the button.
+
+If you know LaTeX, type it in the text yourself, for example `\frac{a}{b} \times 100`. The box says what is wrong when it can’t be drawn. For a number from **Tables & Calc**, type its name in double brackets, for example `{{Loans[Rate]}}`.
 
 For a small equation inside a sentence, type `$$` in the text, or click **Inline eq.** on the **Insert** tab.
 

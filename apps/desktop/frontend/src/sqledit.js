@@ -2,21 +2,9 @@
 // behind it, line numbers beside it, a suggestion strip under it, and keys
 // for completion. The text stays in the textarea, so typing, undo and paste
 // work as usual. Lines do not wrap, so each number stands for one line.
-import { h, fill } from './dom.js';
+import { h, fill, typeOver } from './dom.js';
 import { findBar } from './sqlfind.js';
 import { classify, cutAtMatches, errorPosition, offsetOf, suggest } from './sqltext.js';
-
-/**
- * Puts `text` in place of what is from `start` to `end`, as if typed, so
- * that Ctrl+Z takes it back in one step (`setRangeText` can't be undone).
- */
-function typeOver(box, text, start, end) {
-  if (box.value.slice(start, end) === text) return;
-  box.focus();
-  box.setSelectionRange(start, end);
-  const done = document.execCommand?.(text ? 'insertText' : 'delete', false, text);
-  if (!done) box.setRangeText(text, start, end, 'end');
-}
 
 /**
  * Wraps `box` (a textarea already given its id) in the editor and returns

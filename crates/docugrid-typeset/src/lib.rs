@@ -16,6 +16,7 @@ pub mod chunks;
 mod compact;
 pub mod compile;
 pub mod data;
+mod equation;
 pub mod figcache;
 pub mod fonts;
 pub mod group;
@@ -52,6 +53,7 @@ pub use data::{
     DocumentData, Merges, NoData, TableColumn, TableData,
 };
 pub use docugrid_media::ExportPreset;
+pub use equation::{EquationDrawing, EquationPlace};
 pub use figcache::FigureCache;
 pub use group::{Group, Member, render_group_with};
 pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
