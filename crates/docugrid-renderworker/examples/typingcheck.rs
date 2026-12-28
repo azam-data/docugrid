@@ -331,6 +331,7 @@ fn measure_worker(exe: &Path, chapters: usize, keys: usize) -> Result<Report, St
             pages,
             changed,
             sizes,
+            ..
         } => Ok((pages, changed, sizes)),
         _ => Err("the worker did not lay the pages out".to_owned()),
     };
@@ -414,7 +415,7 @@ fn measure_worker(exe: &Path, chapters: usize, keys: usize) -> Result<Report, St
                 let x = w * (f64::from(col) + 0.5) / 4.0;
                 let y = h * (f64::from(row) + 0.5) / 8.0;
                 let t = Instant::now();
-                let LiveReply::Caret(hit) = ask(None, LiveCall::Caret { page, x, y })? else {
+                let LiveReply::Caret(hit) = ask(None, LiveCall::Caret { page, x, y, blocks: Vec::new() })? else {
                     return Err("the worker did not place the caret".into());
                 };
                 r.clicks.push(t.elapsed());

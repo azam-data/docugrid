@@ -14,6 +14,7 @@ import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newB
 import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
+import { atFrameEdge, canvasPlugin } from './canvasdoc.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
@@ -83,8 +84,9 @@ const idPlugin = new Plugin({
 
 /** Sends what changed since `synced` to Rust as one edit; `tables` are new
  * Calc tables that it shows (a paste), and `more` commands on what this
- * editor doesn't hold (comments), all in the same undo step. */
-function sendChanges(state, label, tables = [], more = []) {
+ * editor doesn't hold (comments), all in the same undo step. Edits one after
+ * another with the same `coalesce` are one step together. */
+function sendChanges(state, label, { tables = [], more = [], coalesce = null } = {}) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
@@ -98,7 +100,7 @@ function sendChanges(state, label, tables = [], more = []) {
   callInOrder('edit', {
     label: label || (typing ? 'Typing' : 'Edit'),
     commands: cmds,
-    coalesce: typing && !label ? `typing:${cmds[0].block.id}` : null,
+    coalesce: typing && !label ? `typing:${cmds[0].block.id}` : coalesce,
     ...(tables.length ? { tables } : {}),
   }).then((resp) => {
     if (gen !== generation) return;
@@ -122,6 +124,17 @@ function isUntouchedPlaceholder(b) {
   placeholderIds.delete(b.id);
   return false;
 }
+
+/** The empty line that a section can't be without in this editor, for one
+ * with no blocks of its own: a free-layout page with nothing on it. */
+export const emptyLines = {
+  make() {
+    const id = newBlockId();
+    placeholderIds.add(id);
+    return schema.nodes.paragraph.create({ id });
+  },
+  is: (node) => isUntouchedPlaceholder({ id: node.attrs.id, node }),
+};
 
 /** Puts the new document `astDoc` in the editor. `keepSelection`: false
  * (start), true (about where it was), 'change' (at the end of what
@@ -607,7 +620,17 @@ function cursorRect() {
   return insertRect() || rectOf(view.coordsAtPos(view.state.selection.from));
 }
 
-function insertBlockAfter(node) {
+/** A table, chart, picture or equation put in on a free-layout page gets a
+ * frame of its own there: `canvasedit.js` sets it. It answers false when the
+ * block is to go in the text; `ratio` is a picture's width to its height. */
+let frameInserter = () => false;
+
+export function setFrameInserter(insert) {
+  frameInserter = insert;
+}
+
+function insertBlockAfter(node, ratio = 0) {
+  if (!node.isTextblock && frameInserter(node, ratio)) return;
   insertRunner(() => insertBlockAfterNow(node), 'block');
 }
 
@@ -790,7 +813,7 @@ export const editorCommands = {
     const r = await call('insert_image');
     if (r.kind === 'image') {
       rememberPicture(r);
-      insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }));
+      insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }), r.height ? r.width / r.height : 0);
       absorb(await call('state'));
     } else if (r.kind === 'error') toast(r.message, 'error');
   },
@@ -1001,6 +1024,7 @@ export const pageText = {
         return true;
       }
     }
+    if (atFrameEdge(view.state, back)) return true;
     const key = back ? 'Backspace' : 'Delete';
     return runInText(chainCommands(passGone(back ? -1 : 1), baseKeymap[key])) || removeMadeBeside(back);
   },
@@ -1712,8 +1736,8 @@ function plugins() {
         }),
       ),
       Enter: afterWord(enter),
-      Backspace: passGone(-1),
-      Delete: passGone(1),
+      Backspace: chainCommands((state) => atFrameEdge(state, true), passGone(-1)),
+      Delete: chainCommands((state) => atFrameEdge(state, false), passGone(1)),
       // Phase WP: a tab in a paragraph goes to its next tab stop.
       // At the start of a list item, it moves the item in, as in Word.
       Tab: (state, dispatch) => {
@@ -1726,6 +1750,7 @@ function plugins() {
     }),
     keymap(baseKeymap),
     idPlugin,
+    canvasPlugin({ waits: emptyLines.is, refuse: toast }),
     columnsPlugin,
     pagesPlugin,
     findPlugin,
@@ -1830,8 +1855,8 @@ function mount(state) {
       const state = view.state.apply(tr);
       view.updateState(state);
       if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
-        if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
-        else sendChanges(state, tr.getMeta('label') || markLabel(tr), [], tr.getMeta('commands'));
+        if (pasteUnderWay) sendChanges(state, 'Paste', { tables: pasteUnderWay.tables });
+        else sendChanges(state, tr.getMeta('label') || markLabel(tr), { more: tr.getMeta('commands'), coalesce: tr.getMeta('coalesce') });
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {
@@ -2389,7 +2414,8 @@ export const blockMoves = {
     const node = doc.nodeAt(pos);
     const tr = view.state.tr;
     // A section keeps at least one block: its last one becomes an empty line.
-    if (doc.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, schema.nodes.paragraph.create());
+    // On a free-layout page that line is in no frame.
+    if (doc.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, doc.child(at.si).attrs.canvas ? emptyLines.make() : schema.nodes.paragraph.create());
     else tr.delete(pos, pos + node.nodeSize);
     tr.setMeta('label', 'Delete block');
     view.dispatch(tr);
@@ -2610,6 +2636,10 @@ function updateSection(attrs) {
 const COL_GAP_DEFAULT = 6;
 
 function setSectionColumns(count, gapMm, line = false) {
+  if (currentSection()?.node.attrs.canvas) {
+    toast('A free-layout page has no text columns: put two text frames side by side.');
+    return;
+  }
   const n = Number(count);
   if (n === 1) {
     updateSection({ columns: null });

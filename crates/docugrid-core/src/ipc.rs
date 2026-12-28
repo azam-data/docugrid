@@ -627,8 +627,15 @@ pub enum Request {
     /// The page editor: these pages (0-based, at most 20) as SVG.
     LiveSvgs { pages: Vec<usize> },
     /// The page editor: where a click at (`x`, `y`) points from the top
-    /// left of `page` (0-based) puts the caret.
-    LiveCaret { page: usize, x: f64, y: f64 },
+    /// left of `page` (0-based) puts the caret. With `blocks`, by the text of
+    /// those alone: a click in a frame stays in the frame (Phase 14).
+    LiveCaret {
+        page: usize,
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        blocks: Vec<docugrid_ast::BlockId>,
+    },
     /// The page editor: the boxes to shade between two places that
     /// `live_caret` gave.
     LiveSelect { from: LivePos, to: LivePos },
@@ -1814,9 +1821,11 @@ pub enum Response {
     /// Where each section and block lands in the PDF.
     PageMap(docugrid_typeset::PageMap),
     /// The page editor's pages after a layout: each page's width and
-    /// height in points, and the pages (0-based) that changed.
+    /// height in points, the page (1-based) each section starts on, and the
+    /// pages (0-based) that changed.
     LivePages {
         sizes: Vec<(f64, f64)>,
+        sections: Vec<docugrid_typeset::PagePlace>,
         changed: Vec<usize>,
         warnings: Vec<String>,
     },

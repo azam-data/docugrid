@@ -179,3 +179,204 @@ export function overlapping(canvas, id) {
 export function overlaps(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
+
+// ---------------------------------------------------------- frames and their blocks
+
+const holdsBlocks = (frame) => frame.content.type === 'blocks';
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * The frames after the section's blocks changed to `ids` (its reading
+ * order), so that every block is again in one frame and a frame's blocks
+ * stand together, as Rust asks. A block in no frame yet (Enter, a paste)
+ * goes in the frame of the block before it, or else of the one after; so
+ * does one moved in among another frame's. A frame whose blocks are all
+ * gone goes too. `waits(id)`: an empty line that only the editor has. With
+ * no frame to go in, blocks get one of their own, `spare(blocks)`. The same
+ * canvas comes back when nothing had to change.
+ */
+export function fitBlocks(canvas, ids, { waits = () => false, spare }) {
+  const owner = new Map();
+  for (const page of canvas.pages) for (const f of page.frames) if (holdsBlocks(f)) for (const b of f.content.blocks) owner.set(b, f.id);
+  const runs = new Map();
+  let now = null;
+  let loose = [];
+  for (const id of ids) {
+    let to = owner.get(id);
+    if (to === undefined && waits(id)) continue;
+    // In no frame, or its own frame's blocks ended before this one.
+    if (to === undefined || (to !== now && runs.has(to))) to = now;
+    if (to === null) {
+      loose.push(id);
+      continue;
+    }
+    if (to !== now) {
+      runs.set(to, loose);
+      loose = [];
+      now = to;
+    }
+    runs.get(to).push(id);
+  }
+  let changed = false;
+  const pages = canvas.pages.map((page) => {
+    const frames = [];
+    for (const f of page.frames) {
+      const blocks = holdsBlocks(f) ? runs.get(f.id) : null;
+      if (blocks === null || (blocks && sameList(blocks, f.content.blocks))) {
+        frames.push(f);
+        continue;
+      }
+      changed = true;
+      if (blocks) frames.push({ ...f, content: { type: 'blocks', blocks } });
+    }
+    return { ...page, frames };
+  });
+  if (loose.length) {
+    changed = true;
+    pages[0].frames.push(spare(loose));
+  }
+  return changed ? { ...canvas, pages } : canvas;
+}
+
+/** The pairs of `frames` (one page's) whose layers and reading order
+ * disagree where they overlap, `{ under, over }`: the frame read first is
+ * drawn under the other, whatever the layers say. As `draw_plan` in
+ * canvas.rs. */
+export function clashes(frames, blockIds) {
+  const at = new Map(blockIds.map((id, i) => [id, i]));
+  const read = (f) => at.get(f.content.blocks[0]) ?? Infinity;
+  const layer = new Map(frames.map((f, i) => [f, i]));
+  const content = frames.filter(holdsBlocks).sort((a, b) => read(a) - read(b));
+  const out = [];
+  content.forEach((a, i) => {
+    for (const b of content.slice(i + 1)) if (layer.get(a) > layer.get(b) && overlaps(a.rect, b.rect)) out.push({ under: a.id, over: b.id });
+  });
+  // A shape is written between two frames: over those below it, under those
+  // above it.
+  const slots = [];
+  for (const s of frames.filter((f) => !holdsBlocks(f))) {
+    let lo = 0;
+    let hi = content.length;
+    content.forEach((c, k) => {
+      if (!overlaps(c.rect, s.rect)) return;
+      if (layer.get(c) < layer.get(s)) lo = Math.max(lo, k + 1);
+      else hi = Math.min(hi, k);
+    });
+    for (const o of slots) if (overlaps(o.frame.rect, s.rect)) lo = Math.max(lo, o.slot);
+    if (lo > hi) {
+      if (content[hi]) out.push({ under: s.id, over: content[hi].id });
+      lo = hi;
+    }
+    slots.push({ frame: s, slot: lo });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------- the mouse
+
+/** How far `p` is outside the line from corner to corner of `r`. */
+function offLine(p, r) {
+  const long = r.w * r.w + r.h * r.h;
+  const t = long ? Math.max(0, Math.min(1, ((p.x - r.x) * r.w + (p.y - r.y) * r.h) / long)) : 0;
+  return Math.hypot(p.x - r.x - t * r.w, p.y - r.y - t * r.h);
+}
+
+/** Where `p` is on frame `f`: 'edge' (its border, or anywhere on a filled
+ * shape), 'inside', or null when it is not on it. A shape without a fill is
+ * open: a click in its middle goes to what is under it. `slack`: how near to
+ * the border counts as on it. */
+function partAt(f, p, slack) {
+  const { x, y, w, h } = f.rect;
+  const shape = f.content.type === 'shape' && f.content.shape;
+  if (shape === 'line') return offLine(p, f.rect) <= slack ? 'edge' : null;
+  // How far inside the nearest side.
+  const depth = Math.min(p.x - x, x + w - p.x, p.y - y, y + h - p.y);
+  if (depth < -slack) return null;
+  if (shape) return f.fill || depth <= slack ? 'edge' : null;
+  // A thin frame keeps room to click in its text.
+  return depth <= Math.min(slack, Math.min(w, h) / 6) ? 'edge' : 'inside';
+}
+
+/** The frame in front at point `p`, `{ frame, part }`, or null. */
+export function frameAt(frames, p, slack = 0) {
+  for (const frame of [...frames].reverse()) {
+    const part = partAt(frame, p, slack);
+    if (part) return { frame, part };
+  }
+  return null;
+}
+
+/** The rectangle drawn from `from` to `to`, both ends snapped as a resized
+ * frame's edges are; with `keepRatio` (Shift) a square, or for a `line` a
+ * level or upright one. */
+export function drawnRect(from, to, options, line = false) {
+  const { keepRatio, ...rest } = options;
+  const start = snapResize({ x: from.x, y: from.y, w: MIN_SIDE * 2, h: MIN_SIDE * 2 }, 'nw', rest).rect;
+  const end = { ...to };
+  if (keepRatio) {
+    const [dx, dy] = [to.x - start.x, to.y - start.y];
+    if (line) {
+      if (Math.abs(dx) > Math.abs(dy)) end.y = start.y;
+      else end.x = start.x;
+    } else {
+      const side = Math.max(Math.abs(dx), Math.abs(dy));
+      end.x = start.x + side * (dx < 0 ? -1 : 1);
+      end.y = start.y + side * (dy < 0 ? -1 : 1);
+    }
+  }
+  const snapped = snapResize({ x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) }, `${end.y < start.y ? 'n' : 's'}${end.x < start.x ? 'w' : 'e'}`, rest);
+  if (line) {
+    // A line may be flat; it runs from the top left to the bottom right.
+    const { rect } = snapped;
+    if (Math.abs(end.y - start.y) < MIN_SIDE) Object.assign(rect, { y: start.y, h: 0 });
+    else if (Math.abs(end.x - start.x) < MIN_SIDE) Object.assign(rect, { x: start.x, w: 0 });
+  }
+  return snapped;
+}
+
+// ---------------------------------------------------------- new frames
+
+/** What can be drawn, with the size a click gives it (tenths of a mm). */
+export const KINDS = {
+  text: { label: 'Text', size: [800, 400] },
+  image: { label: 'Picture', size: [800, 600] },
+  chart: { label: 'Chart', size: [1200, 800] },
+  table: { label: 'Table', size: [1200, 600] },
+  equation: { label: 'Equation', size: [800, 200] },
+  rectangle: { label: 'Rectangle', size: [600, 400] },
+  rounded_rectangle: { label: 'Rounded rectangle', size: [600, 400] },
+  ellipse: { label: 'Ellipse', size: [500, 500] },
+  line: { label: 'Line', size: [800, 0] },
+};
+
+const SHAPE_FILL = '#DBEAFE';
+const SHAPE_LINE = { color: '#1F4E79', width: 5 };
+/** The space round the text of a new text frame: 2 mm. */
+const TEXT_INSET = 20;
+
+/** A new frame of `kind` at `rect`, holding `blocks` unless it is a shape. */
+export function newFrame(kind, id, rect, blocks = []) {
+  if (blocks.length) return { id, rect, ...(kind === 'text' ? { inset: TEXT_INSET } : {}), content: { type: 'blocks', blocks } };
+  return { id, rect, ...(kind === 'line' ? { line: { ...SHAPE_LINE } } : { fill: SHAPE_FILL }), content: { type: 'shape', shape: kind } };
+}
+
+/** The rectangle for a frame of `kind` put in with no drag: at `at`, or in
+ * the middle of the page. `ratio`: a picture's width to its height. */
+export function usualRect(kind, page, { at = null, ratio = 0 } = {}) {
+  let [w, h] = KINDS[kind].size;
+  if (ratio > 0) h = Math.round(w / ratio);
+  const fits = Math.min(1, (page.w * 0.9) / w, h ? (page.h * 0.9) / h : 1);
+  w = Math.max(Math.round(w * fits), MIN_SIDE);
+  h = h && Math.max(Math.round(h * fits), MIN_SIDE);
+  if (at) return { x: Math.round(at.x), y: Math.round(at.y), w, h };
+  return { x: Math.round((page.w - w) / 2), y: Math.round((page.h - h) / 2), w, h };
+}
+
+/** How far, in tenths of a mm, an arrow key moves a frame: 1 mm, with Shift
+ * a step of the grid, with Ctrl 0.1 mm. Null for another key. */
+export function nudge({ key, shiftKey = false, ctrlKey = false }) {
+  const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+  if (!way) return null;
+  const by = ctrlKey ? 1 : shiftKey ? GRID : 10;
+  return { x: way[0] * by, y: way[1] * by };
+}

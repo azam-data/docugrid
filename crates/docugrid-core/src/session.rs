@@ -1001,7 +1001,7 @@ impl<H: Host> Session<H> {
             Request::LiveLayout { accepted } => Ok(self.live_layout(accepted)),
             Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
             Request::LiveSvgs { pages } => self.live_ask(LiveCall::Svgs(pages)),
-            Request::LiveCaret { page, x, y } => self.live_ask(LiveCall::Caret { page, x, y }),
+            Request::LiveCaret { page, x, y, blocks } => self.live_ask(LiveCall::Caret { page, x, y, blocks }),
             Request::LiveSelect { from, to } => self.live_ask(LiveCall::Select {
                 from: live_ops::text_pos(from),
                 to: live_ops::text_pos(to),

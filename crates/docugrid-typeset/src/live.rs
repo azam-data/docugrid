@@ -467,6 +467,14 @@ impl LiveLayout {
         })
     }
 
+    /// The page each section starts on.
+    #[must_use]
+    pub fn section_places(&self) -> Vec<crate::PagePlace> {
+        self.document
+            .as_ref()
+            .map_or_else(Vec::new, crate::section_places)
+    }
+
     /// The map of the document's text for the layout shown.
     #[must_use]
     pub fn text_map(&self) -> &TextMap {
@@ -676,9 +684,19 @@ impl LiveLayout {
     /// none.
     #[must_use]
     pub fn caret_at(&self, page: usize, x: f64, y: f64) -> Option<CaretHit> {
+        self.caret_in(page, x, y, &[])
+    }
+
+    /// As [`LiveLayout::caret_at`], by the text of `blocks` alone: a click in
+    /// a frame of a free-layout page stays in that frame (Phase 14). With no
+    /// blocks, all the page's text counts.
+    #[must_use]
+    pub fn caret_in(&self, page: usize, x: f64, y: f64, blocks: &[docugrid_ast::BlockId]) -> Option<CaretHit> {
         let runs = self.runs();
-        let (run, offset, distance, glyph) =
-            self.nearest(page, x, y, |span| runs.run(span, page))?;
+        let (run, offset, distance, glyph) = self.nearest(page, x, y, |span| {
+            let run = runs.run(span, page)?;
+            (blocks.is_empty() || blocks.contains(self.text.block(run)?)).then_some(run)
+        })?;
         let len = self.text.run_len(run)?;
         let pos = TextPos {
             run,

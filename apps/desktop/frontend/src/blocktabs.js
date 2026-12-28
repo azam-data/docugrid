@@ -12,6 +12,7 @@ import { blockMoves, editorCommands, pageText, TABLE_LAYOUTS, TABLE_LINES } from
 import { editorMode, focusDocument, pagesBlock } from './pageedit.js';
 import { cellChanges, PLACES } from './pagemath.js';
 import { dialog } from './calc.js';
+import { frames } from './canvasedit.js';
 
 /** How long the selection rests before the tabs follow it, so typing and
  * dragging never wait for them. */
@@ -240,7 +241,8 @@ async function follow() {
     if (now.kind === 'image' && document.activeElement !== $('picture-width')) showWidth(width);
     $('picture-own-width').disabled = width === null;
   }
-  emit('context-tab', now ? now.kind : null);
+  // A picture alone in a frame has the Frame tab beside its own.
+  emit('context-tab', [now?.kind, frames.now() && 'frame'].filter(Boolean));
 }
 
 function initWidth() {
@@ -262,5 +264,5 @@ function initWidth() {
 
 export function initBlockTabs() {
   initWidth();
-  for (const event of ['selection-changed', 'document-changed', 'document-loaded', 'editor-mode', 'final-text']) on(event, later);
+  for (const event of ['selection-changed', 'document-changed', 'document-loaded', 'editor-mode', 'final-text', 'frame-changed']) on(event, later);
 }

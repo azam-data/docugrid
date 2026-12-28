@@ -8,7 +8,8 @@ use docugrid_ast::Document;
 use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::{
-    ExportPreset, Input, NoData, Theme, extract_tagged_text, page_map, render_preview,
+    ExportPreset, FigureCache, Input, LiveLayout, NoData, Theme, extract_tagged_text, page_map,
+    prepare_live, render_preview,
 };
 use serde_json::{Value, json};
 
@@ -144,4 +145,49 @@ fn a_block_outside_every_frame_is_refused() {
     ]});
     let err = Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap_err();
     assert!(err.to_string().contains("frame"), "{err}");
+}
+
+/// On the screen: where the free-layout pages are, a click that stays in the
+/// frame it is in, and a new frame's empty line that takes the caret.
+#[test]
+fn a_click_in_a_frame_stays_in_it() {
+    std::thread::Builder::new()
+        .stack_size(docugrid_typeset::job::STACK_SIZE)
+        .spawn(|| {
+            let document = doc(json!([
+                {"id": "body", "master_page": "report-body", "blocks": [para("p1", "Text.")]},
+                {"id": "cover", "master_page": "report-body",
+                 "canvas": {"pages": [{"frames": []}, {"frames": [
+                    {"id": "f1", "rect": {"x": 200, "y": 200, "w": 800, "h": 1500},
+                     "content": {"type": "blocks", "blocks": ["left"]}},
+                    {"id": "f2", "rect": {"x": 1100, "y": 1400, "w": 800, "h": 300},
+                     "content": {"type": "blocks", "blocks": ["right"]}},
+                    {"id": "f3", "rect": {"x": 200, "y": 2000, "w": 800, "h": 300},
+                     "content": {"type": "blocks", "blocks": ["empty"]}}
+                 ]}]},
+                 "blocks": [para("left", "Left frame"), para("right", "Right frame"),
+                    json!({"id": "empty", "content": {"type": "paragraph", "inlines": []}})]}
+            ]));
+            let live = with(&document, |i| prepare_live(i, &mut FigureCache::new())).unwrap();
+            let markup = live.prepared.markup.clone();
+            let mut layout = LiveLayout::new(live.prepared);
+            layout.update(&markup, live.text).unwrap();
+            let places = layout.section_places();
+            let page = places.iter().find(|p| p.id == "cover").unwrap().page;
+            assert_eq!(page, 2, "{places:?}");
+            assert_eq!(layout.page_sizes().len(), 3);
+            // The lower part of the left frame, level with the right one's text.
+            let id = |s: &str| docugrid_ast::BlockId::new(s).unwrap();
+            let (x, y) = (90.0 * 72.0 / 25.4, 143.0 * 72.0 / 25.4);
+            let block = |hit: docugrid_typeset::CaretHit| hit.caret.place.block.to_string();
+            assert_eq!(block(layout.caret_at(page, x, y).unwrap()), "right");
+            let inside = layout.caret_in(page, x, y, &[id("left")]).unwrap();
+            assert_eq!(block(inside), "left");
+            let empty = layout.caret_in(page, x, 700.0, &[id("empty")]).unwrap();
+            assert_eq!(empty.pos.offset, 0);
+            assert!(layout.caret_box(empty.pos).is_some(), "drawn");
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
