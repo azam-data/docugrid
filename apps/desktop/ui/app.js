@@ -29077,9 +29077,14 @@
       edge.title = `The page’s ${side} margin, ${lengthText(size, unit)}. Drag it to change it in every section on ${look2.label}.`;
     }
     const back2 = axis === ACROSS && ruler.block?.rtl;
-    el.querySelector(".ruler-scale").replaceChildren(
-      ...rulerMarks(length, unit).map(({ mm: mm3, big, label: label2 }) => h("span", { class: big ? "ruler-tick big" : "ruler-tick", style: { [axis.from]: `${(back2 ? length - mm3 : mm3) * pxPerMm}px` } }, label2))
-    );
+    const scale2 = el.querySelector(".ruler-scale");
+    const marks = [length, unit, back2, pxPerMm].join(" ");
+    if (scale2.dataset.marks === marks) {
+      for (const part of [...scale2.children]) if (!part.classList.contains("ruler-tick")) part.remove();
+    } else {
+      scale2.dataset.marks = marks;
+      scale2.replaceChildren(...rulerMarks(length, unit).map(({ mm: mm3, big, label: label2 }) => h("span", { class: big ? "ruler-tick big" : "ruler-tick", style: { [axis.from]: `${(back2 ? length - mm3 : mm3) * pxPerMm}px` } }, label2)));
+    }
     show(el, true);
     return length;
   }
