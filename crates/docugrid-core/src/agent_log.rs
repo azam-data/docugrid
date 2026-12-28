@@ -61,7 +61,8 @@ fn clean(text: &str, max: usize) -> String {
     out
 }
 
-fn is_time(s: &str) -> bool {
+/// Whether `s` is a UTC time, `YYYY-MM-DDTHH:MM:SSZ`.
+pub(crate) fn is_time(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() == 20
         && b.iter().enumerate().all(|(i, c)| match i {

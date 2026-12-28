@@ -119,7 +119,8 @@ async function change(cmd, args = {}) {
   }
   absorb(r);
   // A rename also rewrote the report in the same step.
-  if (r.document) setDocument(r.document, true);
+  // In a plain 'state' answer, `document` is the open document's id.
+  if (r.kind !== 'state' && r.document) setDocument(r.document, true);
   if (r.message) toast(r.message);
   await loadOverview();
   await loadGrid();

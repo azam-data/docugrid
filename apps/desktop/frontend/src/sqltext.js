@@ -22,6 +22,9 @@ const KEYWORD_SET = new Set(KEYWORDS);
 /** Keywords that are also function names. */
 const FUNCTION_WORDS = new Set(['left', 'right', 'replace', 'if', 'range', 'date', 'time', 'timestamp', 'first', 'last', 'grouping', 'any', 'filter']);
 
+/** Keywords that a table's or view's name follows. */
+const TABLE_WORDS = ['from', 'join', 'into', 'update', 'table', 'describe', 'summarize', 'view'];
+
 /** Clauses the formatter starts on a new line. Longest first. */
 const CLAUSES = [
   ['union', 'all'], ['group', 'by'], ['order', 'by'], ['partition', 'by'], ['left', 'join'], ['right', 'join'],
@@ -125,7 +128,7 @@ export function classify(text, names = new Set(), functions = new Set(), keyword
 /** The word being typed at `pos`: where it starts and what is typed so far. */
 export function wordAt(text, pos) {
   let start = pos;
-  while (start > 0 && /[A-Za-z0-9_]/.test(text[start - 1])) start -= 1;
+  while (start > 0 && /[\p{L}\p{M}\p{N}_]/u.test(text[start - 1])) start -= 1;
   return { start, prefix: text.slice(start, pos) };
 }
 
@@ -153,6 +156,14 @@ function keywordBefore(text, pos) {
   return null;
 }
 
+/** Whether a table's name goes at `pos`: right after FROM and the like, or
+ * after a comma there. */
+function wantsTable(text, pos) {
+  if (!TABLE_WORDS.includes(keywordBefore(text, pos))) return false;
+  const last = tokenize(text.slice(0, pos)).findLast((t) => t.kind !== 'ws' && t.kind !== 'comment');
+  return last.text === ',' || TABLE_WORDS.includes(last.text.toLowerCase());
+}
+
 /** Table and view names written in the text (lower case), in order. */
 export function tablesIn(text, names) {
   const seen = [];
@@ -163,6 +174,24 @@ export function tablesIn(text, names) {
   return seen;
 }
 
+/** Ranks of a match: at the start of a name, of a word in it, or elsewhere. */
+const AT_START = 0;
+const AT_WORD = 1;
+const INSIDE = 2;
+
+/** How well `label` matches the typed text (see the ranks), or -1. */
+export function matchRank(label, typed) {
+  const name = label.toLowerCase();
+  const low = typed.toLowerCase();
+  if (name.startsWith(low)) return AT_START;
+  let at = name.indexOf(low);
+  if (at < 0) return -1;
+  for (; at > 0; at = name.indexOf(low, at + 1)) {
+    if (!/[\p{L}\p{M}\p{N}]/u.test(name[at - 1])) return AT_WORD;
+  }
+  return INSIDE;
+}
+
 /**
  * Completion choices for the word at `pos`, best first, at most `max`.
  * `ctx` = { tables: [{name, kind}], columns: Map(table -> [names]),
@@ -170,89 +199,162 @@ export function tablesIn(text, names) {
  * come first; elsewhere columns of the tables in the text come first.
  * After `name.`, only that table's columns are offered. With nothing
  * typed, only `force` (Ctrl+Space) offers tables and columns.
+ *
+ * Tables, columns and functions match on any part of their name, SQL's own
+ * words on their start. A table or column whose name holds the text comes
+ * before the functions, as there are many of those, and before SQL's words
+ * where a table's name goes.
  */
 export function suggest(text, pos, ctx, max = 12, force = false) {
   if (insideLiteral(text, pos)) return { start: pos, items: [] };
   const { start, prefix } = wordAt(text, pos);
   const low = prefix.toLowerCase();
-  const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
-  const items = [];
-  const add = (label, kind) => {
-    if (items.some((x) => x.label.toLowerCase() === label.toLowerCase())) return;
-    if (!label.toLowerCase().startsWith(low) || (low && label.toLowerCase() === low)) return;
-    items.push({ label, kind });
+  const column = (label) => ({ label, kind: 'column' });
+  const answer = (choices, ranks) => {
+    const seen = new Set();
+    const items = [];
+    for (const { list, rank } of ranks) {
+      for (const item of choices[list]) {
+        const name = item.label.toLowerCase();
+        if (seen.has(name) || (low && name === low) || matchRank(name, low) !== rank) continue;
+        seen.add(name);
+        items.push(item);
+      }
+    }
+    return { start, items: items.slice(0, max) };
   };
+  const at = (list, ...ranks) => ranks.map((rank) => ({ list, rank }));
+
   // `sales.` offers the columns of sales only.
   if (text[start - 1] === '.') {
     const { prefix: owner } = wordAt(text, start - 1);
-    const cols = ctx.columns.get(owner.toLowerCase());
-    if (cols) for (const c of cols) add(c, 'column');
-    return { start, items: items.slice(0, max) };
+    const names = (ctx.columns.get(owner.toLowerCase()) || []).map(column);
+    return answer({ names }, at('names', AT_START, AT_WORD, INSIDE));
   }
   if (!prefix && !force) return { start, items: [] };
-  const kw = keywordBefore(text, start);
-  const tableFirst = ['from', 'join', 'into', 'update', 'table', 'describe', 'summarize', 'view'].includes(kw);
-  const tables = () => ctx.tables.forEach((t) => add(t.name, t.kind || 'table'));
-  const columns = () => {
-    for (const c of ctx.always || []) add(c, 'column');
-    for (const t of tablesIn(text, tableNames)) for (const c of ctx.columns.get(t) || []) add(c, 'column');
+  const tableNames = new Set(ctx.tables.map((t) => t.name.toLowerCase()));
+  const tables = ctx.tables.map((t) => ({ label: t.name, kind: t.kind || 'table' }));
+  const columns = [...(ctx.always || []), ...tablesIn(text, tableNames).flatMap((t) => ctx.columns.get(t) || [])].map(column);
+  const tableFirst = TABLE_WORDS.includes(keywordBefore(text, start));
+  const choices = {
+    names: tableFirst ? [...tables, ...columns] : [...columns, ...tables],
+    words: prefix ? (ctx.keywords || KEYWORDS).map((k) => ({ label: k.toUpperCase(), kind: 'keyword' })) : [],
+    functions: prefix ? ctx.functions.map((f) => ({ label: f, kind: 'function' })) : [],
   };
-  if (tableFirst) {
-    tables();
-    columns();
-  } else {
-    columns();
-    tables();
-  }
-  if (prefix) {
-    for (const k of ctx.keywords || KEYWORDS) add(k.toUpperCase(), 'keyword');
-    for (const f of ctx.functions) add(f, 'function');
-  }
-  return { start, items: items.slice(0, max) };
+  // A word typed in full wants nothing more than longer names of it.
+  const done = Object.values(choices).some((list) => list.some((item) => item.label.toLowerCase() === low));
+  const ranks = done
+    ? [...at('names', AT_START), ...at('words', AT_START), ...at('functions', AT_START)]
+    : [
+        ...at('names', ...(wantsTable(text, start) ? [AT_START, AT_WORD, INSIDE] : [AT_START])),
+        ...at('words', AT_START),
+        ...at('names', AT_WORD, INSIDE),
+        ...at('functions', AT_START, AT_WORD, INSIDE),
+      ];
+  return answer(choices, ranks);
+}
+
+/** Longest `CASE ... END` that Tidy up leaves on one line, in letters. */
+const SHORT_CASE = 60;
+
+/**
+ * What Tidy up does with each `CASE` that goes over several lines: a map
+ * from a token's index to 'case', 'part' (its WHEN and ELSE) or 'end'. A
+ * short CASE stays on its line, unless it is inside another, holds one, or
+ * holds a query or a line comment. One without its END is left as it is.
+ */
+function spreadCases(tokens, solid) {
+  const roles = new Map();
+  const open = [];
+  let letters = 0;
+  solid.forEach((k, n) => {
+    const word = tokens[k].kind === 'word' && tokens[solid[n - 1]]?.text !== '.' ? tokens[k].text.toLowerCase() : '';
+    const now = open[open.length - 1];
+    if (word === 'case') {
+      if (now) now.spread = true;
+      open.push({ at: k, parts: [], from: letters, spread: Boolean(now) });
+    } else if (now && (word === 'when' || word === 'else')) {
+      now.parts.push(k);
+    } else if (now && word === 'select') {
+      now.spread = true;
+    } else if (now && word === 'end') {
+      open.pop();
+      const noted = tokens.slice(now.at, k).some((t) => t.kind === 'comment' && t.text.startsWith('--'));
+      if (now.spread || noted || letters - now.from > SHORT_CASE) {
+        roles.set(now.at, 'case').set(k, 'end');
+        now.parts.forEach((p) => roles.set(p, 'part'));
+      }
+    }
+    letters += tokens[k].text.length;
+  });
+  return roles;
 }
 
 /**
  * Tidies a statement: keywords in capitals, each main clause on its own
- * line. Strings, quoted names and comments are left exactly as typed.
+ * line, and a long or nested CASE over several lines. Strings, quoted names
+ * and comments are left exactly as typed.
  */
 export function formatSql(text) {
   const tokens = tokenize(text.trim());
-  const words = tokens.map((t) => (t.kind === 'word' ? t.text.toLowerCase() : null));
+  const solid = [...tokens.keys()].filter((k) => tokens[k].kind !== 'ws' && tokens[k].kind !== 'comment');
+  const place = new Map(solid.map((k, n) => [k, n]));
+  const isWord = (k, w) => k !== undefined && tokens[k].kind === 'word' && tokens[k].text.toLowerCase() === w;
+  const clauseAt = (k) => (place.has(k) ? CLAUSES.find((c) => c.every((w, j) => isWord(solid[place.get(k) + j], w)))?.length || 0 : 0);
+  const roles = spreadCases(tokens, solid);
+
   let out = '';
-  let depth = 0;
-  const solid = [];
-  tokens.forEach((t, k) => {
-    if (t.kind !== 'ws' && t.kind !== 'comment') solid.push(k);
-  });
-  const clauseAt = (k) => {
-    if (tokens[k].kind !== 'word') return 0;
-    const pos = solid.indexOf(k);
-    for (const c of CLAUSES) {
-      if (c.every((w, j) => pos + j < solid.length && words[solid[pos + j]] === w)) return c.length;
-    }
-    return 0;
+  /** How far a new line is indented, and the brackets and CASEs around it. */
+  let level = 0;
+  const around = [];
+  const newLine = (to) => {
+    out = out.replace(/[ \t]+$/, '');
+    if (out && !out.endsWith('\n')) out += '\n';
+    out += '  '.repeat(to);
   };
   let skip = 0;
-  for (let k = 0; k < tokens.length; k += 1) {
-    const t = tokens[k];
+  tokens.forEach((t, k) => {
     if (t.kind === 'ws') {
       if (t.text.includes('\n') && out && !out.endsWith('\n') && tokens[k - 1]?.kind === 'comment') out += '\n';
       else if (out && !out.endsWith(' ') && !out.endsWith('\n') && !out.endsWith('(')) out += ' ';
-      continue;
+      return;
     }
-    if (t.text === '(') depth += 1;
+    if (t.text === '(') {
+      around.push({ bracket: true, level, clauses: false });
+      level += 1;
+    }
     if (t.text === ')') {
-      depth = Math.max(0, depth - 1);
+      const from = around.findLastIndex((a) => a.bracket);
+      if (from >= 0) level = around.splice(from)[0].level;
       out = out.replace(/ $/, '');
     }
     if ((t.text === ',' || t.text === ';' || t.text === '.') && out.endsWith(' ')) out = out.slice(0, -1);
+    const inside = around[around.length - 1];
     const n = skip ? 0 : clauseAt(k);
     if (n && out.trim()) {
-      out = out.replace(/[ \t]+$/, '');
-      out = `${out.endsWith('\n') ? out : `${out}\n`}${'  '.repeat(depth)}`;
+      newLine(level);
+      if (inside) inside.clauses = true;
     }
     if (n) skip = n;
     if (skip) skip -= 1;
+    const role = roles.get(k);
+    if (role === 'case') {
+      // Under the clause it belongs to, but not further in than its bracket.
+      const base = !out || (inside?.bracket && !inside.clauses) ? level : level + 1;
+      if (out) newLine(base);
+      around.push({ bracket: false, level, base });
+      level = base + 1;
+    } else if (role === 'part') {
+      newLine(level);
+    } else if (role === 'end') {
+      const from = around.findLastIndex((a) => !a.bracket);
+      // None when a bracket was closed too early.
+      if (from >= 0) {
+        const [own] = around.splice(from);
+        newLine(own.base);
+        level = own.level;
+      }
+    }
     if (t.kind === 'word' && KEYWORD_SET.has(t.text.toLowerCase())) {
       const after = nextSolid(tokens, k + 1);
       // A keyword that is also a function, like left( or replace(, stays as typed.
@@ -260,8 +362,41 @@ export function formatSql(text) {
     } else {
       out += t.text;
     }
-  }
+  });
   return out.replace(/[ \t]+\n/g, '\n').trim();
+}
+
+/**
+ * Cuts coloured tokens where the matches of a search begin and end, and
+ * gives each piece the number of the match it is in (`found`, else -1).
+ * `matches` ({start, end}) are in order and don't overlap.
+ */
+export function cutAtMatches(parts, matches) {
+  if (!matches.length) return parts.map((p) => ({ ...p, found: -1 }));
+  const out = [];
+  let m = 0;
+  for (const part of parts) {
+    const end = part.start + part.text.length;
+    let at = part.start;
+    while (at < end) {
+      while (m < matches.length && matches[m].end <= at) m += 1;
+      const match = matches[m];
+      const inside = Boolean(match) && match.start <= at;
+      const to = Math.min(end, match ? (inside ? match.end : match.start) : end);
+      out.push({ ...part, text: part.text.slice(at - part.start, to - part.start), start: at, found: inside ? m : -1 });
+      at = to;
+    }
+  }
+  return out;
+}
+
+/** `text` with every match replaced by `by`, from the first match to the
+ * last: { start, end, text } to put in its place. */
+export function replaceMatches(text, matches, by) {
+  const start = matches[0].start;
+  const end = matches[matches.length - 1].end;
+  const kept = matches.slice(1).map((m, i) => text.slice(matches[i].end, m.start));
+  return { start, end, text: [by, ...kept.map((k) => k + by)].join('') };
 }
 
 /**
@@ -285,11 +420,4 @@ export function offsetOf(text, { line, col }) {
   let at = 0;
   for (let k = 0; k < l - 1; k += 1) at += lines[k].length + 1;
   return at + Math.min(Math.max(1, col), lines[l - 1].length + 1) - 1;
-}
-
-/** Adds a run to the front of the history: newest first, no repeats, at most `max`. */
-export function remember(history, sql, max = 30) {
-  const s = sql.trim();
-  if (!s) return history;
-  return [s, ...history.filter((x) => x !== s)].slice(0, max);
 }

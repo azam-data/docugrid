@@ -3,7 +3,7 @@
 // example (cargo build -p signback-core --example signback_sample).
 import { test, expect } from './fixtures.mjs';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,6 +12,8 @@ const repo = path.resolve(here, '../../../../..');
 const sampleExe =
   process.env.SIGNBACK_SAMPLE ||
   path.join(repo, 'target', 'debug', 'examples', process.platform === 'win32' ? 'signback_sample.exe' : 'signback_sample');
+
+test.use({ keepReviews: true });
 
 test('Review Studio lines up scans, warns, cleans up and saves a checked copy', async ({ page, app }) => {
   test.skip(!existsSync(sampleExe), 'signback_sample example not built');
@@ -56,6 +58,20 @@ test('Review Studio lines up scans, warns, cleans up and saves a checked copy', 
   await expect(page.locator('#sb-undo')).toBeDisabled();
   await expect(sheet).toBeVisible();
 
+  // The review stays when another PDF is opened, or after a restart.
+  await expect(page.locator('#sb-kept')).toContainText('Kept on this PC');
+  const other = file('other.pdf');
+  writeFileSync(other, Buffer.concat([readFileSync(file('signback-sample.pdf')), Buffer.from('\n% another\n')]));
+  await app.pick('open', other);
+  await page.click('#sb-open-pdf');
+  await expect(page.locator('#sb-pdf')).toContainText('other.pdf');
+  await expect(page.locator('#sb-scans .sb-scan')).toHaveCount(0);
+  await expect(page.locator('#sb-reviews .recovery-row')).toContainText('2 scans');
+  await page.click('#sb-reviews .recovery-row button >> text=Go on');
+  await expect(page.locator('#sb-scans .sb-scan')).toHaveCount(2);
+  await expect(page.locator('#sb-canvas img.sb-ink')).toBeVisible();
+  await expect(page.locator('#sb-reviews .recovery-row')).toHaveCount(0);
+
   // Step 3: save, with the size comparison and the SHA-256 record.
   const signed = file('signback-signed.pdf');
   await app.pick('save', signed);
@@ -80,4 +96,19 @@ test('Review Studio lines up scans, warns, cleans up and saves a checked copy', 
   await expect(page.locator('#sb-save')).toBeDisabled();
   await page.check('#sb-accept');
   await expect(page.locator('#sb-save')).toBeEnabled();
+
+  // The next round: the signed PDF, and another copy of page 1 that somebody
+  // else signed.
+  await app.pick('save', file('round-1.pdf'));
+  await page.click('#sb-save');
+  await page.click('#sb-next-round', { timeout: 60_000 });
+  await expect(page.locator('#sb-round')).toContainText('Round 2: pages 1, 2 signed before');
+  await expect(page.locator('#sb-scans .sb-scan')).toHaveCount(0);
+  await app.pick('open', file('signback-scan-p1-second-signer.png'));
+  await page.click('#sb-add-scan');
+  await expect(page.locator('#sb-scans .sb-scan')).toHaveCount(1, { timeout: 60_000 });
+  await expect(page.locator('#sb-findings')).toContainText('printed before the last signatures');
+  await app.pick('save', file('round-2.pdf'));
+  await page.click('#sb-save');
+  await expect(page.locator('#sb-record')).toContainText('Round 2, page 1', { timeout: 60_000 });
 });

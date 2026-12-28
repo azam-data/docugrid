@@ -45,6 +45,8 @@ mod cite_ops;
 mod data_ops;
 #[path = "documents_ops.rs"]
 mod documents_ops;
+#[path = "equation_ops.rs"]
+mod equation_ops;
 #[path = "export_ops.rs"]
 mod export_ops;
 #[path = "find_ops.rs"]
@@ -93,6 +95,7 @@ use crate::ipc::{
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
+use crate::sql_history::SqlHistory;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
 use export_ops::{ExportOf, PdfLook};
@@ -142,6 +145,9 @@ pub struct SessionConfig {
     /// The folder for recovery copies of unsaved changes (Phase WP), in the
     /// app's own data folder. `None`: none are made.
     pub recovery_dir: Option<PathBuf>,
+    /// The folder for reviews in the Smart Sign-Back Studio (Phase 13), in
+    /// the app's own data folder. `None`: they last for the session.
+    pub reviews_dir: Option<PathBuf>,
     /// The folder with the spellcheck dictionaries (Phase 11 part 5).
     /// `None`: spelling is not checked.
     pub dictionaries: Option<PathBuf>,
@@ -168,6 +174,7 @@ impl Default for SessionConfig {
             font_dirs: Vec::new(),
             recent_list: None,
             recovery_dir: None,
+            reviews_dir: None,
             dictionaries: None,
             writing_file: None,
             templates: None,
@@ -243,6 +250,8 @@ struct OpenDoc {
     /// What agents did to the file through `dgd` (part 6-3); saved as
     /// `agent_log.json`.
     agent_log: AgentLog,
+    /// The statements run in the SQL editor; saved as `sql_history.json`.
+    sql_history: SqlHistory,
     /// The earlier versions kept in the file (Phase WP).
     versions: versions_ops::Versions,
     /// Which tables still have sample figures; `None`: to be looked up
@@ -318,6 +327,7 @@ impl OpenDoc {
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
+            sql_history: SqlHistory::default(),
             versions: versions_ops::Versions::default(),
             samples: None,
             documents: documents_ops::Documents::default(),
@@ -349,6 +359,10 @@ impl OpenDoc {
         let agent_log = match package.part("agent_log.json") {
             Some(b) => AgentLog::from_json(b).map_err(|e| format!("agent_log.json: {e}"))?,
             None => AgentLog::default(),
+        };
+        let sql_history = match package.part("sql_history.json") {
+            Some(b) => SqlHistory::from_json(b).map_err(|e| format!("sql_history.json: {e}"))?,
+            None => SqlHistory::default(),
         };
         let versions = versions_ops::Versions::read(&package)?;
         let setting_rows = settings_ops::SettingRows::read(&package)?;
@@ -398,6 +412,7 @@ impl OpenDoc {
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
+            sql_history,
             versions,
             samples: None,
             documents: documents_ops::Documents::default(),
@@ -558,6 +573,8 @@ pub struct Session<H: Host> {
     locked: Option<Locked>,
     engine: Option<DataEngine>,
     sources_version: u64,
+    /// See [`Self::data_revision`].
+    data_revision: u64,
     crash_guard: Option<CrashDumpGuard>,
     /// Families installed on this PC, listed on first use.
     installed: Option<Vec<InstalledFamily>>,
@@ -626,15 +643,23 @@ impl<H: Host> Session<H> {
             recent: RecentFiles::new(config.recent_list.clone()),
             writing: Writing::new(config.writing_file.clone()),
             speller: proof_ops::Speller::new(config.dictionaries.as_deref()),
+            studio: signback_ops::new_studio(config.reviews_dir.clone()),
             config,
             doc: OpenDoc::new()?,
             locked: None,
             engine: None,
             sources_version: 0,
+            data_revision: 0,
             installed: None,
-            studio: signback_ops::SharedStudio::default(),
             pending_template: None,
         })
+    }
+
+    /// A number that goes up when the sources, views or SQL records of the
+    /// open file change, so that the app's other windows can be told.
+    #[must_use]
+    pub fn data_revision(&self) -> u64 {
+        self.data_revision
     }
 
     /// Whether the open document has changes that are not saved (the
@@ -854,6 +879,18 @@ impl<H: Host> Session<H> {
                 };
                 reply(self.find(&text, options)?)
             }
+            Request::FindInText {
+                text,
+                find,
+                match_case,
+                whole_words,
+            } => {
+                let options = FindOptions {
+                    match_case,
+                    whole_words,
+                };
+                reply(Self::find_in_text(&text, &find, options)?)
+            }
             Request::Replace {
                 text,
                 with,
@@ -886,6 +923,7 @@ impl<H: Host> Session<H> {
                 dashes,
                 replacements,
                 ruler,
+                classic_editor,
                 units,
                 symbols,
                 autosave,
@@ -901,6 +939,7 @@ impl<H: Host> Session<H> {
                 dashes,
                 replacements,
                 ruler,
+                classic_editor,
                 units,
                 symbols,
                 autosave,
@@ -1039,12 +1078,18 @@ impl<H: Host> Session<H> {
                 let source = ExportOf::asked(group.as_ref(), merge.as_ref())?;
                 self.print(signback_marks, changes, source)
             }
-            Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
+            Request::SignbackOpenPdf => Ok(self.signback_open_pdf()),
+            Request::SignbackReviews => reply(self.signback_reviews()),
+            Request::SignbackOpenReview { id } => self.signback_open_review(id),
+            Request::SignbackDropReview { id } => reply(self.signback_drop_review(&id)?),
+            Request::SignbackState => reply(self.signback_state()?),
+            Request::SignbackShowScan { scan } => reply(self.signback_show_scan(scan)?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
             Request::SignbackUndoErase { scan } => reply(self.signback_undo_erase(scan)?),
             Request::SignbackRemoveScan { scan } => reply(self.signback_remove_scan(scan)?),
             Request::SignbackSave { accept_findings } => self.signback_save(accept_findings),
+            Request::SignbackNextRound => self.signback_next_round(),
             Request::SignbackVerify => reply(self.signback_verify()?),
             Request::ResolvePills { references } => {
                 if references.len() > 10_000 {
@@ -1067,19 +1112,7 @@ impl<H: Host> Session<H> {
                     svgs: sparklines.iter().map(draw).collect(),
                 })
             }
-            Request::CheckEquation { latex } => {
-                let data = self.doc.resolved();
-                let resolve = |r: &str| {
-                    data.value(r)
-                        .map(str::to_owned)
-                        .or_else(|| docugrid_calc::is_pill_reference(r).then(|| "0".to_owned()))
-                };
-                let result = docugrid_typeset::math::convert(&latex, &resolve);
-                reply(Response::Equation {
-                    ok: result.is_ok(),
-                    message: result.err().map(|e| e.to_string()),
-                })
-            }
+            Request::CheckEquation { latex, draw } => Ok(self.check_equation(&latex, draw)),
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font, scope } => reply(self.set_document_font(font, scope)?),
             Request::SetHyphenation { on, scope } => reply(self.set_hyphenation(on, scope)?),
@@ -1431,11 +1464,19 @@ impl<H: Host> Session<H> {
             }
             Request::DataSqlLog => reply(self.data_sql_log()),
             Request::DataSqlClearLog => reply(self.data_sql_clear_log()?),
+            Request::DataSqlHistory => reply(self.data_sql_history()),
+            Request::DataSqlClearHistory => reply(self.data_sql_clear_history()),
             Request::DataSqlRun {
                 sql,
                 limit,
                 timeout_secs,
-            } => reply(self.data_sql_run(&sql, limit, timeout_secs)?),
+                keep,
+            } => {
+                if keep {
+                    self.keep_sql(&sql);
+                }
+                reply(self.data_sql_run(&sql, limit, timeout_secs)?)
+            }
             Request::DataRenameSource { source, name } => {
                 reply(self.data_rename_source(&source, &name)?)
             }
@@ -1906,6 +1947,14 @@ impl<H: Host> Session<H> {
             let json = d.agent_log.to_json()?;
             d.package
                 .set_part("agent_log.json", json)
+                .map_err(|e| e.to_string())?;
+        }
+        if d.sql_history.entries.is_empty() {
+            d.package.remove_part("sql_history.json");
+        } else {
+            let json = d.sql_history.to_json()?;
+            d.package
+                .set_part("sql_history.json", json)
                 .map_err(|e| e.to_string())?;
         }
         if d.charts.charts.is_empty() {
@@ -2703,6 +2752,7 @@ impl<H: Host> Session<H> {
         self.doc.queries = q;
         self.forget_rows(&changed);
         self.doc.trust.sync(&self.doc.queries);
+        self.data_revision += 1;
         if sources_changed {
             self.sources_version += 1;
         }

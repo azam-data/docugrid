@@ -91,7 +91,7 @@ test('a long section shows the PDF page break with real page numbers', async ({ 
 
 // Page view part 3: the Document font box lists the bundled fonts (and the
 // PC's, in the app); the choice reaches the file and the editor's type.
-test('the document font is set from the Layout ribbon', async ({ page, app }) => {
+test('the document font is set from the Layout ribbon, and undone', async ({ page, app }) => {
   await page.click('#rtab-document-layout');
   const box = page.locator('#doc-font');
   await expect(box).toBeVisible();
@@ -105,7 +105,7 @@ test('the document font is set from the Layout ribbon', async ({ page, app }) =>
     .toContain('"Noto Naskh Arabic", "Noto Sans"');
   await expect(page.locator('#doc-file-name')).toContainText('●');
 
-  // Back to the default.
-  await box.selectOption('');
+  // Undo brings the default back.
+  await page.keyboard.press('Control+z');
   await expect.poll(async () => (await app.ipc({ cmd: 'document' })).state.type_look.font).toBe(null);
 });

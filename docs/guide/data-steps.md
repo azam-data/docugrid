@@ -35,4 +35,22 @@ Hold the mouse over a step to see its buttons:
 
 Click a step to see the rows as they were at that point. **Show all steps** goes back to the end.
 
-> The **Steps Editor** on the **Editors** tab shows all the steps as text, for people who like to edit that way. The **SQL Editor** there runs SQL queries over your sources. Neither can read files or change anything outside the report.
+## Work with text: the Steps Editor and the SQL Editor
+
+Both are on the **Editors** tab, for people who like to write rather than click. Neither can read files or change anything outside the report.
+
+- The **Steps Editor** shows all the steps of a source as text.
+- The **SQL Editor** runs SQL queries over your sources.
+
+In both:
+
+- **Suggestions** come up as you type. Any part of a name will do: `amount` finds *Total_Amount*.
+- **Find** (`Ctrl+F`) finds words in the text, and `Ctrl+H` replaces them.
+- **Tidy up** sets the text out in neat lines. `Ctrl+Z` takes that back, like any other change.
+- **⧉ Pop out** opens the editor in a window of its own. It sees sources that you add later.
+
+### Go back to a query you ran
+
+Click **History** in the SQL Editor and pick the query. The last 100 are kept, also after you close the report, once you have saved it.
+
+> **The history travels with the file.** Anyone you give the .dgd file to can read the queries. To take them out, click **History** › **Clear history** and save the report. PDF and Word copies never have them.

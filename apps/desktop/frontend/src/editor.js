@@ -19,17 +19,20 @@ import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
+import { openEquationBox } from './equationbox.js';
 import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
 import { alignAttrs, paragraphStyle, shownAlign, shownMarks, withoutStyle } from './ownstylesmodel.js';
 import { indexView, openIndexTerm } from './indexing.js';
+import { crossRefTargets } from './notesmodel.js';
 import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
 import { columnWidthPt, firstLetterLength, PLACES } from './pagemath.js';
+import { markLabel } from './steplabel.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -769,7 +772,7 @@ export const editorCommands = {
       view.dispatch(view.state.tr.insertText(text).scrollIntoView());
       view.focus();
     }, 'inline'),
-  equation: () => openMath(cursorRect(), { inline: false, latex: '' }),
+  equation: (piece) => openMath(cursorRect(), { inline: false, latex: '', piece }),
   inlineMath: () => openMath(cursorRect(), { inline: true, latex: '' }),
   value: () => openValuePicker(),
   sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
@@ -802,7 +805,8 @@ export const editorCommands = {
     if (!node || node.type !== schema.nodes.table_ref) return null;
     const next = { layout: node.attrs.layout, lines: node.attrs.lines, ...change };
     if (next.layout !== node.attrs.layout || next.lines !== node.attrs.lines) {
-      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }));
+      const label = next.lines !== node.attrs.lines ? 'Table lines' : 'Table layout';
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }).setMeta('label', label));
     }
     return next;
   },
@@ -825,6 +829,29 @@ export const editorCommands = {
       view.dispatch(tr);
     }
     return { kind, ...next };
+  },
+  /** A picture's alt text, set first to `text` when given. */
+  altText: (id, text = null) => {
+    const at = blockPosById(id);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || node.type !== schema.nodes.image) return null;
+    if (text !== null && text !== node.attrs.alt) {
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, alt: text }).setMeta('label', 'Alt text'));
+    }
+    return text ?? node.attrs.alt;
+  },
+  /** The table, picture or chart selected in this editor, as `{ kind:
+   * 'table' | 'image' | 'chart', block }`, else null (Phase 13). */
+  selectedBlock: () => {
+    const { node } = view.state.selection;
+    const kind = node && { table_ref: 'table', image: 'image', chart_ref: 'chart' }[node.type.name];
+    return kind ? { kind, block: node.attrs.id } : null;
+  },
+  /** The name of the Calc table, or the id of the chart, that a block shows. */
+  sourceOf: (id) => {
+    const at = blockPosById(id);
+    const attrs = at >= 0 ? view.state.doc.nodeAt(at).attrs : {};
+    return attrs.table || attrs.chart || null;
   },
   newTable: () => emit('new-doc-table'),
   /** Selects a block by ID and scrolls to it; false if it is not there. */
@@ -1013,12 +1040,13 @@ export const pageText = {
     const plain = (i) => i.type === 'text' && (!i.marks || Object.keys(i.marks).length === 0);
     return caption.every(plain) ? caption.map((i) => i.text).join('') : null;
   },
-  /** Sets a caption's text, as the classic editor's caption box does. */
-  setCaption(block, text) {
+  /** Sets a caption's text, as the classic editor's caption box does.
+   * `label` names the change in Undo; without one it is typing. */
+  setCaption(block, text, label = null) {
     const at = blockPosById(block);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node || !CAPTIONED().includes(node.type)) return;
-    view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: 'text', text }] : [] }));
+    view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: 'text', text }] : [] }).setMeta('label', label));
   },
 };
 
@@ -1803,7 +1831,7 @@ function mount(state) {
       view.updateState(state);
       if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
         if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
-        else sendChanges(state, tr.getMeta('label'), [], tr.getMeta('commands'));
+        else sendChanges(state, tr.getMeta('label') || markLabel(tr), [], tr.getMeta('commands'));
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {
@@ -1937,6 +1965,9 @@ function removeMadeBeside(back) {
   return true;
 }
 
+/** The report's headings with their numbers, in order: `{ id, line }`. */
+export const headingList = () => (view ? crossRefTargets(reportBlocks(), store.state?.type_look).filter((t) => t.kind === 'heading') : []);
+
 /** Every block of the report, for the choice of a cross-reference. */
 function reportBlocks() {
   const out = [];
@@ -2048,7 +2079,7 @@ function editSparkline(pos) {
   editAtom(pos, openSparkline, 'Change sparkline');
 }
 
-/** Insert > Mark for index: the selected words, or the marked ones round
+/** References > Mark for index: the selected words, or the marked ones round
  * the cursor. */
 function markIndex() {
   const type = schema.marks.index_term;
@@ -2217,39 +2248,17 @@ export async function openValuePicker(edit = null) {
   hideOnOutsideClick(pop);
 }
 
-// "$$" / + Eq: LaTeX with live check (and {{Table[Col]}} values).
-function openMath(rect, { inline, latex, pos }) {
-  const pop = $('popover-math');
-  const input = $('math-latex');
-  const status = $('math-status');
-  input.value = latex || '';
-  $('math-title').textContent = inline ? 'Inline equation' : 'Display equation';
-  placeNear(pop, rect);
-  input.focus();
-  let timer = 0;
-  const check = async () => {
-    const r = await call('check_equation', { latex: input.value });
-    if (r.kind !== 'equation') return;
-    status.textContent = r.ok ? 'Looks good.' : r.message;
-    status.classList.toggle('error', !r.ok);
-  };
-  input.oninput = () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(check, 300);
-  };
-  if (input.value) check();
-  else status.textContent = 'LaTeX, e.g. \\frac{a}{b}. Use {{Table[Column]}} for live values.';
-  $('math-insert').onclick = () => {
-    show(pop, false);
-    const value = input.value.trim();
-    if (!value) return;
+// "$$" / + Eq: an equation, written in its box (`equationbox.js`). `piece`:
+// what a new one starts with.
+function openMath(rect, { inline, latex, pos, piece }) {
+  const done = (value) => {
     if (pos !== undefined) {
       const node = view.state.doc.nodeAt(pos);
       if (node) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, latex: value }));
     } else if (inline) insertInline(schema.nodes.math_inline.create({ latex: value }));
     else insertBlockAfter(schema.nodes.equation.create({ latex: value }));
   };
-  hideOnOutsideClick(pop);
+  openEquationBox(rect, { inline, latex, piece, done });
 }
 
 // ---------------------------------------------------------------- moving blocks

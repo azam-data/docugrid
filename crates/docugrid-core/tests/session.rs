@@ -144,6 +144,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         font_dirs,
         recent_list: None,
         recovery_dir: None,
+        reviews_dir: None,
         dictionaries: dictionaries(),
         writing_file: None,
         templates: None,
@@ -454,6 +455,21 @@ fn session_in(dir: &Path) -> Session<FakeHost> {
         ..SessionConfig::default()
     };
     Session::new(FakeHost::default(), config).unwrap()
+}
+
+#[test]
+fn the_editor_picked_is_kept_between_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = json!({"cmd":"writing_settings"});
+    let mut s = session_in(dir.path());
+    assert_eq!(call(&mut s, &read)["classic_editor"], false);
+    call(
+        &mut s,
+        &json!({"cmd":"set_writing_settings","classic_editor":true}),
+    );
+    drop(s);
+    let mut s = session_in(dir.path());
+    assert_eq!(call(&mut s, &read)["classic_editor"], true);
 }
 
 /// Ends a session as a crash does, with its recovery copy left in `dir`.
@@ -1963,6 +1979,78 @@ fn data_panel_sql_reads_views_and_respects_the_trust_banner() {
     assert_no_path(&r, dir.path());
 }
 
+/// Needs no data engine: what is kept is what was asked, also when it can't
+/// run.
+#[test]
+fn the_sql_history_is_saved_in_the_file_without_results() {
+    let mut s = session();
+    let run = |s: &mut _, sql: &str, keep: bool| {
+        call(s, &json!({"cmd":"data_sql_run","sql":sql,"keep":keep}));
+    };
+    let history = |s: &mut _| {
+        let r = call(s, &json!({"cmd":"data_sql_history"}));
+        assert_eq!(kind(&r), "sql_history", "{r}");
+        let entries = r["entries"].as_array().unwrap().clone();
+        let listed = call(s, &json!({"cmd":"data_sql_tables"}));
+        assert_eq!(listed["history_entries"], entries.len());
+        entries
+            .iter()
+            .map(|e| e["sql"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    run(&mut s, "select 1 from nothing", true);
+    run(&mut s, "describe nothing", false);
+    run(&mut s, "select 2 from nothing", true);
+    run(&mut s, "select 1 from nothing", true);
+    let kept = ["select 1 from nothing", "select 2 from nothing"];
+    assert_eq!(history(&mut s), kept);
+    // A look at the data isn't a change to save.
+    assert_eq!(call(&mut s, &json!({"cmd":"state"}))["dirty"], false);
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("history.dgd");
+    s.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let open = || {
+        let mut s = session();
+        s.host_mut().open.push_back(file.clone());
+        call(&mut s, &json!({"cmd":"open_document"}));
+        s
+    };
+    let mut t = open();
+    assert_eq!(history(&mut t), kept);
+
+    let before = t.data_revision();
+    let r = call(&mut t, &json!({"cmd":"data_sql_clear_history"}));
+    assert_eq!(r["entries"], json!([]), "{r}");
+    assert_ne!(t.data_revision(), before);
+    assert_eq!(call(&mut t, &json!({"cmd":"state"}))["dirty"], true);
+    t.host_mut().save.push_back(file.clone());
+    assert_eq!(kind(&call(&mut t, &json!({"cmd":"save"}))), "saved");
+    assert!(history(&mut open()).is_empty());
+}
+
+#[test]
+fn the_editors_search_their_text_as_the_report_is_searched() {
+    let mut s = session();
+    let mut find = |text: &str, find: &str, words: bool| {
+        call(
+            &mut s,
+            &json!({"cmd":"find_in_text","text":text,"find":find,"whole_words":words}),
+        )
+    };
+    // Counted in UTF-16 units, as the editor counts.
+    let r = find("select '😀', Amount, \"শাখা\", net_amount", "amount", false);
+    assert_eq!(
+        r["matches"],
+        json!([{"start":13,"end":19}, {"start":33,"end":39}]),
+        "{r}"
+    );
+    let r = find("Amount, net_amount", "amount", true);
+    assert_eq!(r["matches"], json!([{"start":0,"end":6}]), "{r}");
+    assert_eq!(kind(&find("x", "", false)), "error");
+}
+
 #[test]
 fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
     if worker_exe().is_none() {
@@ -2990,6 +3078,39 @@ fn theme_changes_undo_in_order_with_the_text() {
 }
 
 #[test]
+fn font_changes_are_undone_in_the_file_and_in_one_document() {
+    let mut s = session();
+    let font = |r: &Value| r["state"]["type_look"]["font"].clone();
+    let set = |s: &mut Session<FakeHost>, font: &str, scope: &str| {
+        let r = call(
+            s,
+            &json!({"cmd":"set_document_font","font":font,"scope":scope}),
+        );
+        assert_eq!(r["state"]["undo_label"], "Document font", "{r}");
+    };
+    set(&mut s, "Lora", "file");
+    set(&mut s, "Inter", "document");
+    set(&mut s, "Merriweather", "file");
+    // The document's own font goes over the file's.
+    let mut seen = Vec::new();
+    for cmd in ["undo", "undo", "undo", "redo", "redo", "redo"] {
+        let r = call(&mut s, &json!({"cmd":cmd}));
+        let own = r["state"]["own_look"]["type"]["font"].clone();
+        seen.push((font(&r), own));
+    }
+    let (none, lora, inter) = (json!(null), json!("Lora"), json!("Inter"));
+    let steps = [
+        (inter.clone(), inter.clone()),
+        (lora.clone(), none.clone()),
+        (none.clone(), none.clone()),
+        (lora, none),
+        (inter.clone(), inter.clone()),
+        (inter.clone(), inter),
+    ];
+    assert_eq!(seen, steps);
+}
+
+#[test]
 fn a_pasted_table_and_its_block_are_one_undo_step() {
     // Phase 11: a table pasted into the report becomes a Calc table.
     let mut s = session();
@@ -3401,10 +3522,10 @@ fn autocorrect_settings_are_the_users() {
     let bank = json!([{"typed":"bb","put":"Bangladesh Bank"}]);
     let r = call(
         &mut s,
-        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"],"units":"inch","name":" Human "}),
+        &json!({"cmd":"set_writing_settings","dashes":false,"replacements":bank,"symbols":["৳"],"units":"inch","classic_editor":true,"name":" Human "}),
     );
     let now = json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":[],
-                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"units":"inch","symbols":["৳"],"autosave":false,"keep_versions":false,"name":"Human"});
+                     "quotes":true,"dashes":false,"replacements":bank,"ruler":true,"classic_editor":true,"units":"inch","symbols":["৳"],"autosave":false,"keep_versions":false,"name":"Human"});
     assert_eq!(r, now);
     // One that can't be kept changes nothing.
     let bad = json!({"cmd":"set_writing_settings","quotes":false,
@@ -3436,7 +3557,7 @@ fn words_are_learned_ignored_and_taken_back() {
     assert_eq!(
         r,
         json!({"kind":"writing_settings","spelling":true,"grammar":true,"english":"both","rules_off":[],"words":["liqudity"],
-               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"units":"auto","symbols":[],"autosave":false,"keep_versions":false,"name":""})
+               "quotes":true,"dashes":true,"replacements":[],"ruler":true,"classic_editor":false,"units":"auto","symbols":[],"autosave":false,"keep_versions":false,"name":""})
     );
     assert_eq!(left(&mut s), 4);
     // Ignored: not in the dictionary, but no longer an issue.
@@ -3581,6 +3702,27 @@ fn misspellings_on_the_pages_have_boxes() {
 
 /// Phase 11: standard texts kept with the report: put in, renamed with
 /// Calc, undone, and still there after the file is opened again.
+/// Phase 13 part 4.
+#[test]
+fn an_equation_is_checked_and_drawn() {
+    let mut s = session();
+    let mut ask = |latex: &str, draw: Value| {
+        call(
+            &mut s,
+            &json!({"cmd":"check_equation","latex":latex,"draw":draw}),
+        )
+    };
+    let checked = ask(r"\frac{a}{2}", Value::Null);
+    assert_eq!(checked, json!({"kind":"equation","ok":true,"message":null}));
+    let own = ask(r"\frac{a}{2}", json!("own_line"));
+    assert_eq!(own["ok"], true, "{own}");
+    assert!(own["svg"].as_str().unwrap().starts_with("<svg"));
+    assert_ne!(ask(r"\frac{a}{2}", json!("in_text"))["svg"], own["svg"]);
+    let bad = ask(r"\nosuchthing", json!("own_line"));
+    assert_eq!((&bad["ok"], &bad["svg"]), (&json!(false), &Value::Null));
+    assert!(bad["message"].is_string());
+}
+
 /// Phase 11 part 7.
 #[test]
 fn sparklines_follow_calc() {

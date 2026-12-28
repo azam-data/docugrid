@@ -3,7 +3,7 @@ import { call, callInOrder, settled, appInfo } from './ipc.js';
 import { $, h, fill, show, openModal, closeModal, svgUrl, toast, placeNear, hideOnOutsideClick, popMenu } from './dom.js';
 import { store, on, emit, setState, absorb } from './store.js';
 import { initEditor, setDocument, undo, redo, reloadDocument, editorCommands } from './editor.js';
-import { initCalc, calcUndo, calcRedo } from './calc.js';
+import { initCalc, calcCommands, calcUndo, calcRedo } from './calc.js';
 import { initData, startEditorPage } from './data.js';
 import { trustBannerText, agentLine } from './trust.js';
 import { initCharts } from './charts.js';
@@ -11,6 +11,8 @@ import { initChartsPanel } from './chartspanel.js';
 import { initDocTables } from './doctables.js';
 import { initPasting } from './pasting.js';
 import { findStep, initFind, openFind } from './find.js';
+import { initGoTo, openGoTo } from './goto.js';
+import { initCommandSearch, openCommandSearch } from './commandsearch.js';
 import { initStatusBar } from './statusbar.js';
 import { initProofing, nextIssue } from './proofing.js';
 import { initQuickEdit, toCase } from './quickedit.js';
@@ -21,6 +23,7 @@ import { initUnits } from './units.js';
 import { initCharacters } from './characters.js';
 import { initLists } from './lists.js';
 import { initSymbols } from './symbols.js';
+import { initEquationBox } from './equationbox.js';
 import { initChanges } from './changes.js';
 import { initHidden, toggleHidden } from './hidden.js';
 import { initAutoCorrect } from './autocorrect.js';
@@ -28,6 +31,7 @@ import { askWriting } from './writing.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
+import { initBlockTabs } from './blocktabs.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
 import { initRecent } from './recent.js';
@@ -202,24 +206,34 @@ function openDocumentsPanel() {
   showDocuments();
 }
 
+/** The File menu's lines: name, what it does, tip. */
+const fileItems = () => [
+  ['Print…', () => emit('print'), 'The open document, from Windows’ print dialog: printer, pages and copies. A group prints from its menu in the Documents panel'],
+  ['Mail merge…', () => emit('mail-merge'), 'The open document once for each row of a Calc table, such as a letter to each branch: as a file each, as one file, or printed'],
+  ['Documents in this file', openDocumentsPanel, 'Several documents in one file, in groups: they share its tables, charts and look'],
+  ['Document details…', openDetails, 'Title, author, subject and keywords, for the PDF and the Word copy'],
+  ['Document settings…', openSettings, 'Values such as the period, that views, formulas and live values read to give this document its own numbers'],
+  [`${autosaveOn() ? '✓ ' : ''}Autosave`, toggleAutosave, 'Save reports that have a file by themselves, every few minutes'],
+  ['Version history…', openVersions, 'Earlier versions kept in the file: compare them, or go back to one'],
+  ['Recovered reports…', () => openRecovery(), 'Unsaved changes kept from when DocuGrid closed unexpectedly'],
+];
+
 /** The File menu, under its button. */
 function fileMenu(button) {
   const box = button.getBoundingClientRect();
-  popMenu(
-    [
-      ['Print…', () => emit('print'), 'The open document, from Windows’ print dialog: printer, pages and copies. A group prints from its menu in the Documents panel'],
-      ['Mail merge…', () => emit('mail-merge'), 'The open document once for each row of a Calc table, such as a letter to each branch: as a file each, as one file, or printed'],
-      ['Documents in this file', openDocumentsPanel, 'Several documents in one file, in groups: they share its tables, charts and look'],
-      ['Document details…', openDetails, 'Title, author, subject and keywords, for the PDF and the Word copy'],
-      ['Document settings…', openSettings, 'Values such as the period, that views, formulas and live values read to give this document its own numbers'],
-      [`${autosaveOn() ? '✓ ' : ''}Autosave`, toggleAutosave, 'Save reports that have a file by themselves, every few minutes'],
-      ['Version history…', openVersions, 'Earlier versions kept in the file: compare them, or go back to one'],
-      ['Recovered reports…', () => openRecovery(), 'Unsaved changes kept from when DocuGrid closed unexpectedly'],
-    ],
-    box.left,
-    box.bottom + 4,
-    'File',
-  );
+  popMenu(fileItems(), box.left, box.bottom + 4, 'File');
+}
+
+/** What the search box finds beside the ribbon's commands: the top bar, the
+ * File menu and the panels. */
+function shellCommands() {
+  const bar = ['btn-new', 'btn-from-template', 'btn-open', 'btn-recent', 'btn-save', 'btn-save-as', 'btn-quick-export'].map((id) => {
+    const el = $(id);
+    return { label: el.textContent.replace(' ▾', ''), tip: el.title, where: 'Top bar', also: el.dataset.also, el, run: () => el.click() };
+  });
+  const file = fileItems().map(([label, run, tip]) => ({ label: label.replace('✓ ', ''), tip, where: 'File', run }));
+  const panels = VIEWS.map((v) => ({ label: $(`rail-${v}`).dataset.tooltip, tip: 'Open this panel', where: 'Panel', run: () => showWorkspace(v) }));
+  return [...bar, ...file, ...panels];
 }
 
 async function fromTemplate() {
@@ -484,8 +498,13 @@ function shortcuts(e) {
     nextIssue();
     return;
   }
-  if (!mod) return;
   const k = e.key.toLowerCase();
+  if (k === 'q' && e.altKey && !mod && !e.shiftKey) {
+    e.preventDefault();
+    openCommandSearch();
+    return;
+  }
+  if (!mod) return;
   if (k === 's') {
     e.preventDefault();
     save(e.shiftKey);
@@ -498,6 +517,11 @@ function shortcuts(e) {
   } else if ((k === 'f' || k === 'h') && !e.shiftKey && !e.altKey && store.workspace === 'document') {
     e.preventDefault();
     openFind(k === 'h');
+  } else if (k === 'g' && !e.shiftKey && !e.altKey) {
+    // In Calc to the name box, as in Excel.
+    e.preventDefault();
+    if (store.workspace === 'document') openGoTo();
+    else if (store.workspace === 'calc') calcCommands.goToNameBox();
   } else if (k === 'm' && e.altKey && !e.shiftKey && !e.getModifierState('AltGraph') && store.workspace === 'document') {
     e.preventDefault();
     newComment();
@@ -618,8 +642,11 @@ async function start() {
   initRibbon();
   initHelp();
   initFind();
+  initGoTo();
+  initCommandSearch(shellCommands);
   initStatusBar();
   initPageEditor();
+  initBlockTabs();
   initThumbs();
   initDocuments();
   initProofing();
@@ -632,6 +659,7 @@ async function start() {
   initCharacters();
   initLists();
   initSymbols();
+  initEquationBox();
   initHidden();
   initRecent();
   initTemplates();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, cellMenuMerges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, cellMenuMerges, cellChanges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -173,6 +173,15 @@ test('a merged cell is one step, and edits count from its far side (Phase WP ses
     ['unmerge', 'Unmerge cells', { row: 2, col: 0, rows: 2, cols: 1 }],
   ]);
   assert.deepEqual(cellMenuMerges({ row: 0, col: 1 }, { rows: 3, columns: 2 }), [], 'names merge with names only');
+});
+
+test('the Table tab has on what the cell can take', () => {
+  const size = { rows: 2, columns: 2 };
+  assert.deepEqual(cellChanges({ row: 1, col: 0 }, size), ['row_above', 'row_below', 'delete_row', 'column_left', 'column_right', 'delete_column', 'merge_right', 'merge_below']);
+  assert.deepEqual(cellChanges({ row: 0, col: 1 }, size), ['row_below', 'column_left', 'column_right', 'delete_column'], 'a column name');
+  assert.ok(!cellChanges({ row: 1, col: 0 }, { rows: 2, columns: 1 }).includes('delete_column'), 'the only column stays');
+  assert.ok(cellChanges({ row: 1, col: 0 }, { ...size, merges: [{ row: 1, col: 0, rows: 1, cols: 2 }] }).includes('unmerge'));
+  assert.deepEqual(cellChanges({ row: 1, col: 0 }, { ...size, source: 'Loans' }), [], 'rows and columns of a pipeline are its own');
 });
 
 test('after a row or column edit the caret goes to the matching cell', () => {

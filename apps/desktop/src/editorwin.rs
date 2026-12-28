@@ -31,7 +31,7 @@ pub fn is_editor(label: &str) -> bool {
 }
 
 /// Requests a pop-out editor window may send.
-const EDITOR_COMMANDS: [&str; 11] = [
+const EDITOR_COMMANDS: [&str; 14] = [
     "data_state",
     "data_preview",
     "data_sql_tables",
@@ -40,6 +40,9 @@ const EDITOR_COMMANDS: [&str; 11] = [
     "data_sql_undo",
     "data_sql_log",
     "data_sql_clear_log",
+    "data_sql_history",
+    "data_sql_clear_history",
+    "find_in_text",
     "data_steps_text",
     "data_set_steps_text",
     "data_tidy_steps_text",
@@ -50,18 +53,17 @@ pub fn allowed(label: &str, cmd: &str) -> bool {
     !is_editor(label) || EDITOR_COMMANDS.contains(&cmd)
 }
 
-/// Requests from an editor window after which the main window reloads its
-/// Data panel and title bar (when the answer is not an error).
-pub fn changes_data(cmd: &str) -> bool {
-    matches!(
-        cmd,
-        "data_sql_run" | "data_sql_undo" | "data_sql_clear_log" | "data_set_steps_text"
-    )
+/// The script run in a window when another one changed the file's sources,
+/// views or SQL records: the main window reloads its Data panel and title
+/// bar, an editor window the names it lists and suggests. A fixed text:
+/// nothing from the request or the answer is put in it.
+pub fn refresh_script(label: &str) -> &'static str {
+    if is_editor(label) {
+        "globalThis.__dgDataChanged && globalThis.__dgDataChanged();"
+    } else {
+        "globalThis.__dgRefresh && globalThis.__dgRefresh();"
+    }
 }
-
-/// The script run in the main window when an editor window changed data.
-/// A fixed text: nothing from the request or the answer is put in it.
-pub const REFRESH_MAIN: &str = "globalThis.__dgRefresh && globalThis.__dgRefresh();";
 
 /// A view ID as the app core makes them (letters, digits, `_` and `-`).
 pub fn plain_id(id: &str) -> bool {
@@ -104,6 +106,7 @@ mod tests {
         assert!(allowed("main", "save_document"));
         assert!(allowed("editor-sql", "data_sql_run"));
         assert!(allowed("editor-steps", "data_set_steps_text"));
+        assert!(allowed("editor-sql", "data_sql_history"));
         for cmd in [
             "save_document",
             "open_document",

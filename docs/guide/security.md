@@ -6,6 +6,8 @@ DocuGrid is built for reports with private numbers. Most of its protection works
 
 DocuGrid never connects to the internet. Reports, data and pictures are not sent anywhere. Links in a report open in your browser only after you click **Open in browser**.
 
+Reviews of signed pages are kept in DocuGrid's own folder in your Windows account until you delete them. See [Check signed paper copies](sign-back.md).
+
 ## The parts that read files run locked down
 
 The parts of DocuGrid that read data files and draw pages run as separate small programs in a Windows sandbox, with no network and no access to your other files. If a damaged or harmful file tries to do something bad, it is stopped there. If one of them takes too long or uses too much memory, DocuGrid stops it and tells you.
@@ -28,6 +30,16 @@ A report can read files from the computer it was made on, or carry saved SQL vie
 3. Click **Allow** for the ones you trust, or **Allow all for this session**. Click **Not now** to keep them blocked.
 
 **Refresh All Data** stays off until you have decided.
+
+## What travels inside a report
+
+A .dgd file carries more than the pages show. Before you give the file itself to someone, think of:
+
+- **SQL queries:** the last 100 that were run in the **SQL Editor**, with their times. To clear them, open the SQL Editor, click **History** › **Clear history** and save. See [Clean and shape data with steps](data-steps.md).
+- **Earlier versions,** if you keep them. See [Open, save and name your reports](files.md).
+- **The data** behind the tables and charts, also rows that no page shows.
+
+A PDF has none of these.
 
 ## Locking a report
 

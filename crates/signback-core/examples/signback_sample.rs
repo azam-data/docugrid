@@ -5,6 +5,8 @@
 //! - `signback-scan-p2-upside-down.png`: page 2, signed in black, upside down
 //! - `signback-scan-p1-tampered.png`: page 1, signed, with a figure struck
 //!   through and part of a line whited out
+//! - `signback-scan-p1-second-signer.png`: another copy of page 1, signed by
+//!   somebody else, for a second round
 //!
 //! ```text
 //! cargo run --release -p signback-core --example signback_sample -- <folder>
@@ -33,4 +35,10 @@ fn main() {
     for (name, png) in sample_scans() {
         write(name, &png);
     }
+    let mut copy = page(0);
+    signature(&mut copy, 30.0, 240.0, BLACK, 0.5);
+    write(
+        "signback-scan-p1-second-signer.png",
+        &shoot(&copy, &FLATBED),
+    );
 }

@@ -52,6 +52,39 @@ test('thumbnails show every page and jump to one', async ({ page, app }) => {
   await expect(page.locator('#page-thumbs')).toBeHidden();
 });
 
+test('Ctrl+G goes to a page or a heading, and typing goes on there', async ({ page, app }) => {
+  const blocks = [1, 2, 3, 4].flatMap((n) => [
+    { id: `h${n}`, content: { type: 'heading', level: 1, inlines: [{ type: 'text', text: `Part ${n}` }] } },
+    { id: `p${n}`, content: { type: 'paragraph', inlines: [{ type: 'text', text: `Words of ${n}` }] } },
+    ...(n < 4 ? [{ id: `b${n}`, content: { type: 'page_break' } }] : []),
+  ]);
+  await fillReport(app, page, blocks);
+  await expect(page.locator('.live-page-img')).toHaveCount(4);
+
+  await page.keyboard.press('Control+g');
+  await expect(page.locator('#goto-list .pick-row')).toHaveCount(4);
+  await page.keyboard.type('3');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#goto-bar')).toBeHidden();
+  await expect(page.locator('.live-page').nth(2)).toBeInViewport({ ratio: 0.3 });
+  await expect(page.locator('.live-page').nth(2).locator('.live-caret')).toBeVisible();
+
+  await page.keyboard.press('Control+g');
+  await page.keyboard.type('part 4');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.live-page').nth(3).locator('.live-caret')).toBeVisible();
+  await page.keyboard.type('New ');
+  await expect.poll(async () => JSON.stringify(await coreDocument(app))).toContain('New Part 4');
+
+  // The header of the page on show, from the ribbon.
+  await page.click('#rtab-document-insert');
+  await page.click('#rpane-document-insert [data-label="Header and footer"]');
+  await page.click('#pop-menu button:has-text("Footer of this page")');
+  await expect(page.locator('.page-running-box')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.page-running-box')).toHaveCount(0);
+});
+
 test('two pages side by side take clicks on both', async ({ page, app }) => {
   await fivePages(page, app);
   await view(page, '#btn-two-pages');

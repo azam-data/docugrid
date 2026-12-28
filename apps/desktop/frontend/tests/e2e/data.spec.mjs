@@ -478,7 +478,12 @@ test('SQL editor colours, suggests, tidies and remembers', async ({ page, app })
   await test.step('Tidy up puts clauses on their own lines', async () => {
     await sql.fill('select branch, sum(amount) as t from sales group by branch');
     await page.click('#dd-sql-format');
-    await expect(sql).toHaveValue('SELECT branch, sum(amount) AS t\nFROM sales\nGROUP BY branch');
+    const tidy = 'SELECT branch, sum(amount) AS t\nFROM sales\nGROUP BY branch';
+    await expect(sql).toHaveValue(tidy);
+    await sql.press('Control+z');
+    await expect(sql).toHaveValue('select branch, sum(amount) as t from sales group by branch');
+    await page.click('#dd-sql-format');
+    await expect(sql).toHaveValue(tidy);
     await sql.press('Control+Enter');
     await expect(status).toContainText('2 rows');
   });
@@ -502,6 +507,24 @@ test('SQL editor colours, suggests, tidies and remembers', async ({ page, app })
     expect(card.y + card.height).toBeLessThanOrEqual(720);
     await items.nth(2).click();
     await expect(sql).toHaveValue('select *\nfro sales');
+  });
+
+  await test.step('find and replace, undone in one step', async () => {
+    await sql.fill('select Amount, Amount as net_amount\nfrom sales');
+    await sql.press('Control+f');
+    await page.fill('#dd-find-text', 'amount');
+    await expect(page.locator('#dd-find-count')).toContainText('of 3');
+    await expect(page.locator('.sql-hl .sq-hit')).toHaveCount(3);
+    await page.check('#dd-find-words');
+    await expect(page.locator('#dd-find-count')).toContainText('of 2');
+    await page.fill('#dd-find-with', 'Branch');
+    await page.click('#dd-find-all');
+    await expect(sql).toHaveValue('select Branch, Branch as net_amount\nfrom sales');
+    await sql.press('Control+z');
+    await expect(sql).toHaveValue('select Amount, Amount as net_amount\nfrom sales');
+    await sql.press('Escape');
+    await expect(page.locator('#dd-find')).toBeHidden();
+    await expect(page.locator('#modal-data')).toBeVisible();
   });
 
   await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();

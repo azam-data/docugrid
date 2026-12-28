@@ -23,6 +23,7 @@ DocuGrid sign-back
       Checks each scan and merges its ink into the PDF on a locked layer named
       \"Signed Validation Overlay\". :N picks the page (1-based). Stops if a scan
       shows marks over or missing printed content, unless --allow-findings.
+      Give it a signed PDF in place of the export to add another round.
 
   signback verify <signed.pdf> [--json]
       Checks the sign-back record: is the original export still intact inside
@@ -217,6 +218,7 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
     }
     let pdf = read(pdf_path)?;
     let exported = Exported::open(&pdf).map_err(|e| e.to_string())?;
+    let rounds = signback_core::rounds(&pdf).map_err(|e| e.to_string())?;
     let mut pages = Vec::new();
     let mut blocked = false;
     for s in scans {
@@ -227,7 +229,7 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
             }
             _ => (s.as_str(), None),
         };
-        let c = signback_core::check_with(&exported, &read(path)?, page)
+        let c = signback_core::check_signed(&exported, &pdf, &rounds, &read(path)?, page)
             .map_err(|e| format!("{path}: {e}"))?;
         print_check(path, &c);
         if c.has_tamper_findings() {
@@ -286,16 +288,16 @@ fn print_verify(path: &str, v: &Verified) {
         "  original SHA-256: {} ({} bytes)",
         v.original_sha256, v.original_length
     );
-    let after = match v.updates_after_original {
-        1 => "no (only the sign-back merge)".to_string(),
-        0 => "the sign-back merge is missing".to_string(),
-        n => format!("YES, saved {} more times after signing", n - 1),
+    println!("  sign-back rounds: {}", v.rounds.len());
+    let after = match v.other_updates() {
+        0 => "no (only signed)".to_string(),
+        n => format!("YES, saved {n} more times after signing"),
     };
     println!("  changed after signing: {after}");
     println!("  overlay layer locked: {}", yes(v.overlay_locked));
-    for p in &v.pages {
+    for (round, p) in v.pages() {
         println!(
-            "  page {}: scan {}..., ink {}..., match {:.0} %, findings {}",
+            "  round {round}, page {}: scan {}..., ink {}..., match {:.0} %, findings {}",
             p.page,
             &p.scan_sha256[..p.scan_sha256.len().min(12)],
             &p.ink_sha256[..p.ink_sha256.len().min(12)],

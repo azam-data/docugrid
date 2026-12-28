@@ -35,6 +35,7 @@ The top bar shows this with a count when something in the report does not work o
 
 - **Autosave stopped: the file was changed by something else.**: another person or program wrote the file. **Save** replaces theirs with yours; **Save As** keeps both.
 - **Recovered reports** opens by itself: DocuGrid closed before some changes were saved. Open the report, check it and save it. See [Open, save and name your reports](files.md).
+- **unsafe or unknown entry …**: the report was saved by a newer DocuGrid. Open it with that version or a later one. If the name is `sql_history.json`, clearing the SQL history there and saving is enough (see [How DocuGrid keeps your work safe](security.md)).
 - **A report holds 200 versions at most.**: delete some in **File** › **Version history**.
 
 ## Data

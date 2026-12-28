@@ -29,12 +29,15 @@ At the bottom are **?** (this guide) and the lock (**Security**).
 
 ## The ribbon
 
-The ribbon is the row of tabs and buttons under the top bar, like in Word or Excel. Each panel has its own ribbon. In the Document panel the tabs are **Home**, **Insert**, **Layout**, **Review** and **View**.
+The ribbon is the row of tabs and buttons under the top bar, like in Word or Excel. Each panel has its own ribbon. In the Document panel the tabs are **Home**, **Insert**, **Layout**, **References**, **Review** and **View**.
+
+One more tab comes up at the end while you work on certain things: **Table** when the cursor is in a table, **Picture** when a picture is selected and **Chart** when a chart is. It goes again when you click elsewhere.
 
 - Hold the mouse over a button to see what it does and its keyboard shortcut.
+- To find a command by name, press `Alt+Q` or click **Search commands** at the end of the tabs. Type a few letters, such as *margins*, and press `Enter`. The list says where each button is. A grey line can't be used yet and says why, for example that you must click in a table first.
 - Press `Alt` to show a letter on each tab. Press the letter to open that tab.
 - Press `Ctrl+F1` to fold the ribbon away and get more room. Press it again to bring it back.
 
 ## The page and the outline
 
-In the middle is the page you write on. On its left is the **Outline**: a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. See [Organise with the outline and sections](outline-sections.md). A file with several documents also shows its **Documents** panel there. See [Keep several documents in one file](several-documents.md).
+In the middle is the page you write on. On its left is the **Outline**: a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. In a long report, press `Ctrl+G` (or **Home** › **Go to**), type a page number or part of a heading and press `Enter`. See [Organise with the outline and sections](outline-sections.md). A file with several documents also shows its **Documents** panel there. See [Keep several documents in one file](several-documents.md).

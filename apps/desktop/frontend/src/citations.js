@@ -115,7 +115,7 @@ export function editSource(view, done = () => {}) {
   });
 }
 
-/** Insert > Citation, or a click on one: `attrs` to change one, `put`
+/** References > Citation, or a click on one: `attrs` to change one, `put`
  * gets the attributes of the citation to put in. `change` is whether it
  * is there already. */
 export async function openCitation(attrs, put, change = Boolean(attrs)) {
@@ -130,7 +130,7 @@ export async function openCitation(attrs, put, change = Boolean(attrs)) {
   add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $('cd-pages')?.value || null }, put, change));
   dialog(
     change ? 'Change citation' : 'Citation',
-    h('div', null, h('p', null, 'Cites a work. The reference list (Insert > Reference list) lists the works cited.'), add),
+    h('div', null, h('p', null, 'Cites a work. The reference list (References > Reference list) lists the works cited.'), add),
     [
       { id: 'source', label: 'Source', type: 'select', value: first, options },
       { id: 'pages', label: 'Pages (optional), such as 12 or 12-14', value: attrs?.pages || '' },
@@ -152,7 +152,7 @@ export async function openCitation(attrs, put, change = Boolean(attrs)) {
 export function openBibliography(attrs, change) {
   dialog(
     'Reference list',
-    'Made from the report’s sources. Insert > Sources adds and changes them.',
+    'Made from the report’s sources. References > Sources adds and changes them.',
     [{ id: 'all', label: 'List every source, not only those cited', type: 'checkbox', value: attrs.all }],
     'Change',
     (values) => {
@@ -162,7 +162,7 @@ export function openBibliography(attrs, change) {
   );
 }
 
-/** Insert > Sources: the works the report cites and the citation style. */
+/** References > Sources: the works the report cites and the citation style. */
 export async function openSources() {
   await refresh();
   const rows = known.sources.map((v) => {

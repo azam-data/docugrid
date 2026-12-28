@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use docugrid_cli::{Agent, COMMANDS, Grants, Level, Policy, Server};
+use docugrid_cli::{Agent, COMMANDS, Grants, Level, Policy, Server, ToolSet};
 use docugrid_core::SessionConfig;
 use serde_json::{Value, json};
 
@@ -30,6 +30,10 @@ fn dirs() -> Dirs {
 }
 
 fn server(d: &Dirs) -> Server {
+    server_with(d, ToolSet::All)
+}
+
+fn server_with(d: &Dirs, set: ToolSet) -> Server {
     let mut g = Grants::default();
     g.add(&d.edit, Level::Edit).unwrap();
     let config = SessionConfig {
@@ -40,7 +44,7 @@ fn server(d: &Dirs) -> Server {
         crash_guard: false,
         ..SessionConfig::default()
     };
-    Server::new(Agent::new(g.clone(), config).unwrap(), &g)
+    Server::new(Agent::new(g.clone(), config).unwrap(), &g, set)
 }
 
 fn send(s: &mut Server, id: u64, method: &str, params: &Value) -> Value {
@@ -189,6 +193,72 @@ fn tool_calls_keep_the_gates() {
     assert!(commands.contains(&"save_as"), "{commands:?}");
     let (sec, _) = call(&mut s, "security", &json!({}));
     assert!(sec["agent_actions"].as_u64().unwrap() >= 1, "{sec}");
+}
+
+/// `--tools few`: the main commands are tools, and the others still work.
+#[test]
+fn few_tools_still_reach_every_command() {
+    use docugrid_cli::mcp::{MAIN_COMMANDS, MORE_COMMANDS, RUN_COMMAND};
+    let d = dirs();
+    let mut s = server_with(&d, ToolSet::Few);
+    let init = send(&mut s, 1, "initialize", &json!({}));
+    let text = init["result"]["instructions"].as_str().unwrap();
+    assert!(text.starts_with("Only the main commands are tools"));
+    assert!(text.contains("DocuGrid makes reports"));
+
+    let names: Vec<&str> = s
+        .tools()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 30);
+    for name in MAIN_COMMANDS.iter().chain([&MORE_COMMANDS, &RUN_COMMAND]) {
+        assert!(names.contains(name), "{name}");
+    }
+
+    // Tools and list together are all that agents may use.
+    let (list, err) = call(&mut s, MORE_COMMANDS, &json!({}));
+    assert!(!err, "{list}");
+    let list = list["commands"].as_array().unwrap();
+    let allowed = |p: &Policy| !matches!(p, Policy::PeopleOnly(_));
+    let all = COMMANDS.iter().filter(|(_, p)| allowed(p)).count();
+    assert_eq!(list.len() + MAIN_COMMANDS.len(), all);
+    assert!(list.iter().all(|c| c["command"] != "trust_approve"));
+
+    let (more, _) = call(&mut s, MORE_COMMANDS, &json!({"names":["count_words"]}));
+    assert!(more["commands"][0]["arguments"]["properties"]["text"].is_object());
+    let (_, err) = call(&mut s, MORE_COMMANDS, &json!({"names":["trust_approve"]}));
+    assert!(err);
+
+    let run = |s: &mut Server, args: Value| call(s, RUN_COMMAND, &args);
+    let (words, err) = run(
+        &mut s,
+        json!({"command":"count_words","arguments":{"text":"one two"}}),
+    );
+    assert!(!err && words["kind"] != "error", "{words}");
+    // The gates and the log are those of the command.
+    let (a, err) = run(&mut s, json!({"command":"trust_approve_all"}));
+    assert!(err && a["message"].as_str().unwrap().contains("not offered"));
+    let (_, err) = run(
+        &mut s,
+        json!({"command":"state","arguments":{"cmd":"trust_approve_all"}}),
+    );
+    assert!(err);
+    let (a, err) = run(&mut s, json!({"command":"calc_add_sheet","name":"X"}));
+    assert!(err && a["message"].as_str().unwrap().contains("in arguments"));
+    let outside = d.outside.join("leak.dgd");
+    let (_, err) = run(
+        &mut s,
+        json!({"command":"save_as","arguments":{"file":outside.to_string_lossy()}}),
+    );
+    assert!(err && !outside.exists());
+    let (log, _) = run(&mut s, json!({"command":"agent_log"}));
+    assert_eq!(log["entries"][0]["command"], "save_as", "{log}");
+
+    // The two general tools are only there with few.
+    let mut s = server(&d);
+    let r = send(&mut s, 2, "tools/call", &json!({"name":RUN_COMMAND}));
+    assert_eq!(r["error"]["code"], -32602);
 }
 
 #[test]

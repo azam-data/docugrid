@@ -19,6 +19,8 @@ use docugrid_typeset::theme::{
     PageBackground, PageBorder, Paper, Running, RunningPair, Typography, Watermark,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::sql_history::SqlRun;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
@@ -473,6 +475,16 @@ pub enum Request {
         #[serde(default)]
         whole_words: bool,
     },
+    /// The same search in `text`, which one of the app's own editors shows
+    /// (the SQL Editor and the Steps Editor, Phase 13).
+    FindInText {
+        text: String,
+        find: String,
+        #[serde(default)]
+        match_case: bool,
+        #[serde(default)]
+        whole_words: bool,
+    },
     /// Replace what `find` finds with `with` (one line of plain text, may
     /// be empty): every match, or only the one at `at`. One undo step.
     /// The new text takes the formatting of the first letter it replaces.
@@ -535,7 +547,8 @@ pub enum Request {
     /// The user's writing settings: whether the text is checked while
     /// typing, for grammar too, which English is right, their own
     /// dictionary, AutoCorrect (Phase 11 part 5), the rulers and their
-    /// units, the symbols used last, autosave and versions kept by saving (Phase WP).
+    /// units, the symbols used last, autosave and versions kept by saving
+    /// (Phase WP), and which editor the window starts with (Phase 13).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
@@ -561,6 +574,8 @@ pub enum Request {
         replacements: Option<Vec<Replacement>>,
         #[serde(default)]
         ruler: Option<bool>,
+        #[serde(default)]
+        classic_editor: Option<bool>,
         #[serde(default)]
         units: Option<Units>,
         #[serde(default)]
@@ -755,8 +770,22 @@ pub enum Request {
         merge: Option<MailMerge>,
     },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
-    /// printed and signed. Clears any scans from an earlier PDF.
+    /// printed and signed, or a signed PDF that was printed and signed
+    /// again: its next sign-back round. The scans of an earlier PDF leave the studio; in
+    /// the app, a review of this PDF kept from before comes back.
     SignbackOpenPdf,
+    /// The reviews kept on this PC, the last one worked on first.
+    SignbackReviews,
+    /// Go on with a review of `signback_reviews` by its `id`; answers like
+    /// `signback_open_pdf`.
+    SignbackOpenReview { id: String },
+    /// Delete a kept review; answers with those left.
+    SignbackDropReview { id: String },
+    /// The PDF and the scans in the studio now, without their pictures.
+    SignbackState,
+    /// One scan in the studio with its pictures, as `signback_add_scan`
+    /// gave it, and its ink as it is now.
+    SignbackShowScan { scan: u32 },
     /// Step 1: pick a scan or photo of a signed page and check it against
     /// the PDF. `page` (1-based) skips the search for the page.
     SignbackAddScan {
@@ -778,14 +807,22 @@ pub enum Request {
         #[serde(default)]
         accept_findings: bool,
     },
+    /// Open the signed PDF that `signback_save` just wrote, for the next
+    /// sign-back round; answers like `signback_open_pdf`.
+    SignbackNextRound,
     /// Pick a signed PDF and check its sign-back record.
     SignbackVerify,
     /// Current values of Data Pill references.
     ResolvePills { references: Vec<String> },
     /// Inline sparklines drawn from what Calc holds now, as SVG.
     DrawSparklines { sparklines: Vec<Sparkline> },
-    /// Check a LaTeX equation (and its `{{pill}}` placeholders).
-    CheckEquation { latex: String },
+    /// Check a LaTeX equation (and its `{{pill}}` placeholders). With
+    /// `draw`, also draw it as it looks in that place of the report.
+    CheckEquation {
+        latex: String,
+        #[serde(default)]
+        draw: Option<docugrid_typeset::EquationPlace>,
+    },
     /// Fonts the typesetter has: bundled, and installed on this PC.
     Fonts,
     /// Set the document font for body text and headings (`None` or empty:
@@ -1229,6 +1266,11 @@ pub enum Request {
     DataSqlLog,
     /// Empty the SQL change log.
     DataSqlClearLog,
+    /// The statements kept in the file's SQL history, newest first, without
+    /// their results.
+    DataSqlHistory,
+    /// Empty the SQL history.
+    DataSqlClearHistory,
     /// Check and run one SQL statement: a read of the Data views, or a
     /// change to a SQL table (part 4b-6b).
     DataSqlRun {
@@ -1238,6 +1280,10 @@ pub enum Request {
         /// Time limit in seconds (5 to 300; 30 when absent).
         #[serde(default)]
         timeout_secs: Option<u32>,
+        /// Keep the statement in the file's SQL history, where people find
+        /// it again. Anyone who gets the file can read it.
+        #[serde(default)]
+        keep: bool,
     },
     /// Summarise every column (filled, empty, distinct, lowest, highest)
     /// after the first `upto` steps.
@@ -1432,6 +1478,13 @@ pub struct CitedSourceView {
     pub short: String,
     /// How many times the report cites it.
     pub uses: usize,
+}
+
+/// A match of `find_in_text`, counted in UTF-16 units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct TextSpan {
+    pub start: usize,
+    pub end: usize,
 }
 
 /// A match of `find`.
@@ -1835,6 +1888,10 @@ pub enum Response {
         matches: Vec<FoundView>,
         left: FoundLeft,
     },
+    /// What `find_in_text` found, in order; none overlap.
+    FoundInText {
+        matches: Vec<TextSpan>,
+    },
     /// How many matches were replaced (`document` gives the new text).
     Replaced {
         count: usize,
@@ -1894,6 +1951,8 @@ pub enum Response {
         replacements: Vec<Replacement>,
         /// Show the rulers of the page.
         ruler: bool,
+        /// Start in the classic editor, as last picked under View.
+        classic_editor: bool,
         /// What the rulers and windows measure lengths in.
         units: Units,
         /// The symbols put in last, newest first.
@@ -1973,6 +2032,22 @@ pub enum Response {
         pages: usize,
         size_bytes: u64,
         sha256: String,
+        /// The sign-back round its scans are for: 1 for an export.
+        round: usize,
+        /// The pages signed in the rounds before (1-based).
+        signed_pages: Vec<usize>,
+        /// Its scans, by page.
+        scans: Vec<ScanInfo>,
+        /// A signed PDF was saved since the last change.
+        saved: bool,
+        /// The review is kept on this PC.
+        kept: bool,
+        /// Scans of a kept review that could not be brought back.
+        lost: usize,
+    },
+    /// The sign-back reviews kept on this PC.
+    SignbackReviews {
+        reviews: Vec<ReviewView>,
     },
     /// A checked scan.
     SignbackScan(ScanView),
@@ -1981,10 +2056,13 @@ pub enum Response {
         scan: u32,
         ink: Option<InkView>,
         edits: usize,
+        /// The review is kept on this PC.
+        kept: bool,
     },
     /// The signed PDF was written.
     SignbackSaved {
         file_name: String,
+        /// Size of the PDF before this round.
         original_bytes: u64,
         signed_bytes: u64,
         record: SignbackRecord,
@@ -2005,6 +2083,9 @@ pub enum Response {
     Equation {
         ok: bool,
         message: Option<String>,
+        /// The drawing, where one was asked for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        svg: Option<String>,
     },
     Fonts {
         /// Bundled families.
@@ -2119,6 +2200,8 @@ pub enum Response {
         can_undo: bool,
         /// Entries in the change log.
         log_entries: usize,
+        /// Statements in the SQL history.
+        history_entries: usize,
     },
     /// The function names SQL may call, sorted.
     SqlFunctions {
@@ -2139,6 +2222,10 @@ pub enum Response {
     /// The SQL change log, newest first.
     SqlLog {
         entries: Vec<SqlLogEntry>,
+    },
+    /// The SQL history, newest first.
+    SqlHistory {
+        entries: Vec<SqlRun>,
     },
     /// A SQL result: the first rows, the full count and the time taken.
     SqlResult {
@@ -2520,9 +2607,23 @@ pub struct BrushStroke {
     pub radius_mm: f64,
 }
 
+/// A sign-back review kept on this PC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReviewView {
+    pub id: String,
+    /// The name of the PDF: an export, or a signed one.
+    pub file_name: String,
+    /// When it last changed (milliseconds since 1970, UTC).
+    pub at: u64,
+    /// How many scans it has.
+    pub scans: usize,
+    /// A signed PDF was saved since the last change.
+    pub saved: bool,
+}
+
 /// A scan checked against the PDF.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ScanView {
+pub struct ScanInfo {
     pub scan: u32,
     pub file_name: String,
     /// 1-based.
@@ -2540,8 +2641,20 @@ pub struct ScanView {
     pub findings: Vec<FindingView>,
     /// Some findings point to a change in the printed content.
     pub tamper: bool,
-    pub ink: Option<InkView>,
+    /// There is ink left to merge.
+    pub has_ink: bool,
+    /// Brush strokes.
     pub edits: usize,
+}
+
+/// A scan with its pictures.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ScanView {
+    #[serde(flatten)]
+    pub info: ScanInfo,
+    /// The review is kept on this PC.
+    pub kept: bool,
+    pub ink: Option<InkView>,
     /// The straightened scan, PNG as base64.
     pub aligned_png: String,
     /// The PDF page, PNG as base64.
@@ -2580,6 +2693,9 @@ pub struct SignbackRecord {
     pub ok: bool,
     pub original_intact: bool,
     pub original_readable: bool,
+    /// How often the PDF was signed back.
+    pub rounds: usize,
+    /// One for each round; more means that it was saved again afterwards.
     pub updates_after_original: usize,
     pub overlay_locked: bool,
     pub original_sha256: String,
@@ -2592,6 +2708,8 @@ pub struct SignbackRecord {
 /// One page's entry in the record.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SignbackPageRecord {
+    /// The round it was signed in: 1 is the first.
+    pub round: usize,
     /// 1-based.
     pub page: usize,
     pub scan_sha256: String,

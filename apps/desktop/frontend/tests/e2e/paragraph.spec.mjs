@@ -116,7 +116,7 @@ test('margins are dragged on both rulers, in the units picked', async ({ page, a
   // Inches on the rulers and in the window; what is not touched stays.
   await page.click('#rtab-document-view');
   await page.selectOption('#view-units', 'inch');
-  await expect.poll(async () => ((await down.locator('.ruler-tick.big').nth(1).boundingBox()).y - (await down.boundingBox()).y) / px).toBeCloseTo(25.4, 0);
+  await expect.poll(async () => ((await down.locator('.ruler-tick.big').nth(1).boundingBox())?.y - (await down.boundingBox()).y) / px).toBeCloseTo(25.4, 0);
   await page.click('#rtab-document-layout');
   await page.click('#ribbon .rb[data-label="Page setup"]');
   await expect(page.locator('#ps-left')).toHaveValue(String(Number((before.left / 25.4).toFixed(3))));

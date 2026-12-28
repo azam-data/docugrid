@@ -32,6 +32,8 @@ pub enum PartKind {
     /// `agent_log.json`: what agents did to the file through the `dgd`
     /// command-line tool (part 6-3).
     AgentLog,
+    /// `sql_history.json`: the statements run in the SQL editor (Phase 13).
+    SqlHistory,
     /// `bibliography.bib`.
     Bibliography,
     /// `model.xlsx`: the IronCalc spreadsheet model.
@@ -76,6 +78,7 @@ impl PartKind {
                 | Self::Charts
                 | Self::SettingRows
                 | Self::AgentLog
+                | Self::SqlHistory
                 | Self::VersionList
         )
     }
@@ -96,6 +99,7 @@ pub fn classify(name: &str) -> Option<PartKind> {
         "charts.json" => return Some(PartKind::Charts),
         "setting_rows.json" => return Some(PartKind::SettingRows),
         "agent_log.json" => return Some(PartKind::AgentLog),
+        "sql_history.json" => return Some(PartKind::SqlHistory),
         "versions.json" => return Some(PartKind::VersionList),
         "bibliography.bib" => return Some(PartKind::Bibliography),
         "model.xlsx" => return Some(PartKind::Model),
@@ -159,6 +163,7 @@ mod tests {
             "model.xlsx".to_owned(),
             "charts.json".to_owned(),
             "agent_log.json".to_owned(),
+            "sql_history.json".to_owned(),
             format!("assets/{hash}.png"),
             format!("fonts/{hash}.ttf"),
             format!("fonts/{hash}.ttc"),

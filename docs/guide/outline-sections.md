@@ -41,7 +41,7 @@ To change the paper, the margins or the design of a master page, see [Set up and
 
 ### Change a header or footer
 
-1. On the pages, double-click the top margin of a page (for the header) or the bottom margin (for the footer).
+1. Click **Insert** › **Header and footer** and choose **Header of this page** or **Footer of this page**. You can also double-click the top or bottom margin of a page.
 2. A box opens with three parts: **Start**, **Centre** and **End** (left, middle and right on a left-to-right page). Type the text you want in each.
 3. To add the page number, the number of pages, the report title or the section's name, click a button after **Insert:**. **Picture…** adds a logo and **Date…** today's date. It shows as `{page}`, `{pages}`, `{title}` or `{section}`; the PDF prints the real value there. For example, `Page {page} of {pages}`.
 4. Click **Done** or press **Enter**. **Escape** or **Cancel** leaves it as it was.

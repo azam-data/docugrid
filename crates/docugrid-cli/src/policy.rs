@@ -63,9 +63,21 @@ impl Policy {
 const RECENT: &str =
     "the list of recent reports is for people; agents open files with open_document";
 
+/// Why agents don't search a text they send: they have it themselves.
+const EDITORS: &str = "it searches the text in the app's SQL Editor and Steps Editor; agents have \
+     the text they write themselves";
+
+/// Why agents don't empty the SQL history: people go back to what they ran.
+const SQL_HISTORY: &str = "only a person can clear the SQL history";
+
 /// Why agents have nothing to do with recovery copies: they are of reports
 /// that people had open.
 const RECOVERY: &str = "recovery copies are for people working in DocuGrid; agents save with save";
+
+/// Why agents don't see the kept reviews: they are of PDFs outside the
+/// folders they were given, with people's signatures.
+const REVIEWS: &str = "the sign-back reviews kept on this PC are for people; agents open the PDF \
+     with signback_open_pdf and see what is in the studio with signback_state";
 
 /// Why agents leave the version history alone: it is what people go back to
 /// when a change, an agent's too, was wrong.
@@ -138,6 +150,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Changes => ("changes", Policy::Read),
         Request::SettleChanges { .. } => ("settle_changes", Policy::Change),
         Request::Find { .. } => ("find", Policy::Read),
+        Request::FindInText { .. } => ("find_in_text", Policy::PeopleOnly(EDITORS)),
         Request::Replace { .. } => ("replace", Policy::Change),
         Request::CountWords { .. } => ("count_words", Policy::Read),
         Request::Proofread { .. } => ("proofread", Policy::Read),
@@ -172,11 +185,17 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::MailMergeTable { .. } => ("mail_merge_table", Policy::Read),
         Request::Print { .. } => ("print", Policy::PeopleOnly(PRINT)),
         Request::SignbackOpenPdf { .. } => ("signback_open_pdf", Policy::Open),
+        Request::SignbackReviews { .. } => ("signback_reviews", Policy::PeopleOnly(REVIEWS)),
+        Request::SignbackOpenReview { .. } => ("signback_open_review", Policy::PeopleOnly(REVIEWS)),
+        Request::SignbackDropReview { .. } => ("signback_drop_review", Policy::PeopleOnly(REVIEWS)),
+        Request::SignbackState { .. } => ("signback_state", Policy::Read),
+        Request::SignbackShowScan { .. } => ("signback_show_scan", Policy::Read),
         Request::SignbackAddScan { .. } => ("signback_add_scan", Policy::Open),
         Request::SignbackErase { .. } => ("signback_erase", Policy::Change),
         Request::SignbackUndoErase { .. } => ("signback_undo_erase", Policy::Change),
         Request::SignbackRemoveScan { .. } => ("signback_remove_scan", Policy::Change),
         Request::SignbackSave { .. } => ("signback_save", Policy::Export),
+        Request::SignbackNextRound { .. } => ("signback_next_round", Policy::Change),
         Request::SignbackVerify { .. } => ("signback_verify", Policy::OpenToRead),
         Request::ResolvePills { .. } => ("resolve_pills", Policy::Read),
         Request::DrawSparklines { .. } => ("draw_sparklines", Policy::Read),
@@ -276,6 +295,10 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
             "data_sql_clear_log",
             Policy::PeopleOnly("only a person can clear the SQL change log"),
         ),
+        Request::DataSqlHistory { .. } => ("data_sql_history", Policy::Read),
+        Request::DataSqlClearHistory { .. } => {
+            ("data_sql_clear_history", Policy::PeopleOnly(SQL_HISTORY))
+        }
         Request::DataSqlRun { .. } => ("data_sql_run", Policy::Change),
         Request::DataSummary { .. } => ("data_summary", Policy::Read),
         Request::DataRenameSource { .. } => ("data_rename_source", Policy::Change),
@@ -365,6 +388,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("changes", Policy::Read),
     ("settle_changes", Policy::Change),
     ("find", Policy::Read),
+    ("find_in_text", Policy::PeopleOnly(EDITORS)),
     ("replace", Policy::Change),
     ("count_words", Policy::Read),
     ("proofread", Policy::Read),
@@ -399,11 +423,17 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("mail_merge_table", Policy::Read),
     ("print", Policy::PeopleOnly(PRINT)),
     ("signback_open_pdf", Policy::Open),
+    ("signback_reviews", Policy::PeopleOnly(REVIEWS)),
+    ("signback_open_review", Policy::PeopleOnly(REVIEWS)),
+    ("signback_drop_review", Policy::PeopleOnly(REVIEWS)),
+    ("signback_state", Policy::Read),
+    ("signback_show_scan", Policy::Read),
     ("signback_add_scan", Policy::Open),
     ("signback_erase", Policy::Change),
     ("signback_undo_erase", Policy::Change),
     ("signback_remove_scan", Policy::Change),
     ("signback_save", Policy::Export),
+    ("signback_next_round", Policy::Change),
     ("signback_verify", Policy::OpenToRead),
     ("resolve_pills", Policy::Read),
     ("draw_sparklines", Policy::Read),
@@ -503,6 +533,8 @@ pub const COMMANDS: &[(&str, Policy)] = &[
         "data_sql_clear_log",
         Policy::PeopleOnly("only a person can clear the SQL change log"),
     ),
+    ("data_sql_history", Policy::Read),
+    ("data_sql_clear_history", Policy::PeopleOnly(SQL_HISTORY)),
     ("data_sql_run", Policy::Change),
     ("data_summary", Policy::Read),
     ("data_rename_source", Policy::Change),

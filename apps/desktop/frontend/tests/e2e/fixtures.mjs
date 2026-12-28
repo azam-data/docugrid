@@ -13,9 +13,9 @@ const harnessExe =
   process.env.DOCUGRID_HARNESS || path.join(repo, 'target', 'debug', process.platform === 'win32' ? 'docugrid-harness.exe' : 'docugrid-harness');
 const uiDir = path.resolve(here, '../../../ui');
 
-function startHarness() {
+function startHarness(env = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(harnessExe, [uiDir, '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(harnessExe, [uiDir, '0'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
     let out = '';
     const fail = (why) => reject(new Error(`harness did not start: ${why}\n${out}`));
     child.on('error', (e) => fail(e.message));
@@ -45,8 +45,11 @@ export const test = base.extend({
   // most tests type, so they switch to the classic editor first.
   startEditor: ['classic', { option: true }],
 
-  app: async ({ page, scratch, startEditor }, use) => {
-    const { child, origin } = await startHarness();
+  // Whether sign-back reviews are kept, in the scratch folder.
+  keepReviews: [false, { option: true }],
+
+  app: async ({ page, scratch, startEditor, keepReviews }, use) => {
+    const { child, origin } = await startHarness(keepReviews ? { DOCUGRID_REVIEWS_DIR: path.join(scratch, 'reviews') } : {});
     const outside = [];
     const ipcBodies = [];
     const pageErrors = [];

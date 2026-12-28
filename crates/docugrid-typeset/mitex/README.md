@@ -15,3 +15,7 @@ Changes from upstream:
   compiles with no package access, so that import is replaced by a small
   local `xarrow` (a stretched arrow with its label on top). Marked in the
   file.
+* `specs/mod.typ` adds the symbols that Typst has renamed since, under the
+  names that `mitex` 0.2.4 still writes, so that `\partial`, `\cap`,
+  `\langle`, `\oplus`, `\otimes`, `\hbar` and the like can be drawn.
+  Marked in the file.

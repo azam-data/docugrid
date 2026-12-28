@@ -20,6 +20,6 @@ pub mod template;
 
 pub use agent::{Agent, CliHost, TOOL};
 pub use grants::{Grants, Level};
-pub use mcp::Server;
+pub use mcp::{Server, ToolSet};
 pub use policy::{COMMANDS, Policy, policy};
 pub use schema::{CommandSchema, command_schemas, schema_json};

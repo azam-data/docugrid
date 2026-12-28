@@ -262,17 +262,21 @@ export function editFrom(cell, edit, { merges }) {
   };
 }
 
-/** The cell menu's merge items: `[change, label, cells]`, `cells` as
- * `{row, col, rows, cols}` counted from `cell`'s merged cell. The column
- * names merge with each other only. */
-export function cellMenuMerges(cell, { rows, columns, merges }) {
+/** The merges `cell` can take now, by name (`merge_right`, `merge_below`,
+ * `unmerge`): `[change, label, cells]`, `cells` as `{row, col, rows, cols}`
+ * counted from `cell`'s merged cell. The column names merge with each other
+ * only. */
+export function cellMerges(cell, { rows, columns, merges }) {
   const span = spanOf(cell, merges);
-  const items = [];
-  if (span.col + span.cols < columns) items.push(['merge', 'Merge with the cell on the right', { ...span, cols: span.cols + 1 }]);
-  if (cell.row > 0 && span.row + span.rows <= rows) items.push(['merge', 'Merge with the cell below', { ...span, rows: span.rows + 1 }]);
-  if (span.rows > 1 || span.cols > 1) items.push(['unmerge', 'Unmerge cells', span]);
-  return items;
+  const can = {};
+  if (span.col + span.cols < columns) can.merge_right = ['merge', 'Merge with the cell on the right', { ...span, cols: span.cols + 1 }];
+  if (cell.row > 0 && span.row + span.rows <= rows) can.merge_below = ['merge', 'Merge with the cell below', { ...span, rows: span.rows + 1 }];
+  if (span.rows > 1 || span.cols > 1) can.unmerge = ['unmerge', 'Unmerge cells', span];
+  return can;
 }
+
+/** The cell menu's merge items. */
+export const cellMenuMerges = (cell, info) => Object.values(cellMerges(cell, info));
 
 /** The cell (`{row, col}`) the caret goes to after `edit` made from
  * `cell` in a table of `rows` data rows and `columns` columns (counted
@@ -301,6 +305,15 @@ export function cellAfterEdit(cell, edit, { rows, columns }) {
 export function cellMenuEdits(cell) {
   const rows = cell.row > 0 ? [['row_above', 'Insert row above'], ['row_below', 'Insert row below'], ['delete_row', 'Delete row']] : [['row_below', 'Insert row below']];
   return [...rows, null, ['column_left', 'Insert column left'], ['column_right', 'Insert column right'], ['delete_column', 'Delete column…']];
+}
+
+/** The row, column and merge changes that can be made at `cell` now, by
+ * name: what the Table tab's buttons can do (Phase 13). None in a table
+ * that a pipeline fills. */
+export function cellChanges(cell, info) {
+  if (info.source) return [];
+  const edits = cellMenuEdits(cell).flatMap((item) => (item && !(item[0] === 'delete_column' && info.columns < 2) ? [item[0]] : []));
+  return [...edits, ...Object.keys(cellMerges(cell, info))];
 }
 
 // ---------------------------------------------------------- headers and footers (Phase 10 part 3)

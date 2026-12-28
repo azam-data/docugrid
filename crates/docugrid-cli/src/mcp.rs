@@ -5,13 +5,17 @@
 //! is one tool, with the command's own JSON Schema. A tool call runs the
 //! same way as a line given to `dgd run`, so the folder grants, the
 //! people-only refusals and the agent log all apply unchanged.
+//!
+//! Some AI apps take only so many tools. For them, [`ToolSet::Few`] offers
+//! the main commands as tools, and two more tools that list and run all the
+//! others (Phase 13).
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::agent::Agent;
 use crate::grants::Grants;
 use crate::policy::Policy;
-use crate::schema::command_schemas;
+use crate::schema::{CommandSchema, command_schemas};
 
 /// Protocol versions this server speaks, newest first.
 pub const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -21,9 +25,78 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
+/// Which tools the server offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToolSet {
+    /// Every command agents may use.
+    #[default]
+    All,
+    /// [`MAIN_COMMANDS`], with [`MORE_COMMANDS`] and [`RUN_COMMAND`] for the
+    /// rest.
+    Few,
+}
+
+impl std::str::FromStr for ToolSet {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "all" => Ok(Self::All),
+            "few" => Ok(Self::Few),
+            other => Err(format!("--tools is all or few, not {other}")),
+        }
+    }
+}
+
+/// The commands that are tools of their own in [`ToolSet::Few`]: enough to
+/// make a report from data or a template, check it, and export it.
+pub const MAIN_COMMANDS: [&str; 28] = [
+    "state",
+    "document",
+    "new_document",
+    "open_document",
+    "templates",
+    "template_open",
+    "template_create",
+    "edit",
+    "replace",
+    "undo",
+    "insert_image",
+    "set_report_look",
+    "calc_overview",
+    "calc_cells",
+    "calc_set_cells",
+    "calc_create_table",
+    "data_add_file",
+    "data_state",
+    "data_sql_run",
+    "data_send_to_calc",
+    "refresh_all",
+    "chart_from_table",
+    "proofread",
+    "preview",
+    "save",
+    "save_as",
+    "export_pdf",
+    "export_docx",
+];
+
+/// The tool of [`ToolSet::Few`] that lists the other commands.
+pub const MORE_COMMANDS: &str = "more_commands";
+/// The tool of [`ToolSet::Few`] that runs any command.
+pub const RUN_COMMAND: &str = "run_command";
+
+/// How the instructions begin with [`ToolSet::Few`].
+const FEW_TOOLS: &str = "Only the main commands are tools of their own here. Every other command named \
+     below works too: run_command {command, arguments} runs it, more_commands lists them all, and \
+     more_commands {names} gives the fields they take. ";
+
 /// The server: one agent session and the tool list.
 pub struct Server {
     agent: Agent,
+    set: ToolSet,
+    /// Every command agents may use, tool of its own or not.
+    commands: Vec<CommandSchema>,
     tools: Vec<Value>,
     instructions: String,
 }
@@ -41,8 +114,12 @@ fn shown(path: &std::path::Path) -> String {
     s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s)
 }
 
-fn instructions(grants: &Grants) -> String {
-    let mut text = String::from(
+fn instructions(grants: &Grants, set: ToolSet) -> String {
+    let mut text = match set {
+        ToolSet::All => String::new(),
+        ToolSet::Few => FEW_TOOLS.to_owned(),
+    };
+    text.push_str(
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
          One file is open at a time; new_document starts one, open_document opens one. \
          A file can hold several documents that share its tables, charts and look, such as a monthly and a \
@@ -143,6 +220,9 @@ fn instructions(grants: &Grants) -> String {
          from add_image). An image or chart block's place is left, center or right. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
+         data_sql_run reads the Data views with SQL and changes SQL tables; only with keep: true does \
+         the statement join the SQL history that people see in the SQL Editor and that is saved in the \
+         file (data_sql_history lists it). \
          Then save or save_as, and export_pdf or export_docx. They export the open document; with \
          group {name, title, numbers restart|run_on, cover, contents}, all optional, they make one file of \
          the documents of a group (without a name, of the open document's), each with its own settings and \
@@ -156,6 +236,9 @@ fn instructions(grants: &Grants) -> String {
          mail_merge_table {table, name_by} says which settings the columns fill, a setting for each column \
          to add with set_document_setting, and the rows' names; preview's merge_row {table, row} (from 0) \
          shows one copy. \
+         Sign-back: signback_open_pdf takes an exported PDF, or a signed one for its next round; \
+         signback_add_scan checks a scan of a signed page against it, signback_save writes the signed PDF, \
+         and signback_next_round opens that one to add what others sign later. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );
     let mut any = false;
@@ -175,10 +258,14 @@ fn instructions(grants: &Grants) -> String {
     text
 }
 
-fn tool_list() -> Vec<Value> {
-    command_schemas()
-        .into_iter()
-        .filter(|c| !matches!(c.policy, Policy::PeopleOnly(_)))
+fn is_main(name: &str) -> bool {
+    MAIN_COMMANDS.contains(&name)
+}
+
+fn tool_list(commands: &[CommandSchema], set: ToolSet) -> Vec<Value> {
+    let mut tools: Vec<Value> = commands
+        .iter()
+        .filter(|c| set == ToolSet::All || is_main(c.name))
         .map(|c| {
             let read_only = matches!(c.policy, Policy::Read | Policy::OpenToRead);
             let destructive = matches!(c.policy, Policy::Save | Policy::Export | Policy::Open)
@@ -194,7 +281,83 @@ fn tool_list() -> Vec<Value> {
                 },
             })
         })
-        .collect()
+        .collect();
+    if set == ToolSet::Few {
+        tools.extend(general_tools());
+    }
+    tools
+}
+
+/// The two tools that stand for all commands without one of their own.
+fn general_tools() -> [Value; 2] {
+    [
+        json!({
+            "name": MORE_COMMANDS,
+            "description": "The commands that have no tool of their own, each with what it does; with names, \
+                the full description and the JSON Schema of the arguments of those commands. Run them with \
+                run_command.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "names": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "The commands to describe in full. Leave it out for the list.",
+                    },
+                },
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false },
+        }),
+        json!({
+            "name": RUN_COMMAND,
+            "description": "Run a DocuGrid command by its name, as listed by more_commands. It answers as a \
+                tool of its own would, with the same folder limits.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "The command's name." },
+                    "arguments": {
+                        "type": "object",
+                        "description": "Its arguments, as more_commands gives them for that name.",
+                    },
+                },
+                "required": ["command"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false },
+        }),
+    ]
+}
+
+/// The first sentence of a description, for the list of commands.
+fn first_sentence(text: &str) -> &str {
+    text.find(". ").map_or(text, |end| &text[..=end])
+}
+
+fn error_answer(message: &str) -> Value {
+    json!({ "kind": "error", "message": message })
+}
+
+/// `arguments` of a call: an object, or nothing.
+fn arguments(value: Option<&Value>) -> Option<Map<String, Value>> {
+    match value {
+        None | Some(Value::Null) => Some(Map::new()),
+        Some(Value::Object(m)) => Some(m.clone()),
+        Some(_) => None,
+    }
+}
+
+/// The result of a tool call: the answer as text, marked when it is an
+/// error.
+fn tool_result(id: &Value, answer: &str) -> String {
+    let is_error = serde_json::from_str::<Value>(answer)
+        .ok()
+        .is_some_and(|a| a["kind"] == "error");
+    reply(
+        id,
+        json!({ "content": [ { "type": "text", "text": answer } ], "isError": is_error }),
+    )
 }
 
 fn reply(id: &Value, result: Value) -> String {
@@ -206,13 +369,17 @@ fn fail(id: &Value, code: i64, message: &str) -> String {
 }
 
 impl Server {
-    /// A server for these folders.
+    /// A server for these folders that offers this set of tools.
     #[must_use]
-    pub fn new(agent: Agent, grants: &Grants) -> Self {
+    pub fn new(agent: Agent, grants: &Grants, set: ToolSet) -> Self {
+        let mut commands = command_schemas();
+        commands.retain(|c| !matches!(c.policy, Policy::PeopleOnly(_)));
         Self {
             agent,
-            tools: tool_list(),
-            instructions: instructions(grants),
+            set,
+            tools: tool_list(&commands, set),
+            commands,
+            instructions: instructions(grants, set),
         }
     }
 
@@ -285,40 +452,104 @@ impl Server {
         let Some(name) = params.get("name").and_then(Value::as_str) else {
             return fail(id, INVALID_PARAMS, "tools/call needs a tool name");
         };
-        if !self.tools.iter().any(|t| t["name"] == name) {
-            let why = crate::policy::COMMANDS
-                .iter()
-                .find_map(|(n, p)| match p {
-                    Policy::PeopleOnly(r) if *n == name => Some(*r),
-                    _ => None,
-                })
-                .map_or_else(
-                    || format!("unknown tool {name}"),
-                    |r| format!("{name} is not offered to agents: {r}"),
-                );
+        let general = self.set == ToolSet::Few && (name == MORE_COMMANDS || name == RUN_COMMAND);
+        if !general && let Err(why) = self.check_command(name) {
             return fail(id, INVALID_PARAMS, &why);
         }
-        let mut request = match params.get("arguments") {
-            None | Some(Value::Null) => serde_json::Map::new(),
-            Some(Value::Object(m)) => m.clone(),
-            Some(_) => return fail(id, INVALID_PARAMS, "arguments must be an object"),
+        let Some(args) = arguments(params.get("arguments")) else {
+            return fail(id, INVALID_PARAMS, "arguments must be an object");
         };
-        let answer_text = if request.contains_key("cmd") {
-            json!({ "kind": "error", "message": "invalid request: \"cmd\" is the tool's name" })
-                .to_string()
-        } else {
-            request.insert("cmd".to_owned(), Value::from(name));
-            self.agent.run_line(&Value::Object(request).to_string())
+        let answer = match name {
+            MORE_COMMANDS if general => self.more_commands(&args).to_string(),
+            RUN_COMMAND if general => self.run_command(&args),
+            _ => self.run(name, args),
         };
-        let is_error = serde_json::from_str::<Value>(&answer_text)
-            .ok()
-            .is_some_and(|a| a["kind"] == "error");
-        reply(
-            id,
-            json!({
-                "content": [ { "type": "text", "text": answer_text } ],
-                "isError": is_error,
-            }),
-        )
+        tool_result(id, &answer)
+    }
+
+    /// Whether agents may use command `name`, or why not. With few tools, a
+    /// command without one may still be called by its name.
+    fn check_command(&self, name: &str) -> Result<(), String> {
+        if self.commands.iter().any(|c| c.name == name) {
+            return Ok(());
+        }
+        Err(crate::policy::COMMANDS
+            .iter()
+            .find_map(|(n, p)| match p {
+                Policy::PeopleOnly(r) if *n == name => Some(*r),
+                _ => None,
+            })
+            .map_or_else(
+                || format!("unknown tool {name}"),
+                |r| format!("{name} is not offered to agents: {r}"),
+            ))
+    }
+
+    /// Runs a command as a line given to `dgd run`; the app's answer.
+    fn run(&mut self, name: &str, mut request: Map<String, Value>) -> String {
+        if request.contains_key("cmd") {
+            return error_answer("invalid request: \"cmd\" is the tool's name").to_string();
+        }
+        request.insert("cmd".to_owned(), Value::from(name));
+        self.agent.run_line(&Value::Object(request).to_string())
+    }
+
+    /// The tool [`RUN_COMMAND`].
+    fn run_command(&mut self, args: &Map<String, Value>) -> String {
+        let Some(name) = args.get("command").and_then(Value::as_str) else {
+            return error_answer("run_command needs a command, by its name").to_string();
+        };
+        if let Err(why) = self.check_command(name) {
+            return error_answer(&why).to_string();
+        }
+        // Fields put beside "arguments" would be lost without a word.
+        if let Some(extra) = args.keys().find(|k| *k != "command" && *k != "arguments") {
+            return error_answer(&format!("put {extra} in arguments")).to_string();
+        }
+        match arguments(args.get("arguments")) {
+            Some(request) => self.run(name, request),
+            None => error_answer("arguments must be an object").to_string(),
+        }
+    }
+
+    /// The tool [`MORE_COMMANDS`].
+    fn more_commands(&self, args: &Map<String, Value>) -> Value {
+        let names = match args.get("names") {
+            None | Some(Value::Null) => return self.command_list(),
+            Some(Value::Array(names)) => names,
+            Some(_) => return error_answer("names must be a list of commands"),
+        };
+        let mut commands = Vec::new();
+        for name in names {
+            let name = name.as_str().unwrap_or_default();
+            if let Err(why) = self.check_command(name) {
+                return error_answer(&why);
+            }
+            commands.extend(self.commands.iter().filter(|c| c.name == name).map(|c| {
+                json!({
+                    "command": c.name,
+                    "does": c.policy.word(),
+                    "description": c.description,
+                    "arguments": c.input_schema,
+                })
+            }));
+        }
+        json!({ "kind": "commands", "commands": commands })
+    }
+
+    fn command_list(&self) -> Value {
+        let commands: Vec<Value> = self
+            .commands
+            .iter()
+            .filter(|c| !is_main(c.name))
+            .map(|c| {
+                json!({
+                    "command": c.name,
+                    "does": c.policy.word(),
+                    "description": first_sentence(&c.description),
+                })
+            })
+            .collect();
+        json!({ "kind": "commands", "commands": commands })
     }
 }

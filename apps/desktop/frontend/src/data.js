@@ -5,7 +5,7 @@ import { store, on, emit, absorb } from './store.js';
 import { promptText } from './editor.js';
 import { detectedType, sampleValues, pickedSteps } from './pickcols.js';
 import { sqlEditor } from './sqledit.js';
-import { formatSql, remember, tablesIn } from './sqltext.js';
+import { formatSql, tablesIn } from './sqltext.js';
 import { settingNames } from './settingsmodel.js';
 import { checkText, relatedNames, relatedSteps, suggestPair, usableLinks } from './relations.js';
 
@@ -895,6 +895,10 @@ function popOutButton(editor, args, ready = () => true) {
   return { btn: page ? null : btn, closeWith: (fn) => (close = fn) };
 }
 
+function findButton(editor) {
+  return h('button', { id: 'dd-find-open', class: 'btn-subtle btn-xs', type: 'button', title: 'Find and replace in the text (Ctrl+F)', onclick: () => editor.openFind() }, 'Find');
+}
+
 async function useCalcTable() {
   const ov = await call('calc_overview');
   const tables = ov.kind === 'calc_overview' ? ov.tables : [];
@@ -1538,10 +1542,10 @@ async function relationshipsDialog() {
 
 /** The last text typed in the SQL box, kept while the app is open. */
 let sqlText = '';
-/** Statements run from the SQL box, newest first, kept while the app is open. */
-let sqlHistory = [];
 /** Function names for completion, asked for once. */
 let sqlFunctions = null;
+/** Has the open editor read the names of the views and columns again. */
+let refreshEditor = null;
 
 /**
  * A read-only SQL box. Views are read by their SQL names; the text is
@@ -1581,26 +1585,19 @@ async function sqlQuery() {
   };
   const editor = sqlEditor(box, ctx, wantColumns);
   editor.el.classList.add('sql-main');
-  const setText = (text) => {
-    box.value = text;
-    editor.close();
-    editor.refresh();
-    box.focus();
-  };
   const limit = h('input', { id: 'dd-sql-timeout', type: 'number', min: 5, max: 300, value: String(t.timeout_secs), 'aria-label': 'Time limit in seconds' });
   const status = h('p', { id: 'dd-sql-status', class: 'muted', role: 'status' }, 'Ctrl+Enter runs the query, or just the selected part.');
   const result = h('div', { id: 'dd-sql-result', class: 'summary-scroll sql-result' });
   const insert = (name) => {
     const at = box.selectionStart ?? box.value.length;
-    box.setRangeText(name, at, box.selectionEnd ?? at, 'end');
-    editor.close();
-    editor.refresh();
+    editor.put(name, at, box.selectionEnd ?? at);
     box.focus();
     wantColumns(box.value);
   };
   const names = h('div', { id: 'dd-sql-tables', class: 'sql-tables' });
   const undo = h('button', { id: 'dd-sql-undo', class: 'btn-subtle btn-xs', type: 'button', title: 'Undo the last change to a SQL table or view' }, 'Undo last change');
   const logBtn = h('button', { id: 'dd-sql-log', class: 'btn-subtle btn-xs', type: 'button', title: 'Show the change log saved in this file' }, 'Change log');
+  const historyBtn = h('button', { id: 'dd-sql-history', class: 'btn-subtle btn-xs', type: 'button', title: 'Statements run here, saved in this file' }, 'History');
   const showTables = (list) => {
     t = list;
     fill(
@@ -1620,14 +1617,21 @@ async function sqlQuery() {
     );
     undo.disabled = !t.can_undo;
     logBtn.textContent = t.log_entries ? `Change log (${t.log_entries})` : 'Change log';
+    historyBtn.textContent = t.history_entries ? `History (${t.history_entries})` : 'History';
   };
   showTables(t);
-  const refresh = async () => {
+  const showNames = async () => {
     const list = await call('data_sql_tables');
     if (list.kind === 'sql_tables') showTables(list);
+  };
+  const refresh = async () => {
+    if (!box.isConnected) return;
+    await showNames();
     columns = new Map();
     editor.refresh();
+    wantColumns(box.value);
   };
+  refreshEditor = refresh;
   const changed = async (r) => {
     status.className = 'muted';
     status.textContent = r.message;
@@ -1695,39 +1699,44 @@ async function sqlQuery() {
     );
   };
   logBtn.onclick = showLog;
-  const historyBtn = h('button', { id: 'dd-sql-history', class: 'btn-subtle btn-xs', type: 'button', title: 'Statements you ran while the app is open' }, 'History');
-  const tidyBtn = h('button', { id: 'dd-sql-format', class: 'btn-subtle btn-xs', type: 'button', title: 'Put each clause on its own line and keywords in capitals' }, 'Tidy up');
-  const showHistoryCount = () => {
-    historyBtn.textContent = sqlHistory.length ? `History (${sqlHistory.length})` : 'History';
-  };
-  showHistoryCount();
-  historyBtn.onclick = () => {
+  const showHistory = async () => {
+    const r = await call('data_sql_history');
+    const entries = r.kind === 'sql_history' ? r.entries : [];
     status.className = 'muted';
-    if (!sqlHistory.length) {
-      status.textContent = 'Nothing run yet. Statements you run stay here until you close the app.';
-      fill(result);
-      return;
-    }
-    status.textContent = 'Click a statement to put it back in the editor.';
+    status.textContent = entries.length
+      ? 'Click a statement to put it back in the editor. They are saved with this file, so anyone you send it to can read them; the results are not kept.'
+      : 'Nothing run yet. Statements you run are kept here and saved with this file, without their results.';
     fill(
       result,
-      h(
-        'div',
-        { id: 'dd-sql-history-list' },
-        sqlHistory.map((q) => h('button', { class: 'btn-subtle btn-xs', type: 'button', title: 'Put this back in the editor', onclick: () => setText(q) }, q)),
-      ),
+      entries.length
+        ? h(
+            'div',
+            { id: 'dd-sql-history-list' },
+            entries.map((q) =>
+              h('button', { class: 'btn-subtle btn-xs', type: 'button', title: `Run on ${new Date(q.at).toLocaleString()}. Put this back in the editor.`, onclick: () => editor.put(q.sql) }, q.sql),
+            ),
+          )
+        : null,
+      entries.length ? h('button', { id: 'dd-sql-clear-history', class: 'btn-subtle btn-xs', type: 'button', onclick: clearHistory }, 'Clear history') : null,
     );
   };
+  const clearHistory = async () => {
+    const r = await call('data_sql_clear_history');
+    if (r.kind === 'error') toast(r.message, 'error');
+    await refresh();
+    await showHistory();
+    if (!page) absorb(await call('state'));
+  };
+  historyBtn.onclick = showHistory;
+  const tidyBtn = h('button', { id: 'dd-sql-format', class: 'btn-subtle btn-xs', type: 'button', title: 'Put each clause on its own line and keywords in capitals. Ctrl+Z takes it back.' }, 'Tidy up');
   tidyBtn.onclick = () => {
     const a = box.selectionStart;
     const b = box.selectionEnd;
-    if (a !== b) {
-      box.setRangeText(formatSql(box.value.slice(a, b)), a, b, 'select');
-      editor.refresh();
-      box.focus();
-    } else {
-      setText(formatSql(box.value));
-    }
+    const part = a !== b;
+    const tidy = formatSql(part ? box.value.slice(a, b) : box.value);
+    editor.put(tidy, part ? a : 0, part ? b : box.value.length);
+    if (part) box.setSelectionRange(a, a + tidy.length);
+    box.focus();
   };
   let running = false;
   const run = async () => {
@@ -1748,14 +1757,13 @@ async function sqlQuery() {
     editor.clearError();
     status.className = 'muted';
     status.textContent = part ? 'Running the selected part…' : 'Running…';
-    const r = await call('data_sql_run', { sql, timeout_secs: secs });
+    const r = await call('data_sql_run', { sql, timeout_secs: secs, keep: true });
     running = false;
-    sqlHistory = remember(sqlHistory, sql);
-    showHistoryCount();
     if (r.kind === 'sql_changed') {
       await changed(r);
       return;
     }
+    await showNames();
     if (r.kind !== 'sql_result') {
       status.className = 'sql-error';
       status.textContent = r.message || 'The query could not run.';
@@ -1789,7 +1797,7 @@ async function sqlQuery() {
   const sqlHelp = h(
     'p',
     { id: 'dd-sql-help', class: 'muted sql-help', hidden: true },
-    'Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views.',
+    'Read your views with SELECT, WITH, VALUES, DESCRIBE or SUMMARIZE. Make your own SQL table with CREATE TABLE, then change it with INSERT, UPDATE, DELETE, ALTER or DROP. Save a query as a view that stays up to date with CREATE VIEW name AS SELECT ..., and remove it with DROP VIEW. Pasted and linked data stay read-only. Click a name to insert it; bold names are SQL tables, italic names are saved views. Ctrl+F finds and replaces in the text, and Ctrl+Z takes back any change to it, also Tidy up. The statements you run are kept under History, in this file.',
   );
   const helpBtn = h(
     'button',
@@ -1814,7 +1822,7 @@ async function sqlQuery() {
         names,
         editor.el,
         editor.strip,
-        h('div', { class: 'sql-bar' }, h('label', null, caption('Time limit (seconds)'), limit), status, tidyBtn, historyBtn, undo, logBtn, helpBtn, popOut.btn),
+        h('div', { class: 'sql-bar' }, h('label', null, caption('Time limit (seconds)'), limit), status, findButton(editor), tidyBtn, historyBtn, undo, logBtn, helpBtn, popOut.btn),
         result,
       ),
       [['Run', () => run()]],
@@ -1880,12 +1888,16 @@ async function stepsEditor() {
   }
   // Columns to suggest: the source's and the view's after every step.
   const cols = new Set(data.rows && data.pipeline === p.id ? data.rows.columns : []);
-  const first = await call('data_preview', { pipeline: p.id, offset: 0, limit: 1, upto: 0 });
-  if (first.kind === 'rows') first.columns.forEach((c) => cols.add(c));
+  const readColumns = async () => {
+    const first = await call('data_preview', { pipeline: p.id, offset: 0, limit: 1, upto: 0 });
+    if (first.kind === 'rows') first.columns.forEach((c) => cols.add(c));
+  };
+  await readColumns();
+  let { views } = r;
   const box = h('textarea', { id: 'dd-steps-text', rows: 12, spellcheck: 'false', 'aria-label': 'Applied Steps, each ending with a semicolon' });
   box.value = r.text;
   const ctx = () => ({
-    tables: r.views.map((name) => ({ name, kind: 'view' })),
+    tables: views.map((name) => ({ name, kind: 'view' })),
     columns: new Map(),
     functions: STEP_FUNCTIONS,
     keywords: STEP_WORDS,
@@ -1909,8 +1921,7 @@ async function stepsEditor() {
       showLineError(`${out.message || 'The steps could not be tidied.'} Nothing was changed.`);
       return;
     }
-    box.setRangeText(out.text, 0, box.value.length, 'end');
-    editor.refresh();
+    editor.put(out.text);
     box.focus();
     status.className = 'muted';
     status.textContent = 'Tidied. Nothing is saved until you press Save.';
@@ -1959,9 +1970,21 @@ async function stepsEditor() {
     ),
     h('pre', { class: 'mono steps-examples' }, STEP_EXAMPLES.join('\n')),
   );
-  const views = r.views.length
-    ? h('p', { id: 'dd-steps-views', class: 'muted' }, 'Other views: ', h('span', { class: 'mono' }, r.views.join(', ')))
-    : null;
+  const viewList = h('p', { id: 'dd-steps-views', class: 'muted' });
+  const showViews = () => {
+    show(viewList, views.length > 0);
+    fill(viewList, 'Other views: ', h('span', { class: 'mono' }, views.join(', ')));
+  };
+  showViews();
+  refreshEditor = async () => {
+    if (!box.isConnected) return;
+    const now = await call('data_steps_text', { pipeline: p.id });
+    if (now.kind !== 'steps_text') return;
+    views = now.views;
+    showViews();
+    await readColumns();
+    editor.refresh();
+  };
   const popOut = popOutButton('steps', { pipeline: p.id }, () => {
     if (box.value === saved) return true;
     status.className = 'sql-error';
@@ -1979,8 +2002,8 @@ async function stepsEditor() {
         : null,
       editor.el,
       editor.strip,
-      h('div', { class: 'sql-bar' }, status, tidyBtn, popOut.btn),
-      views,
+      h('div', { class: 'sql-bar' }, status, findButton(editor), tidyBtn, popOut.btn),
+      viewList,
       help,
     ),
     [['Save', (close) => save(close)]],
@@ -1997,6 +2020,10 @@ async function stepsEditor() {
  */
 export async function startEditorPage(kind, pipeline) {
   page = { kind };
+  // The desktop shell calls this when the other windows changed the data.
+  // Calc's own edits don't, so the names are also read on coming back here.
+  globalThis.__dgDataChanged = () => refreshEditor?.();
+  window.addEventListener('focus', globalThis.__dgDataChanged);
   if (kind === 'sql') {
     await sqlQuery();
   } else {
@@ -2290,6 +2317,7 @@ export function initData() {
   });
   on('data-changed', () => {
     if (store.workspace === 'data') loadData();
+    if (!$('modal-data').classList.contains('hidden')) refreshEditor?.();
   });
   on('document-loaded', () => {
     data.pipeline = null;

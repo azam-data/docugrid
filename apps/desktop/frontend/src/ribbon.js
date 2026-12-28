@@ -6,17 +6,22 @@
 // an existing control. Nothing here talks to Rust directly: every command
 // ends in the same code path the rest of the UI already uses.
 //
+// A tab with `context` shows only while something of that kind is selected
+// (`blocktabs.js`): the event 'context-tab' says which.
+//
 // The ribbon never scrolls. When a tab is too wide, groups give way in
 // order of priority (lowest first): large buttons → small buttons with
 // labels → icons only → the whole group folds into one drop-down button.
 import { newComment } from './comments.js';
 import { reviewStep, settle, settleCurrent } from './review.js';
-import { h, $, show, placeNear } from './dom.js';
+import { h, $, show, placeNear, popMenu } from './dom.js';
 import { on, emit, store } from './store.js';
 import { editorCommands } from './editor.js';
 import { calcCommands } from './calc.js';
 import { pasteMenu } from './pasting.js';
 import { openFind } from './find.js';
+import { openGoTo } from './goto.js';
+import { focusDocument, pagesRunning } from './pageedit.js';
 import { editChecking, editWords, nextIssue } from './proofing.js';
 import { editAutoCorrect } from './autocorrect.js';
 import { savedTextMenu } from './savedtext.js';
@@ -26,13 +31,17 @@ import { openPageSetup, toggleHyphenation } from './pagesetup.js';
 import { openReportLook } from './reportlook.js';
 import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
+import { blockTabs } from './blocktabs.js';
+import { SEARCHED } from './equationmodel.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
 function press(target) {
-  return () => {
-    const el = target.startsWith('[') ? document.querySelector(target) : $(target);
+  const run = () => {
+    const el = find(target);
     if (el && !el.disabled) el.click();
   };
+  run.target = target;
+  return run;
 }
 
 /** Opens a Data Panel step form, as the "+ Add a step" list does. */
@@ -48,6 +57,31 @@ function focusFormula() {
   const input = $('calc-formula-display');
   input.focus();
   input.select();
+}
+
+/** The parts of an equation, for the search: each opens the equation box
+ * and starts with that part. */
+const equationParts = SEARCHED.map(([name, also, piece]) => ({
+  label: `${name} (equation)`,
+  also,
+  tip: `Open the equation box and start with: ${name.toLowerCase()}`,
+  start: () => editorCommands.equation(piece),
+}));
+
+/** The Header and footer button's menu, under the button. */
+function headerMenu(e) {
+  const r = e.currentTarget.getBoundingClientRect();
+  popMenu(
+    [
+      ['Header of this page', () => pagesRunning.open('header'), 'Text, page number, date or a logo in the top margin. Every section on the same master page shows it.'],
+      ['Footer of this page', () => pagesRunning.open('footer'), 'The same in the bottom margin'],
+      null,
+      ['Page setup…', () => openPageSetup(), 'How page numbers look and where they start, and another header on the first or on even pages'],
+    ],
+    r.left,
+    r.bottom + 4,
+    'Header and footer',
+  );
 }
 
 // The function library's drop-downs, in Excel's order.
@@ -72,7 +106,7 @@ const viewTab = (extra = []) => ({
       name: 'Appearance',
       pri: 1,
       items: [
-        { label: 'Light / dark', icon: '◐', tip: 'Switch light or dark chrome (the paper stays white)', run: press('btn-theme') },
+        { label: 'Light / dark', icon: '◐', also: 'theme mode', tip: 'Switch light or dark chrome (the paper stays white)', run: press('btn-theme') },
         { label: 'Fold ribbon', icon: '⌃', tip: 'Show only the tab names (Ctrl+F1)', run: () => toggleFolded() },
       ],
     },
@@ -99,6 +133,7 @@ const PANELS = {
             { label: 'Redo', icon: '↷', tip: 'Redo (Ctrl+Y)', run: press('btn-redo'), mirror: 'btn-redo' },
             { label: 'Paste', icon: '⎘', tip: "Choose how the next Ctrl+V comes in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)", run: (e) => pasteMenu(e && e.currentTarget) },
             { label: 'Find', icon: '⌕', tip: 'Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)', run: () => openFind() },
+            { label: 'Go to', icon: '➜', tip: 'Go to a page or a heading (Ctrl+G)', run: () => openGoTo() },
             { adopt: 'fmt-painter', label: 'Format painter', icon: '🖌', tip: 'Copy a look: put the cursor in text that has it, press this, then select the words to give it to, or click a paragraph. Double-click to go on until Escape.' },
           ],
         },
@@ -140,36 +175,15 @@ const PANELS = {
           name: 'Equations',
           pri: 2,
           items: [
-            { adopt: 'ins-eq', label: 'Equation', icon: '∑', tip: 'Insert an equation on its own line' },
-            { label: 'Inline eq.', icon: '$', tip: 'Insert an equation inside the line (type $$)', run: () => editorCommands.inlineMath(), keepFocus: true },
-          ],
-        },
-        {
-          name: 'References',
-          pri: 2,
-          items: [
-            { label: 'Citation', icon: '❝', tip: 'Cite a work from the report’s sources, with the pages', run: () => editorCommands.citation() },
-            { label: 'Reference list', icon: '☰', tip: 'Insert the list of works cited, made from the sources', run: () => editorCommands.bibliography() },
-            { label: 'Sources', icon: '📚', tip: 'Add and change the works the report cites, and the citation style', run: () => openSources() },
-            { label: 'Mark for index', icon: '🔖', tip: 'List the selected words in the index, or change how they are listed', run: () => editorCommands.markIndex() },
-            { label: 'Index', icon: '🔤', tip: 'Insert the index: the marked words with their page numbers', run: () => editorCommands.index() },
-          ],
-        },
-        {
-          name: 'Notes and contents',
-          pri: 2,
-          items: [
-            { label: 'Footnote', icon: '†', tip: 'A note at the foot of the page, numbered at the cursor', run: () => editorCommands.note(false) },
-            { label: 'Endnote', icon: '‡', tip: 'A note printed at the end of the section or of the report', run: () => editorCommands.note(true) },
-            { label: 'Cross-reference', icon: '↗', tip: 'Refer to a heading, table, figure or equation by its number, which follows when it changes', run: () => editorCommands.crossRef() },
-            { label: 'Contents list', icon: '≣', tip: 'Insert a table of contents, a list of tables or a list of figures after this paragraph', run: () => editorCommands.contents() },
+            { adopt: 'ins-eq', label: 'Equation', icon: '∑', also: 'formula maths latex', tip: 'Insert an equation on its own line: press buttons for its parts, or type LaTeX', parts: equationParts },
+            { label: 'Inline eq.', icon: '$', also: 'equation formula maths latex', tip: 'Insert an equation inside the line (type $$)', run: () => editorCommands.inlineMath(), keepFocus: true },
           ],
         },
         {
           name: 'Text',
           pri: 2,
           items: [
-            { label: 'Symbol', icon: 'Ω', popup: true, tip: 'Put in a symbol: ৳ and other currencies, ©, arrows, Bangla and Arabic digits, spaces that never break', run: (e) => openSymbols(e) },
+            { label: 'Symbol', icon: 'Ω', also: 'special character', popup: true, tip: 'Put in a symbol: ৳ and other currencies, ©, arrows, Bangla and Arabic digits, spaces that never break', run: (e) => openSymbols(e) },
             {
               label: 'Saved text',
               icon: '❡',
@@ -183,7 +197,7 @@ const PANELS = {
           name: 'Media',
           pri: 1,
           items: [
-            { adopt: 'ins-image', label: 'Image', icon: '▣', tip: 'Insert an image' },
+            { adopt: 'ins-image', label: 'Image', icon: '▣', also: 'picture photo logo', tip: 'Insert an image' },
             { adopt: 'fmt-link', label: 'Link', icon: '🔗', tip: 'Link (Ctrl+K)' },
           ],
         },
@@ -191,9 +205,10 @@ const PANELS = {
           name: 'Pages',
           pri: 3,
           items: [
-            { adopt: 'ins-break', label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)' },
-            { label: 'Divider', icon: '―', tip: 'A line across the column, after this paragraph', run: () => editorCommands.divider(), keepFocus: true },
+            { adopt: 'ins-break', label: 'Page break', icon: '⤓', also: 'new page', tip: 'Page break (Ctrl+Enter)' },
+            { label: 'Divider', icon: '―', also: 'horizontal line rule', tip: 'A line across the column, after this paragraph', run: () => editorCommands.divider(), keepFocus: true },
             { adopt: 'ins-section', label: 'Section', icon: '§', tip: 'Start a new section' },
+            { label: 'Header and footer', icon: '⬒', popup: true, also: 'page number logo top bottom margin', tip: 'Write what stands at the top or foot of the pages: text, page number, date or a logo (or double-click a page’s margin)', run: headerMenu },
           ],
         },
       ],
@@ -223,7 +238,7 @@ const PANELS = {
           name: 'Pages',
           pri: 3,
           items: [
-            { label: 'Page setup', icon: '▭', tip: 'Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it', run: () => openPageSetup() },
+            { label: 'Page setup', icon: '▭', also: 'margins orientation landscape portrait size a4 letter', tip: 'Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it', run: () => openPageSetup() },
             { label: 'Page design', icon: '▨', tip: 'Watermark, page background and page border for this section’s master page, or for every page of the report', run: () => openPageDesign() },
             { label: 'Page break', icon: '⤓', tip: 'Page break (Ctrl+Enter)', run: press('ins-break'), keepFocus: true },
             { label: 'Hyphenation', icon: 'a-', tip: 'Break long English words at the end of a line with a hyphen, in the whole report, or not', run: (e) => toggleHyphenation(e.currentTarget) },
@@ -232,7 +247,7 @@ const PANELS = {
         {
           name: 'Look',
           pri: 3,
-          items: [{ label: 'Report look', icon: '🎨', tip: 'Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks', run: () => openReportLook() }],
+          items: [{ label: 'Report look', icon: '🎨', also: 'theme design style', tip: 'Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks', run: () => openReportLook() }],
         },
         {
           name: 'Document font',
@@ -251,6 +266,48 @@ const PANELS = {
       ],
     },
     {
+      id: 'references',
+      label: 'References',
+      key: 'S',
+      groups: [
+        {
+          name: 'Contents',
+          pri: 2,
+          items: [{ label: 'Contents list', icon: '≣', also: 'toc', tip: 'Insert a table of contents, a list of tables or a list of figures after this paragraph', run: () => editorCommands.contents() }],
+        },
+        {
+          name: 'Notes',
+          pri: 3,
+          items: [
+            { label: 'Footnote', icon: '†', tip: 'A note at the foot of the page, numbered at the cursor', run: () => editorCommands.note(false) },
+            { label: 'Endnote', icon: '‡', tip: 'A note printed at the end of the section or of the report', run: () => editorCommands.note(true) },
+          ],
+        },
+        {
+          name: 'Links in the report',
+          pri: 2,
+          items: [{ label: 'Cross-reference', icon: '↗', tip: 'Refer to a heading, table, figure or equation by its number, which follows when it changes', run: () => editorCommands.crossRef() }],
+        },
+        {
+          name: 'Citations',
+          pri: 3,
+          items: [
+            { label: 'Citation', icon: '❝', tip: 'Cite a work from the report’s sources, with the pages', run: () => editorCommands.citation() },
+            { label: 'Sources', icon: '📚', tip: 'Add and change the works the report cites, and the citation style', run: () => openSources() },
+            { label: 'Reference list', icon: '☰', also: 'bibliography', tip: 'Insert the list of works cited, made from the sources', run: () => editorCommands.bibliography() },
+          ],
+        },
+        {
+          name: 'Index',
+          pri: 1,
+          items: [
+            { label: 'Mark for index', icon: '🔖', tip: 'List the selected words in the index, or change how they are listed', run: () => editorCommands.markIndex() },
+            { label: 'Index', icon: '🔤', tip: 'Insert the index: the marked words with their page numbers', run: () => editorCommands.index() },
+          ],
+        },
+      ],
+    },
+    {
       id: 'review',
       label: 'Review',
       key: 'R',
@@ -259,10 +316,10 @@ const PANELS = {
           name: 'Spelling and grammar',
           pri: 3,
           items: [
-            { label: 'Next mistake', icon: '✓', tip: 'Go to the next spelling or grammar mistake, with changes to choose from (F7)', run: () => nextIssue() },
+            { label: 'Next mistake', icon: '✓', also: 'spell check', tip: 'Go to the next spelling or grammar mistake, with changes to choose from (F7)', run: () => nextIssue() },
             { adopt: 'btn-spelling', label: 'Check typing', icon: '﹏', tip: 'Underline mistakes while you type: spelling in English, Bangla and Arabic, and English grammar. Right-click one to fix it.' },
             { label: 'Checking options', icon: '⚙', tip: 'British or American spelling, the grammar check, and the checks you turned off', run: () => editChecking() },
-            { label: 'My dictionary', icon: '☰', tip: 'See and change the words you added: names and terms DocuGrid accepts in all your reports', run: () => editWords() },
+            { label: 'My dictionary', icon: '☰', also: 'spelling', tip: 'See and change the words you added: names and terms DocuGrid accepts in all your reports', run: () => editWords() },
             { label: 'AutoCorrect', icon: '“”', tip: 'Curly quotes, dashes and your own replacements, made while you type. Ctrl+Z right after one takes it back.', run: () => editAutoCorrect() },
           ],
         },
@@ -300,7 +357,7 @@ const PANELS = {
         {
           name: 'Protection',
           pri: 1,
-          items: [{ label: 'Security', icon: '🔒', tip: 'Protect or unprotect this file', run: press('btn-security') }],
+          items: [{ label: 'Security', icon: '🔒', also: 'password passphrase encrypt lock', tip: 'Protect or unprotect this file', run: press('btn-security') }],
         },
       ],
     },
@@ -336,6 +393,7 @@ const PANELS = {
         ],
       },
     ]),
+    ...blockTabs,
   ],
 
   calc: [
@@ -727,7 +785,7 @@ const PANELS = {
           pri: 3,
           items: [
             { label: 'Export PDF', icon: '⇩', tip: 'Export PDF/A-2a', run: press('btn-export') },
-            { label: 'Word copy', icon: 'W', tip: 'Export a Word copy (.docx) for editing', run: press('btn-export-docx') },
+            { label: 'Word copy', icon: 'W', also: 'docx save as', tip: 'Export a Word copy (.docx) for editing', run: press('btn-export-docx') },
           ],
         },
         {
@@ -749,14 +807,16 @@ const PANELS = {
         {
           name: 'Protect',
           pri: 1,
-          items: [{ label: 'Security', icon: '🔒', tip: 'Protect or unprotect this file', run: press('btn-security') }],
+          items: [{ label: 'Security', icon: '🔒', also: 'password passphrase encrypt lock', tip: 'Protect or unprotect this file', run: press('btn-security') }],
         },
       ],
     },
   ],
 };
 
-const ribbon = { root: null, panels: {}, active: {}, folded: false, tips: null };
+/** `before`: per panel, the tab to go back to when a tab with `context` goes.
+ * `commands`: every button, box and list, for the search (`ribbonCommands`). */
+const ribbon = { root: null, panels: {}, active: {}, before: {}, folded: false, tips: null, commands: [] };
 
 // ------------------------------------------------------------- building
 
@@ -786,6 +846,7 @@ function makeItem(item) {
     el.setAttribute('aria-expanded', 'false');
   }
   el.dataset.label = item.label;
+  if (item.id) el.id = item.id;
   // Keep the editor's selection: a ribbon press must not steal focus.
   el.addEventListener('mousedown', (e) => e.preventDefault());
   return el;
@@ -800,21 +861,26 @@ function mirrorDisabled(el, source) {
   new MutationObserver(sync).observe(source, { attributes: true, attributeFilter: ['disabled'] });
 }
 
-function makeGroup(group) {
+/** `add(el, item)` takes each control into the list of commands. */
+function makeGroup(group, add) {
   const body = h('div', { class: group.rows ? 'rg-body rg-rows' : 'rg-body' });
   if (group.rows) {
     for (const row of group.rows) {
       const line = h('div', { class: 'rg-row' });
       for (const target of row) {
         const el = find(target);
-        if (el) line.appendChild(el);
+        if (!el) continue;
+        line.appendChild(el);
+        add(el.matches('label') ? el.querySelector('input') : el, {});
       }
       body.appendChild(line);
     }
   } else {
     for (const item of group.items) {
       const el = makeItem(item);
-      if (el) body.appendChild(el);
+      if (!el) continue;
+      body.appendChild(el);
+      add(el, item);
     }
   }
   const fold = h(
@@ -846,11 +912,11 @@ function buildPanel(name, tabs) {
       'button',
       {
         id: `rtab-${name}-${tab.id}`,
-        class: 'rtab',
+        class: tab.context ? 'rtab rtab-context hidden' : 'rtab',
         type: 'button',
         role: 'tab',
         'aria-controls': `rpane-${name}-${tab.id}`,
-        dataset: { tab: tab.id, keytip: tab.key },
+        dataset: { tab: tab.id, keytip: tab.key, ...(tab.context ? { context: tab.context } : {}) },
       },
       tab.label,
     );
@@ -863,13 +929,20 @@ function buildPanel(name, tabs) {
     tabBtn.addEventListener('dblclick', () => toggleFolded());
     tabRow.appendChild(tabBtn);
     const pane = h('div', { id: `rpane-${name}-${tab.id}`, class: 'rpane hidden', role: 'tabpanel' });
-    for (const group of tab.groups) pane.appendChild(makeGroup(group));
+    for (const group of tab.groups) {
+      const add = (el, item) => {
+        const command = { panel: name, tab: tab.id, where: `${tab.label} › ${group.name}`, el, run: item.run, label: item.label || nameOf(el), tip: item.tip || el.title, also: item.also || '' };
+        ribbon.commands.push(command, ...(item.parts || []).map((part) => ({ ...command, ...part })));
+      };
+      pane.appendChild(makeGroup(group, add));
+    }
     panes.appendChild(pane);
   }
   const panel = h('div', { id: `rpanel-${name}`, class: 'rpanel hidden', dataset: { panel: name } }, tabRow, panes);
   ribbon.root.appendChild(panel);
   ribbon.panels[name] = panel;
   ribbon.active[name] = tabs[0].id;
+  ribbon.before[name] = tabs[0].id;
 }
 
 // ------------------------------------------------------------- showing
@@ -882,6 +955,7 @@ function activePane() {
 function selectTab(name, tabId) {
   ribbon.active[name] = tabId;
   const panel = ribbon.panels[name];
+  if (!$(`rtab-${name}-${tabId}`).dataset.context) ribbon.before[name] = tabId;
   for (const t of panel.querySelectorAll('.rtab')) {
     const on = t.dataset.tab === tabId;
     t.classList.toggle('active', on);
@@ -894,6 +968,21 @@ function selectTab(name, tabId) {
 function showPanel(name) {
   for (const [n, p] of Object.entries(ribbon.panels)) show(p, n === name);
   if (ribbon.panels[name]) selectTab(name, ribbon.active[name]);
+}
+
+/** Shows the tab for a selected `kind` of thing, or none for null. A tab
+ * that goes while it is open gives way to the one for what is selected
+ * now, else to the tab open before it. */
+function showContextTab(name, kind) {
+  let next = null;
+  let gone = false;
+  for (const t of ribbon.panels[name].querySelectorAll('.rtab-context')) {
+    const on = t.dataset.context === kind;
+    show(t, on);
+    if (on) next = t.dataset.tab;
+    else if (t.dataset.tab === ribbon.active[name]) gone = true;
+  }
+  if (gone) selectTab(name, next || ribbon.before[name]);
 }
 
 function setLevel(group, level) {
@@ -971,6 +1060,50 @@ export function toggleFolded() {
   setFolded(!ribbon.folded);
 }
 
+// ------------------------------------------------------------- for the search box
+
+/** What a control without a label in the lists above is called: "Text
+ * direction" for the tip "Text direction: automatic, left to right…". */
+const nameOf = (el) => el.getAttribute('aria-label') || el.title.split(/[:(]/)[0].trim() || el.textContent;
+
+const SELECT_FIRST = { table: 'Click in a table on the pages first', image: 'Click a picture first', chart: 'Click a chart first' };
+
+/** Every command of the ribbon, of all panels and tabs: `{ panel, tab, where,
+ * label, tip, also, el, run }`. One with `start` is a part of its button's
+ * (an item's `parts`), and is used by that instead of a click. */
+export const ribbonCommands = () => ribbon.commands;
+
+/** Why a command can't be used now, in words, or null when it can. Of
+ * another panel's only its tab is looked at: it isn't run from here. */
+export function whyNot({ panel, tab, el, run, tip }) {
+  const button = $(`rtab-${panel}-${tab}`);
+  if (button.classList.contains('hidden')) return SELECT_FIRST[button.dataset.context];
+  if (panel !== store.workspace) return null;
+  if (el.disabled) return el.title && el.title !== tip ? el.title : 'Not possible right now';
+  return run?.target && find(run.target)?.disabled ? 'Not possible right now' : null;
+}
+
+/** Opens a command's tab and uses it there, so its menu comes up under its
+ * button. A box or a list gets the keyboard. A command of another panel is
+ * only shown: what is selected in that panel isn't on screen yet. */
+export function useCommand({ panel, tab, el, start }) {
+  const here = panel === store.workspace;
+  if (!here) emit('show-workspace', panel);
+  if (ribbon.folded) setFolded(false);
+  selectTab(panel, tab);
+  const group = el.closest('.rg');
+  if (group.classList.contains('folded')) openFolded(group);
+  if (here && panel === 'document') focusDocument();
+  if (here && el.matches('button')) {
+    if (start) start();
+    else el.click();
+    return;
+  }
+  el.focus();
+  el.classList.add('rb-here');
+  window.setTimeout(() => el.classList.remove('rb-here'), 2500);
+}
+
 // ------------------------------------------------------------- key tips
 
 function clearTips() {
@@ -983,7 +1116,7 @@ function tipsForTabs() {
   clearTips();
   const panel = ribbon.panels[store.workspace || 'document'];
   if (!panel) return;
-  for (const t of panel.querySelectorAll('.rtab')) t.dataset.tip = t.dataset.keytip;
+  for (const t of panel.querySelectorAll('.rtab:not(.hidden)')) t.dataset.tip = t.dataset.keytip;
   ribbon.tips = 'tabs';
   ribbon.root.classList.add('tips-tabs');
 }
@@ -1095,6 +1228,7 @@ export function initRibbon() {
     clearTips();
     showPanel(name);
   });
+  on('context-tab', (kind) => showContextTab('document', kind));
   window.addEventListener('resize', () => fit());
   document.addEventListener('keydown', onKeyDown, true);
   document.addEventListener('keyup', onKeyUp, true);

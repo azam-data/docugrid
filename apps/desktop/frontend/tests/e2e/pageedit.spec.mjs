@@ -48,6 +48,27 @@ test('the window opens on the pages, with the classic editor under View', async 
   await expect(page.locator('#btn-view-classic')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('the editor picked under View is the one the window starts with', async ({ page, app }) => {
+  const classic = page.locator('#classic-editor');
+  const kept = async () => (await app.ipc({ cmd: 'writing_settings' })).classic_editor;
+  await page.click('#rtab-document-view');
+  await page.click('#btn-view-classic');
+  await expect.poll(kept).toBe(true);
+  await page.goto(`${app.origin}/`);
+  await expect(classic).toBeVisible();
+  // The cursor is ready there: the report takes what is typed.
+  await page.locator('#editor .ProseMirror').click();
+  await page.keyboard.type('Typed after the restart');
+  await expect(page.locator('#editor')).toContainText('Typed after the restart');
+
+  await page.click('#rtab-document-view');
+  await page.click('#btn-view-pages');
+  await expect.poll(kept).toBe(false);
+  await page.goto(`${app.origin}/`);
+  await expect(page.locator('#live-pages .live-caret')).toBeVisible({ timeout: 30_000 });
+  await expect(classic).toBeHidden();
+});
+
 test('a click puts a blinking caret on the page and a selection runs across pages', async ({ page, app }) => {
   expect(app.origin).toBeTruthy();
   await twoPageReport(page);

@@ -432,6 +432,7 @@ impl<H: Host> Session<H> {
             dashes: settings.dashes,
             replacements: settings.replacements.clone(),
             ruler: settings.ruler,
+            classic_editor: settings.classic_editor,
             units: settings.units,
             symbols: settings.symbols.clone(),
             autosave: settings.autosave,

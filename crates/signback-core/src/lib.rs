@@ -15,6 +15,9 @@
 //!    SHA-256 fingerprints in the XMP metadata ([`merge`]),
 //! 6. checks those fingerprints later ([`merge::verify`]).
 //!
+//! The signed PDF can go round again for the next signature: it is then what
+//! the next scan is compared with ([`check_signed`]).
+//!
 //! The SHA-256 record shows whether the original export is still intact
 //! byte for byte at the start of the signed file. It is **not** a proof
 //! against a determined forger: anyone can rebuild a file and write new
@@ -29,10 +32,10 @@ pub mod raster;
 pub mod reference;
 pub mod scan;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub use merge::{SignedPage, Verified, merge, verify};
+pub use merge::{Round, SignedPage, Verified, merge, rounds, verify};
 pub use reference::Exported;
 
 /// Side of each corner mark, in millimetres. Must match
@@ -58,8 +61,9 @@ pub enum SignbackError {
     Merge(String),
 }
 
-/// What [`check`] found on one scan.
-#[derive(Debug, Clone, Serialize)]
+/// What [`check`] found on one scan. Its JSON leaves out the pictures: the
+/// pixels of the ink come back with [`Ink::read_png`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Check {
     /// Page of the PDF, 0-based (`page_index` in JSON; add 1 for the page number).
     #[serde(rename = "page_index")]
@@ -81,7 +85,7 @@ pub struct Check {
     /// SHA-256 of the scan file, in hex.
     pub scan_sha256: String,
     /// The straightened, light-corrected scan at 200 dpi.
-    #[serde(skip)]
+    #[serde(skip, default = "raster::Rgb::empty")]
     pub aligned: raster::Rgb,
 }
 
@@ -98,7 +102,7 @@ impl Check {
 }
 
 /// The ink cut out of a scan, placed on the page.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Ink {
     /// Left edge from the page's left edge, mm.
     pub x_mm: f64,
@@ -184,6 +188,19 @@ impl Ink {
         }
         out
     }
+
+    /// Puts back the pixels that [`Self::png`] wrote. False when the
+    /// picture isn't this ink's.
+    pub fn read_png(&mut self, png: &[u8]) -> bool {
+        let Ok(img) = image::load_from_memory_with_format(png, image::ImageFormat::Png) else {
+            return false;
+        };
+        if (img.width() as usize, img.height() as usize) != (self.width_px, self.height_px) {
+            return false;
+        }
+        self.rgba = img.into_rgba8().into_raw();
+        true
+    }
 }
 
 impl std::fmt::Debug for Ink {
@@ -200,7 +217,7 @@ impl std::fmt::Debug for Ink {
 }
 
 /// A possible change to the printed content.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
     pub kind: FindingKind,
     /// Box from the page's top-left corner, mm.
@@ -212,7 +229,7 @@ pub struct Finding {
     pub area_mm2: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FindingKind {
     /// Dark marks that are not in the PDF, on or right next to printed
@@ -260,6 +277,47 @@ pub fn check_with(
     let mut c = analyse::check(pdf, &picture, page)?;
     c.scan_sha256 = sha256_hex(scan_bytes);
     Ok(c)
+}
+
+/// Like [`check_with`], with a PDF that went through `rounds` already
+/// (`bytes` are the file that `pdf` was opened from).
+///
+/// The sheet in the scan may be a copy printed before the last round, when
+/// several people each sign their own. The page it shows is then compared as
+/// it was at that time, so that the ink that isn't on it doesn't count as
+/// missing print.
+///
+/// # Errors
+/// See [`SignbackError`].
+pub fn check_signed(
+    pdf: &Exported,
+    bytes: &[u8],
+    rounds: &[Round],
+    scan_bytes: &[u8],
+    page: Option<usize>,
+) -> Result<Check, SignbackError> {
+    let mut best = check_with(pdf, scan_bytes, page)?;
+    let signed_in = |r: &&Round| r.pages.iter().any(|p| p.page == best.page + 1);
+    let signed: Vec<usize> = rounds
+        .iter()
+        .filter(signed_in)
+        .map(|r| r.length_before)
+        .collect();
+    for before in signed.into_iter().rev().filter_map(|n| bytes.get(..n)) {
+        let earlier = Exported::open(before)
+            .and_then(|pdf| check_with(&pdf, scan_bytes, Some(best.page)))
+            .ok()
+            .filter(|c| c.match_score > best.match_score);
+        if let Some(mut c) = earlier {
+            c.notes.push(
+                "This sheet was printed before the last signatures were added, so they are not \
+                 on it. It was compared with the PDF as it was then."
+                    .into(),
+            );
+            best = c;
+        }
+    }
+    Ok(best)
 }
 
 /// SHA-256 of `bytes`, in lower-case hex.

@@ -63,7 +63,7 @@ The record in the PDF now also stores the number of brush strokes per page. File
   signed pages in one save.
 - **Brush strokes and the studio's state are not kept.** Closing the app or
   opening another PDF starts the studio fresh. Undo goes one stroke at a
-  time.
+  time. (Since Phase 13 they are kept on the PC: `phase-13-notes.md`.)
 - Everything in part 2a's limits still applies (faint pencil, marks under
   about 1 mm², same-colour ink over print, a re-printed look-alike page,
   phone photos need all corners in view, no rotated or encrypted PDFs).

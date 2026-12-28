@@ -798,6 +798,17 @@ fn several_documents(v: &mut Vec<Case>) {
             ),
         ),
         (
+            "documents-hostile-sql-history",
+            "A SQL history that carries more than statements",
+            with_parts(
+                plain_doc(),
+                vec![Entry::deflated(
+                    b"sql_history.json",
+                    br#"{"entries": [{"at": "2026-12-28T03:00:00Z", "sql": "select 1", "run_on_open": true}]}"#,
+                )],
+            ),
+        ),
+        (
             "settings-hostile-name",
             "A document setting whose name would end the reference to it",
             with_parts(with_setting("A]+Sheet1!B[2", "x"), Vec::new()),

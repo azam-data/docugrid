@@ -274,6 +274,34 @@ select:focus, input:focus { border-color: var(--accent); }
 .rtab:hover:not(:disabled) { background: var(--bg-hover); }
 .rtab.active { background: var(--bg-surface); border-color: var(--border); color: var(--accent); font-weight: 600; }
 .ribbon.minimized .rtab.active { background: transparent; border-color: transparent; }
+/* A tab for what is selected now: a table, picture or chart. */
+.rtab-context { color: var(--accent); }
+.rtab-context::before { content: ""; position: absolute; left: 6px; right: 6px; top: 0; border-top: 2px solid var(--accent); }
+/* The search for commands stands at the end of the tabs, whatever the panel. */
+.ribbon { position: relative; --search-width: 210px; }
+.command-search { position: absolute; z-index: 1; top: 2px; right: 8px; width: var(--search-width); }
+.command-search input { width: 100%; height: 20px; padding: 0 7px; font-size: 11.5px; }
+.rtabs { padding-right: calc(var(--search-width) + 16px); }
+@media (max-width: 760px) {
+  .ribbon { --search-width: 34px; }
+  .command-search:focus-within { width: 210px; }
+}
+.pick-list { overflow-y: auto; max-height: min(320px, 55vh); font-size: 12px; }
+.pick-row { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 4px 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.pick-row:hover { background: var(--bg-hover); }
+.pick-row.now { background: var(--accent-soft); }
+.pick-row.off { cursor: default; }
+.pick-row.off .pick-label { color: var(--text-muted); }
+.pick-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-keys { font: inherit; color: var(--text-muted); }
+.pick-detail { grid-column: 1 / -1; font-size: 11px; color: var(--text-secondary); }
+#goto-list .pick-detail { grid-column: auto; white-space: nowrap; }
+.command-list {
+  position: fixed; z-index: 160; width: 340px; padding: 4px; background: var(--bg-surface);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+/* The button a search in another panel led to. */
+.rb-here { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rpanes { flex: 1; min-height: 0; background: var(--bg-surface); border-top: 1px solid var(--border); margin-top: -1px; }
 .rpane { display: flex; align-items: stretch; height: 100%; overflow: hidden; padding: 2px 4px 0; }
 
@@ -291,6 +319,8 @@ select:focus, input:focus { border-color: var(--accent); }
 #fmt-font { width: 128px; }
 #fmt-size { width: 62px; }
 #fmt-lang { width: 92px; }
+#picture-width-box { font-size: 11px; white-space: nowrap; }
+#picture-width { width: 54px; height: 22px; padding: 0 4px; }
 .rg-row .fmt-btn { height: 22px; padding: 0 5px; position: relative; }
 
 /* Large: icon over label. */
@@ -836,6 +866,8 @@ select:focus, input:focus { border-color: var(--accent); }
   display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
   border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; margin-right: 6px;
 }
+.sb-reviews { max-height: 190px; overflow-y: auto; }
+.sb-reviews .recovery-name strong { display: block; overflow: hidden; text-overflow: ellipsis; }
 .sb-scans { display: flex; flex-direction: column; gap: 4px; }
 .sb-scan {
   display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border);
@@ -1129,6 +1161,20 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .columns-note { margin-top: 8px; font-size: 11px; color: var(--text-secondary); }
 .floating-plus { position: fixed; z-index: 40; }
 .popover-wide { width: 360px; }
+/* The equation box (Phase 13) */
+.eq-box { width: 480px; }
+.eq-tools { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin: 6px 0; }
+.eq-tool { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; font-size: 10.5px; }
+.eq-face { height: 20px; font-size: 15px; line-height: 20px; white-space: nowrap; }
+.eq-tool[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.eq-choices { border-top: 1px solid var(--border); padding-top: 6px; max-height: 190px; overflow-y: auto; }
+.eq-sizes { display: grid; gap: 4px; width: max-content; margin: 4px 0 8px; }
+.eq-size { width: 26px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: 3px; background: transparent; cursor: pointer; }
+.eq-size.picked { border-color: var(--accent); background: var(--accent-soft); }
+/* As on the page: black on white in the dark theme too. */
+.eq-drawing { display: flex; height: 110px; margin-bottom: 6px; overflow: auto; background: #FFFFFF; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.eq-drawing img { margin: auto; }
+.eq-drawing.old img { opacity: 0.4; }
 .picker-list { max-height: 220px; overflow-y: auto; margin-top: 6px; }
 .picker-group + .picker-group { margin-top: 6px; }
 .picker-title { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
@@ -1489,6 +1535,8 @@ input.cell-ref-box { width: 120px; min-width: 0; }
   background: var(--bg-panel); border: 1px solid var(--border-strong); border-right: 1px solid var(--border);
   border-radius: var(--radius-sm) 0 0 var(--radius-sm); white-space: pre;
 }
+.sql-hl .sq-hit { background: var(--accent-soft); border-radius: 2px; }
+.sql-hl .sq-hit-now { outline: 1px solid var(--accent); }
 .sql-gutter .sq-err-line { color: var(--crimson-text); font-weight: 600; }
 .sql-editor .sql-hl { overflow: hidden; color: var(--text-primary); background: var(--bg-surface); pointer-events: none; }
 .sql-box .sql-editor textarea.sql-input { resize: none; color: transparent; background: transparent; caret-color: var(--text-primary); }

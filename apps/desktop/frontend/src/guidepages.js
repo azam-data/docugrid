@@ -623,6 +623,14 @@ export const GUIDE = {
       },
       {
        "t": "bold",
+       "v": "References"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
        "v": "Review"
       },
       {
@@ -640,12 +648,83 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "One more tab comes up at the end while you work on certain things: "
+      },
+      {
+       "t": "bold",
+       "v": "Table"
+      },
+      {
+       "t": "text",
+       "v": " when the cursor is in a table, "
+      },
+      {
+       "t": "bold",
+       "v": "Picture"
+      },
+      {
+       "t": "text",
+       "v": " when a picture is selected and "
+      },
+      {
+       "t": "bold",
+       "v": "Chart"
+      },
+      {
+       "t": "text",
+       "v": " when a chart is. It goes again when you click elsewhere."
+      }
+     ]
+    },
+    {
      "t": "ul",
      "items": [
       [
        {
         "t": "text",
         "v": "Hold the mouse over a button to see what it does and its keyboard shortcut."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "To find a command by name, press "
+       },
+       {
+        "t": "code",
+        "v": "Alt+Q"
+       },
+       {
+        "t": "text",
+        "v": " or click "
+       },
+       {
+        "t": "bold",
+        "v": "Search commands"
+       },
+       {
+        "t": "text",
+        "v": " at the end of the tabs. Type a few letters, such as "
+       },
+       {
+        "t": "italic",
+        "v": "margins"
+       },
+       {
+        "t": "text",
+        "v": ", and press "
+       },
+       {
+        "t": "code",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": ". The list says where each button is. A grey line can't be used yet and says why, for example that you must click in a table first."
        }
       ],
       [
@@ -700,7 +779,39 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ": a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. See "
+       "v": ": a list of the report's sections, headings and blocks. Click a line in the outline to jump to it. In a long report, press "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+G"
+      },
+      {
+       "t": "text",
+       "v": " (or "
+      },
+      {
+       "t": "bold",
+       "v": "Home"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Go to"
+      },
+      {
+       "t": "text",
+       "v": "), type a page number or part of a heading and press "
+      },
+      {
+       "t": "code",
+       "v": "Enter"
+      },
+      {
+       "t": "text",
+       "v": ". See "
       },
       {
        "t": "link",
@@ -1700,6 +1811,20 @@ export const GUIDE = {
         "t": "text",
         "v": " to see what it will take back."
        }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A change of font, size or colour is taken back by itself, also right after typing. That goes for the "
+       },
+       {
+        "t": "bold",
+        "v": "Document font"
+       },
+       {
+        "t": "text",
+        "v": " too."
+       }
       ]
      ]
     }
@@ -2434,7 +2559,23 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": "."
+       "v": ". DocuGrid remembers which of the two you picked there and starts with it next time. "
+      },
+      {
+       "t": "bold",
+       "v": "View"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Pages"
+      },
+      {
+       "t": "text",
+       "v": " goes back."
       }
      ]
     },
@@ -5428,7 +5569,39 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "On the pages, double-click the top margin of a page (for the header) or the bottom margin (for the footer)."
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Insert"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Header and footer"
+       },
+       {
+        "t": "text",
+        "v": " and choose "
+       },
+       {
+        "t": "bold",
+        "v": "Header of this page"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Footer of this page"
+       },
+       {
+        "t": "text",
+        "v": ". You can also double-click the top or bottom margin of a page."
        }
       ],
       [
@@ -6303,7 +6476,15 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "Under the picture, type a short description in "
+        "v": "Click the picture and open the "
+       },
+       {
+        "t": "bold",
+        "v": "Picture"
+       },
+       {
+        "t": "text",
+        "v": " tab. Click "
        },
        {
         "t": "bold",
@@ -6311,7 +6492,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ", for example "
+        "v": " and type a short description, for example "
        },
        {
         "t": "italic",
@@ -6333,15 +6514,15 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "If you want words under the picture in the PDF, type them in "
+        "v": "If you want words under the picture in the PDF, click "
        },
        {
         "t": "bold",
-        "v": "Picture caption"
+        "v": "Caption"
        },
        {
         "t": "text",
-        "v": "."
+        "v": " and type them."
        }
       ]
      ]
@@ -6450,6 +6631,71 @@ export const GUIDE = {
       {
        "t": "text",
        "v": " above it."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The "
+      },
+      {
+       "t": "bold",
+       "v": "Picture"
+      },
+      {
+       "t": "text",
+       "v": " tab has the same choices, and a box for an exact width in percent of the column. "
+      },
+      {
+       "t": "bold",
+       "v": "Own size"
+      },
+      {
+       "t": "text",
+       "v": " shows the picture at its own size again. For a chart, the "
+      },
+      {
+       "t": "bold",
+       "v": "Chart"
+      },
+      {
+       "t": "text",
+       "v": " tab has "
+      },
+      {
+       "t": "bold",
+       "v": "Full"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Half"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "Landscape"
+      },
+      {
+       "t": "text",
+       "v": " width and "
+      },
+      {
+       "t": "bold",
+       "v": "Edit chart"
+      },
+      {
+       "t": "text",
+       "v": "."
       }
      ]
     },
@@ -6606,21 +6852,121 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ". A small box opens."
+        "v": ". A box opens."
        }
       ],
       [
        {
         "t": "text",
-        "v": "Type the equation in LaTeX, for example "
+        "v": "Press buttons for the parts: "
        },
        {
-        "t": "code",
-        "v": "\\frac{a}{b} \\times 100"
+        "t": "bold",
+        "v": "Fraction"
        },
        {
         "t": "text",
-        "v": ". The box says "
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Root"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Power"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Sum"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Brackets"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Matrix"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Greek"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Signs"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Words"
+       },
+       {
+        "t": "text",
+        "v": " (upright letters with their spaces, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Tier 1 capital"
+       },
+       {
+        "t": "text",
+        "v": "). The equation is drawn above the text as it will look in the report, with a small square for each part that is still empty."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Type into the black square, then press "
+       },
+       {
+        "t": "code",
+        "v": "Tab"
+       },
+       {
+        "t": "text",
+        "v": " for the next one. After the last one, "
+       },
+       {
+        "t": "code",
+        "v": "Tab"
+       },
+       {
+        "t": "text",
+        "v": " goes to the end."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "When the box says "
        },
        {
         "t": "bold",
@@ -6628,13 +6974,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " when it can be drawn, or what is wrong."
-       }
-      ],
-      [
-       {
-        "t": "text",
-        "v": "Click "
+        "v": ", click "
        },
        {
         "t": "bold",
@@ -6642,9 +6982,59 @@ export const GUIDE = {
        },
        {
         "t": "text",
+        "v": " or press "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Enter"
+       },
+       {
+        "t": "text",
         "v": "."
        }
       ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To put something you already typed in a fraction, a root or brackets, select it in the text first, then press the button."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If you know LaTeX, type it in the text yourself, for example "
+      },
+      {
+       "t": "code",
+       "v": "\\frac{a}{b} \\times 100"
+      },
+      {
+       "t": "text",
+       "v": ". The box says what is wrong when it can’t be drawn. For a number from "
+      },
+      {
+       "t": "bold",
+       "v": "Tables & Calc"
+      },
+      {
+       "t": "text",
+       "v": ", type its name in double brackets, for example "
+      },
+      {
+       "t": "code",
+       "v": "{{Loans[Rate]}}"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
      ]
     },
     {
@@ -6852,15 +7242,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " group on the "
-      },
-      {
-       "t": "bold",
-       "v": "Insert"
-      },
-      {
-       "t": "text",
-       "v": " tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
+       "v": " tab of the ribbon adds footnotes, contents lists, citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
       }
      ]
     },
@@ -6898,7 +7280,7 @@ export const GUIDE = {
       },
       {
        "t": "bold",
-       "v": "Insert"
+       "v": "References"
       },
       {
        "t": "text",
@@ -6924,7 +7306,7 @@ export const GUIDE = {
       },
       {
        "t": "bold",
-       "v": "Insert"
+       "v": "References"
       },
       {
        "t": "text",
@@ -6966,7 +7348,7 @@ export const GUIDE = {
       },
       {
        "t": "bold",
-       "v": "Insert"
+       "v": "References"
       },
       {
        "t": "text",
@@ -9245,15 +9627,131 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Under the table in the report you can type a "
+       "v": "To give it a caption, click in the table and click "
       },
       {
        "t": "bold",
-       "v": "Table caption"
+       "v": "Caption"
       },
       {
        "t": "text",
-       "v": "."
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Table"
+      },
+      {
+       "t": "text",
+       "v": " tab."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Change a table on the pages"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click a cell of the table in the report. The "
+      },
+      {
+       "t": "bold",
+       "v": "Table"
+      },
+      {
+       "t": "text",
+       "v": " tab comes up at the end of the ribbon:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Rows and columns:"
+       },
+       {
+        "t": "text",
+        "v": " add a row or column beside the cell, or delete the cell's own."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Merge:"
+       },
+       {
+        "t": "text",
+        "v": " join the cell with the one on the right or below, or make it single cells again."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Fit on the page:"
+       },
+       {
+        "t": "text",
+        "v": " keep the table inside the margins, turn the page when the table is wide, or repeat the column names on each page."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Lines:"
+       },
+       {
+        "t": "text",
+        "v": " lines round every cell, between the rows, at the header and end, or none."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Open in Calc:"
+       },
+       {
+        "t": "text",
+        "v": " formulas, colours and column names are changed there."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Remove:"
+       },
+       {
+        "t": "text",
+        "v": " takes the table out of the report. It stays in Tables & Calc."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A right-click on the cell has most of these too. "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " takes back each one."
       }
      ]
     },
@@ -9288,7 +9786,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Change a table"
+       "v": "Change a table in Tables & Calc"
       }
      ]
     },
@@ -9297,7 +9795,15 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Click a cell in the table and open the "
+       "v": "In "
+      },
+      {
+       "t": "bold",
+       "v": "Tables & Calc"
+      },
+      {
+       "t": "text",
+       "v": ", click a cell in the table and open the "
       },
       {
        "t": "bold",
@@ -9305,7 +9811,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " tab:"
+       "v": " tab there:"
       }
      ]
     },
@@ -9524,31 +10030,23 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "For the light lines that every table has, right-click the table on the pages and pick "
+       "v": "For the light lines that every table has, click in the table on the pages and pick one under "
       },
       {
        "t": "bold",
-       "v": "Lines between rows"
+       "v": "Lines"
       },
       {
        "t": "text",
-       "v": ", "
+       "v": " on the "
       },
       {
        "t": "bold",
-       "v": "Lines at the header and end"
+       "v": "Table"
       },
       {
        "t": "text",
-       "v": " or "
-      },
-      {
-       "t": "bold",
-       "v": "No lines but your borders"
-      },
-      {
-       "t": "text",
-       "v": "."
+       "v": " tab."
       }
      ]
     }
@@ -11149,19 +11647,20 @@ export const GUIDE = {
      ]
     },
     {
-     "t": "tip",
+     "t": "h2",
      "c": [
       {
        "t": "text",
-       "v": "The "
-      },
-      {
-       "t": "bold",
-       "v": "Steps Editor"
-      },
+       "v": "Work with text: the Steps Editor and the SQL Editor"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
       {
        "t": "text",
-       "v": " on the "
+       "v": "Both are on the "
       },
       {
        "t": "bold",
@@ -11169,15 +11668,189 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " tab shows all the steps as text, for people who like to edit that way. The "
+       "v": " tab, for people who like to write rather than click. Neither can read files or change anything outside the report."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "The "
+       },
+       {
+        "t": "bold",
+        "v": "Steps Editor"
+       },
+       {
+        "t": "text",
+        "v": " shows all the steps of a source as text."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The "
+       },
+       {
+        "t": "bold",
+        "v": "SQL Editor"
+       },
+       {
+        "t": "text",
+        "v": " runs SQL queries over your sources."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "In both:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Suggestions"
+       },
+       {
+        "t": "text",
+        "v": " come up as you type. Any part of a name will do: "
+       },
+       {
+        "t": "code",
+        "v": "amount"
+       },
+       {
+        "t": "text",
+        "v": " finds "
+       },
+       {
+        "t": "italic",
+        "v": "Total_Amount"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Find"
+       },
+       {
+        "t": "text",
+        "v": " ("
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+F"
+       },
+       {
+        "t": "text",
+        "v": ") finds words in the text, and "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+H"
+       },
+       {
+        "t": "text",
+        "v": " replaces them."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Tidy up"
+       },
+       {
+        "t": "text",
+        "v": " sets the text out in neat lines. "
+       },
+       {
+        "t": "code",
+        "v": "Ctrl+Z"
+       },
+       {
+        "t": "text",
+        "v": " takes that back, like any other change."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "⧉ Pop out"
+       },
+       {
+        "t": "text",
+        "v": " opens the editor in a window of its own. It sees sources that you add later."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "Go back to a query you ran"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click "
       },
       {
        "t": "bold",
-       "v": "SQL Editor"
+       "v": "History"
       },
       {
        "t": "text",
-       "v": " there runs SQL queries over your sources. Neither can read files or change anything outside the report."
+       "v": " in the SQL Editor and pick the query. The last 100 are kept, also after you close the report, once you have saved it."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "bold",
+       "v": "The history travels with the file."
+      },
+      {
+       "t": "text",
+       "v": " Anyone you give the .dgd file to can read the queries. To take them out, click "
+      },
+      {
+       "t": "bold",
+       "v": "History"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Clear history"
+      },
+      {
+       "t": "text",
+       "v": " and save the report. PDF and Word copies never have them."
       }
      ]
     }
@@ -12602,11 +13275,19 @@ export const GUIDE = {
        },
        {
         "t": "bold",
-        "v": "Open exported PDF…"
+        "v": "Open PDF…"
        },
        {
         "t": "text",
-        "v": " and pick the PDF exactly as DocuGrid exported it."
+        "v": " and pick the PDF exactly as DocuGrid exported it. If it was signed back before, see "
+       },
+       {
+        "t": "bold",
+        "v": "More signatures later"
+       },
+       {
+        "t": "text",
+        "v": " below."
        }
       ],
       [
@@ -12757,6 +13438,100 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "Stop and go on later"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid keeps the review on your PC after every change: the scans, the ink and your brush strokes. You can close DocuGrid, or open another PDF, and nothing is lost."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "To go on, open the "
+       },
+       {
+        "t": "bold",
+        "v": "Smart Sign-Back Studio"
+       },
+       {
+        "t": "text",
+        "v": " and click "
+       },
+       {
+        "t": "bold",
+        "v": "Go on"
+       },
+       {
+        "t": "text",
+        "v": " beside the PDF under "
+       },
+       {
+        "t": "bold",
+        "v": "Reviews kept on this PC"
+       },
+       {
+        "t": "text",
+        "v": ". Tick again that you have looked at the warnings before you save."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If the PDF was moved or renamed since, click "
+       },
+       {
+        "t": "bold",
+        "v": "Open PDF…"
+       },
+       {
+        "t": "text",
+        "v": " and pick it where it is now. The review comes back with it."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Delete"
+       },
+       {
+        "t": "text",
+        "v": ", clicked twice, removes a review. To remove the one that is open, take away its scans with "
+       },
+       {
+        "t": "bold",
+        "v": "✕"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "A kept review holds small pictures of the signed pages. They are in DocuGrid's own folder in your Windows account, not encrypted, and never in your report or its file. Delete a review when you no longer need it. DocuGrid keeps the last 20."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "3. Save and seal"
       }
      ]
@@ -12808,6 +13583,100 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "More signatures later"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A report that several people sign one after another goes through several rounds. Each round adds its ink to the PDF of the round before."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "After you save the signed PDF, click "
+       },
+       {
+        "t": "bold",
+        "v": "Start the next round"
+       },
+       {
+        "t": "text",
+        "v": ". On another day, click "
+       },
+       {
+        "t": "bold",
+        "v": "Open PDF…"
+       },
+       {
+        "t": "text",
+        "v": " and pick the signed PDF."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The studio shows which round it is and which pages are signed already."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Add the scans of what was signed since, look at them and save as before. DocuGrid suggests a name such as "
+       },
+       {
+        "t": "code",
+        "v": "board-signed-2.pdf"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Only the new ink is taken from a scan. It doesn't matter whether people sign the same sheet of paper, a print of the signed PDF, or a copy that was printed before the others signed. For such an older copy, the studio says that the earlier signatures aren't on it."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "One page takes one scan in each round. If two people signed two copies of the same page, save after the first and add the second in the next round."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Use the signed PDF exactly as DocuGrid saved it. If another program saved it again, or added a digital signature or comments, it can't take another round. Put a digital signature on last."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Every round has its own locked layer, and a PDF can have up to 20."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "Check a signed PDF later"
       }
      ]
@@ -12833,7 +13702,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": "."
+       "v": ", for every round, and lists what was signed in each."
       }
      ]
     },
@@ -12914,7 +13783,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ": passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL change log, and opening links. An agent that asks is refused."
+        "v": ": passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL history and change log, and opening links. An agent that asks is refused."
        }
       ],
       [
@@ -13059,6 +13928,53 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "If your AI app takes only so many tools"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid offers each of its commands as a tool, well over 100. Some AI apps refuse that many, or warn that there are too many. Add "
+      },
+      {
+       "t": "code",
+       "v": "\"--tools\", \"few\""
+      },
+      {
+       "t": "text",
+       "v": " to the list after "
+      },
+      {
+       "t": "code",
+       "v": "\"mcp\""
+      },
+      {
+       "t": "text",
+       "v": ":"
+      }
+     ]
+    },
+    {
+     "t": "pre",
+     "v": "\"args\": [\"mcp\", \"--tools\", \"few\",\n         \"--edit\", \"C:\\\\Reports\\\\Agent\",\n         \"--export\", \"C:\\\\Reports\\\\Out\"]"
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+      }
+     ]
+    },
+    {
      "t": "tip",
      "c": [
       {
@@ -13100,6 +14016,24 @@ export const GUIDE = {
       {
        "t": "bold",
        "v": "Open in browser"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Reviews of signed pages are kept in DocuGrid's own folder in your Windows account until you delete them. See "
+      },
+      {
+       "t": "link",
+       "v": "Check signed paper copies",
+       "to": "sign-back"
       },
       {
        "t": "text",
@@ -13303,6 +14237,110 @@ export const GUIDE = {
       {
        "t": "text",
        "v": " stays off until you have decided."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "What travels inside a report"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A .dgd file carries more than the pages show. Before you give the file itself to someone, think of:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "SQL queries:"
+       },
+       {
+        "t": "text",
+        "v": " the last 100 that were run in the "
+       },
+       {
+        "t": "bold",
+        "v": "SQL Editor"
+       },
+       {
+        "t": "text",
+        "v": ", with their times. To clear them, open the SQL Editor, click "
+       },
+       {
+        "t": "bold",
+        "v": "History"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Clear history"
+       },
+       {
+        "t": "text",
+        "v": " and save. See "
+       },
+       {
+        "t": "link",
+        "v": "Clean and shape data with steps",
+        "to": "data-steps"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Earlier versions,"
+       },
+       {
+        "t": "text",
+        "v": " if you keep them. See "
+       },
+       {
+        "t": "link",
+        "v": "Open, save and name your reports",
+        "to": "files"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "The data"
+       },
+       {
+        "t": "text",
+        "v": " behind the tables and charts, also rows that no page shows."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A PDF has none of these."
       }
      ]
     },
@@ -13753,6 +14791,33 @@ export const GUIDE = {
        {
         "t": "text",
         "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "unsafe or unknown entry …"
+       },
+       {
+        "t": "text",
+        "v": ": the report was saved by a newer DocuGrid. Open it with that version or a later one. If the name is "
+       },
+       {
+        "t": "code",
+        "v": "sql_history.json"
+       },
+       {
+        "t": "text",
+        "v": ", clearing the SQL history there and saving is enough (see "
+       },
+       {
+        "t": "link",
+        "v": "How DocuGrid keeps your work safe",
+        "to": "security"
+       },
+       {
+        "t": "text",
+        "v": ")."
        }
       ],
       [

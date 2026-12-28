@@ -18,6 +18,13 @@
 //! the number of findings. The schema is declared as a PDF/A extension
 //! schema so the file stays PDF/A-2.
 //!
+//! **Rounds.** A signed PDF can be printed, signed and merged again. Each
+//! round is one more incremental update with a layer of its own, and its
+//! record takes the place of the one before, with the SHA-256 and length of
+//! the file as it was before that round. That file is still there, at the
+//! start of the new one, with its own record; [`verify`] follows them back
+//! to the export.
+//!
 //! **Limit:** this record is a fingerprint, not a seal. Anyone with the file
 //! can rebuild it and write a new record. A PAdES digital signature is the
 //! real protection against forgery.
@@ -28,8 +35,10 @@ use serde::{Deserialize, Serialize};
 use crate::reference::PT_PER_MM;
 use crate::{Check, Ink, SignbackError, sha256_hex};
 
-/// Name of the layer that holds the signed ink.
+/// Name of the layer that holds the signed ink of the first round.
 pub const OVERLAY_LAYER: &str = "Signed Validation Overlay";
+/// Most sign-back rounds one PDF can have.
+pub const MAX_ROUNDS: usize = 20;
 /// XMP namespace of the sign-back record.
 pub const NAMESPACE: &str = "https://github.com/azam-data/docugrid/ns/signback/1.0/";
 const TOOL: &str = concat!("DocuGrid sign-back ", env!("CARGO_PKG_VERSION"));
@@ -77,11 +86,20 @@ pub struct PageRecord {
     pub ink_edits: usize,
 }
 
-/// Merges the ink of `pages` into `pdf` and returns the signed PDF.
+/// The layer that holds the ink of `round` (1 is the first).
+pub fn layer_name(round: usize) -> String {
+    match round {
+        0 | 1 => OVERLAY_LAYER.to_owned(),
+        n => format!("{OVERLAY_LAYER} {n}"),
+    }
+}
+
+/// Merges the ink of `pages` into `pdf`, an export or a PDF signed before,
+/// and returns the signed PDF.
 ///
 /// # Errors
 /// [`SignbackError::Merge`] when the PDF cannot be read, is encrypted, was
-/// already signed, a page is listed twice or does not exist.
+/// changed since it was signed, a page is listed twice or does not exist.
 pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError> {
     let fail = |m: String| SignbackError::Merge(m);
     if pages.is_empty() {
@@ -91,11 +109,13 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
     if doc.is_encrypted() || doc.trailer.get(b"Encrypt").is_ok() {
         return Err(fail("the PDF is encrypted".into()));
     }
-    if layer_names(&doc).iter().any(|n| n == OVERLAY_LAYER) {
+    let round = rounds(pdf)?.len() + 1;
+    if round > MAX_ROUNDS {
         return Err(fail(format!(
-            "this PDF already has a \"{OVERLAY_LAYER}\" layer; sign back onto the original export"
+            "this PDF was signed {MAX_ROUNDS} times, the most one PDF can be"
         )));
     }
+    let layer = layer_name(round);
     let page_ids = doc.get_pages();
     let mut seen = std::collections::BTreeSet::new();
     for p in pages {
@@ -122,8 +142,8 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
             ink_edits: p.ink_edits,
         })
         .collect();
-    let xmp = new_xmp(&doc, catalog_id, pdf, &records)?;
-    let oc_properties = with_overlay_layer(&doc, catalog_id)?;
+    let xmp = new_xmp(&doc, catalog_id, pdf, &records, &layer)?;
+    let oc_properties = with_overlay_layer(&doc)?;
 
     let mut inc = IncrementalDocument::create_from(pdf.to_vec(), doc);
     let err = |e: lopdf::Error| SignbackError::Merge(e.to_string());
@@ -131,7 +151,7 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
     // The layer and the blend mode, shared by all pages.
     let ocg = overlay_ocg_id(&oc_properties)?;
     let nd = &mut inc.new_document;
-    nd.set_object(ocg, overlay_ocg());
+    nd.set_object(ocg, overlay_ocg(&layer));
     nd.max_id = nd.max_id.max(ocg.0);
     let gs = nd.add_object(Dictionary::from_iter([
         ("Type", Object::Name(b"ExtGState".to_vec())),
@@ -145,11 +165,17 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
             .ok_or_else(|| fail(format!("page {} has no MediaBox", p.page + 1)))?;
         let image = ink_image(&mut inc.new_document, &p.ink);
         let n = p.page + 1;
-        let (img_name, gs_name, oc_name) = (format!("DGSBInk{n}"), "DGSBMul", "DGSBOC");
+        // Names of an earlier round's ink on this page stay its own.
+        let (img_name, gs_name, oc_name) = (
+            format!("DGSBInk{n}R{round}"),
+            format!("DGSBMul{round}"),
+            format!("DGSBOC{round}"),
+        );
         inc.add_xobject(page_id, img_name.as_bytes(), image)
             .map_err(err)?;
-        inc.add_graphics_state(page_id, gs_name, gs).map_err(err)?;
-        add_property(&mut inc, page_id, oc_name, ocg).map_err(err)?;
+        inc.add_graphics_state(page_id, gs_name.as_bytes(), gs)
+            .map_err(err)?;
+        add_property(&mut inc, page_id, &oc_name, ocg).map_err(err)?;
 
         let w = p.ink.w_mm * PT_PER_MM;
         let h = p.ink.h_mm * PT_PER_MM;
@@ -222,21 +248,51 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
     Ok(out)
 }
 
+/// One sign-back round of a signed PDF, as [`verify`] found it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Round {
+    /// The first `length_before` bytes hash to what the record says: the file
+    /// as it was before this round is still there.
+    pub intact: bool,
+    /// Those bytes are a readable PDF on their own.
+    pub readable: bool,
+    pub sha256_before: String,
+    pub length_before: usize,
+    /// File revisions this round added (1 is the merge; more means that the
+    /// file was saved again afterwards).
+    pub updates: usize,
+    /// The round's layer is listed as locked.
+    pub locked: bool,
+    pub pages: Vec<PageRecord>,
+    pub tool: String,
+}
+
+impl Round {
+    /// Everything checks out.
+    pub fn ok(&self) -> bool {
+        self.intact && self.readable && self.updates == 1 && self.locked
+    }
+}
+
 /// What [`verify`] found.
 #[derive(Debug, Clone, Serialize)]
 pub struct Verified {
-    /// The first `original_length` bytes hash to `original_sha256`.
+    /// The rounds, the first one first. Never empty.
+    pub rounds: Vec<Round>,
+    /// The export, and the file as it was before each later round, are
+    /// intact.
     pub original_intact: bool,
+    /// Of the file before the first round found: the export.
     pub original_sha256: String,
     pub original_length: usize,
-    /// Those bytes are a readable PDF on their own.
+    /// They are readable PDFs on their own.
     pub original_readable: bool,
-    /// File revisions saved after the original (1 is the sign-back merge;
-    /// more means the file was saved again afterwards).
+    /// File revisions saved after the export (one for each round; more means
+    /// that the file was saved again afterwards).
     pub updates_after_original: usize,
-    /// The overlay layer is listed as locked.
+    /// Every round's layer is listed as locked.
     pub overlay_locked: bool,
-    pub pages: Vec<PageRecord>,
+    /// The program that merged the last round.
     pub tool: String,
     /// SHA-256 of the whole signed file, for your records.
     pub signed_sha256: String,
@@ -245,28 +301,59 @@ pub struct Verified {
 impl Verified {
     /// Everything checks out.
     pub fn ok(&self) -> bool {
-        self.original_intact
-            && self.original_readable
-            && self.updates_after_original == 1
-            && self.overlay_locked
+        self.rounds.iter().all(Round::ok)
+    }
+
+    /// How often the file was saved again by another program.
+    pub fn other_updates(&self) -> usize {
+        self.updates_after_original
+            .saturating_sub(self.rounds.len())
+    }
+
+    /// The signed pages of every round, each with its round (1 is the first).
+    pub fn pages(&self) -> impl Iterator<Item = (usize, &PageRecord)> {
+        let rounds = self.rounds.iter().zip(1..);
+        rounds.flat_map(|(r, n)| r.pages.iter().map(move |p| (n, p)))
+    }
+
+    /// What does not check out, in a few words.
+    fn trouble(&self) -> Option<&'static str> {
+        [
+            (
+                !self.original_intact || !self.original_readable,
+                "what was there before signing has changed",
+            ),
+            (
+                self.other_updates() > 0,
+                "it was saved again by another program",
+            ),
+            (!self.overlay_locked, "a layer with ink is not locked"),
+            (!self.ok(), "its record is damaged"),
+        ]
+        .into_iter()
+        .find_map(|(bad, what)| bad.then_some(what))
     }
 }
 
-/// Checks a signed PDF's sign-back record.
-///
-/// # Errors
-/// [`SignbackError::Merge`] when the file cannot be read or has no
-/// sign-back record.
-pub fn verify(signed: &[u8]) -> Result<Verified, SignbackError> {
+/// A sign-back record as it stands in the XMP metadata.
+struct Record {
+    sha256_before: String,
+    length_before: usize,
+    pages: Vec<PageRecord>,
+    tool: String,
+}
+
+/// The sign-back record of `doc`; `None` when it has none.
+fn read_record(doc: &Document) -> Result<Option<Record>, SignbackError> {
     let fail = |m: &str| SignbackError::Merge(m.to_string());
-    let doc = Document::load_mem(signed)
-        .map_err(|e| SignbackError::Merge(format!("could not read the PDF: {e}")))?;
-    let catalog_id = doc
+    let catalog = doc
         .trailer
         .get(b"Root")
         .and_then(Object::as_reference)
         .map_err(|_| fail("the PDF has no catalog"))?;
-    let xmp = read_xmp(&doc, catalog_id).ok_or_else(|| fail("the PDF has no XMP metadata"))?;
+    let Some(xmp) = read_xmp(doc, catalog) else {
+        return Ok(None);
+    };
     let field = |name: &str| {
         let open = format!("<dgsb:{name}>");
         let close = format!("</dgsb:{name}>");
@@ -274,40 +361,105 @@ pub fn verify(signed: &[u8]) -> Result<Verified, SignbackError> {
         let j = xmp[i..].find(&close)? + i;
         Some(unescape(&xmp[i..j]))
     };
-    let (Some(sha), Some(len)) = (field("OriginalSHA256"), field("OriginalLength")) else {
-        return Err(fail("this PDF has no sign-back record"));
+    let (Some(sha), Some(length)) = (field("OriginalSHA256"), field("OriginalLength")) else {
+        return Ok(None);
     };
-    let original_length: usize = len
-        .trim()
-        .parse()
-        .map_err(|_| fail("the sign-back record is damaged"))?;
-    let pages: Vec<PageRecord> = field("Pages")
-        .and_then(|j| serde_json::from_str(&j).ok())
-        .unwrap_or_default();
-    let tool = field("Tool").unwrap_or_default();
-    let (original_intact, original_readable, updates_after_original) =
-        if original_length <= signed.len() {
-            let prefix = &signed[..original_length];
-            let tail = &signed[original_length..];
-            (
-                sha256_hex(prefix) == sha.trim(),
-                Document::load_mem(prefix).is_ok(),
-                count(tail, b"startxref"),
-            )
-        } else {
-            (false, false, 0)
-        };
+    Ok(Some(Record {
+        sha256_before: sha.trim().to_owned(),
+        length_before: length
+            .trim()
+            .parse()
+            .map_err(|_| fail("the sign-back record is damaged"))?,
+        pages: field("Pages")
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default(),
+        tool: field("Tool").unwrap_or_default(),
+    }))
+}
+
+/// Checks a signed PDF's sign-back record, and those of the rounds before
+/// it.
+///
+/// # Errors
+/// [`SignbackError::Merge`] when the file cannot be read or has no
+/// sign-back record.
+pub fn verify(signed: &[u8]) -> Result<Verified, SignbackError> {
+    let doc = Document::load_mem(signed)
+        .map_err(|e| SignbackError::Merge(format!("could not read the PDF: {e}")))?;
+    let mut record = read_record(&doc)?
+        .ok_or_else(|| SignbackError::Merge("this PDF has no sign-back record".into()))?;
+    let mut rounds = Vec::new();
+    // From the last round back to the export: each one's file is the start
+    // of the next one's.
+    let mut file = signed;
+    loop {
+        let before = file.get(..record.length_before);
+        let intact = before.is_some_and(|b| sha256_hex(b) == record.sha256_before);
+        let opened = before.and_then(|b| Document::load_mem(b).ok());
+        rounds.push(Round {
+            intact,
+            readable: opened.is_some(),
+            sha256_before: record.sha256_before,
+            length_before: record.length_before,
+            updates: before.map_or(0, |b| count(&file[b.len()..], b"startxref")),
+            locked: false,
+            pages: record.pages,
+            tool: record.tool,
+        });
+        let earlier = opened.as_ref().map(read_record).transpose()?.flatten();
+        match (before, earlier) {
+            // Each step is shorter than the last, so this ends; the limit is
+            // for a file made to take long.
+            (Some(b), Some(r)) if b.len() < file.len() && rounds.len() <= MAX_ROUNDS => {
+                file = b;
+                record = r;
+            }
+            _ => break,
+        }
+    }
+    rounds.reverse();
+    let locked = locked_layers(&doc);
+    for (i, r) in rounds.iter_mut().enumerate() {
+        r.locked = locked.contains(&layer_name(i + 1));
+    }
     Ok(Verified {
-        original_intact,
-        original_sha256: sha.trim().to_string(),
-        original_length,
-        original_readable,
-        updates_after_original,
-        overlay_locked: overlay_locked(&doc),
-        pages,
-        tool,
+        original_intact: rounds.iter().all(|r| r.intact),
+        original_sha256: rounds[0].sha256_before.clone(),
+        original_length: rounds[0].length_before,
+        original_readable: rounds.iter().all(|r| r.readable),
+        updates_after_original: rounds.iter().map(|r| r.updates).sum(),
+        overlay_locked: rounds.iter().all(|r| r.locked),
+        tool: rounds.last().map(|r| r.tool.clone()).unwrap_or_default(),
         signed_sha256: sha256_hex(signed),
+        rounds,
     })
+}
+
+/// The rounds of a PDF that is to be signed (again): none for an export.
+///
+/// # Errors
+/// [`SignbackError::Merge`] when the PDF cannot be read, or was signed and
+/// its record does not check out.
+pub fn rounds(pdf: &[u8]) -> Result<Vec<Round>, SignbackError> {
+    let doc = Document::load_mem(pdf)
+        .map_err(|e| SignbackError::Merge(format!("could not read the PDF: {e}")))?;
+    let trouble = match read_record(&doc)? {
+        Some(_) => {
+            let v = verify(pdf)?;
+            match v.trouble() {
+                None => return Ok(v.rounds),
+                Some(t) => t,
+            }
+        }
+        None if layer_names(&doc).iter().any(|n| n == OVERLAY_LAYER) => {
+            "its sign-back record is gone"
+        }
+        None => return Ok(Vec::new()),
+    };
+    Err(SignbackError::Merge(format!(
+        "This PDF was signed before, and {trouble}. Use the signed PDF as DocuGrid saved it, or \
+         the exported PDF."
+    )))
 }
 
 fn count(hay: &[u8], needle: &[u8]) -> usize {
@@ -325,31 +477,35 @@ fn oc_properties(doc: &Document) -> Option<&Dictionary> {
     deref(doc, cat.get(b"OCProperties").ok()?)?.as_dict().ok()
 }
 
-fn layer_names(doc: &Document) -> Vec<String> {
-    let Some(props) = oc_properties(doc) else {
-        return Vec::new();
-    };
-    let Some(list) = props
-        .get(b"OCGs")
-        .ok()
-        .and_then(|o| deref(doc, o))
-        .and_then(|o| o.as_array().ok())
-    else {
-        return Vec::new();
-    };
-    list.iter()
+/// The names of the layers in the list `key` of `dict`.
+fn names_in(doc: &Document, dict: &Dictionary, key: &[u8]) -> Vec<String> {
+    let list = dict.get(key).ok().and_then(|o| deref(doc, o));
+    list.and_then(|o| o.as_array().ok())
+        .into_iter()
+        .flatten()
         .filter_map(|o| deref(doc, o)?.as_dict().ok())
         .filter_map(|d| d.get(b"Name").ok()?.as_str().ok())
         .map(|b| String::from_utf8_lossy(b).into_owned())
         .collect()
 }
 
-fn overlay_ocg() -> Object {
+fn layer_names(doc: &Document) -> Vec<String> {
+    oc_properties(doc).map_or_else(Vec::new, |p| names_in(doc, p, b"OCGs"))
+}
+
+/// The layers that the default configuration lists as locked.
+fn locked_layers(doc: &Document) -> Vec<String> {
+    oc_properties(doc)
+        .and_then(|p| deref(doc, p.get(b"D").ok()?)?.as_dict().ok())
+        .map_or_else(Vec::new, |d| names_in(doc, d, b"Locked"))
+}
+
+fn overlay_ocg(name: &str) -> Object {
     Object::Dictionary(Dictionary::from_iter([
         ("Type", Object::Name(b"OCG".to_vec())),
         (
             "Name",
-            Object::String(OVERLAY_LAYER.as_bytes().to_vec(), StringFormat::Literal),
+            Object::String(name.as_bytes().to_vec(), StringFormat::Literal),
         ),
     ]))
 }
@@ -357,7 +513,7 @@ fn overlay_ocg() -> Object {
 /// A new, direct `/OCProperties` with the overlay layer added: in `/OCGs`,
 /// and in every configuration's `/Order`, `/ON` and `/Locked`. The layer's
 /// object id is reserved by giving it the next free number.
-fn with_overlay_layer(doc: &Document, _catalog: ObjectId) -> Result<Dictionary, SignbackError> {
+fn with_overlay_layer(doc: &Document) -> Result<Dictionary, SignbackError> {
     let ocg = Object::Reference((doc.max_id + 1, 0));
     let resolve_array = |o: Option<&Object>| -> Vec<Object> {
         o.and_then(|o| deref(doc, o))
@@ -416,34 +572,6 @@ fn overlay_ocg_id(props: &Dictionary) -> Result<ObjectId, SignbackError> {
         .and_then(|l| l.last())
         .and_then(|o| o.as_reference().ok())
         .ok_or_else(|| SignbackError::Merge("could not add the overlay layer".into()))
-}
-
-fn overlay_locked(doc: &Document) -> bool {
-    let Some(props) = oc_properties(doc) else {
-        return false;
-    };
-    let Some(d) = props
-        .get(b"D")
-        .ok()
-        .and_then(|o| deref(doc, o))
-        .and_then(|o| o.as_dict().ok())
-    else {
-        return false;
-    };
-    let Some(locked) = d
-        .get(b"Locked")
-        .ok()
-        .and_then(|o| deref(doc, o))
-        .and_then(|o| o.as_array().ok())
-    else {
-        return false;
-    };
-    locked.iter().any(|o| {
-        deref(doc, o)
-            .and_then(|o| o.as_dict().ok())
-            .and_then(|d| d.get(b"Name").ok()?.as_str().ok())
-            .is_some_and(|n| n == OVERLAY_LAYER.as_bytes())
-    })
 }
 
 /// Adds `name` → `target` to the page's `/Resources /Properties`.
@@ -543,6 +671,7 @@ fn new_xmp(
     catalog: ObjectId,
     original: &[u8],
     pages: &[PageRecord],
+    layer: &str,
 ) -> Result<String, SignbackError> {
     let mut xmp = read_xmp(doc, catalog).unwrap_or_else(|| {
         "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\
@@ -550,16 +679,15 @@ fn new_xmp(
          </rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>"
             .to_string()
     });
-    if xmp.contains(NAMESPACE) {
-        return Err(SignbackError::Merge(
-            "this PDF already has a sign-back record".into(),
-        ));
-    }
+    // The round before has its record in its own part of the file; the
+    // schema is declared already.
+    let again = take_record(&mut xmp);
     let pages_json =
         serde_json::to_string(pages).map_err(|e| SignbackError::Merge(e.to_string()))?;
     let schema = extension_schema();
     // Declare the schema where PDF/A expects it, if the file has a list.
-    if let Some(i) = xmp.find("</rdf:Bag></pdfaExtension:schemas>") {
+    if again {
+    } else if let Some(i) = xmp.find("</rdf:Bag></pdfaExtension:schemas>") {
         xmp.insert_str(i, &schema);
     } else if xmp.contains("pdfaid:part") {
         // PDF/A without extension schemas: add the list in its own block.
@@ -573,17 +701,18 @@ fn new_xmp(
         xmp.insert_str(i, &block);
     }
     let record = format!(
-        "<rdf:Description rdf:about=\"\" xmlns:dgsb=\"{NAMESPACE}\">\
+        "{}\
          <dgsb:OriginalSHA256>{}</dgsb:OriginalSHA256>\
          <dgsb:OriginalLength>{}</dgsb:OriginalLength>\
          <dgsb:Pages>{}</dgsb:Pages>\
          <dgsb:OverlayLayer>{}</dgsb:OverlayLayer>\
          <dgsb:Tool>{}</dgsb:Tool>\
          </rdf:Description>",
+        record_start(),
         sha256_hex(original),
         original.len(),
         escape(&pages_json),
-        escape(OVERLAY_LAYER),
+        escape(layer),
         escape(TOOL),
     );
     let i = xmp
@@ -591,6 +720,24 @@ fn new_xmp(
         .ok_or_else(|| SignbackError::Merge("the XMP metadata is damaged".into()))?;
     xmp.insert_str(i, &record);
     Ok(xmp)
+}
+
+/// Takes the sign-back record out of `xmp`; `false` when it has none.
+fn take_record(xmp: &mut String) -> bool {
+    const END: &str = "</rdf:Description>";
+    let Some(at) = xmp.find(&record_start()) else {
+        return false;
+    };
+    let Some(len) = xmp[at..].find(END) else {
+        return false;
+    };
+    xmp.replace_range(at..at + len + END.len(), "");
+    true
+}
+
+/// How a sign-back record starts in the XMP metadata.
+fn record_start() -> String {
+    format!("<rdf:Description rdf:about=\"\" xmlns:dgsb=\"{NAMESPACE}\">")
 }
 
 fn extension_schema() -> String {
@@ -612,12 +759,12 @@ fn extension_schema() -> String {
         prop(
             "OriginalSHA256",
             "Text",
-            "SHA-256 of the exported PDF before signing"
+            "SHA-256 of the PDF before this signing"
         ),
         prop(
             "OriginalLength",
             "Integer",
-            "Length in bytes of the exported PDF before signing"
+            "Length in bytes of the PDF before this signing"
         ),
         prop(
             "Pages",

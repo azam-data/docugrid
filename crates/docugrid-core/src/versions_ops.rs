@@ -425,6 +425,7 @@ impl<H: Host> Session<H> {
         doc.versions = std::mem::take(&mut old.versions);
         doc.documents = old.documents.before_going_back();
         doc.agent_log = std::mem::take(&mut old.agent_log);
+        doc.sql_history = std::mem::take(&mut old.sql_history);
         doc.pasted = std::mem::take(&mut old.pasted);
         doc.path = old.path.take();
         doc.master = old.master.take();

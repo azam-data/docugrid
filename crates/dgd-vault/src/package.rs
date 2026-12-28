@@ -230,6 +230,7 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
         | PartKind::Charts
         | PartKind::SettingRows
         | PartKind::AgentLog
+        | PartKind::SqlHistory
         | PartKind::VersionList => {
             serde_json::from_slice::<serde::de::IgnoredAny>(data)
                 .map_err(|_| bad_part(name, "not well-formed JSON"))?;
@@ -553,7 +554,8 @@ impl Package {
 
     /// What of a package a version of a document has of its own. Pictures
     /// and fonts stay beside it in the package, shared by all versions;
-    /// versions have no versions; what agents did is told once.
+    /// versions have no versions; what agents did and which SQL was run is
+    /// told once.
     fn in_version(kind: PartKind) -> bool {
         !matches!(
             kind,
@@ -565,6 +567,7 @@ impl Package {
                 | PartKind::VersionList
                 | PartKind::AgentLog
                 | PartKind::SettingRows
+                | PartKind::SqlHistory
         )
     }
 

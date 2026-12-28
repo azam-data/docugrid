@@ -37,7 +37,7 @@
       </div>
       <div class="topbar-group">
         <button id="btn-theme" class="btn-subtle" type="button" title="Switch light or dark chrome (the paper stays white)">Theme</button>
-        <button id="btn-quick-export" class="btn-primary" type="button">Quick Export PDF</button>
+        <button id="btn-quick-export" data-also="save as pdf" class="btn-primary" type="button">Quick Export PDF</button>
       </div>
     </header>
 
@@ -85,7 +85,12 @@
       </nav>
 
       <main class="workspace-container">
-        <div id="ribbon" class="ribbon" role="region" aria-label="Ribbon" aria-expanded="true"></div>
+        <div id="ribbon" class="ribbon" role="region" aria-label="Ribbon" aria-expanded="true">
+          <!-- Phase 13: at the end of the tabs, in every panel. -->
+          <div class="command-search" role="search">
+            <input id="command-text" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Search commands (Alt+Q)" aria-label="Search commands" title="Type a few letters of a command’s name, then Enter to use it (Alt+Q)">
+          </div>
+        </div>
         <!-- 1. Document -->
         <section id="view-document" class="workspace-view active" aria-label="Document">
           <!-- These controls move into the ribbon when the app starts. -->
@@ -160,6 +165,8 @@
               <button id="ins-image" class="fmt-btn insert-chip" type="button">+ Image</button>
               <button id="ins-break" class="fmt-btn insert-chip" type="button" title="Page break (Ctrl+Enter)">+ Break</button>
               <button id="ins-section" class="fmt-btn insert-chip" type="button">+ Section</button>
+              <label id="picture-width-box" title="How much of the column the picture fills, 10 to 100%">Width <input id="picture-width" type="number" min="10" max="100" step="5" placeholder="Own" aria-label="Picture width in percent of the column"> %</label>
+              <button id="picture-own-width" class="fmt-btn" type="button">Own size</button>
               <div class="divider-v" aria-hidden="true"></div>
               <button id="btn-split-preview" class="btn-subtle" type="button" title="Show the real pages beside the editor (Ctrl+P)">Split Typst Preview</button>
               <button id="btn-view-pages" class="btn-subtle" type="button" aria-pressed="true" title="Work on the real pages, laid out as in the PDF">Pages</button>
@@ -290,6 +297,13 @@
               <label title="Leave out matches inside longer words"><input id="find-words" type="checkbox"> Whole words</label>
             </div>
             <div id="find-left" class="find-left hidden" role="status"></div>
+          </div>
+          <div id="goto-bar" class="find-bar hidden" role="search" aria-label="Go to">
+            <div class="find-row">
+              <input id="goto-text" type="text" dir="auto" spellcheck="false" autocomplete="off" placeholder="Page number or heading" aria-label="Go to a page or a heading">
+              <button id="goto-close" class="btn-subtle btn-xs" type="button" title="Close (Escape)" aria-label="Close Go to">✕</button>
+            </div>
+            <div id="goto-list" class="pick-list" role="listbox" aria-label="Pages and headings"></div>
           </div>
           <footer class="status-bar" aria-label="Pages and words">
             <span id="status-pages"></span>
@@ -538,13 +552,15 @@
               <div class="panel-header"><span>Smart Sign-Back</span></div>
               <div class="panel-section" id="sb-step-1">
                 <span class="panel-label"><span class="sb-step-no">1</span> Load and line up</span>
-                <button id="sb-open-pdf" class="btn-primary" type="button">Open exported PDF…</button>
-                <div id="sb-pdf" class="muted">Open the PDF exactly as DocuGrid exported it (with corner marks), then add a scan or photo of each signed page.</div>
+                <button id="sb-open-pdf" class="btn-primary" type="button">Open PDF…</button>
+                <div id="sb-pdf" class="muted">Open the PDF exactly as DocuGrid exported it (with corner marks), then add a scan or photo of each signed page. To add more signatures to a signed PDF, open that one.</div>
+                <div id="sb-reviews" class="sb-reviews"></div>
                 <label class="panel-label" for="sb-page">Page of the scan</label>
                 <select id="sb-page" disabled><option value="">Find the page for me</option></select>
                 <button id="sb-add-scan" class="btn-subtle" type="button" disabled>Add scan or photo…</button>
                 <div id="sb-busy" class="export-status" role="status"></div>
                 <div id="sb-scans" class="sb-scans"></div>
+                <div id="sb-kept" class="muted"></div>
               </div>
               <div class="panel-section" id="sb-step-2">
                 <span class="panel-label"><span class="sb-step-no">2</span> Look and clean up</span>
@@ -570,7 +586,7 @@
                 <span class="panel-label"><span class="sb-step-no">3</span> Save and seal</span>
                 <label id="sb-accept-row" class="check-row hidden"><input id="sb-accept" type="checkbox"> I have looked at the warnings on these pages</label>
                 <button id="sb-save" class="btn-primary" type="button" disabled>Save signed PDF…</button>
-                <div class="muted">The ink goes on a locked layer, “Signed Validation Overlay”, added after the original PDF, which stays byte for byte as it was. A SHA-256 record is written into the PDF. It shows accidental changes; it is not a digital signature.</div>
+                <div class="muted">The ink goes on a locked layer, “Signed Validation Overlay”, added after the PDF you opened, which stays byte for byte as it was. A SHA-256 record is written into the PDF. It shows accidental changes; it is not a digital signature.</div>
                 <div id="sb-result"></div>
                 <button id="sb-verify" class="btn-subtle" type="button">Check a signed PDF…</button>
               </div>
@@ -683,10 +699,13 @@
     <div class="modal-footer"><button id="safe-link-open" class="btn-primary" type="button">Open in browser</button></div>
   </div>
 
-  <div id="popover-math" class="floating-popover popover-wide hidden" role="dialog" aria-labelledby="math-title">
+  <div id="popover-math" class="floating-popover eq-box hidden" role="dialog" aria-labelledby="math-title">
     <div id="math-title" class="panel-label">Equation</div>
+    <div id="math-tools" class="eq-tools" role="toolbar" aria-label="Put in the equation"></div>
+    <div id="math-choices" class="eq-choices hidden"></div>
+    <div id="math-drawing" class="eq-drawing"><img id="math-image" alt="The equation as it looks in the report" class="hidden"></div>
     <textarea id="math-latex" rows="3" spellcheck="false" aria-label="LaTeX"></textarea>
-    <div id="math-status" class="muted"></div>
+    <div id="math-status" class="muted" role="status"></div>
     <div class="modal-footer"><button id="math-insert" class="btn-primary" type="button">Done</button></div>
   </div>
 
@@ -802,6 +821,7 @@
     <button id="paste-next-cancel" class="btn-xs" type="button">Cancel</button>
   </div>
 
+  <div id="command-list" class="pick-list command-list hidden" role="listbox" aria-label="Commands"></div>
   <div id="pop-menu" class="context-menu hidden" role="menu" aria-label="Menu"></div>
 
   <div id="modal-prompt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="prompt-label">

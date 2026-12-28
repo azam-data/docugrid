@@ -98,8 +98,10 @@ import {
   cellOf,
   addsRow,
   cellAfterEdit,
+  cellChanges,
   cellMenuEdits,
   cellMenuMerges,
+  cellMerges,
   editFrom,
   marginAt,
   RUNNING_FIELDS,
@@ -126,6 +128,7 @@ import {
 } from './pagemath.js';
 import { runningOf, runningPages } from './pagelook.js';
 import { startList } from './recent.js';
+import { askWriting } from './writing.js';
 
 /** A4 in points, for the empty sheet before the first layout. */
 const A4 = [595.28, 841.89];
@@ -185,6 +188,8 @@ const live = {
    * the report's own undo. */
   cellBox: null,
   cellTarget: null,
+  /** The place of a click, while the app core still looks it up. */
+  landing: null,
   /** The latest click's caret lookup (a double-click waits for it), and
    * all that a press of the mouse on the pages set off. */
   click: null,
@@ -236,8 +241,7 @@ export function editorMode() {
   return live.mode;
 }
 
-/** Shows the pages or the classic editor. The window always starts with
- * the pages: the UI keeps nothing in browser storage. */
+/** Shows the pages or the classic editor. */
 export function setEditorMode(mode) {
   live.mode = mode === 'classic' ? 'classic' : 'pages';
   const pages = live.mode === 'pages';
@@ -260,6 +264,36 @@ export function setEditorMode(mode) {
     focusEditor();
   }
   emit('editor-mode', live.mode);
+}
+
+/** The editor picked under View, as kept with the user's writing settings;
+ * null until they are read. */
+let picked = null;
+/** Whether the window has gone to it. */
+let started = false;
+
+/** Goes to the editor picked under View, and starts with it from now on. A
+ * hand-over to the other editor, or a jump that needs it, picks nothing. */
+function pickEditor(mode) {
+  const other = mode !== picked;
+  picked = mode;
+  started = true;
+  setEditorMode(mode);
+  if (other) askWriting('set_writing_settings', { classic_editor: mode === 'classic' });
+}
+
+function takePicked({ classic_editor }) {
+  picked = classic_editor ? 'classic' : 'pages';
+  startPicked();
+}
+
+/** The window starts with the pages, and goes to the editor picked last once
+ * the settings and the first report are there. A pick in another window
+ * changes nothing here. */
+function startPicked() {
+  if (started || picked === null || !editorView()) return;
+  started = true;
+  if (picked !== live.mode) setEditorMode(picked);
 }
 
 /** Puts the keyboard in the editor on show. */
@@ -587,6 +621,8 @@ async function onMouseDown(e) {
   focusPages();
   if (!live.pages.length) return;
   live.follow = false;
+  // A change to a table that the pages don't show yet moves the caret no more.
+  live.cellTarget = null;
   live.placeToken += 1;
   const handle = e.target.closest('.live-fig-handle');
   if (handle && live.figure) {
@@ -603,7 +639,15 @@ async function onMouseDown(e) {
   live.dragging = true;
   live.click = caretAt(point);
   // Part 4: a click on a picture or chart selects it.
-  const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
+  const landing = Promise.all([figuresOn(point.page), live.click]);
+  live.landing = landing;
+  let figures;
+  let hit;
+  try {
+    [figures, hit] = await landing;
+  } finally {
+    if (live.landing === landing) live.landing = null;
+  }
   const figure = !extend && figureAt(picturesOf(figures), point);
   if (figure) {
     live.dragging = false;
@@ -784,6 +828,15 @@ async function dropOnPage(hit, copy) {
 async function onKeyDown(e) {
   // An input method composing: its keys go to the text box (part 4).
   if (isInputMethodKey(e)) return;
+  if (live.landing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    // A click is still finding its place: the key waits, or it would go
+    // where the caret was before.
+    e.preventDefault();
+    const { target, key, code, shiftKey } = e;
+    const again = () => target.dispatchEvent(new KeyboardEvent('keydown', { key, code, shiftKey, bubbles: true, cancelable: true }));
+    live.landing.then(again, again);
+    return;
+  }
   const zoom = zoomKey(e);
   if (zoom) {
     e.preventDefault();
@@ -1729,11 +1782,45 @@ async function runningAt(point) {
   const look = sec && looks[sec.master_page];
   const part = look && marginAt(point.y, page.h, look.margins);
   if (!part) return false;
-  const before = look.first_page && point.page > 0 ? await sectionOfPage(point.page - 1) : null;
-  const pages = runningPages(look, point.page + 1, !before || before.id !== sec.id);
-  openRunningBox(point.page, sec.master_page, look, part, pages);
+  await openRunning(point.page, sec, look, part);
   return true;
 }
+
+/** Opens the box for the header or footer (`part`) that page `page` shows:
+ * `sec` is the section on it, `look` that section's Master Page. */
+async function openRunning(page, sec, look, part) {
+  const before = look.first_page && page > 0 ? await sectionOfPage(page - 1) : null;
+  const pages = runningPages(look, page + 1, !before || before.id !== sec.id);
+  openRunningBox(page, sec.master_page, look, part, pages);
+}
+
+/** Phase 13: what the Insert tab's Header and footer button asks of the
+ * pages. */
+export const pagesRunning = {
+  /** Opens the header or footer (`part`) of the page on show, as a
+   * double-click in its margin does. */
+  open(part) {
+    if (live.final) {
+      toast('The final text can only be read. Click Show the changes first.');
+      return;
+    }
+    if (live.mode !== 'pages') setEditorMode('pages');
+    focusPages();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      const page = pagesView.shown();
+      // An empty page has no text to tell its section by: the cursor's then.
+      const sec = live.pages[page] && ((await sectionOfPage(page)) || sectionOfBlock(editorCommands.currentBlockId()));
+      const look = sec && store.state?.page_looks?.[sec.master_page];
+      if (!look) {
+        toast('The pages are still being laid out. Try again in a moment.');
+        return;
+      }
+      await openRunning(page, sec, look, part);
+      bringIntoView(live.running.box.getBoundingClientRect());
+    });
+  },
+};
 
 /** Which pages a header or footer box is for, in words; null when the
  * Master Page has the same on all. */
@@ -1930,6 +2017,7 @@ function selectFigure(figure) {
   }
   live.figure = figure;
   drawFigure();
+  emit('selection-changed');
 }
 
 const HANDLES = ['nw', 'ne', 'sw', 'se', 'w', 'e'];
@@ -1969,14 +2057,29 @@ function placeButtons(block, what, place) {
   );
 }
 
-/** Changes a figure's width or place in the report, as one undo step. */
-function changeFigure(block, change) {
+/** Runs `change` on the report after the keys before it (it answers false
+ * when it changed nothing); the pages follow. */
+function changeReport(change) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
-    editorCommands.figure(block, change);
+    if (change() === false) return;
     clearSideUndo();
     relayout();
   });
+}
+
+/** Changes a figure's width or place in the report, as one undo step. */
+function changeFigure(block, change) {
+  changeReport(() => {
+    editorCommands.figure(block, change);
+  });
+}
+
+/** Takes a table, picture or chart out of the report. */
+function removeBlock(block) {
+  selectFigure(null);
+  changeReport(() => blockMoves.remove(block));
+  focusPages();
 }
 
 /** After the pages changed: finds the selected figure again on its page
@@ -2061,14 +2164,7 @@ function figureKey(e) {
   }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
-    selectFigure(null);
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      if (!blockMoves.remove(f.block)) return;
-      clearSideUndo();
-      focusPages();
-      relayout();
-    });
+    removeBlock(f.block);
     return true;
   }
   const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
@@ -2280,6 +2376,48 @@ export const pagesText = {
   inCell: () => live.mode === 'pages' && Boolean(cellOf(live.focus)),
 };
 
+/** Phase 13: what the ribbon's Table, Picture and Chart tabs ask of the
+ * pages (`blocktabs.js`). */
+export const pagesBlock = {
+  /** The table the caret is in (`cell`: its cell), or the picture or chart
+   * selected: `{ kind: 'table' | 'image' | 'chart', block, cell }`, or null. */
+  selected() {
+    if (live.final) return null;
+    if (live.figure) {
+      const info = editorCommands.figure(live.figure.block);
+      return info && { kind: info.kind, block: live.figure.block };
+    }
+    const cell = cellOf(live.focus);
+    return cell && { kind: 'table', block: cell.block, cell };
+  },
+  /** Whether the pages, and with them the caret, are still following a change. */
+  moving: () => live.busy || live.again || live.placing || Boolean(live.cellTarget),
+  /** Makes the change called `name` (`cellChanges` in `pagemath.js`) at the
+   * table cell with the caret, as its right-click menu does. */
+  changeCell(name) {
+    // A cell box still open puts its text into Calc first.
+    focusPages();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      await cellsCaughtUp();
+      const cell = cellOf(live.focus);
+      const info = cell && (await call('live_cell', { block: cell.block, row: cell.row, col: cell.col }));
+      if (!info || info.kind !== 'live_cell' || !cellChanges(cell, info).includes(name)) return undefined;
+      if (name === 'delete_column') return deleteColumn(cell, info);
+      const merge = cellMerges(cell, info)[name];
+      return merge ? mergeCells(cell, info, merge[0], merge[2]) : tableEdit(cell, info, name);
+    });
+  },
+  /** Sets the layout or lines of the table with the caret. */
+  tableLook(change) {
+    focusPages();
+    const cell = cellOf(live.focus);
+    if (cell) setTableLook(cell, change);
+  },
+  change: changeReport,
+  remove: removeBlock,
+};
+
 /** Phase WP: what the ruler asks of the pages. */
 export const pagesRuler = {
   /** The page the caret is on, as `{ page, el, w, h, scale }` (points;
@@ -2404,6 +2542,25 @@ export const pagesView = {
     return editor.scrollTop !== from[0] || editor.scrollLeft !== from[1];
   },
 };
+
+/** Phase 13: goes to page `i` for `goto.js`: the caret to its first text,
+ * so typing goes on there, and its top on screen. */
+export function goToPage(i) {
+  focusPages();
+  live.keys = live.keys.then(async () => {
+    await caughtUp();
+    const hit = live.final ? null : await caretAt({ page: i, x: 0, y: 0 });
+    if (hit && hit.at && hit.at.page === i) {
+      clearCaret();
+      live.caption = null;
+      selectFigure(null);
+      live.anchor = hit;
+      live.focus = hit;
+      drawCaret(hit.at);
+    }
+    pagesView.go(i);
+  });
+}
 
 /** Two pages side by side, at a zoom where both fit, or one below the
  * other again at the zoom before. The page on show stays on show. */
@@ -2556,8 +2713,9 @@ export function initPageEditor() {
   });
   setInsertRunner(insertAtCaret, insertRect);
   setPasteRunner({ run: pasteRunner, focus: () => (live.mode === 'pages' ? focusPages() : reportPaste.focus()) });
-  $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
-  $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
+  $('btn-view-pages').addEventListener('click', () => pickEditor('pages'));
+  $('btn-view-classic').addEventListener('click', () => pickEditor('classic'));
+  on('writing-settings', takePicked);
   $('btn-two-pages').addEventListener('click', () => showTwoPages(!live.two));
   $('btn-back-to-pages').addEventListener('click', () => setEditorMode('pages'));
   const later = () => {
@@ -2568,6 +2726,7 @@ export function initPageEditor() {
   on('document-changed', later);
   on('calc-changed', later);
   on('document-loaded', () => {
+    startPicked();
     startCaret();
     // The list of recent reports is made again: it may have changed.
     $('live-pages').querySelector('.start-recent')?.remove();

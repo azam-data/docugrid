@@ -416,6 +416,30 @@ impl<H: Host> Session<H> {
         }
     }
 
+    /// Keeps a statement that is about to run in the file's SQL history. It
+    /// is saved with the file's next save, but doesn't count as a change to
+    /// it: a look at the data shouldn't ask to be saved.
+    pub(super) fn keep_sql(&mut self, sql: &str) {
+        self.doc.sql_history.push(now_iso(), sql);
+    }
+
+    /// The statements in the SQL history, newest first.
+    pub(super) fn data_sql_history(&self) -> Response {
+        let entries = &self.doc.sql_history.entries;
+        Response::SqlHistory {
+            entries: entries.iter().rev().cloned().collect(),
+        }
+    }
+
+    /// Empties the SQL history, which is a change to the file: they may
+    /// still be in it as it was last saved.
+    pub(super) fn data_sql_clear_history(&mut self) -> Response {
+        self.doc.sql_history.entries.clear();
+        self.doc.changes.mark();
+        self.data_revision += 1;
+        self.data_sql_history()
+    }
+
     /// Empties the change log.
     pub(super) fn data_sql_clear_log(&mut self) -> Result<Response> {
         let mut q = self.doc.queries.clone();

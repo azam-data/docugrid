@@ -302,9 +302,12 @@ jobs:
           cargo run --release --locked -p signback-cli -- merge sb/signback-sample.pdf \
             sb/signback-scan-p1-signed.png sb/signback-scan-p2-upside-down.png -o sb/signed.pdf
           cargo run --release --locked -p signback-cli -- verify sb/signed.pdf
+          cargo run --release --locked -p signback-cli -- merge sb/signed.pdf \
+            sb/signback-scan-p1-second-signer.png -o sb/signed-2.pdf
+          cargo run --release --locked -p signback-cli -- verify sb/signed-2.pdf
 
       - name: veraPDF validation of the signed sample (the overlay layer must keep PDF/A-2a and PDF/UA-1)
-        run: ./scripts/verapdf-check.sh sb/signback-sample.pdf sb/signed.pdf
+        run: ./scripts/verapdf-check.sh sb/signback-sample.pdf sb/signed.pdf sb/signed-2.pdf
 
   linux-data:
     name: Linux data engine and app core tests (DuckDB lockdown, pipeline, calc, IPC)

@@ -56,7 +56,7 @@ struct Core(Arc<Mutex<Session<DesktopHost>>>);
 /// responsive to other requests.
 ///
 /// A pop-out editor window may send only its editor's data requests. When
-/// one changes data, the main window is told to reload its Data panel.
+/// one window changes data, the others are told to read it again.
 #[tauri::command]
 async fn ipc(
     app: AppHandle,
@@ -91,27 +91,27 @@ async fn ipc(
         }
     } else {
         let session = Arc::clone(&core.0);
-        tauri::async_runtime::spawn_blocking(move || {
-            let step = match session.lock() {
-                Ok(mut s) => s.handle_json(&request),
-                Err(_) => return Response::error("DocuGrid stopped after an internal error"),
+        let (response, data_changed) = tauri::async_runtime::spawn_blocking(move || {
+            let Ok(mut s) = session.lock() else {
+                let stopped = Response::error("DocuGrid stopped after an internal error");
+                return (stopped, false);
             };
+            let before = s.data_revision();
+            let step = s.handle_json(&request);
+            let data_changed = s.data_revision() != before;
+            drop(s);
             match step {
-                Step::Reply(r) => r,
-                Step::Later(job) => job(),
+                Step::Reply(r) => (r, data_changed),
+                Step::Later(job) => (job(), data_changed),
             }
         })
         .await
-        .unwrap_or_else(|_| Response::error("the request did not finish"))
+        .unwrap_or_else(|_| (Response::error("the request did not finish"), false));
+        if data_changed {
+            refresh_others(&app, &label);
+        }
+        response
     };
-    let failed = matches!(response, Response::Error { .. });
-    if editorwin::is_editor(&label)
-        && editorwin::changes_data(&cmd)
-        && !failed
-        && let Some(main) = app.get_webview_window("main")
-    {
-        let _ = main.eval(editorwin::REFRESH_MAIN);
-    }
     if label == "main" && matches!(response, Response::Document { .. }) {
         // Another document is open: its data is not what the editors show.
         close_editors(&app);
@@ -133,6 +133,16 @@ fn unsaved<R: Runtime>(app: &AppHandle<R>) -> bool {
         return false;
     };
     core.0.try_lock().is_ok_and(|session| session.is_dirty())
+}
+
+/// Has every window but the one labelled `from`, which made the change, read
+/// the data again.
+fn refresh_others<R: Runtime>(app: &AppHandle<R>, from: &str) {
+    for (label, window) in app.webview_windows() {
+        if label != from {
+            let _ = window.eval(editorwin::refresh_script(&label));
+        }
+    }
 }
 
 /// Closes every pop-out editor window.
@@ -289,6 +299,7 @@ pub fn run() {
                 font_dirs: pc_font_dirs(),
                 recent_list: data_dir.as_ref().map(|dir| dir.join("recent-files.json")),
                 recovery_dir: data_dir.as_ref().map(|dir| dir.join("recovery")),
+                reviews_dir: data_dir.as_ref().map(|dir| dir.join("signback")),
                 dictionaries: docugrid_core::default_dictionaries(),
                 templates: docugrid_core::template::library::default_dir(),
                 writing_file: data_dir.map(|dir| dir.join("writing.json")),
