@@ -142,7 +142,26 @@ fn mcp(args: &[String]) -> Result<(), String> {
     serve(|line| server.handle(line))
 }
 
+/// Stack for the commands. Windows gives a program's main thread 1 MB, which a
+/// debug build fills when it works out the state; Linux gives 8 MB.
+const STACK_SIZE: usize = 8 * 1024 * 1024;
+
 fn main() -> ExitCode {
+    let work = std::thread::Builder::new()
+        .name("dgd".into())
+        .stack_size(STACK_SIZE)
+        .spawn(command);
+    match work {
+        // A panic has already written why.
+        Ok(thread) => thread.join().unwrap_or(ExitCode::FAILURE),
+        Err(e) => {
+            eprintln!("dgd: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn command() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("run") => run(&args[1..]),
