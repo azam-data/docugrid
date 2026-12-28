@@ -307,3 +307,12 @@ looked at: 46 pages, its page numbers those of the PDF), and the kept editor in 
   `insert-ribbon`, `screen-overview`, `preview`. Check too: `publish`, `data`, `calc` and `sign-back`, which show the whole window with the search box.
 - **Size:** nothing large was added in the phase; the limit is 85 MB, and the build before had about 82.
 - **Lists of requests in tests:** `writing_settings` has the new field `classic_editor`.
+
+## The checks (pull request 72)
+
+- **Bug fixed, older than this phase:** a click made while the pages still followed a change to a table (a row added a moment ago) was
+  undone by that change's own caret move, so what was typed next went into the new row. A click on the pages now clears `live.cellTarget`
+  (`onMouseDown` in `pageedit.js`). The new e2e test of the Table tab found it.
+- The Windows app compiled as written.
+- **The guide's pictures are still the old ones:** the cloud machine can't download what a run uploads. To replace them, download
+  **guide-screenshots** from the pull request's last run, copy the pictures into `docs/guide/img` and run `npm run build`.

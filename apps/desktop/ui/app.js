@@ -26273,6 +26273,7 @@
     focusPages();
     if (!live.pages.length) return;
     live.follow = false;
+    live.cellTarget = null;
     live.placeToken += 1;
     const handle = e.target.closest(".live-fig-handle");
     if (handle && live.figure) {

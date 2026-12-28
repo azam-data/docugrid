@@ -619,6 +619,8 @@ async function onMouseDown(e) {
   focusPages();
   if (!live.pages.length) return;
   live.follow = false;
+  // A change to a table that the pages don't show yet moves the caret no more.
+  live.cellTarget = null;
   live.placeToken += 1;
   const handle = e.target.closest('.live-fig-handle');
   if (handle && live.figure) {
