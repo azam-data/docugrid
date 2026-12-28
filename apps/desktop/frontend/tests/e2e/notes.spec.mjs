@@ -1,12 +1,12 @@
 // Phase WP session 8: footnotes, endnotes, cross-references and contents
-// lists from the Insert tab.
+// lists from the References tab.
 import { test, expect, coreDocument } from './fixtures.mjs';
 
 const blocks = async (app) => (await coreDocument(app)).sections.flatMap((s) => s.blocks);
 const inlines = async (app) => (await blocks(app)).flatMap((b) => b.content.inlines || []);
 
 async function insert(page, label) {
-  await page.click('#ribbon [role="tab"]:has-text("Insert")');
+  await page.click('#ribbon [role="tab"]:has-text("References")');
   await page.click(`#ribbon .rb[data-label="${label}"]`);
 }
 

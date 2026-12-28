@@ -98,8 +98,10 @@ import {
   cellOf,
   addsRow,
   cellAfterEdit,
+  cellChanges,
   cellMenuEdits,
   cellMenuMerges,
+  cellMerges,
   editFrom,
   marginAt,
   RUNNING_FIELDS,
@@ -1930,6 +1932,7 @@ function selectFigure(figure) {
   }
   live.figure = figure;
   drawFigure();
+  emit('selection-changed');
 }
 
 const HANDLES = ['nw', 'ne', 'sw', 'se', 'w', 'e'];
@@ -1969,14 +1972,29 @@ function placeButtons(block, what, place) {
   );
 }
 
-/** Changes a figure's width or place in the report, as one undo step. */
-function changeFigure(block, change) {
+/** Runs `change` on the report after the keys before it (it answers false
+ * when it changed nothing); the pages follow. */
+function changeReport(change) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
-    editorCommands.figure(block, change);
+    if (change() === false) return;
     clearSideUndo();
     relayout();
   });
+}
+
+/** Changes a figure's width or place in the report, as one undo step. */
+function changeFigure(block, change) {
+  changeReport(() => {
+    editorCommands.figure(block, change);
+  });
+}
+
+/** Takes a table, picture or chart out of the report. */
+function removeBlock(block) {
+  selectFigure(null);
+  changeReport(() => blockMoves.remove(block));
+  focusPages();
 }
 
 /** After the pages changed: finds the selected figure again on its page
@@ -2061,14 +2079,7 @@ function figureKey(e) {
   }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     e.preventDefault();
-    selectFigure(null);
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      if (!blockMoves.remove(f.block)) return;
-      clearSideUndo();
-      focusPages();
-      relayout();
-    });
+    removeBlock(f.block);
     return true;
   }
   const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
@@ -2278,6 +2289,48 @@ export const pagesText = {
   section: () => (live.mode === 'pages' && live.focus ? sectionOfBlock(live.focus.block) : null),
   /** Whether the caret is in a table cell on the pages: Calc's text. */
   inCell: () => live.mode === 'pages' && Boolean(cellOf(live.focus)),
+};
+
+/** Phase 13: what the ribbon's Table, Picture and Chart tabs ask of the
+ * pages (`blocktabs.js`). */
+export const pagesBlock = {
+  /** The table the caret is in (`cell`: its cell), or the picture or chart
+   * selected: `{ kind: 'table' | 'image' | 'chart', block, cell }`, or null. */
+  selected() {
+    if (live.final) return null;
+    if (live.figure) {
+      const info = editorCommands.figure(live.figure.block);
+      return info && { kind: info.kind, block: live.figure.block };
+    }
+    const cell = cellOf(live.focus);
+    return cell && { kind: 'table', block: cell.block, cell };
+  },
+  /** Whether the pages, and with them the caret, are still following a change. */
+  moving: () => live.busy || live.again || live.placing || Boolean(live.cellTarget),
+  /** Makes the change called `name` (`cellChanges` in `pagemath.js`) at the
+   * table cell with the caret, as its right-click menu does. */
+  changeCell(name) {
+    // A cell box still open puts its text into Calc first.
+    focusPages();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      await cellsCaughtUp();
+      const cell = cellOf(live.focus);
+      const info = cell && (await call('live_cell', { block: cell.block, row: cell.row, col: cell.col }));
+      if (!info || info.kind !== 'live_cell' || !cellChanges(cell, info).includes(name)) return undefined;
+      if (name === 'delete_column') return deleteColumn(cell, info);
+      const merge = cellMerges(cell, info)[name];
+      return merge ? mergeCells(cell, info, merge[0], merge[2]) : tableEdit(cell, info, name);
+    });
+  },
+  /** Sets the layout or lines of the table with the caret. */
+  tableLook(change) {
+    focusPages();
+    const cell = cellOf(live.focus);
+    if (cell) setTableLook(cell, change);
+  },
+  change: changeReport,
+  remove: removeBlock,
 };
 
 /** Phase WP: what the ruler asks of the pages. */

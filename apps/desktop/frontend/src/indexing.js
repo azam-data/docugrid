@@ -48,7 +48,7 @@ export function openIndexTerm(words, now, put) {
   if (now) fields.push({ id: 'out', label: 'Take it out of the index', type: 'checkbox', value: false });
   dialog(
     now ? 'Change index term' : 'Mark for index',
-    'The words stay as they are. The index (Insert > Index) lists the term with its page numbers.',
+    'The words stay as they are. The index (References > Index) lists the term with its page numbers.',
     fields,
     now ? 'Change' : 'Mark',
     async (values) => {

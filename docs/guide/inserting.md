@@ -11,8 +11,8 @@ The **Insert** tab of the ribbon adds things to the report. Each one goes in aft
 1. Click where the picture should go.
 2. On the **Insert** tab, click **Image**.
 3. Pick a PNG, JPEG or SVG file and click **Open**.
-4. Under the picture, type a short description in **Alt text**, for example *Bank logo* or *Photo of the new branch*. Screen readers read it aloud, so people who cannot see the picture know what it shows.
-5. If you want words under the picture in the PDF, type them in **Picture caption**.
+4. Click the picture and open the **Picture** tab. Click **Alt text** and type a short description, for example *Bank logo* or *Photo of the new branch*. Screen readers read it aloud, so people who cannot see the picture know what it shows.
+5. If you want words under the picture in the PDF, click **Caption** and type them.
 
 A copy of the picture is saved inside the report, so it does not matter if the original file is moved later.
 
@@ -25,6 +25,8 @@ A copy of the picture is saved inside the report, so it does not matter if the o
 With the picture selected, `Delete` removes it, the arrow keys move the cursor past it, and `Escape` lets it go. `Ctrl+Z` undoes a change in size or a delete.
 
 To put a picture or a half-width chart at the side, click it and press **Left**, **Centre** or **Right** above it.
+
+The **Picture** tab has the same choices, and a box for an exact width in percent of the column. **Own size** shows the picture at its own size again. For a chart, the **Chart** tab has **Full**, **Half** or **Landscape** width and **Edit chart**.
 
 ## A symbol
 

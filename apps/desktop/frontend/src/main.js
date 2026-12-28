@@ -28,6 +28,7 @@ import { askWriting } from './writing.js';
 import { initOutline } from './outline.js';
 import { initPublish } from './publish.js';
 import { initRibbon, fit as fitRibbon } from './ribbon.js';
+import { initBlockTabs } from './blocktabs.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
 import { initRecent } from './recent.js';
@@ -620,6 +621,7 @@ async function start() {
   initFind();
   initStatusBar();
   initPageEditor();
+  initBlockTabs();
   initThumbs();
   initDocuments();
   initProofing();

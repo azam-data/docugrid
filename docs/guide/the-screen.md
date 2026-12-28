@@ -29,7 +29,9 @@ At the bottom are **?** (this guide) and the lock (**Security**).
 
 ## The ribbon
 
-The ribbon is the row of tabs and buttons under the top bar, like in Word or Excel. Each panel has its own ribbon. In the Document panel the tabs are **Home**, **Insert**, **Layout**, **Review** and **View**.
+The ribbon is the row of tabs and buttons under the top bar, like in Word or Excel. Each panel has its own ribbon. In the Document panel the tabs are **Home**, **Insert**, **Layout**, **References**, **Review** and **View**.
+
+One more tab comes up at the end while you work on certain things: **Table** when the cursor is in a table, **Picture** when a picture is selected and **Chart** when a chart is. It goes again when you click elsewhere.
 
 - Hold the mouse over a button to see what it does and its keyboard shortcut.
 - Press `Alt` to show a letter on each tab. Press the letter to open that tab.

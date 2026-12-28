@@ -13009,8 +13009,8 @@
     for (const id of ["indent_start_tenths_mm", "indent_end_tenths_mm"]) if (whole(format3[id], 1, MAX_INDENT_MM * 10)) out[id] = format3[id];
     const first = format3.first_line_tenths_mm;
     if (first && whole(first, -MAX_FIRST_MM * 10, MAX_FIRST_MM * 10)) out.first_line_tenths_mm = first;
-    const tabs = cleanTabs(format3.tabs);
-    if (tabs.length) out.tabs = tabs;
+    const tabs2 = cleanTabs(format3.tabs);
+    if (tabs2.length) out.tabs = tabs2;
     for (const id of ["keep_with_next", "keep_together", "page_break_before", "allow_lone_lines", "no_line_numbers", "no_hyphenation"]) if (format3[id] === true) out[id] = true;
     if (whole(format3.drop_cap_lines, 2, 6)) out.drop_cap_lines = format3.drop_cap_lines;
     const border = cleanBorder(format3.border);
@@ -13018,12 +13018,12 @@
     if (isColor(format3.shading)) out.shading = format3.shading.toUpperCase();
     return Object.keys(out).length ? out : null;
   }
-  function cleanTabs(tabs) {
-    if (!Array.isArray(tabs)) return [];
+  function cleanTabs(tabs2) {
+    if (!Array.isArray(tabs2)) return [];
     const aligns = tabAligns().map(([v]) => v);
     const leaders = TAB_LEADERS.map(([v]) => v);
     const byPlace = /* @__PURE__ */ new Map();
-    for (const t of tabs) {
+    for (const t of tabs2) {
       if (!t || !whole(t.at_tenths_mm, 1, MAX_TAB_MM * 10)) continue;
       const stop = { at_tenths_mm: t.at_tenths_mm };
       if (aligns.includes(t.align) && t.align !== "start") stop.align = t.align;
@@ -13033,8 +13033,8 @@
     return [...byPlace.values()].sort((a, b) => a.at_tenths_mm - b.at_tenths_mm).slice(0, MAX_TABS);
   }
   function addTab(format3, at, align = "start", leader = "none") {
-    const tabs = (format3?.tabs ?? []).filter((t) => t.at_tenths_mm !== at);
-    return withFormat(format3, { tabs: [...tabs, { at_tenths_mm: at, align, leader }] });
+    const tabs2 = (format3?.tabs ?? []).filter((t) => t.at_tenths_mm !== at);
+    return withFormat(format3, { tabs: [...tabs2, { at_tenths_mm: at, align, leader }] });
   }
   var removeTab = (format3, at) => withFormat(format3, { tabs: (format3?.tabs ?? []).filter((t) => t.at_tenths_mm !== at) });
   function moveTab(format3, from, to) {
@@ -13048,16 +13048,16 @@
   }
   var tabRows = (format3) => (format3?.tabs ?? []).map((t) => ({ mm: String(t.at_tenths_mm / 10), align: t.align ?? "start", leader: t.leader ?? "none" }));
   function tabsFromRows(rows2, unit = "mm") {
-    const tabs = [];
+    const tabs2 = [];
     for (const r of rows2) {
       if (String(r.mm).trim() === "") continue;
       const mm3 = Number(r.mm);
       if (!(mm3 > 0 && mm3 <= MAX_TAB_MM)) return { error: `A tab stop must be more than 0 and up to ${lengthText(MAX_TAB_MM, unit)} from the column’s start.` };
-      tabs.push({ at_tenths_mm: Math.round(mm3 * 10), align: r.align, leader: r.leader });
+      tabs2.push({ at_tenths_mm: Math.round(mm3 * 10), align: r.align, leader: r.leader });
     }
-    if (new Set(tabs.map((t) => t.at_tenths_mm)).size < tabs.length) return { error: "Two tab stops are in the same place." };
-    if (tabs.length > MAX_TABS) return { error: `A paragraph has at most ${MAX_TABS} tab stops.` };
-    return { tabs: cleanTabs(tabs) };
+    if (new Set(tabs2.map((t) => t.at_tenths_mm)).size < tabs2.length) return { error: "Two tab stops are in the same place." };
+    if (tabs2.length > MAX_TABS) return { error: `A paragraph has at most ${MAX_TABS} tab stops.` };
+    return { tabs: cleanTabs(tabs2) };
   }
   function readFormat(json) {
     try {
@@ -13143,8 +13143,8 @@
     if (![values.start, values.end].every((v) => v >= 0 && v <= MAX_INDENT_MM)) return { error: `Indents must be ${limitsText(0, MAX_INDENT_MM, unit)}.` };
     const special = values.special !== "none";
     if (special && !(values.by > 0 && values.by <= MAX_FIRST_MM)) return { error: `The first line’s indent must be more than 0 and up to ${lengthText(MAX_FIRST_MM, unit)}.` };
-    const tabs = tabsFromRows(values.tabs ?? [], unit);
-    if (tabs.error) return tabs;
+    const tabs2 = tabsFromRows(values.tabs ?? [], unit);
+    if (tabs2.error) return tabs2;
     const box = boxFromForm(values, unit);
     if (box.error) return box;
     return {
@@ -13153,7 +13153,7 @@
         no_line_numbers: values.no_line_numbers,
         no_hyphenation: values.no_hyphenation,
         drop_cap_lines: Number(values.drop_cap ?? 0),
-        tabs: tabs.tabs,
+        tabs: tabs2.tabs,
         keep_with_next: values.keep_with_next,
         keep_together: values.keep_together,
         page_break_before: values.page_break_before,
@@ -17601,7 +17601,7 @@
     if (now) fields.push({ id: "out", label: "Take it out of the index", type: "checkbox", value: false });
     dialog(
       now ? "Change index term" : "Mark for index",
-      "The words stay as they are. The index (Insert > Index) lists the term with its page numbers.",
+      "The words stay as they are. The index (References > Index) lists the term with its page numbers.",
       fields,
       now ? "Change" : "Mark",
       async (values) => {
@@ -18015,7 +18015,7 @@
     add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put2, change3));
     dialog(
       change3 ? "Change citation" : "Citation",
-      h("div", null, h("p", null, "Cites a work. The reference list (Insert > Reference list) lists the works cited."), add),
+      h("div", null, h("p", null, "Cites a work. The reference list (References > Reference list) lists the works cited."), add),
       [
         { id: "source", label: "Source", type: "select", value: first, options: options2 },
         { id: "pages", label: "Pages (optional), such as 12 or 12-14", value: attrs?.pages || "" }
@@ -18035,7 +18035,7 @@
   function openBibliography(attrs, change3) {
     dialog(
       "Reference list",
-      "Made from the report’s sources. Insert > Sources adds and changes them.",
+      "Made from the report’s sources. References > Sources adds and changes them.",
       [{ id: "all", label: "List every source, not only those cited", type: "checkbox", value: attrs.all }],
       "Change",
       (values) => {
@@ -18750,14 +18750,15 @@
       col: edit === "column_right" ? span.col + span.cols - 1 : cell.col
     };
   }
-  function cellMenuMerges(cell, { rows: rows2, columns, merges }) {
+  function cellMerges(cell, { rows: rows2, columns, merges }) {
     const span = spanOf(cell, merges);
-    const items2 = [];
-    if (span.col + span.cols < columns) items2.push(["merge", "Merge with the cell on the right", { ...span, cols: span.cols + 1 }]);
-    if (cell.row > 0 && span.row + span.rows <= rows2) items2.push(["merge", "Merge with the cell below", { ...span, rows: span.rows + 1 }]);
-    if (span.rows > 1 || span.cols > 1) items2.push(["unmerge", "Unmerge cells", span]);
-    return items2;
+    const can = {};
+    if (span.col + span.cols < columns) can.merge_right = ["merge", "Merge with the cell on the right", { ...span, cols: span.cols + 1 }];
+    if (cell.row > 0 && span.row + span.rows <= rows2) can.merge_below = ["merge", "Merge with the cell below", { ...span, rows: span.rows + 1 }];
+    if (span.rows > 1 || span.cols > 1) can.unmerge = ["unmerge", "Unmerge cells", span];
+    return can;
   }
+  var cellMenuMerges = (cell, info) => Object.values(cellMerges(cell, info));
   function cellAfterEdit(cell, edit, { rows: rows2, columns }) {
     const { row: row2, col: col2 } = cell;
     switch (edit) {
@@ -18778,6 +18779,11 @@
   function cellMenuEdits(cell) {
     const rows2 = cell.row > 0 ? [["row_above", "Insert row above"], ["row_below", "Insert row below"], ["delete_row", "Delete row"]] : [["row_below", "Insert row below"]];
     return [...rows2, null, ["column_left", "Insert column left"], ["column_right", "Insert column right"], ["delete_column", "Delete column…"]];
+  }
+  function cellChanges(cell, info) {
+    if (info.source) return [];
+    const edits = cellMenuEdits(cell).flatMap((item2) => item2 && !(item2[0] === "delete_column" && info.columns < 2) ? [item2[0]] : []);
+    return [...edits, ...Object.keys(cellMerges(cell, info))];
   }
   var PT_PER_MM = 72 / 25.4;
   function marginAt(y, height, margins) {
@@ -19617,7 +19623,8 @@
       if (!node || node.type !== schema.nodes.table_ref) return null;
       const next2 = { layout: node.attrs.layout, lines: node.attrs.lines, ...change3 };
       if (next2.layout !== node.attrs.layout || next2.lines !== node.attrs.lines) {
-        view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next2 }));
+        const label2 = next2.lines !== node.attrs.lines ? "Table lines" : "Table layout";
+        view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next2 }).setMeta("label", label2));
       }
       return next2;
     },
@@ -19640,6 +19647,29 @@
         view.dispatch(tr);
       }
       return { kind, ...next2 };
+    },
+    /** A picture's alt text, set first to `text` when given. */
+    altText: (id, text2 = null) => {
+      const at = blockPosById(id);
+      const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+      if (!node || node.type !== schema.nodes.image) return null;
+      if (text2 !== null && text2 !== node.attrs.alt) {
+        view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, alt: text2 }).setMeta("label", "Alt text"));
+      }
+      return text2 ?? node.attrs.alt;
+    },
+    /** The table, picture or chart selected in this editor, as `{ kind:
+     * 'table' | 'image' | 'chart', block }`, else null (Phase 13). */
+    selectedBlock: () => {
+      const { node } = view.state.selection;
+      const kind = node && { table_ref: "table", image: "image", chart_ref: "chart" }[node.type.name];
+      return kind ? { kind, block: node.attrs.id } : null;
+    },
+    /** The name of the Calc table, or the id of the chart, that a block shows. */
+    sourceOf: (id) => {
+      const at = blockPosById(id);
+      const attrs = at >= 0 ? view.state.doc.nodeAt(at).attrs : {};
+      return attrs.table || attrs.chart || null;
     },
     newTable: () => emit("new-doc-table"),
     /** Selects a block by ID and scrolls to it; false if it is not there. */
@@ -19797,12 +19827,13 @@
       const plain = (i2) => i2.type === "text" && (!i2.marks || Object.keys(i2.marks).length === 0);
       return caption2.every(plain) ? caption2.map((i2) => i2.text).join("") : null;
     },
-    /** Sets a caption's text, as the classic editor's caption box does. */
-    setCaption(block3, text2) {
+    /** Sets a caption's text, as the classic editor's caption box does.
+     * `label` names the change in Undo; without one it is typing. */
+    setCaption(block3, text2, label2 = null) {
       const at = blockPosById(block3);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node || !CAPTIONED().includes(node.type)) return;
-      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text2 ? [{ type: "text", text: text2 }] : [] }));
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text2 ? [{ type: "text", text: text2 }] : [] }).setMeta("label", label2));
     }
   };
   function rangeText2(from, to) {
@@ -21743,11 +21774,11 @@
     const { start: start2, prefix } = wordAt(text2, pos);
     const low = prefix.toLowerCase();
     const column = (label2) => ({ label: label2, kind: "column" });
-    const answer = (choices2, ranks2) => {
+    const answer = (choices3, ranks2) => {
       const seen = /* @__PURE__ */ new Set();
       const items2 = [];
       for (const { list: list3, rank } of ranks2) {
-        for (const item2 of choices2[list3]) {
+        for (const item2 of choices3[list3]) {
           const name = item2.label.toLowerCase();
           if (seen.has(name) || low && name === low || matchRank(name, low) !== rank) continue;
           seen.add(name);
@@ -21767,19 +21798,19 @@
     const tables = ctx.tables.map((t) => ({ label: t.name, kind: t.kind || "table" }));
     const columns = [...ctx.always || [], ...tablesIn(text2, tableNames).flatMap((t) => ctx.columns.get(t) || [])].map(column);
     const tableFirst = TABLE_WORDS.includes(keywordBefore(text2, start2));
-    const choices = {
+    const choices2 = {
       names: tableFirst ? [...tables, ...columns] : [...columns, ...tables],
       words: prefix ? (ctx.keywords || KEYWORDS).map((k) => ({ label: k.toUpperCase(), kind: "keyword" })) : [],
       functions: prefix ? ctx.functions.map((f) => ({ label: f, kind: "function" })) : []
     };
-    const done = Object.values(choices).some((list3) => list3.some((item2) => item2.label.toLowerCase() === low));
+    const done = Object.values(choices2).some((list3) => list3.some((item2) => item2.label.toLowerCase() === low));
     const ranks = done ? [...at("names", AT_START), ...at("words", AT_START), ...at("functions", AT_START)] : [
       ...at("names", ...wantsTable(text2, start2) ? [AT_START, AT_WORD, INSIDE] : [AT_START]),
       ...at("words", AT_START),
       ...at("names", AT_WORD, INSIDE),
       ...at("functions", AT_START, AT_WORD, INSIDE)
     ];
-    return answer(choices, ranks);
+    return answer(choices2, ranks);
   }
   var SHORT_CASE = 60;
   function spreadCases(tokens, solid) {
@@ -22715,8 +22746,8 @@
     const off = p.off || [];
     setSteps(p.steps, off.includes(i2) ? off.filter((j) => j !== i2) : [...off, i2]);
   }
-  function option(value2, label2, selected) {
-    return h("option", { value: value2, selected: Boolean(selected) }, label2);
+  function option(value2, label2, selected2) {
+    return h("option", { value: value2, selected: Boolean(selected2) }, label2);
   }
   function columnSelect(id, multiple = false, chosen = [], cols = data.rows ? data.rows.columns : [], label2 = "Column") {
     const pick2 = Array.isArray(chosen) ? chosen : [chosen];
@@ -23319,19 +23350,19 @@
       return;
     }
     const blocked = editing ? viewAndDependents(editing.id) : /* @__PURE__ */ new Set();
-    const choices = data.view.pipelines.filter((p) => !blocked.has(p.id));
-    if (!choices.length) {
+    const choices2 = data.view.pipelines.filter((p) => !blocked.has(p.id));
+    if (!choices2.length) {
       toast("There is no other source for this pivot to read.", "error");
       return;
     }
-    const start2 = editing ? editing.input : data.pipeline || choices[0].id;
-    const pb = { source: choices.some((p) => p.id === start2) ? start2 : choices[0].id, fields: [], types: [], related: /* @__PURE__ */ new Map(), filters: [], rows: [], cols: [], values: [] };
+    const start2 = editing ? editing.input : data.pipeline || choices2[0].id;
+    const pb = { source: choices2.some((p) => p.id === start2) ? start2 : choices2[0].id, fields: [], types: [], related: /* @__PURE__ */ new Map(), filters: [], rows: [], cols: [], values: [] };
     const linkSteps = (columns) => relatedSteps(columns, pb.related);
     let layout = editing ? editing.pivot : null;
     const sourceSel = h(
       "select",
       { id: "pb-source", "aria-label": "Source" },
-      choices.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source))
+      choices2.map((p) => option(p.id, pipelineLabel(p), p.id === pb.source))
     );
     const nameBox = textBox("pb-name", "Pivot table name");
     if (editing) nameBox.value = editing.name || "";
@@ -23371,7 +23402,7 @@
       [list3[i2], list3[k]] = [list3[k], list3[i2]];
       draw7();
     };
-    const remove3 = (key, i2) => {
+    const remove4 = (key, i2) => {
       pb[key].splice(i2, 1);
       draw7();
     };
@@ -23400,7 +23431,7 @@
           { class: "pb-chip-actions" },
           stepButton("↑", `Move ${item2.column} up in ${title}`, () => move3(key, i2, -1), i2 === 0),
           stepButton("↓", `Move ${item2.column} down in ${title}`, () => move3(key, i2, 1), i2 === n - 1),
-          stepButton("✕", `Remove ${item2.column} from ${title}`, () => remove3(key, i2))
+          stepButton("✕", `Remove ${item2.column} from ${title}`, () => remove4(key, i2))
         )
       );
       const row2 = h("div", { class: "pb-chip" }, h("div", { class: "pb-chip-head" }, parts));
@@ -24437,9 +24468,9 @@
             rename3.select();
           }
         };
-        const choices = Object.entries(TYPES).map(([value2, label2]) => option(value2, label2, value2 === c.type));
-        if (!c.detected) choices.unshift(option("", `As read (${c.raw.toLowerCase() || "unknown"})`, true));
-        const type = h("select", { class: "pick-type", "aria-label": `Type of ${c.name}` }, choices);
+        const choices2 = Object.entries(TYPES).map(([value2, label2]) => option(value2, label2, value2 === c.type));
+        if (!c.detected) choices2.unshift(option("", `As read (${c.raw.toLowerCase() || "unknown"})`, true));
+        const type = h("select", { class: "pick-type", "aria-label": `Type of ${c.name}` }, choices2);
         type.onchange = () => c.type = type.value || null;
         const samples = h("span", { class: "pick-samples mono", title: c.samples.join(", ") }, c.samples.length ? c.samples.join(" · ") : "(empty)");
         const row2 = h(
@@ -26032,11 +26063,11 @@
     if (live.drag) endResize();
     live.dragging = false;
     window.clearInterval(live.scrollTimer);
-    const { press: press2, carry: carry2 } = live;
+    const { press: press3, carry: carry2 } = live;
     live.press = null;
     if (carry2) endCarry(e);
-    else if (press2) {
-      press2.then(async () => {
+    else if (press3) {
+      press3.then(async () => {
         while (live.tracking) await pause();
         if (live.focus) emit("mouse-selected");
       });
@@ -26708,15 +26739,15 @@
       })
     );
     const current5 = editorCommands.tableLook(cell.block);
-    const choices = (key, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current5?.[key] === value2 }));
+    const choices2 = (key, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key]: value2 }), { checked: current5?.[key] === value2 }));
     fill(
       menu,
       edits,
       h("div", { class: "menu-sep", role: "separator" }),
       merging.length ? [merging, h("div", { class: "menu-sep", role: "separator" })] : null,
-      choices("layout", TABLE_LAYOUTS),
+      choices2("layout", TABLE_LAYOUTS),
       h("div", { class: "menu-sep", role: "separator" }),
-      choices("lines", TABLE_LINES),
+      choices2("lines", TABLE_LINES),
       h("div", { class: "menu-sep", role: "separator" }),
       item2(`Open ${info.table} in Calc`, () => emit("open-table", { name: info.table, back: cell.block }))
     );
@@ -27027,6 +27058,7 @@
     }
     live.figure = figure;
     drawFigure();
+    emit("selection-changed");
   }
   var HANDLES = ["nw", "ne", "sw", "se", "w", "e"];
   function drawFigure(box = live.figure) {
@@ -27060,13 +27092,23 @@
       })
     );
   }
-  function changeFigure(block3, change3) {
+  function changeReport(change3) {
     live.keys = live.keys.then(async () => {
       await caughtUp();
-      editorCommands.figure(block3, change3);
+      if (change3() === false) return;
       clearSideUndo();
       relayout();
     });
+  }
+  function changeFigure(block3, change3) {
+    changeReport(() => {
+      editorCommands.figure(block3, change3);
+    });
+  }
+  function removeBlock(block3) {
+    selectFigure(null);
+    changeReport(() => blockMoves.remove(block3));
+    focusPages();
   }
   async function refreshFigure() {
     const f = live.figure;
@@ -27134,14 +27176,7 @@
     }
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
-      selectFigure(null);
-      live.keys = live.keys.then(async () => {
-        await caughtUp();
-        if (!blockMoves.remove(f.block)) return;
-        clearSideUndo();
-        focusPages();
-        relayout();
-      });
+      removeBlock(f.block);
       return true;
     }
     const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
@@ -27326,6 +27361,44 @@
     section: () => live.mode === "pages" && live.focus ? sectionOfBlock(live.focus.block) : null,
     /** Whether the caret is in a table cell on the pages: Calc's text. */
     inCell: () => live.mode === "pages" && Boolean(cellOf(live.focus))
+  };
+  var pagesBlock = {
+    /** The table the caret is in (`cell`: its cell), or the picture or chart
+     * selected: `{ kind: 'table' | 'image' | 'chart', block, cell }`, or null. */
+    selected() {
+      if (live.final) return null;
+      if (live.figure) {
+        const info = editorCommands.figure(live.figure.block);
+        return info && { kind: info.kind, block: live.figure.block };
+      }
+      const cell = cellOf(live.focus);
+      return cell && { kind: "table", block: cell.block, cell };
+    },
+    /** Whether the pages, and with them the caret, are still following a change. */
+    moving: () => live.busy || live.again || live.placing || Boolean(live.cellTarget),
+    /** Makes the change called `name` (`cellChanges` in `pagemath.js`) at the
+     * table cell with the caret, as its right-click menu does. */
+    changeCell(name) {
+      focusPages();
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        await cellsCaughtUp();
+        const cell = cellOf(live.focus);
+        const info = cell && await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+        if (!info || info.kind !== "live_cell" || !cellChanges(cell, info).includes(name)) return void 0;
+        if (name === "delete_column") return deleteColumn(cell, info);
+        const merge = cellMerges(cell, info)[name];
+        return merge ? mergeCells(cell, info, merge[0], merge[2]) : tableEdit(cell, info, name);
+      });
+    },
+    /** Sets the layout or lines of the table with the caret. */
+    tableLook(change3) {
+      focusPages();
+      const cell = cellOf(live.focus);
+      if (cell) setTableLook(cell, change3);
+    },
+    change: changeReport,
+    remove: removeBlock
   };
   var pagesRuler = {
     /** The page the caret is on, as `{ page, el, w, h, scale }` (points;
@@ -27558,13 +27631,13 @@
     $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
     $("btn-two-pages").addEventListener("click", () => showTwoPages(!live.two));
     $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
-    const later2 = () => {
+    const later3 = () => {
       window.clearTimeout(live.timer);
       window.clearTimeout(live.recheckTimer);
       live.timer = window.setTimeout(relayout, 400);
     };
-    on("document-changed", later2);
-    on("calc-changed", later2);
+    on("document-changed", later3);
+    on("calc-changed", later3);
     on("document-loaded", () => {
       startCaret();
       $("live-pages").querySelector(".start-recent")?.remove();
@@ -28576,7 +28649,7 @@
 
   // src/lookscope.js
   var SCOPES = ["file", "document"];
-  function scopeChoice({ scope, own, pick: pick2, style, follow: follow3 }) {
+  function scopeChoice({ scope, own, pick: pick2, style, follow: follow4 }) {
     if (!sharesLook(store.state)) return null;
     const note = h("p", { class: "muted", role: "status" }, scopeNote(scope, own));
     const radio = (value2) => {
@@ -28592,7 +28665,7 @@
       return h("label", { class: "check-row" }, input, " ", scopeName(store.state, value2));
     };
     const back2 = async () => {
-      if (await changeTheme("follow_file_look", style ? { style } : {}, "The look could not be changed.")) follow3();
+      if (await changeTheme("follow_file_look", style ? { style } : {}, "The look could not be changed.")) follow4();
     };
     const node = h(
       "fieldset",
@@ -28714,7 +28787,7 @@
   var isRtl = (attrs) => attrs.dir === "rtl" || attrs.dir === "auto" && attrs.lang === "ar";
   function tabEditor(format3, rtl) {
     const list3 = h("div", { class: "tab-rows" });
-    const options2 = (choices) => choices.map(([value2, text2]) => h("option", { value: value2 }, text2));
+    const options2 = (choices2) => choices2.map(([value2, text2]) => h("option", { value: value2 }, text2));
     const add = (r) => {
       const mm3 = lengthInput(r.mm, { min: "0", "aria-label": `Tab stop place (${unitName(windowUnit())})` });
       const align = h("select", { "aria-label": "Tab stop kind" }, options2(tabAligns(rtl)));
@@ -28737,7 +28810,7 @@
     const { inputs, pick: pick2, number, length, tick, color: color2, read } = formFields("pf", formFromFormat(format3));
     const unit = windowUnit();
     const u = unitName(unit);
-    const tabs = tabEditor(format3, rtl);
+    const tabs2 = tabEditor(format3, rtl);
     const [start2, end] = rtl ? ["Right", "Left"] : ["Left", "Right"];
     const by = length("by", `By (${u})`);
     const firstLine = row(pick2("special", "First line", FIRST_LINES), by);
@@ -28761,18 +28834,18 @@
       isParagraph && row(pick2("drop_cap", "Large first letter", DROP_CAPS.map(([n, words2]) => [String(n), words2]))),
       isParagraph && heading("Tab stops"),
       isParagraph && h("p", { class: "muted" }, `From the column’s start, in ${u}. Past the last stop, a tab goes to the next ${lengthText(12.7, unit)}. Click the ruler over the page to add a stop; drag one off it to take it away.`),
-      isParagraph && tabs.node
+      isParagraph && tabs2.node
     );
     for (const id of ["before", "after"]) inputs[id].placeholder = "Automatic";
     inputs.line.step = "0.05";
     const shade2 = () => inputs.shading.disabled = !inputs.shaded.checked;
     inputs.shaded.addEventListener("change", shade2);
     shade2();
-    const follow3 = () => show(by, inputs.special.value !== "none");
-    inputs.special.addEventListener("change", follow3);
-    follow3();
+    const follow4 = () => show(by, inputs.special.value !== "none");
+    inputs.special.addEventListener("change", follow4);
+    follow4();
     show(firstLine, isParagraph);
-    return { node: form, read: () => formatFromForm({ ...read(), tabs: isParagraph ? tabs.rows() : tabRows(format3) }, unit) };
+    return { node: form, read: () => formatFromForm({ ...read(), tabs: isParagraph ? tabs2.rows() : tabRows(format3) }, unit) };
   }
   async function openParagraph() {
     const node = await blockHere();
@@ -28973,9 +29046,9 @@
     inputs.size.placeholder = "Usual";
     inputs.spacing.placeholder = "Usual";
     for (const [on2, of] of [["colored", "color"], ["highlighted", "highlight"]]) {
-      const follow3 = () => inputs[of].disabled = !inputs[on2].checked;
-      inputs[on2].addEventListener("change", follow3);
-      follow3();
+      const follow4 = () => inputs[of].disabled = !inputs[on2].checked;
+      inputs[on2].addEventListener("change", follow4);
+      follow4();
     }
     dialog(id ? "Change a style" : `New style for ${words2 ? "words" : "paragraphs"}`, form, [], id ? "Save" : "Make it", async () => {
       const { style, error } = readStyle();
@@ -29233,7 +29306,7 @@
       ticks(tick("title", "Report title, large"), LISTS2.map(([id, label2]) => tick(id, label2)))
     );
     inputs.every.step = "1";
-    const follow3 = () => {
+    const follow4 = () => {
       show(custom, inputs.paper.value === "custom");
       show(inputs.every.parentNode, inputs.lines.value !== "none");
       for (const [field, side, facing] of [[left, "Left", "Inside"], [right, "Right", "Outside"]]) {
@@ -29243,13 +29316,13 @@
       const size = setup && textArea(setup);
       area.textContent = size ? `Room for text: ${roomText(size, unit)}.` : error;
     };
-    node.addEventListener("input", follow3);
+    node.addEventListener("input", follow4);
     inputs.apply.addEventListener("change", () => {
       const [from, to] = inputs.apply.value === "new" ? [values.name, newName] : [newName, values.name];
       if (inputs.name.value === from) inputs.name.value = to;
-      follow3();
+      follow4();
     });
-    follow3();
+    follow4();
     return { node, read };
   }
   function setupTarget() {
@@ -30684,7 +30757,7 @@
       ...filled.map((g) => [g.name, `${g.name} (${count3(g.documents.length)})`])
     ];
   }
-  var keptChoice = (choices, choice2) => choices.some(([value2]) => value2 === choice2) ? choice2 : THIS_DOCUMENT;
+  var keptChoice = (choices2, choice2) => choices2.some(([value2]) => value2 === choice2) ? choice2 : THIS_DOCUMENT;
   var isGroupChoice = (choice2) => choice2 !== THIS_DOCUMENT && choice2 !== MAIL_MERGE;
   function groupRequest({ name, title, runOn, cover, contents }) {
     if (!isGroupChoice(name)) return void 0;
@@ -30742,12 +30815,12 @@
         show($("modal-calc"), false);
         insertLiveValue(settingReference(row2.name));
       };
-      const remove3 = h("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": `Remove ${row2.name}` }, "✕");
-      remove3.onclick = () => {
+      const remove4 = h("button", { class: "icon-btn", type: "button", title: "Remove", "aria-label": `Remove ${row2.name}` }, "✕");
+      remove4.onclick = () => {
         rows2.splice(rows2.indexOf(row2), 1);
         draw7();
       };
-      return [name, type, value2, insert2, remove3];
+      return [name, type, value2, insert2, remove4];
     };
     const draw7 = () => fill(list3, rows2.flatMap(line));
     draw7();
@@ -30794,13 +30867,13 @@
   var table2 = null;
   var redraw = () => {
   };
-  function options(select3, choices) {
+  function options(select3, choices2) {
     const before = select3.value;
     fill(
       select3,
-      choices.map(([value2, label2]) => h("option", { value: value2 }, label2))
+      choices2.map(([value2, label2]) => h("option", { value: value2 }, label2))
     );
-    if (choices.some(([value2]) => value2 === before)) select3.value = before;
+    if (choices2.some(([value2]) => value2 === before)) select3.value = before;
   }
   async function listMergeTables() {
     const r = await callInOrder("calc_overview");
@@ -30912,13 +30985,13 @@
   async function listChoices(pick2 = $("select-export-what").value) {
     const several = store.state?.documents > 1;
     const r = several ? await callInOrder("documents") : { groups: [] };
-    const choices = exportChoices(r.groups ?? [], await listMergeTables());
-    show($("publish-what"), choices.length > 1);
+    const choices2 = exportChoices(r.groups ?? [], await listMergeTables());
+    show($("publish-what"), choices2.length > 1);
     fill(
       $("select-export-what"),
-      choices.map(([value2, label2]) => h("option", { value: value2 }, label2))
+      choices2.map(([value2, label2]) => h("option", { value: value2 }, label2))
     );
-    $("select-export-what").value = keptChoice(choices, pick2);
+    $("select-export-what").value = keptChoice(choices2, pick2);
     syncWhat();
   }
   async function changeWhat() {
@@ -31789,10 +31862,10 @@
   function pictureField(label2, input) {
     const shown3 = h("img", { class: "pd-picture", alt: "" });
     const choose2 = h("button", { type: "button", class: "btn-subtle btn-xs" });
-    const remove3 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
+    const remove4 = h("button", { type: "button", class: "btn-subtle btn-xs" }, "Remove");
     const draw7 = async () => {
       choose2.textContent = input.value ? "Change…" : "Choose…";
-      show(remove3, Boolean(input.value));
+      show(remove4, Boolean(input.value));
       show(shown3, Boolean(input.value));
       const asset = input.value;
       const url = asset && await assetUrl(asset);
@@ -31808,9 +31881,9 @@
       if (r.kind === "error") toast(r.message, "error");
       else if (r.kind === "image") put2(r.asset);
     });
-    remove3.addEventListener("click", () => put2(""));
+    remove4.addEventListener("click", () => put2(""));
     draw7();
-    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown3, choose2, remove3));
+    return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input, shown3, choose2, remove4));
   }
   function designForm(values, mirrored) {
     const f = formFields("pd", values);
@@ -31848,7 +31921,7 @@
       ticks(everywhere("border")),
       wrong
     );
-    const follow3 = () => {
+    const follow4 = () => {
       const { mark: kind, band, line: style, colored, picture: photo } = f.read();
       show(words2, kind === "words");
       show(logo, kind === "picture");
@@ -31859,8 +31932,8 @@
       for (const field of [...line, sides]) show(field, style !== "none");
       wrong.textContent = designFromForm(f.read()).error || "";
     };
-    node.addEventListener("input", follow3);
-    follow3();
+    node.addEventListener("input", follow4);
+    follow4();
     return { node, read: f.read };
   }
   function openPageDesign() {
@@ -31962,7 +32035,7 @@
     const fonts = [...new Map(known2.map((o) => [o.value, o.label]))];
     const sample = lookSample(type);
     const small = row(number("h4", "Heading 4"), number("h5", "Heading 5"), number("h6", "Heading 6"));
-    const follow3 = () => {
+    const follow4 = () => {
       show(small, inputs.small.checked);
       const { look: look2 } = lookFromForm(read());
       if (look2) sample.draw(look2);
@@ -31972,7 +32045,7 @@
         if (inputs[id].type === "checkbox") inputs[id].checked = value2;
         else inputs[id].value = inputs[id].type === "color" ? value2.toLowerCase() : value2;
       }
-      follow3();
+      follow4();
     };
     const choice2 = scopeChoice({
       scope,
@@ -31987,7 +32060,7 @@
     });
     const form = h(
       "div",
-      { class: "page-setup report-look", oninput: follow3 },
+      { class: "page-setup report-look", oninput: follow4 },
       choice2,
       h("p", { class: "muted" }, `This is the look of the whole ${choice2 ? "document" : "report"}. Text with a size, colour or style of its own keeps it.`),
       h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => put2(formFromReady(r)) }, r.name))),
@@ -32005,7 +32078,7 @@
       tick("numbers", "Number the headings: 1, 1.1, 1.1.1")
     );
     before = asRead(before);
-    follow3();
+    follow4();
     dialog("Report look", form, [], "Apply", async () => {
       const { look: look2, error } = lookFromForm(read());
       if (error) {
@@ -32643,6 +32716,14 @@
               },
               {
                 "t": "bold",
+                "v": "References"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
                 "v": "Review"
               },
               {
@@ -32656,6 +32737,39 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "One more tab comes up at the end while you work on certain things: "
+              },
+              {
+                "t": "bold",
+                "v": "Table"
+              },
+              {
+                "t": "text",
+                "v": " when the cursor is in a table, "
+              },
+              {
+                "t": "bold",
+                "v": "Picture"
+              },
+              {
+                "t": "text",
+                "v": " when a picture is selected and "
+              },
+              {
+                "t": "bold",
+                "v": "Chart"
+              },
+              {
+                "t": "text",
+                "v": " when a chart is. It goes again when you click elsewhere."
               }
             ]
           },
@@ -38337,7 +38451,15 @@
               [
                 {
                   "t": "text",
-                  "v": "Under the picture, type a short description in "
+                  "v": "Click the picture and open the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Picture"
+                },
+                {
+                  "t": "text",
+                  "v": " tab. Click "
                 },
                 {
                   "t": "bold",
@@ -38345,7 +38467,7 @@
                 },
                 {
                   "t": "text",
-                  "v": ", for example "
+                  "v": " and type a short description, for example "
                 },
                 {
                   "t": "italic",
@@ -38367,15 +38489,15 @@
               [
                 {
                   "t": "text",
-                  "v": "If you want words under the picture in the PDF, type them in "
+                  "v": "If you want words under the picture in the PDF, click "
                 },
                 {
                   "t": "bold",
-                  "v": "Picture caption"
+                  "v": "Caption"
                 },
                 {
                   "t": "text",
-                  "v": "."
+                  "v": " and type them."
                 }
               ]
             ]
@@ -38484,6 +38606,71 @@
               {
                 "t": "text",
                 "v": " above it."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The "
+              },
+              {
+                "t": "bold",
+                "v": "Picture"
+              },
+              {
+                "t": "text",
+                "v": " tab has the same choices, and a box for an exact width in percent of the column. "
+              },
+              {
+                "t": "bold",
+                "v": "Own size"
+              },
+              {
+                "t": "text",
+                "v": " shows the picture at its own size again. For a chart, the "
+              },
+              {
+                "t": "bold",
+                "v": "Chart"
+              },
+              {
+                "t": "text",
+                "v": " tab has "
+              },
+              {
+                "t": "bold",
+                "v": "Full"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Half"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "bold",
+                "v": "Landscape"
+              },
+              {
+                "t": "text",
+                "v": " width and "
+              },
+              {
+                "t": "bold",
+                "v": "Edit chart"
+              },
+              {
+                "t": "text",
+                "v": "."
               }
             ]
           },
@@ -38886,15 +39073,7 @@
               },
               {
                 "t": "text",
-                "v": " group on the "
-              },
-              {
-                "t": "bold",
-                "v": "Insert"
-              },
-              {
-                "t": "text",
-                "v": " tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
+                "v": " tab of the ribbon adds footnotes, contents lists, citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
               }
             ]
           },
@@ -38932,7 +39111,7 @@
               },
               {
                 "t": "bold",
-                "v": "Insert"
+                "v": "References"
               },
               {
                 "t": "text",
@@ -38958,7 +39137,7 @@
               },
               {
                 "t": "bold",
-                "v": "Insert"
+                "v": "References"
               },
               {
                 "t": "text",
@@ -39000,7 +39179,7 @@
               },
               {
                 "t": "bold",
-                "v": "Insert"
+                "v": "References"
               },
               {
                 "t": "text",
@@ -41279,15 +41458,131 @@
             "c": [
               {
                 "t": "text",
-                "v": "Under the table in the report you can type a "
+                "v": "To give it a caption, click in the table and click "
               },
               {
                 "t": "bold",
-                "v": "Table caption"
+                "v": "Caption"
               },
               {
                 "t": "text",
-                "v": "."
+                "v": " on the "
+              },
+              {
+                "t": "bold",
+                "v": "Table"
+              },
+              {
+                "t": "text",
+                "v": " tab."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Change a table on the pages"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click a cell of the table in the report. The "
+              },
+              {
+                "t": "bold",
+                "v": "Table"
+              },
+              {
+                "t": "text",
+                "v": " tab comes up at the end of the ribbon:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Rows and columns:"
+                },
+                {
+                  "t": "text",
+                  "v": " add a row or column beside the cell, or delete the cell's own."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Merge:"
+                },
+                {
+                  "t": "text",
+                  "v": " join the cell with the one on the right or below, or make it single cells again."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Fit on the page:"
+                },
+                {
+                  "t": "text",
+                  "v": " keep the table inside the margins, turn the page when the table is wide, or repeat the column names on each page."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Lines:"
+                },
+                {
+                  "t": "text",
+                  "v": " lines round every cell, between the rows, at the header and end, or none."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Open in Calc:"
+                },
+                {
+                  "t": "text",
+                  "v": " formulas, colours and column names are changed there."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Remove:"
+                },
+                {
+                  "t": "text",
+                  "v": " takes the table out of the report. It stays in Tables & Calc."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A right-click on the cell has most of these too. "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Z"
+              },
+              {
+                "t": "text",
+                "v": " takes back each one."
               }
             ]
           },
@@ -41322,7 +41617,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "Change a table"
+                "v": "Change a table in Tables & Calc"
               }
             ]
           },
@@ -41331,7 +41626,15 @@
             "c": [
               {
                 "t": "text",
-                "v": "Click a cell in the table and open the "
+                "v": "In "
+              },
+              {
+                "t": "bold",
+                "v": "Tables & Calc"
+              },
+              {
+                "t": "text",
+                "v": ", click a cell in the table and open the "
               },
               {
                 "t": "bold",
@@ -41339,7 +41642,7 @@
               },
               {
                 "t": "text",
-                "v": " tab:"
+                "v": " tab there:"
               }
             ]
           },
@@ -41558,31 +41861,23 @@
             "c": [
               {
                 "t": "text",
-                "v": "For the light lines that every table has, right-click the table on the pages and pick "
+                "v": "For the light lines that every table has, click in the table on the pages and pick one under "
               },
               {
                 "t": "bold",
-                "v": "Lines between rows"
+                "v": "Lines"
               },
               {
                 "t": "text",
-                "v": ", "
+                "v": " on the "
               },
               {
                 "t": "bold",
-                "v": "Lines at the header and end"
+                "v": "Table"
               },
               {
                 "t": "text",
-                "v": " or "
-              },
-              {
-                "t": "bold",
-                "v": "No lines but your borders"
-              },
-              {
-                "t": "text",
-                "v": "."
+                "v": " tab."
               }
             ]
           }
@@ -46385,8 +46680,208 @@
     );
   }
 
+  // src/blocktabs.js
+  var REST_MS = 120;
+  var onPages = () => editorMode() === "pages";
+  var selected = () => onPages() ? pagesBlock.selected() : editorCommands.selectedBlock();
+  function changeReport2(change3) {
+    if (onPages()) pagesBlock.change(change3);
+    else change3();
+  }
+  var withBlock = (run2) => () => {
+    const now = selected();
+    if (now) run2(now.block);
+  };
+  var setFigure = (change3) => withBlock((block3) => changeReport2(() => {
+    editorCommands.figure(block3, change3);
+  }));
+  var setLook = (change3) => withBlock((block3) => {
+    if (onPages()) pagesBlock.tableLook(change3);
+    else editorCommands.tableLook(block3, change3);
+  });
+  var remove2 = withBlock((block3) => {
+    if (onPages()) pagesBlock.remove(block3);
+    else blockMoves.remove(block3);
+  });
+  function askText(title, intro, label2, value2, put2) {
+    dialog(title, intro, [{ id: "text", label: label2, value: value2 }], "OK", async ({ text: text2 }) => {
+      if (text2 !== value2) changeReport2(() => put2(text2));
+      focusDocument();
+      return true;
+    });
+  }
+  var editCaption = (what) => withBlock((block3) => {
+    const was = pageText.caption(block3);
+    if (was === null) {
+      toast("This caption has live values or formatting in it. Click in it on the pages to change it.");
+      return;
+    }
+    askText("Caption", `Printed with the ${what}. Leave it empty for no caption.`, "Caption", was, (text2) => pageText.setCaption(block3, text2, "Caption"));
+  });
+  var editAltText = withBlock((block3) => {
+    askText("Alt text", "A short description of what the picture shows. Screen readers read it aloud to people who can’t see it.", "Alt text", editorCommands.altText(block3), (text2) => {
+      editorCommands.altText(block3, text2);
+    });
+  });
+  var openTable = withBlock((block3) => emit("open-table", { name: editorCommands.sourceOf(block3), back: block3 }));
+  var openChart = withBlock((block3) => emit("edit-chart", editorCommands.sourceOf(block3)));
+  var CELL_BUTTONS = [
+    { name: "row_above", label: "Row above", icon: "⤒", tip: "Insert a row above this one" },
+    { name: "row_below", label: "Row below", icon: "⤓", tip: "Insert a row below this one" },
+    { name: "column_left", label: "Column left", icon: "⇤", tip: "Insert a column left of this one" },
+    { name: "column_right", label: "Column right", icon: "⇥", tip: "Insert a column right of this one" },
+    { name: "delete_row", label: "Delete row", icon: "⊖", tip: "Delete this row" },
+    { name: "delete_column", label: "Delete column", icon: "⊘", tip: "Delete this column" },
+    { name: "merge_right", label: "Merge right", icon: "⇹", tip: "Merge with the cell on the right. The merged cell keeps the text of the first." },
+    { name: "merge_below", label: "Merge below", icon: "⇕", tip: "Merge with the cell below. The merged cell keeps the text of the first." },
+    { name: "unmerge", label: "Unmerge", icon: "⊞", tip: "Make this merged cell single cells again" }
+  ].map((b) => ({ ...b, id: `table-${b.name}`, run: () => pagesBlock.changeCell(b.name) }));
+  var choices = (id, key, values, faces, set2) => values.map(([value2, tip2]) => ({ id: `${id}-${key}-${value2}`, label: faces[value2][0], icon: faces[value2][1], tip: tip2, run: set2({ [key]: value2 }) }));
+  var placeGroup = (id, what) => ({
+    name: "Place",
+    pri: 2,
+    items: choices(id, "place", PLACES.map(([value2, name]) => [value2, `${what} at the ${name.toLowerCase()} of the column`]), { left: ["Left", "⇤"], center: ["Centre", "↔"], right: ["Right", "⇥"] }, setFigure)
+  });
+  var CHART_WIDTHS = [
+    ["full_margin", "As wide as the column"],
+    ["half", "Half as wide as the column"],
+    ["auto_landscape", "On a landscape page of its own"]
+  ];
+  var blockTabs = [
+    {
+      id: "table",
+      label: "Table",
+      key: "T",
+      context: "table",
+      groups: [
+        { name: "Rows and columns", pri: 4, items: CELL_BUTTONS.slice(0, 6) },
+        { name: "Merge", pri: 3, items: CELL_BUTTONS.slice(6) },
+        {
+          name: "Fit on the page",
+          pri: 2,
+          items: choices("table", "layout", TABLE_LAYOUTS, { fit_margin: ["Fit to margins", "↔"], auto_landscape: ["Landscape", "▭"], repeat_header: ["Repeat header", "⬒"] }, setLook)
+        },
+        {
+          name: "Lines",
+          pri: 2,
+          items: choices("table", "lines", TABLE_LINES, { all: ["All", "▦"], rows: ["Between rows", "☰"], header: ["Header and end", "═"], none: ["None", "□"] }, setLook)
+        },
+        {
+          name: "Table",
+          pri: 3,
+          items: [
+            { label: "Open in Calc", icon: "→", tip: "Edit this table in Tables & Calc: formulas, formats, borders and column names", run: openTable },
+            { label: "Caption", icon: "✎", tip: "Write or change the caption", run: editCaption("table") },
+            { label: "Remove", icon: "✕", tip: "Take the table out of the report. It stays in Tables & Calc.", run: remove2 }
+          ]
+        }
+      ]
+    },
+    {
+      id: "picture",
+      label: "Picture",
+      key: "J",
+      context: "image",
+      groups: [
+        placeGroup("picture", "Picture"),
+        { name: "Size", pri: 4, rows: [["picture-width-box"], ["picture-own-width"]] },
+        {
+          name: "Picture",
+          pri: 3,
+          items: [
+            { label: "Alt text", icon: "ⓘ", tip: "Describe the picture for people who can’t see it", run: editAltText },
+            { label: "Caption", icon: "✎", tip: "Write or change the caption", run: editCaption("picture") },
+            { label: "Remove", icon: "✕", tip: "Take the picture out of the report (Delete)", run: remove2 }
+          ]
+        }
+      ]
+    },
+    {
+      id: "chart",
+      label: "Chart",
+      key: "C",
+      context: "chart",
+      groups: [
+        placeGroup("chart", "Chart"),
+        { name: "Width", pri: 2, items: choices("chart", "width", CHART_WIDTHS, { full_margin: ["Full", "▬"], half: ["Half", "▪"], auto_landscape: ["Landscape", "▭"] }, setFigure) },
+        {
+          name: "Chart",
+          pri: 3,
+          items: [
+            { label: "Edit chart", icon: "▥", tip: "Change the chart: its data, kind, titles and colours", run: openChart },
+            { label: "Caption", icon: "✎", tip: "Write or change the caption", run: editCaption("chart") },
+            { label: "Remove", icon: "✕", tip: "Take the chart out of the report (Delete). It stays in Charts.", run: remove2 }
+          ]
+        }
+      ]
+    }
+  ];
+  var tabs = { timer: 0, turn: 0 };
+  function later2() {
+    window.clearTimeout(tabs.timer);
+    tabs.timer = window.setTimeout(follow2, REST_MS);
+  }
+  function press(id, look2) {
+    for (const [key, value2] of Object.entries(look2 || {})) {
+      for (const el of document.querySelectorAll(`[id^="${id}-${key}-"]`)) {
+        const now = el.id === `${id}-${key}-${value2}`;
+        el.classList.toggle("btn-active", now);
+        el.setAttribute("aria-pressed", String(now));
+      }
+    }
+  }
+  function allowCell(cell, info) {
+    const can = info ? cellChanges(cell, info) : [];
+    const why = !cell ? "Click a cell on the pages first (View › Pages)" : info && info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there` : null;
+    for (const b of CELL_BUTTONS) {
+      const el = $(b.id);
+      el.disabled = !can.includes(b.name);
+      el.title = why || b.tip;
+    }
+  }
+  async function follow2() {
+    if (onPages() && pagesBlock.moving()) {
+      later2();
+      return;
+    }
+    const turn = tabs.turn += 1;
+    const now = selected();
+    if (now && now.kind === "table") {
+      const { cell } = now;
+      const info = cell && await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+      if (turn !== tabs.turn) return;
+      allowCell(cell, info && info.kind === "live_cell" ? info : null);
+      press("table", editorCommands.tableLook(now.block));
+    } else if (now) {
+      const { place: place3, width } = editorCommands.figure(now.block);
+      press(now.kind === "chart" ? "chart" : "picture", { place: place3, width });
+      if (now.kind === "image" && document.activeElement !== $("picture-width")) $("picture-width").value = width ?? "";
+      $("picture-own-width").disabled = width === null;
+    }
+    emit("context-tab", now ? now.kind : null);
+  }
+  function initWidth() {
+    const box = $("picture-width");
+    box.addEventListener("change", () => {
+      const width = Math.round(Number(box.value));
+      if (box.value && width >= 10 && width <= 100) setFigure({ width })();
+      else toast("A picture is 10 to 100% of the column wide.");
+      later2();
+    });
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === "Escape") focusDocument();
+    });
+    $("picture-own-width").title = "Show the picture at its own size, no wider than the column";
+    $("picture-own-width").addEventListener("mousedown", (e) => e.preventDefault());
+    $("picture-own-width").addEventListener("click", setFigure({ width: null }));
+  }
+  function initBlockTabs() {
+    initWidth();
+    for (const event of ["selection-changed", "document-changed", "document-loaded", "editor-mode", "final-text"]) on(event, later2);
+  }
+
   // src/ribbon.js
-  function press(target) {
+  function press2(target) {
     return () => {
       const el = target.startsWith("[") ? document.querySelector(target) : $(target);
       if (el && !el.disabled) el.click();
@@ -46423,7 +46918,7 @@
         name: "Appearance",
         pri: 1,
         items: [
-          { label: "Light / dark", icon: "◐", tip: "Switch light or dark chrome (the paper stays white)", run: press("btn-theme") },
+          { label: "Light / dark", icon: "◐", tip: "Switch light or dark chrome (the paper stays white)", run: press2("btn-theme") },
           { label: "Fold ribbon", icon: "⌃", tip: "Show only the tab names (Ctrl+F1)", run: () => toggleFolded() }
         ]
       },
@@ -46445,8 +46940,8 @@
             name: "Edit",
             pri: 1,
             items: [
-              { label: "Undo", icon: "↶", tip: "Undo (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
-              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" },
+              { label: "Undo", icon: "↶", tip: "Undo (Ctrl+Z)", run: press2("btn-undo"), mirror: "btn-undo" },
+              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press2("btn-redo"), mirror: "btn-redo" },
               { label: "Paste", icon: "⎘", tip: "Choose how the next Ctrl+V comes in: with its formatting, in the report's style, text only, or as a picture (Ctrl+Alt+V)", run: (e) => pasteMenu2(e && e.currentTarget) },
               { label: "Find", icon: "⌕", tip: "Find and replace in the whole report (Ctrl+F; Ctrl+H to replace; F3 for the next match)", run: () => openFind() },
               { adopt: "fmt-painter", label: "Format painter", icon: "🖌", tip: "Copy a look: put the cursor in text that has it, press this, then select the words to give it to, or click a paragraph. Double-click to go on until Escape." }
@@ -46495,27 +46990,6 @@
             ]
           },
           {
-            name: "References",
-            pri: 2,
-            items: [
-              { label: "Citation", icon: "❝", tip: "Cite a work from the report’s sources, with the pages", run: () => editorCommands.citation() },
-              { label: "Reference list", icon: "☰", tip: "Insert the list of works cited, made from the sources", run: () => editorCommands.bibliography() },
-              { label: "Sources", icon: "📚", tip: "Add and change the works the report cites, and the citation style", run: () => openSources() },
-              { label: "Mark for index", icon: "🔖", tip: "List the selected words in the index, or change how they are listed", run: () => editorCommands.markIndex() },
-              { label: "Index", icon: "🔤", tip: "Insert the index: the marked words with their page numbers", run: () => editorCommands.index() }
-            ]
-          },
-          {
-            name: "Notes and contents",
-            pri: 2,
-            items: [
-              { label: "Footnote", icon: "†", tip: "A note at the foot of the page, numbered at the cursor", run: () => editorCommands.note(false) },
-              { label: "Endnote", icon: "‡", tip: "A note printed at the end of the section or of the report", run: () => editorCommands.note(true) },
-              { label: "Cross-reference", icon: "↗", tip: "Refer to a heading, table, figure or equation by its number, which follows when it changes", run: () => editorCommands.crossRef() },
-              { label: "Contents list", icon: "≣", tip: "Insert a table of contents, a list of tables or a list of figures after this paragraph", run: () => editorCommands.contents() }
-            ]
-          },
-          {
             name: "Text",
             pri: 2,
             items: [
@@ -46558,7 +47032,7 @@
             pri: 2,
             items: [
               { adopt: "fmt-outline", label: "Outline", icon: "☰", tip: "Show or hide the outline of sections and blocks" },
-              { label: "New section", icon: "§", tip: "Add a section at the end", run: press("btn-add-section") }
+              { label: "New section", icon: "§", tip: "Add a section at the end", run: press2("btn-add-section") }
             ]
           },
           {
@@ -46575,7 +47049,7 @@
             items: [
               { label: "Page setup", icon: "▭", tip: "Paper, margins, binding, page numbers and contents lists for this section’s master page, or a new master page made from it", run: () => openPageSetup() },
               { label: "Page design", icon: "▨", tip: "Watermark, page background and page border for this section’s master page, or for every page of the report", run: () => openPageDesign() },
-              { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press("ins-break"), keepFocus: true },
+              { label: "Page break", icon: "⤓", tip: "Page break (Ctrl+Enter)", run: press2("ins-break"), keepFocus: true },
               { label: "Hyphenation", icon: "a-", tip: "Break long English words at the end of a line with a hyphen, in the whole report, or not", run: (e) => toggleHyphenation(e.currentTarget) }
             ]
           },
@@ -46596,6 +47070,48 @@
               { label: "Columns", icon: "▥", tip: "Set 1 to 4 page columns for this section, and the gap between them", run: (e) => editorCommands.columnsMenu(e) },
               { label: "Span columns", icon: "⇔", tip: "Make this block run across all the columns, or flow in them", run: () => editorCommands.toggleSpan(), keepFocus: true },
               { label: "Column break", icon: "⤳", tip: "Start the next column here (Ctrl+Shift+Enter)", run: () => editorCommands.columnBreak(), keepFocus: true }
+            ]
+          }
+        ]
+      },
+      {
+        id: "references",
+        label: "References",
+        key: "S",
+        groups: [
+          {
+            name: "Contents",
+            pri: 2,
+            items: [{ label: "Contents list", icon: "≣", tip: "Insert a table of contents, a list of tables or a list of figures after this paragraph", run: () => editorCommands.contents() }]
+          },
+          {
+            name: "Notes",
+            pri: 3,
+            items: [
+              { label: "Footnote", icon: "†", tip: "A note at the foot of the page, numbered at the cursor", run: () => editorCommands.note(false) },
+              { label: "Endnote", icon: "‡", tip: "A note printed at the end of the section or of the report", run: () => editorCommands.note(true) }
+            ]
+          },
+          {
+            name: "Links in the report",
+            pri: 2,
+            items: [{ label: "Cross-reference", icon: "↗", tip: "Refer to a heading, table, figure or equation by its number, which follows when it changes", run: () => editorCommands.crossRef() }]
+          },
+          {
+            name: "Citations",
+            pri: 3,
+            items: [
+              { label: "Citation", icon: "❝", tip: "Cite a work from the report’s sources, with the pages", run: () => editorCommands.citation() },
+              { label: "Sources", icon: "📚", tip: "Add and change the works the report cites, and the citation style", run: () => openSources() },
+              { label: "Reference list", icon: "☰", tip: "Insert the list of works cited, made from the sources", run: () => editorCommands.bibliography() }
+            ]
+          },
+          {
+            name: "Index",
+            pri: 1,
+            items: [
+              { label: "Mark for index", icon: "🔖", tip: "List the selected words in the index, or change how they are listed", run: () => editorCommands.markIndex() },
+              { label: "Index", icon: "🔤", tip: "Insert the index: the marked words with their page numbers", run: () => editorCommands.index() }
             ]
           }
         ]
@@ -46643,14 +47159,14 @@
             name: "Data",
             pri: 2,
             items: [
-              { label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press("btn-refresh-data") },
-              { label: "Linked files", icon: "⛓", tip: "See and allow the files this report reads", run: press("btn-trust-review") }
+              { label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press2("btn-refresh-data") },
+              { label: "Linked files", icon: "⛓", tip: "See and allow the files this report reads", run: press2("btn-trust-review") }
             ]
           },
           {
             name: "Protection",
             pri: 1,
-            items: [{ label: "Security", icon: "🔒", tip: "Protect or unprotect this file", run: press("btn-security") }]
+            items: [{ label: "Security", icon: "🔒", tip: "Protect or unprotect this file", run: press2("btn-security") }]
           }
         ]
       },
@@ -46681,11 +47197,12 @@
           items: [
             { adopt: "btn-split-preview", label: "Page preview", icon: "◫", tip: "Show the real pages beside the editor (Ctrl+P)" },
             { adopt: "btn-documents", label: "Documents", icon: "❏", tip: "Show or hide the documents of this file: add, open, rename, move or delete them" },
-            { label: "Outline", icon: "☰", tip: "Show or hide the outline of sections and blocks", run: press("fmt-outline") },
+            { label: "Outline", icon: "☰", tip: "Show or hide the outline of sections and blocks", run: press2("fmt-outline") },
             { adopt: "btn-thumbs", label: "Thumbnails", icon: "☷", tip: "Show or hide every page small, to see the whole layout and jump to a page" }
           ]
         }
-      ])
+      ]),
+      ...blockTabs
     ],
     calc: [
       {
@@ -46697,8 +47214,8 @@
             name: "Edit",
             pri: 5,
             items: [
-              { label: "Undo", icon: "↶", tip: "Undo the last Calc change (Ctrl+Z)", run: press("btn-undo"), mirror: "btn-undo" },
-              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press("btn-redo"), mirror: "btn-redo" },
+              { label: "Undo", icon: "↶", tip: "Undo the last Calc change (Ctrl+Z)", run: press2("btn-undo"), mirror: "btn-undo" },
+              { label: "Redo", icon: "↷", tip: "Redo (Ctrl+Y)", run: press2("btn-redo"), mirror: "btn-redo" },
               { label: "Paste", icon: "⎘", tip: "Paste the cells copied in Calc: everything, formulas, values only, formatting only, or turned (Ctrl+Alt+V)", run: calcCommands.paste },
               { label: "Clear", icon: "⌫", tip: "Clear the selected cells (Delete)", run: calcCommands.clear }
             ]
@@ -46747,7 +47264,7 @@
           {
             name: "Data",
             pri: 1,
-            items: [{ label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press("btn-refresh-data") }]
+            items: [{ label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press2("btn-refresh-data") }]
           }
         ]
       },
@@ -46907,25 +47424,25 @@
             name: "Get data",
             pri: 3,
             items: [
-              { label: "CSV", icon: "⇣", tip: "Link a CSV file", run: press('[data-add-source="csv"]') },
-              { label: "Parquet", icon: "⇣", tip: "Link a Parquet file", run: press('[data-add-source="parquet"]') },
-              { label: "Excel", icon: "⇣", tip: "Link an Excel workbook", run: press('[data-add-source="excel"]') },
-              { label: "Paste", icon: "⎘", tip: "Paste a table", run: press("btn-paste-data") },
-              { label: "Calc table", icon: "▦", tip: "Use a Calc table as a source", run: press("btn-add-calc-source") }
+              { label: "CSV", icon: "⇣", tip: "Link a CSV file", run: press2('[data-add-source="csv"]') },
+              { label: "Parquet", icon: "⇣", tip: "Link a Parquet file", run: press2('[data-add-source="parquet"]') },
+              { label: "Excel", icon: "⇣", tip: "Link an Excel workbook", run: press2('[data-add-source="excel"]') },
+              { label: "Paste", icon: "⎘", tip: "Paste a table", run: press2("btn-paste-data") },
+              { label: "Calc table", icon: "▦", tip: "Use a Calc table as a source", run: press2("btn-add-calc-source") }
             ]
           },
           {
             name: "Use",
             pri: 2,
             items: [
-              { label: "Chart", icon: "▥", tip: "Chart this data", run: press("btn-chart-from-data") },
-              { label: "To Calc", icon: "→", tip: "Send to a Calc table", run: press("btn-send-to-calc") }
+              { label: "Chart", icon: "▥", tip: "Chart this data", run: press2("btn-chart-from-data") },
+              { label: "To Calc", icon: "→", tip: "Send to a Calc table", run: press2("btn-send-to-calc") }
             ]
           },
           {
             name: "Refresh",
             pri: 1,
-            items: [{ label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press("btn-refresh-data") }]
+            items: [{ label: "Refresh all", icon: "⟳", tip: "Read every linked source again", run: press2("btn-refresh-data") }]
           }
         ]
       },
@@ -46964,7 +47481,7 @@
             items: [
               { label: "Group", icon: "Σ", tip: "Group and summarise", run: addStep("group") },
               { label: "Running", icon: "∑", tip: "Running total, rank, share of total", run: addStep("window") },
-              { label: "Profile", icon: "ⓘ", tip: "Summarise columns", run: press("btn-data-summary") }
+              { label: "Profile", icon: "ⓘ", tip: "Summarise columns", run: press2("btn-data-summary") }
             ]
           }
         ]
@@ -46994,8 +47511,8 @@
             name: "Pivot",
             pri: 2,
             items: [
-              { label: "Pivot table", icon: "▦", tip: "Build a pivot table or a pivot chart", run: press("btn-pivot-builder") },
-              { label: "Edit pivot", icon: "✎", tip: "Change the fields of the pivot shown", run: press("btn-edit-pivot") },
+              { label: "Pivot table", icon: "▦", tip: "Build a pivot table or a pivot chart", run: press2("btn-pivot-builder") },
+              { label: "Edit pivot", icon: "✎", tip: "Change the fields of the pivot shown", run: press2("btn-edit-pivot") },
               { label: "Pivot", icon: "⤨", tip: "Turn values into columns", run: addStep("pivot") },
               { label: "Unpivot", icon: "⤧", tip: "Turn columns into rows", run: addStep("unpivot") }
             ]
@@ -47012,7 +47529,7 @@
             pri: 1,
             items: [
               { label: "SQL Editor", icon: "⌨", tip: "Read views, or make and change your own SQL tables", run: () => emit("sql-query") },
-              { label: "Steps Editor", icon: "☰", tip: "See and change all Applied Steps of the view as text", run: press("btn-steps-editor") }
+              { label: "Steps Editor", icon: "☰", tip: "See and change all Applied Steps of the view as text", run: press2("btn-steps-editor") }
             ]
           }
         ]
@@ -47038,26 +47555,26 @@
             name: "New",
             pri: 3,
             items: [
-              { label: "New chart", icon: "▥", tip: "Make a chart (it is not placed in the document until you insert it)", run: press("btn-charts-new") },
-              { label: "Pivot chart", icon: "⊞", tip: "Build a pivot table in the Data Panel and chart it", run: press("btn-charts-new-pivot") }
+              { label: "New chart", icon: "▥", tip: "Make a chart (it is not placed in the document until you insert it)", run: press2("btn-charts-new") },
+              { label: "Pivot chart", icon: "⊞", tip: "Build a pivot table in the Data Panel and chart it", run: press2("btn-charts-new-pivot") }
             ]
           },
           {
             name: "Chart",
             pri: 2,
             items: [
-              { label: "Edit", icon: "✎", tip: "Change the chart: data, type, title", run: press("btn-chart-edit") },
-              { label: "Rename", icon: "A", tip: "Rename the chart", run: press("btn-chart-rename") },
-              { label: "Duplicate", icon: "⧉", tip: "Copy the chart", run: press("btn-chart-duplicate") },
-              { label: "Delete", icon: "✕", tip: "Delete the chart (Undo brings it back)", run: press("btn-chart-delete") }
+              { label: "Edit", icon: "✎", tip: "Change the chart: data, type, title", run: press2("btn-chart-edit") },
+              { label: "Rename", icon: "A", tip: "Rename the chart", run: press2("btn-chart-rename") },
+              { label: "Duplicate", icon: "⧉", tip: "Copy the chart", run: press2("btn-chart-duplicate") },
+              { label: "Delete", icon: "✕", tip: "Delete the chart (Undo brings it back)", run: press2("btn-chart-delete") }
             ]
           },
           {
             name: "Document",
             pri: 1,
             items: [
-              { label: "Insert", icon: "↧", tip: "Insert the chart where the cursor is in the document", run: press("btn-chart-insert") },
-              { label: "Go to", icon: "→", tip: "Show the chart in the document (again for the next place)", run: press("btn-chart-goto") }
+              { label: "Insert", icon: "↧", tip: "Insert the chart where the cursor is in the document", run: press2("btn-chart-insert") },
+              { label: "Go to", icon: "→", tip: "Show the chart in the document (again for the next place)", run: press2("btn-chart-goto") }
             ]
           }
         ]
@@ -47073,36 +47590,36 @@
             name: "Export",
             pri: 3,
             items: [
-              { label: "Export PDF", icon: "⇩", tip: "Export PDF/A-2a", run: press("btn-export") },
-              { label: "Word copy", icon: "W", tip: "Export a Word copy (.docx) for editing", run: press("btn-export-docx") }
+              { label: "Export PDF", icon: "⇩", tip: "Export PDF/A-2a", run: press2("btn-export") },
+              { label: "Word copy", icon: "W", tip: "Export a Word copy (.docx) for editing", run: press2("btn-export-docx") }
             ]
           },
           {
             name: "Pages",
             pri: 2,
             items: [
-              { label: "Redraw", icon: "⟳", tip: "Draw the pages again", run: press("btn-publish-refresh") },
-              { label: "To document", icon: "↩", tip: "Go to the document", run: press("btn-fix-first") }
+              { label: "Redraw", icon: "⟳", tip: "Draw the pages again", run: press2("btn-publish-refresh") },
+              { label: "To document", icon: "↩", tip: "Go to the document", run: press2("btn-fix-first") }
             ]
           },
           {
             name: "Studio",
             pri: 1,
             items: [
-              { label: "PDF export", icon: "▤", tip: "Export PDF settings", run: press("subtab-pdf") },
-              { label: "Sign-back", icon: "✍", tip: "Smart Sign-Back Studio", run: press("subtab-signback") }
+              { label: "PDF export", icon: "▤", tip: "Export PDF settings", run: press2("subtab-pdf") },
+              { label: "Sign-back", icon: "✍", tip: "Smart Sign-Back Studio", run: press2("subtab-signback") }
             ]
           },
           {
             name: "Protect",
             pri: 1,
-            items: [{ label: "Security", icon: "🔒", tip: "Protect or unprotect this file", run: press("btn-security") }]
+            items: [{ label: "Security", icon: "🔒", tip: "Protect or unprotect this file", run: press2("btn-security") }]
           }
         ]
       }
     ]
   };
-  var ribbon = { root: null, panels: {}, active: {}, folded: false, tips: null };
+  var ribbon = { root: null, panels: {}, active: {}, before: {}, folded: false, tips: null };
   function find(target) {
     return target.startsWith("[") ? document.querySelector(target) : $(target);
   }
@@ -47127,6 +47644,7 @@
       el.setAttribute("aria-expanded", "false");
     }
     el.dataset.label = item2.label;
+    if (item2.id) el.id = item2.id;
     el.addEventListener("mousedown", (e) => e.preventDefault());
     return el;
   }
@@ -47175,19 +47693,19 @@
     });
     return el;
   }
-  function buildPanel(name, tabs) {
+  function buildPanel(name, tabs2) {
     const tabRow = h("div", { class: "rtabs", role: "tablist", "aria-label": "Ribbon tabs" });
     const panes = h("div", { class: "rpanes" });
-    for (const tab of tabs) {
+    for (const tab of tabs2) {
       const tabBtn = h(
         "button",
         {
           id: `rtab-${name}-${tab.id}`,
-          class: "rtab",
+          class: tab.context ? "rtab rtab-context hidden" : "rtab",
           type: "button",
           role: "tab",
           "aria-controls": `rpane-${name}-${tab.id}`,
-          dataset: { tab: tab.id, keytip: tab.key }
+          dataset: { tab: tab.id, keytip: tab.key, ...tab.context ? { context: tab.context } : {} }
         },
         tab.label
       );
@@ -47205,7 +47723,8 @@
     const panel2 = h("div", { id: `rpanel-${name}`, class: "rpanel hidden", dataset: { panel: name } }, tabRow, panes);
     ribbon.root.appendChild(panel2);
     ribbon.panels[name] = panel2;
-    ribbon.active[name] = tabs[0].id;
+    ribbon.active[name] = tabs2[0].id;
+    ribbon.before[name] = tabs2[0].id;
   }
   function activePane() {
     const name = store.workspace || "document";
@@ -47214,6 +47733,7 @@
   function selectTab(name, tabId) {
     ribbon.active[name] = tabId;
     const panel2 = ribbon.panels[name];
+    if (!$(`rtab-${name}-${tabId}`).dataset.context) ribbon.before[name] = tabId;
     for (const t of panel2.querySelectorAll(".rtab")) {
       const on2 = t.dataset.tab === tabId;
       t.classList.toggle("active", on2);
@@ -47225,6 +47745,17 @@
   function showPanel(name) {
     for (const [n, p] of Object.entries(ribbon.panels)) show(p, n === name);
     if (ribbon.panels[name]) selectTab(name, ribbon.active[name]);
+  }
+  function showContextTab(name, kind) {
+    let next2 = null;
+    let gone = false;
+    for (const t of ribbon.panels[name].querySelectorAll(".rtab-context")) {
+      const on2 = t.dataset.context === kind;
+      show(t, on2);
+      if (on2) next2 = t.dataset.tab;
+      else if (t.dataset.tab === ribbon.active[name]) gone = true;
+    }
+    if (gone) selectTab(name, next2 || ribbon.before[name]);
   }
   function setLevel(group2, level) {
     group2.classList.remove("lv1", "lv2", "folded");
@@ -47297,7 +47828,7 @@
     clearTips();
     const panel2 = ribbon.panels[store.workspace || "document"];
     if (!panel2) return;
-    for (const t of panel2.querySelectorAll(".rtab")) t.dataset.tip = t.dataset.keytip;
+    for (const t of panel2.querySelectorAll(".rtab:not(.hidden)")) t.dataset.tip = t.dataset.keytip;
     ribbon.tips = "tabs";
     ribbon.root.classList.add("tips-tabs");
   }
@@ -47392,13 +47923,14 @@
   }
   function initRibbon() {
     ribbon.root = $("ribbon");
-    for (const [name, tabs] of Object.entries(PANELS)) buildPanel(name, tabs);
+    for (const [name, tabs2] of Object.entries(PANELS)) buildPanel(name, tabs2);
     const parts = $("ribbon-parts");
     if (parts) parts.remove();
     on("workspace", (name) => {
       clearTips();
       showPanel(name);
     });
+    on("context-tab", (kind) => showContextTab("document", kind));
     window.addEventListener("resize", () => fit());
     document.addEventListener("keydown", onKeyDown3, true);
     document.addEventListener("keyup", onKeyUp, true);
@@ -47489,12 +48021,12 @@
       }
       fill(results, h("p", null, compareSummary(r)), r.changes.map(changeRow), cellTable(r));
     };
-    const later2 = versions.filter((v) => v.at > from.at);
+    const later3 = versions.filter((v) => v.at > from.at);
     const pick2 = h(
       "select",
       { id: "version-to", onchange: (e) => draw7(e.target.value) },
       h("option", { value: "" }, "the report as it is now"),
-      later2.map((v) => h("option", { value: v.id }, versionTitle(v, now)))
+      later3.map((v) => h("option", { value: v.id }, versionTitle(v, now)))
     );
     const intro = h("div", null, h("label", { class: "version-to" }, "Compared with ", pick2), results);
     await draw7("");
@@ -47569,7 +48101,7 @@
 
   // src/safety.js
   var EVERY_MS = 2 * 60 * 1e3;
-  var REST_MS = 3e3;
+  var REST_MS2 = 3e3;
   var LONGEST_WAIT_MS = 60 * 1e3;
   var timer5 = null;
   var lastInput = 0;
@@ -47580,8 +48112,8 @@
   }
   async function keepSafe(due) {
     const now = Date.now();
-    if (now - lastInput < REST_MS && now - due < LONGEST_WAIT_MS) {
-      timer5 = window.setTimeout(keepSafe, REST_MS, due);
+    if (now - lastInput < REST_MS2 && now - due < LONGEST_WAIT_MS) {
+      timer5 = window.setTimeout(keepSafe, REST_MS2, due);
       return;
     }
     await settled();
@@ -47964,7 +48496,7 @@
     if (r.kind === "documents") take(r);
   }
   var openDocument = (id) => id === store.state?.document ? null : change2("switch_document", { id });
-  async function remove2(cmd, args, what) {
+  async function remove3(cmd, args, what) {
     if (await change2(cmd, args)) toast(deletedNote(what));
   }
   var groupField = (value2) => ({
@@ -48043,7 +48575,7 @@
         ["Document settings…", () => withOpen(doc3, openSettings), "Values such as the period, that give this document its own numbers"],
         ["Document details…", () => withOpen(doc3, openDetails), "Title, author, subject and keywords"],
         null,
-        ["Delete", last ? null : () => remove2("delete_document", { id: doc3.id }, `“${doc3.name}”`), last ? "A file has at least one document" : "You can bring it back until you close this report"]
+        ["Delete", last ? null : () => remove3("delete_document", { id: doc3.id }, `“${doc3.name}”`), last ? "A file has at least one document" : "You can bring it back until you close this report"]
       ],
       x,
       y,
@@ -48069,7 +48601,7 @@
         null,
         [
           "Delete",
-          others ? () => remove2("delete_group", { name }, `The group “${name}”`) : null,
+          others ? () => remove3("delete_group", { name }, `The group “${name}”`) : null,
           others ? "With the documents in it. You can bring them back until you close this report" : "A file has at least one document"
         ]
       ],
@@ -48190,7 +48722,7 @@ Click to open. Drag to move. Right-click for more.`,
     } else if (doc3 && e.key === "F2") {
       rename2(doc3);
     } else if (doc3 && e.key === "Delete") {
-      remove2("delete_document", { id: doc3.id }, `“${doc3.name}”`);
+      remove3("delete_document", { id: doc3.id }, `“${doc3.name}”`);
     } else if (e.key === "ContextMenu" || e.key === "F10" && e.shiftKey) {
       row2.querySelector(".doc-more").click();
     } else {
@@ -48387,9 +48919,9 @@ Click to open. Drag to move. Right-click for more.`,
   function setOpen(open3) {
     if (open3 && editorMode() !== "pages") setEditorMode("pages");
     thumbs.open = open3;
-    follow2();
+    follow3();
   }
-  function follow2() {
+  function follow3() {
     const on2 = active();
     show($("page-thumbs"), on2);
     $("btn-thumbs").classList.toggle("btn-active", on2);
@@ -48418,7 +48950,7 @@ Click to open. Drag to move. Right-click for more.`,
     $("page-editor").addEventListener("scroll", onScroll, { passive: true });
     on("page-count", drawLater);
     on("page-pictures", paint7);
-    on("editor-mode", follow2);
+    on("editor-mode", follow3);
   }
 
   // src/main.js
@@ -48916,6 +49448,7 @@ Click to open. Drag to move. Right-click for more.`,
     initFind();
     initStatusBar();
     initPageEditor();
+    initBlockTabs();
     initThumbs();
     initDocuments();
     initProofing();

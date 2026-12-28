@@ -6,6 +6,9 @@
 // an existing control. Nothing here talks to Rust directly: every command
 // ends in the same code path the rest of the UI already uses.
 //
+// A tab with `context` shows only while something of that kind is selected
+// (`blocktabs.js`): the event 'context-tab' says which.
+//
 // The ribbon never scrolls. When a tab is too wide, groups give way in
 // order of priority (lowest first): large buttons → small buttons with
 // labels → icons only → the whole group folds into one drop-down button.
@@ -26,6 +29,7 @@ import { openPageSetup, toggleHyphenation } from './pagesetup.js';
 import { openReportLook } from './reportlook.js';
 import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
+import { blockTabs } from './blocktabs.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
 function press(target) {
@@ -145,27 +149,6 @@ const PANELS = {
           ],
         },
         {
-          name: 'References',
-          pri: 2,
-          items: [
-            { label: 'Citation', icon: '❝', tip: 'Cite a work from the report’s sources, with the pages', run: () => editorCommands.citation() },
-            { label: 'Reference list', icon: '☰', tip: 'Insert the list of works cited, made from the sources', run: () => editorCommands.bibliography() },
-            { label: 'Sources', icon: '📚', tip: 'Add and change the works the report cites, and the citation style', run: () => openSources() },
-            { label: 'Mark for index', icon: '🔖', tip: 'List the selected words in the index, or change how they are listed', run: () => editorCommands.markIndex() },
-            { label: 'Index', icon: '🔤', tip: 'Insert the index: the marked words with their page numbers', run: () => editorCommands.index() },
-          ],
-        },
-        {
-          name: 'Notes and contents',
-          pri: 2,
-          items: [
-            { label: 'Footnote', icon: '†', tip: 'A note at the foot of the page, numbered at the cursor', run: () => editorCommands.note(false) },
-            { label: 'Endnote', icon: '‡', tip: 'A note printed at the end of the section or of the report', run: () => editorCommands.note(true) },
-            { label: 'Cross-reference', icon: '↗', tip: 'Refer to a heading, table, figure or equation by its number, which follows when it changes', run: () => editorCommands.crossRef() },
-            { label: 'Contents list', icon: '≣', tip: 'Insert a table of contents, a list of tables or a list of figures after this paragraph', run: () => editorCommands.contents() },
-          ],
-        },
-        {
           name: 'Text',
           pri: 2,
           items: [
@@ -246,6 +229,48 @@ const PANELS = {
             { label: 'Columns', icon: '▥', tip: 'Set 1 to 4 page columns for this section, and the gap between them', run: (e) => editorCommands.columnsMenu(e) },
             { label: 'Span columns', icon: '⇔', tip: 'Make this block run across all the columns, or flow in them', run: () => editorCommands.toggleSpan(), keepFocus: true },
             { label: 'Column break', icon: '⤳', tip: 'Start the next column here (Ctrl+Shift+Enter)', run: () => editorCommands.columnBreak(), keepFocus: true },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'references',
+      label: 'References',
+      key: 'S',
+      groups: [
+        {
+          name: 'Contents',
+          pri: 2,
+          items: [{ label: 'Contents list', icon: '≣', tip: 'Insert a table of contents, a list of tables or a list of figures after this paragraph', run: () => editorCommands.contents() }],
+        },
+        {
+          name: 'Notes',
+          pri: 3,
+          items: [
+            { label: 'Footnote', icon: '†', tip: 'A note at the foot of the page, numbered at the cursor', run: () => editorCommands.note(false) },
+            { label: 'Endnote', icon: '‡', tip: 'A note printed at the end of the section or of the report', run: () => editorCommands.note(true) },
+          ],
+        },
+        {
+          name: 'Links in the report',
+          pri: 2,
+          items: [{ label: 'Cross-reference', icon: '↗', tip: 'Refer to a heading, table, figure or equation by its number, which follows when it changes', run: () => editorCommands.crossRef() }],
+        },
+        {
+          name: 'Citations',
+          pri: 3,
+          items: [
+            { label: 'Citation', icon: '❝', tip: 'Cite a work from the report’s sources, with the pages', run: () => editorCommands.citation() },
+            { label: 'Sources', icon: '📚', tip: 'Add and change the works the report cites, and the citation style', run: () => openSources() },
+            { label: 'Reference list', icon: '☰', tip: 'Insert the list of works cited, made from the sources', run: () => editorCommands.bibliography() },
+          ],
+        },
+        {
+          name: 'Index',
+          pri: 1,
+          items: [
+            { label: 'Mark for index', icon: '🔖', tip: 'List the selected words in the index, or change how they are listed', run: () => editorCommands.markIndex() },
+            { label: 'Index', icon: '🔤', tip: 'Insert the index: the marked words with their page numbers', run: () => editorCommands.index() },
           ],
         },
       ],
@@ -336,6 +361,7 @@ const PANELS = {
         ],
       },
     ]),
+    ...blockTabs,
   ],
 
   calc: [
@@ -756,7 +782,8 @@ const PANELS = {
   ],
 };
 
-const ribbon = { root: null, panels: {}, active: {}, folded: false, tips: null };
+/** `before`: per panel, the tab to go back to when a tab with `context` goes. */
+const ribbon = { root: null, panels: {}, active: {}, before: {}, folded: false, tips: null };
 
 // ------------------------------------------------------------- building
 
@@ -786,6 +813,7 @@ function makeItem(item) {
     el.setAttribute('aria-expanded', 'false');
   }
   el.dataset.label = item.label;
+  if (item.id) el.id = item.id;
   // Keep the editor's selection: a ribbon press must not steal focus.
   el.addEventListener('mousedown', (e) => e.preventDefault());
   return el;
@@ -846,11 +874,11 @@ function buildPanel(name, tabs) {
       'button',
       {
         id: `rtab-${name}-${tab.id}`,
-        class: 'rtab',
+        class: tab.context ? 'rtab rtab-context hidden' : 'rtab',
         type: 'button',
         role: 'tab',
         'aria-controls': `rpane-${name}-${tab.id}`,
-        dataset: { tab: tab.id, keytip: tab.key },
+        dataset: { tab: tab.id, keytip: tab.key, ...(tab.context ? { context: tab.context } : {}) },
       },
       tab.label,
     );
@@ -870,6 +898,7 @@ function buildPanel(name, tabs) {
   ribbon.root.appendChild(panel);
   ribbon.panels[name] = panel;
   ribbon.active[name] = tabs[0].id;
+  ribbon.before[name] = tabs[0].id;
 }
 
 // ------------------------------------------------------------- showing
@@ -882,6 +911,7 @@ function activePane() {
 function selectTab(name, tabId) {
   ribbon.active[name] = tabId;
   const panel = ribbon.panels[name];
+  if (!$(`rtab-${name}-${tabId}`).dataset.context) ribbon.before[name] = tabId;
   for (const t of panel.querySelectorAll('.rtab')) {
     const on = t.dataset.tab === tabId;
     t.classList.toggle('active', on);
@@ -894,6 +924,21 @@ function selectTab(name, tabId) {
 function showPanel(name) {
   for (const [n, p] of Object.entries(ribbon.panels)) show(p, n === name);
   if (ribbon.panels[name]) selectTab(name, ribbon.active[name]);
+}
+
+/** Shows the tab for a selected `kind` of thing, or none for null. A tab
+ * that goes while it is open gives way to the one for what is selected
+ * now, else to the tab open before it. */
+function showContextTab(name, kind) {
+  let next = null;
+  let gone = false;
+  for (const t of ribbon.panels[name].querySelectorAll('.rtab-context')) {
+    const on = t.dataset.context === kind;
+    show(t, on);
+    if (on) next = t.dataset.tab;
+    else if (t.dataset.tab === ribbon.active[name]) gone = true;
+  }
+  if (gone) selectTab(name, next || ribbon.before[name]);
 }
 
 function setLevel(group, level) {
@@ -983,7 +1028,7 @@ function tipsForTabs() {
   clearTips();
   const panel = ribbon.panels[store.workspace || 'document'];
   if (!panel) return;
-  for (const t of panel.querySelectorAll('.rtab')) t.dataset.tip = t.dataset.keytip;
+  for (const t of panel.querySelectorAll('.rtab:not(.hidden)')) t.dataset.tip = t.dataset.keytip;
   ribbon.tips = 'tabs';
   ribbon.root.classList.add('tips-tabs');
 }
@@ -1095,6 +1140,7 @@ export function initRibbon() {
     clearTips();
     showPanel(name);
   });
+  on('context-tab', (kind) => showContextTab('document', kind));
   window.addEventListener('resize', () => fit());
   document.addEventListener('keydown', onKeyDown, true);
   document.addEventListener('keyup', onKeyUp, true);

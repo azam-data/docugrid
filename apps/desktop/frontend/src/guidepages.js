@@ -623,6 +623,14 @@ export const GUIDE = {
       },
       {
        "t": "bold",
+       "v": "References"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
        "v": "Review"
       },
       {
@@ -636,6 +644,39 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "One more tab comes up at the end while you work on certain things: "
+      },
+      {
+       "t": "bold",
+       "v": "Table"
+      },
+      {
+       "t": "text",
+       "v": " when the cursor is in a table, "
+      },
+      {
+       "t": "bold",
+       "v": "Picture"
+      },
+      {
+       "t": "text",
+       "v": " when a picture is selected and "
+      },
+      {
+       "t": "bold",
+       "v": "Chart"
+      },
+      {
+       "t": "text",
+       "v": " when a chart is. It goes again when you click elsewhere."
       }
      ]
     },
@@ -6317,7 +6358,15 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "Under the picture, type a short description in "
+        "v": "Click the picture and open the "
+       },
+       {
+        "t": "bold",
+        "v": "Picture"
+       },
+       {
+        "t": "text",
+        "v": " tab. Click "
        },
        {
         "t": "bold",
@@ -6325,7 +6374,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ", for example "
+        "v": " and type a short description, for example "
        },
        {
         "t": "italic",
@@ -6347,15 +6396,15 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "If you want words under the picture in the PDF, type them in "
+        "v": "If you want words under the picture in the PDF, click "
        },
        {
         "t": "bold",
-        "v": "Picture caption"
+        "v": "Caption"
        },
        {
         "t": "text",
-        "v": "."
+        "v": " and type them."
        }
       ]
      ]
@@ -6464,6 +6513,71 @@ export const GUIDE = {
       {
        "t": "text",
        "v": " above it."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The "
+      },
+      {
+       "t": "bold",
+       "v": "Picture"
+      },
+      {
+       "t": "text",
+       "v": " tab has the same choices, and a box for an exact width in percent of the column. "
+      },
+      {
+       "t": "bold",
+       "v": "Own size"
+      },
+      {
+       "t": "text",
+       "v": " shows the picture at its own size again. For a chart, the "
+      },
+      {
+       "t": "bold",
+       "v": "Chart"
+      },
+      {
+       "t": "text",
+       "v": " tab has "
+      },
+      {
+       "t": "bold",
+       "v": "Full"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Half"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "Landscape"
+      },
+      {
+       "t": "text",
+       "v": " width and "
+      },
+      {
+       "t": "bold",
+       "v": "Edit chart"
+      },
+      {
+       "t": "text",
+       "v": "."
       }
      ]
     },
@@ -6866,15 +6980,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " group on the "
-      },
-      {
-       "t": "bold",
-       "v": "Insert"
-      },
-      {
-       "t": "text",
-       "v": " tab adds citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
+       "v": " tab of the ribbon adds footnotes, contents lists, citations, a list of the works you cite, and an index with page numbers. DocuGrid keeps them right when the report changes."
       }
      ]
     },
@@ -6912,7 +7018,7 @@ export const GUIDE = {
       },
       {
        "t": "bold",
-       "v": "Insert"
+       "v": "References"
       },
       {
        "t": "text",
@@ -6938,7 +7044,7 @@ export const GUIDE = {
       },
       {
        "t": "bold",
-       "v": "Insert"
+       "v": "References"
       },
       {
        "t": "text",
@@ -6980,7 +7086,7 @@ export const GUIDE = {
       },
       {
        "t": "bold",
-       "v": "Insert"
+       "v": "References"
       },
       {
        "t": "text",
@@ -9259,15 +9365,131 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Under the table in the report you can type a "
+       "v": "To give it a caption, click in the table and click "
       },
       {
        "t": "bold",
-       "v": "Table caption"
+       "v": "Caption"
       },
       {
        "t": "text",
-       "v": "."
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Table"
+      },
+      {
+       "t": "text",
+       "v": " tab."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Change a table on the pages"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click a cell of the table in the report. The "
+      },
+      {
+       "t": "bold",
+       "v": "Table"
+      },
+      {
+       "t": "text",
+       "v": " tab comes up at the end of the ribbon:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Rows and columns:"
+       },
+       {
+        "t": "text",
+        "v": " add a row or column beside the cell, or delete the cell's own."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Merge:"
+       },
+       {
+        "t": "text",
+        "v": " join the cell with the one on the right or below, or make it single cells again."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Fit on the page:"
+       },
+       {
+        "t": "text",
+        "v": " keep the table inside the margins, turn the page when the table is wide, or repeat the column names on each page."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Lines:"
+       },
+       {
+        "t": "text",
+        "v": " lines round every cell, between the rows, at the header and end, or none."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Open in Calc:"
+       },
+       {
+        "t": "text",
+        "v": " formulas, colours and column names are changed there."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Remove:"
+       },
+       {
+        "t": "text",
+        "v": " takes the table out of the report. It stays in Tables & Calc."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A right-click on the cell has most of these too. "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Z"
+      },
+      {
+       "t": "text",
+       "v": " takes back each one."
       }
      ]
     },
@@ -9302,7 +9524,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Change a table"
+       "v": "Change a table in Tables & Calc"
       }
      ]
     },
@@ -9311,7 +9533,15 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "Click a cell in the table and open the "
+       "v": "In "
+      },
+      {
+       "t": "bold",
+       "v": "Tables & Calc"
+      },
+      {
+       "t": "text",
+       "v": ", click a cell in the table and open the "
       },
       {
        "t": "bold",
@@ -9319,7 +9549,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " tab:"
+       "v": " tab there:"
       }
      ]
     },
@@ -9538,31 +9768,23 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "For the light lines that every table has, right-click the table on the pages and pick "
+       "v": "For the light lines that every table has, click in the table on the pages and pick one under "
       },
       {
        "t": "bold",
-       "v": "Lines between rows"
+       "v": "Lines"
       },
       {
        "t": "text",
-       "v": ", "
+       "v": " on the "
       },
       {
        "t": "bold",
-       "v": "Lines at the header and end"
+       "v": "Table"
       },
       {
        "t": "text",
-       "v": " or "
-      },
-      {
-       "t": "bold",
-       "v": "No lines but your borders"
-      },
-      {
-       "t": "text",
-       "v": "."
+       "v": " tab."
       }
      ]
     }

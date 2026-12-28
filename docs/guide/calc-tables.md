@@ -28,15 +28,28 @@ The table appears in the report. DocuGrid keeps it in Tables & Calc on a sheet c
 
 ![A table from Calc shown in the report](img/doc-table.jpg)
 
-Under the table in the report you can type a **Table caption**.
+To give it a caption, click in the table and click **Caption** on the **Table** tab.
+
+## Change a table on the pages
+
+Click a cell of the table in the report. The **Table** tab comes up at the end of the ribbon:
+
+- **Rows and columns:** add a row or column beside the cell, or delete the cell's own.
+- **Merge:** join the cell with the one on the right or below, or make it single cells again.
+- **Fit on the page:** keep the table inside the margins, turn the page when the table is wide, or repeat the column names on each page.
+- **Lines:** lines round every cell, between the rows, at the header and end, or none.
+- **Open in Calc:** formulas, colours and column names are changed there.
+- **Remove:** takes the table out of the report. It stays in Tables & Calc.
+
+A right-click on the cell has most of these too. `Ctrl+Z` takes back each one.
 
 ## See where a table is used
 
 Click a cell in a table. On the right, **Referenced By** lists every place the report uses it. Check it before you change a table, so you know what will move.
 
-## Change a table
+## Change a table in Tables & Calc
 
-Click a cell in the table and open the **Table** tab:
+In **Tables & Calc**, click a cell in the table and open the **Table** tab there:
 
 - **Rename:** gives the table a new name. Every value, table and chart in the report that uses it is renamed too, in one step that one `Ctrl+Z` takes back.
 - **Resize:** adds or takes away rows and columns.
@@ -51,4 +64,4 @@ Select cells in **Tables & Calc** and use the **Home** tab there. The report, th
 - **Text colour**, and **Top**, **Middle** or **Bottom** for where text stands in a tall row.
 - **Merge:** **Merge and centre**, **Merge across** (each row by itself) or **Unmerge cells**. Only the first cell keeps its content. Column names can be merged with each other, but not with the rows under them.
 
-For the light lines that every table has, right-click the table on the pages and pick **Lines between rows**, **Lines at the header and end** or **No lines but your borders**.
+For the light lines that every table has, click in the table on the pages and pick one under **Lines** on the **Table** tab.

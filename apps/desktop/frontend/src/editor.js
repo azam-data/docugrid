@@ -803,7 +803,8 @@ export const editorCommands = {
     if (!node || node.type !== schema.nodes.table_ref) return null;
     const next = { layout: node.attrs.layout, lines: node.attrs.lines, ...change };
     if (next.layout !== node.attrs.layout || next.lines !== node.attrs.lines) {
-      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }));
+      const label = next.lines !== node.attrs.lines ? 'Table lines' : 'Table layout';
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next }).setMeta('label', label));
     }
     return next;
   },
@@ -826,6 +827,29 @@ export const editorCommands = {
       view.dispatch(tr);
     }
     return { kind, ...next };
+  },
+  /** A picture's alt text, set first to `text` when given. */
+  altText: (id, text = null) => {
+    const at = blockPosById(id);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || node.type !== schema.nodes.image) return null;
+    if (text !== null && text !== node.attrs.alt) {
+      view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, alt: text }).setMeta('label', 'Alt text'));
+    }
+    return text ?? node.attrs.alt;
+  },
+  /** The table, picture or chart selected in this editor, as `{ kind:
+   * 'table' | 'image' | 'chart', block }`, else null (Phase 13). */
+  selectedBlock: () => {
+    const { node } = view.state.selection;
+    const kind = node && { table_ref: 'table', image: 'image', chart_ref: 'chart' }[node.type.name];
+    return kind ? { kind, block: node.attrs.id } : null;
+  },
+  /** The name of the Calc table, or the id of the chart, that a block shows. */
+  sourceOf: (id) => {
+    const at = blockPosById(id);
+    const attrs = at >= 0 ? view.state.doc.nodeAt(at).attrs : {};
+    return attrs.table || attrs.chart || null;
   },
   newTable: () => emit('new-doc-table'),
   /** Selects a block by ID and scrolls to it; false if it is not there. */
@@ -1014,12 +1038,13 @@ export const pageText = {
     const plain = (i) => i.type === 'text' && (!i.marks || Object.keys(i.marks).length === 0);
     return caption.every(plain) ? caption.map((i) => i.text).join('') : null;
   },
-  /** Sets a caption's text, as the classic editor's caption box does. */
-  setCaption(block, text) {
+  /** Sets a caption's text, as the classic editor's caption box does.
+   * `label` names the change in Undo; without one it is typing. */
+  setCaption(block, text, label = null) {
     const at = blockPosById(block);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node || !CAPTIONED().includes(node.type)) return;
-    view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: 'text', text }] : [] }));
+    view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, caption: text ? [{ type: 'text', text }] : [] }).setMeta('label', label));
   },
 };
 
@@ -2049,7 +2074,7 @@ function editSparkline(pos) {
   editAtom(pos, openSparkline, 'Change sparkline');
 }
 
-/** Insert > Mark for index: the selected words, or the marked ones round
+/** References > Mark for index: the selected words, or the marked ones round
  * the cursor. */
 function markIndex() {
   const type = schema.marks.index_term;
