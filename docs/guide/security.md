@@ -31,6 +31,16 @@ A report can read files from the computer it was made on, or carry saved SQL vie
 
 **Refresh All Data** stays off until you have decided.
 
+## What travels inside a report
+
+A .dgd file carries more than the pages show. Before you give the file itself to someone, think of:
+
+- **SQL queries:** the last 100 that were run in the **SQL Editor**, with their times. To clear them, open the SQL Editor, click **History** › **Clear history** and save. See [Clean and shape data with steps](data-steps.md).
+- **Earlier versions,** if you keep them. See [Open, save and name your reports](files.md).
+- **The data** behind the tables and charts, also rows that no page shows.
+
+A PDF has none of these.
+
 ## Locking a report
 
 To make a report unreadable without a passphrase, see [Lock a report with a passphrase](protect.md).

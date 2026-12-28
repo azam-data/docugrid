@@ -171,3 +171,17 @@ Try these on the pages and in the Classic editor.
 82. **Fits the screen:** at 1280 × 720 and at the window's smallest size the whole box shows, with **Greek** and **Matrix** open, near the top and
     near the bottom of a page. Try the dark theme: the drawing stays black on white.
 83. **Older Windows 10:** the signs on the buttons (ⁿ√, ⋮, α, ∑) show as signs, not as empty boxes.
+
+## The editor kept, fewer tools, the guide (session 7)
+
+84. **First:** **View** › **Classic editor**, close DocuGrid and start it again: it starts in the classic editor, with no error, and you can type.
+85. **View** › **Pages**, close and start again: it starts on the pages, with the list of recent reports on the empty page.
+86. On the pages, do something that only the classic editor can (change a contents list), so that DocuGrid switches there by itself. Close and
+    start again: it still starts on the pages.
+87. `DocuGrid User Guide.pdf` in the DocuGrid folder: after the cover comes a **Contents** page with the chapters and their pages. The page numbers
+    are right, and a click on a line goes there.
+88. **Help** (`F1`): the pages **Clean and shape data with steps** (the two editors), **How DocuGrid keeps your work safe** (What travels inside a
+    report), **Let an AI agent use DocuGrid** (few tools) and **Type and format text** (the editor remembered) read well.
+89. **If you use an AI app with DocuGrid:** add `"--tools", "few"` after `"mcp"` in its settings and restart it. It shows 30 DocuGrid tools. Ask it to
+    make a short report, count its words and export it: counting the words has no tool of its own, and it still works.
+90. Take the option out and restart: all the tools are there again.

@@ -128,6 +128,7 @@ import {
 } from './pagemath.js';
 import { runningOf, runningPages } from './pagelook.js';
 import { startList } from './recent.js';
+import { askWriting } from './writing.js';
 
 /** A4 in points, for the empty sheet before the first layout. */
 const A4 = [595.28, 841.89];
@@ -238,8 +239,7 @@ export function editorMode() {
   return live.mode;
 }
 
-/** Shows the pages or the classic editor. The window always starts with
- * the pages: the UI keeps nothing in browser storage. */
+/** Shows the pages or the classic editor. */
 export function setEditorMode(mode) {
   live.mode = mode === 'classic' ? 'classic' : 'pages';
   const pages = live.mode === 'pages';
@@ -262,6 +262,27 @@ export function setEditorMode(mode) {
     focusEditor();
   }
   emit('editor-mode', live.mode);
+}
+
+/** The editor picked under View, as kept with the user's writing settings;
+ * null until they are read. */
+let picked = null;
+
+/** Goes to the editor picked under View, and starts with it from now on. A
+ * hand-over to the other editor, or a jump that needs it, picks nothing. */
+function pickEditor(mode) {
+  const other = mode !== picked;
+  picked = mode;
+  setEditorMode(mode);
+  if (other) askWriting('set_writing_settings', { classic_editor: mode === 'classic' });
+}
+
+/** The window starts with the pages, and goes to the editor picked last once
+ * the settings are read. A pick in another window changes nothing here. */
+function takePicked({ classic_editor }) {
+  const first = picked === null;
+  picked = classic_editor ? 'classic' : 'pages';
+  if (first && picked !== live.mode) setEditorMode(picked);
 }
 
 /** Puts the keyboard in the editor on show. */
@@ -2662,8 +2683,9 @@ export function initPageEditor() {
   });
   setInsertRunner(insertAtCaret, insertRect);
   setPasteRunner({ run: pasteRunner, focus: () => (live.mode === 'pages' ? focusPages() : reportPaste.focus()) });
-  $('btn-view-pages').addEventListener('click', () => setEditorMode('pages'));
-  $('btn-view-classic').addEventListener('click', () => setEditorMode('classic'));
+  $('btn-view-pages').addEventListener('click', () => pickEditor('pages'));
+  $('btn-view-classic').addEventListener('click', () => pickEditor('classic'));
+  on('writing-settings', takePicked);
   $('btn-two-pages').addEventListener('click', () => showTwoPages(!live.two));
   $('btn-back-to-pages').addEventListener('click', () => setEditorMode('pages'));
   const later = () => {

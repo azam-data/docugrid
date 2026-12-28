@@ -7,7 +7,7 @@ This is optional. You do not need it to use DocuGrid.
 ## What an agent can and cannot do
 
 - It works **only in the folders you give it**. You decide, folder by folder, whether it may only open files there, also save reports there, or also save PDF and Word exports there.
-- Some things stay **for people only**: passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL change log, and opening links. An agent that asks is refused.
+- Some things stay **for people only**: passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL history and change log, and opening links. An agent that asks is refused.
 - **Everything it does is recorded in the report.** Open the report in DocuGrid and click the lock at the bottom of the left strip: the security list says **An agent used dgd on this file**, with how many commands and when.
 
 ## Set it up in Claude Desktop
@@ -36,5 +36,17 @@ This is optional. You do not need it to use DocuGrid.
 - `--export` also lets it save PDF and Word exports there.
 
 Write each folder path with two backslashes, as above.
+
+## If your AI app takes only so many tools
+
+DocuGrid offers each of its commands as a tool, well over 100. Some AI apps refuse that many, or warn that there are too many. Add `"--tools", "few"` to the list after `"mcp"`:
+
+```
+"args": ["mcp", "--tools", "few",
+         "--edit", "C:\\Reports\\Agent",
+         "--export", "C:\\Reports\\Out"]
+```
+
+The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
 
 > Check an agent's work as you would a new colleague's, especially numbers and anything that goes outside your organisation.

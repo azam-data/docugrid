@@ -159,6 +159,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             b.block(json!({"type": "paragraph", "inlines": [{"type": "text",
                 "text": "Everything in this guide is also in the app: press F1 at any time."}]})),
         ]}),
+        // The chapters and their pages, with page numbers that are links.
+        json!({"id": "contents", "master_page": "front-matter", "title": "Contents", "blocks": [
+            b.block(json!({"type": "contents", "title": "Contents", "levels": 2})),
+        ]}),
     ];
     for (n, chapter) in g["chapters"].as_array().unwrap().iter().enumerate() {
         let mut blocks = vec![b.block(json!({"type": "heading", "level": 1,
@@ -180,6 +184,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Unnumbered headings: the pages' own steps are numbered already.
     let mut theme = docugrid_typeset::Theme::default();
     theme.typography.number_headings = false;
+    // The guide places its own contents list, and has no lists of tables or
+    // figures, which this Master Page would add.
+    if let Some(front) = theme.master_pages.get_mut("front-matter") {
+        front.generated.clear();
+    }
     let input = Input {
         document: &document,
         theme: &theme,

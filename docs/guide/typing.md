@@ -23,7 +23,7 @@ You can type in a table's cells on the pages too. A table shows a table from Tab
 
 To change an equation, a live value, a footnote or a link on the pages, double-click it: its own box opens, as in the classic editor. With the caret in a link, `Ctrl+K` opens the link's box too.
 
-A few things can't be done on the pages yet, such as changing a contents list. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click **Back to pages** in it to go back. To work in the classic editor from the start, click **View** › **Classic editor**.
+A few things can't be done on the pages yet, such as changing a contents list. For those, DocuGrid switches to the classic editor with the cursor at the same place, and your typing carries on there. A note at the top says so; click **Back to pages** in it to go back. To work in the classic editor from the start, click **View** › **Classic editor**. DocuGrid remembers which of the two you picked there and starts with it next time. **View** › **Pages** goes back.
 
 ## Pick a style for the paragraph
 

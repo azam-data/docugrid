@@ -1,7 +1,7 @@
 //! What the user set for writing (Phase 11 part 5): their own dictionary,
 //! what is checked while typing, which English is right, AutoCorrect, the
 //! ruler and its units, the symbols used last, autosave, versions kept by
-//! saving, and the name on their comments.
+//! saving, the editor they picked, and the name on their comments.
 //!
 //! Kept in one small JSON file in the app's local data folder, never in a
 //! document. It is read again before each use, so two windows share it.
@@ -78,6 +78,8 @@ pub(crate) struct WritingSettings {
     pub(crate) replacements: Vec<Replacement>,
     /// Show the rulers of the page.
     pub(crate) ruler: bool,
+    /// Start in the classic editor, not on the pages.
+    pub(crate) classic_editor: bool,
     /// What lengths are shown in.
     pub(crate) units: Units,
     /// The symbols put in last, newest first.
@@ -103,6 +105,7 @@ impl Default for WritingSettings {
             dashes: true,
             replacements: Vec::new(),
             ruler: true,
+            classic_editor: false,
             units: Units::default(),
             symbols: Vec::new(),
             autosave: false,
@@ -124,6 +127,7 @@ pub(crate) struct WritingChange {
     pub(crate) dashes: Option<bool>,
     pub(crate) replacements: Option<Vec<Replacement>>,
     pub(crate) ruler: Option<bool>,
+    pub(crate) classic_editor: Option<bool>,
     pub(crate) units: Option<Units>,
     pub(crate) symbols: Option<Vec<String>>,
     pub(crate) autosave: Option<bool>,
@@ -148,6 +152,7 @@ impl WritingSettings {
             self.replacements = replacements;
         }
         self.ruler = new.ruler.unwrap_or(self.ruler);
+        self.classic_editor = new.classic_editor.unwrap_or(self.classic_editor);
         self.units = new.units.unwrap_or(self.units);
         if let Some(symbols) = new.symbols {
             self.symbols = symbols;

@@ -23035,13 +23035,13 @@
   function choice(id, entries, chosen, label2) {
     return h("select", { id, "aria-label": label2 }, Object.entries(entries).map(([v, l]) => option(v, l, v === chosen)));
   }
-  function settingSelect(id, chosen, other, picked2) {
+  function settingSelect(id, chosen, other, picked3) {
     const names = settingNames(store.state, chosen);
     if (!names.length) return null;
     const is = (name) => name.toLowerCase() === chosen.toLowerCase();
     return h(
       "select",
-      { id, "aria-label": "Compare with", title: "A document setting gives each document of the file its own rows", onchange: (e) => picked2(e.target.value) },
+      { id, "aria-label": "Compare with", title: "A document setting gives each document of the file its own rows", onchange: (e) => picked3(e.target.value) },
       option("", `Compare with ${other}`, !chosen),
       names.map((name) => option(name, `Setting: ${name}`, is(name)))
     );
@@ -23302,9 +23302,9 @@
         const left = new Set(data.rows ? data.rows.columns : []);
         const on2 = [...$("sf-keys").children].map((row2) => ({ left: row2.children[0].value, right: row2.children[2].value })).filter((k) => k.left && k.right);
         const keyRight = new Set(on2.map((k) => k.right));
-        let picked2 = $("sf-bring-cols") ? chosenCols("sf-bring-cols") : [];
-        if (!picked2.length) picked2 = (data.joinColumns || []).filter((c) => !keyRight.has(c));
-        const columns = picked2.map((c) => ({ column: c, as: left.has(c) ? `${c}_2` : c }));
+        let picked3 = $("sf-bring-cols") ? chosenCols("sf-bring-cols") : [];
+        if (!picked3.length) picked3 = (data.joinColumns || []).filter((c) => !keyRight.has(c));
+        const columns = picked3.map((c) => ({ column: c, as: left.has(c) ? `${c}_2` : c }));
         return { op: "join", right: { pipeline: $("sf-right").value }, how: $("sf-how").value, on: on2, columns };
       }
     },
@@ -23323,8 +23323,8 @@
         const load = async () => {
           const l = links[Number(linkSel.value)];
           data.joinColumns = l ? (await columnsOf(l.other)).filter((c) => c.toLowerCase() !== l.otherColumn.toLowerCase()) : [];
-          const picked2 = s && l === chosen ? s.columns.map((c) => c.column) : [];
-          fill(cols, caption("Columns to bring in (leave none ticked for all)"), columnSelect("sf-rel-cols", true, picked2, data.joinColumns, "Columns to bring in"));
+          const picked3 = s && l === chosen ? s.columns.map((c) => c.column) : [];
+          fill(cols, caption("Columns to bring in (leave none ticked for all)"), columnSelect("sf-rel-cols", true, picked3, data.joinColumns, "Columns to bring in"));
         };
         linkSel.addEventListener("change", load);
         load();
@@ -23333,13 +23333,13 @@
       build: (s) => {
         const here = data.rows ? data.rows.columns : [];
         const l = usableLinks(data.view, data.pipeline, here)[Number($("sf-link").value)];
-        let picked2 = $("sf-rel-cols") ? chosenCols("sf-rel-cols") : [];
-        if (!picked2.length) picked2 = data.joinColumns || [];
+        let picked3 = $("sf-rel-cols") ? chosenCols("sf-rel-cols") : [];
+        if (!picked3.length) picked3 = data.joinColumns || [];
         const old = s && s.relationship === l.link ? new Map(s.columns.map((c) => [c.column, c.as])) : /* @__PURE__ */ new Map();
         const taken = new Set(here.filter((c) => ![...old.values()].includes(c)).map((c) => c.toLowerCase()));
-        const fresh = relatedNames(inputName({ pipeline: l.other }), picked2.filter((c) => !old.has(c)), taken);
+        const fresh = relatedNames(inputName({ pipeline: l.other }), picked3.filter((c) => !old.has(c)), taken);
         let k = 0;
-        const columns = picked2.map((c) => ({ column: c, as: old.has(c) ? old.get(c) : fresh[k++] }));
+        const columns = picked3.map((c) => ({ column: c, as: old.has(c) ? old.get(c) : fresh[k++] }));
         const step2 = { op: "related", relationship: l.link, columns };
         if (l.reverse) step2.reverse = true;
         return step2;
@@ -25998,6 +25998,18 @@
     }
     emit("editor-mode", live.mode);
   }
+  var picked = null;
+  function pickEditor(mode) {
+    const other = mode !== picked;
+    picked = mode;
+    setEditorMode(mode);
+    if (other) askWriting("set_writing_settings", { classic_editor: mode === "classic" });
+  }
+  function takePicked({ classic_editor }) {
+    const first = picked === null;
+    picked = classic_editor ? "classic" : "pages";
+    if (first && picked !== live.mode) setEditorMode(picked);
+  }
   function focusDocument() {
     if (live.mode === "pages") focusPages();
     else focusEditor();
@@ -27945,8 +27957,9 @@
     });
     setInsertRunner(insertAtCaret, insertRect2);
     setPasteRunner({ run: pasteRunner, focus: () => live.mode === "pages" ? focusPages() : reportPaste.focus() });
-    $("btn-view-pages").addEventListener("click", () => setEditorMode("pages"));
-    $("btn-view-classic").addEventListener("click", () => setEditorMode("classic"));
+    $("btn-view-pages").addEventListener("click", () => pickEditor("pages"));
+    $("btn-view-classic").addEventListener("click", () => pickEditor("classic"));
+    on("writing-settings", takePicked);
     $("btn-two-pages").addEventListener("click", () => showTwoPages(!live.two));
     $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
     const later3 = () => {
@@ -29704,9 +29717,9 @@
   }
 
   // src/units.js
-  var picked = "auto";
-  var rulerUnit = () => picked === "auto" ? "cm" : picked;
-  var windowUnit = () => picked === "auto" ? "mm" : picked;
+  var picked2 = "auto";
+  var rulerUnit = () => picked2 === "auto" ? "cm" : picked2;
+  var windowUnit = () => picked2 === "auto" ? "mm" : picked2;
   function lengthInput(mm3, attrs) {
     const unit = windowUnit();
     const known2 = String(mm3 ?? "").trim() !== "";
@@ -29723,8 +29736,8 @@
     select3.addEventListener("change", () => askWriting("set_writing_settings", { units: select3.value }));
     on("writing-settings", ({ units }) => {
       select3.value = units;
-      if (units === picked) return;
-      picked = units;
+      if (units === picked2) return;
+      picked2 = units;
       emit("units-changed");
     });
   }
@@ -33020,7 +33033,23 @@
               },
               {
                 "t": "text",
-                "v": "."
+                "v": ". DocuGrid remembers which of the two you picked there and starts with it next time. "
+              },
+              {
+                "t": "bold",
+                "v": "View"
+              },
+              {
+                "t": "text",
+                "v": " › "
+              },
+              {
+                "t": "bold",
+                "v": "Pages"
+              },
+              {
+                "t": "text",
+                "v": " goes back."
               }
             ]
           },
@@ -42092,19 +42121,20 @@
             ]
           },
           {
-            "t": "tip",
+            "t": "h2",
             "c": [
               {
                 "t": "text",
-                "v": "The "
-              },
-              {
-                "t": "bold",
-                "v": "Steps Editor"
-              },
+                "v": "Work with text: the Steps Editor and the SQL Editor"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
               {
                 "t": "text",
-                "v": " on the "
+                "v": "Both are on the "
               },
               {
                 "t": "bold",
@@ -42112,15 +42142,189 @@
               },
               {
                 "t": "text",
-                "v": " tab shows all the steps as text, for people who like to edit that way. The "
+                "v": " tab, for people who like to write rather than click. Neither can read files or change anything outside the report."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "The "
+                },
+                {
+                  "t": "bold",
+                  "v": "Steps Editor"
+                },
+                {
+                  "t": "text",
+                  "v": " shows all the steps of a source as text."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The "
+                },
+                {
+                  "t": "bold",
+                  "v": "SQL Editor"
+                },
+                {
+                  "t": "text",
+                  "v": " runs SQL queries over your sources."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "In both:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Suggestions"
+                },
+                {
+                  "t": "text",
+                  "v": " come up as you type. Any part of a name will do: "
+                },
+                {
+                  "t": "code",
+                  "v": "amount"
+                },
+                {
+                  "t": "text",
+                  "v": " finds "
+                },
+                {
+                  "t": "italic",
+                  "v": "Total_Amount"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Find"
+                },
+                {
+                  "t": "text",
+                  "v": " ("
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+F"
+                },
+                {
+                  "t": "text",
+                  "v": ") finds words in the text, and "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+H"
+                },
+                {
+                  "t": "text",
+                  "v": " replaces them."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Tidy up"
+                },
+                {
+                  "t": "text",
+                  "v": " sets the text out in neat lines. "
+                },
+                {
+                  "t": "code",
+                  "v": "Ctrl+Z"
+                },
+                {
+                  "t": "text",
+                  "v": " takes that back, like any other change."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "⧉ Pop out"
+                },
+                {
+                  "t": "text",
+                  "v": " opens the editor in a window of its own. It sees sources that you add later."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "h3",
+            "c": [
+              {
+                "t": "text",
+                "v": "Go back to a query you ran"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Click "
               },
               {
                 "t": "bold",
-                "v": "SQL Editor"
+                "v": "History"
               },
               {
                 "t": "text",
-                "v": " there runs SQL queries over your sources. Neither can read files or change anything outside the report."
+                "v": " in the SQL Editor and pick the query. The last 100 are kept, also after you close the report, once you have saved it."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "bold",
+                "v": "The history travels with the file."
+              },
+              {
+                "t": "text",
+                "v": " Anyone you give the .dgd file to can read the queries. To take them out, click "
+              },
+              {
+                "t": "bold",
+                "v": "History"
+              },
+              {
+                "t": "text",
+                "v": " › "
+              },
+              {
+                "t": "bold",
+                "v": "Clear history"
+              },
+              {
+                "t": "text",
+                "v": " and save the report. PDF and Word copies never have them."
               }
             ]
           }
@@ -44053,7 +44257,7 @@
                 },
                 {
                   "t": "text",
-                  "v": ": passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL change log, and opening links. An agent that asks is refused."
+                  "v": ": passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL history and change log, and opening links. An agent that asks is refused."
                 }
               ],
               [
@@ -44194,6 +44398,53 @@
               {
                 "t": "text",
                 "v": "Write each folder path with two backslashes, as above."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "If your AI app takes only so many tools"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "DocuGrid offers each of its commands as a tool, well over 100. Some AI apps refuse that many, or warn that there are too many. Add "
+              },
+              {
+                "t": "code",
+                "v": '"--tools", "few"'
+              },
+              {
+                "t": "text",
+                "v": " to the list after "
+              },
+              {
+                "t": "code",
+                "v": '"mcp"'
+              },
+              {
+                "t": "text",
+                "v": ":"
+              }
+            ]
+          },
+          {
+            "t": "pre",
+            "v": '"args": ["mcp", "--tools", "few",\n         "--edit", "C:\\\\Reports\\\\Agent",\n         "--export", "C:\\\\Reports\\\\Out"]'
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
               }
             ]
           },
@@ -44460,6 +44711,110 @@
               {
                 "t": "text",
                 "v": " stays off until you have decided."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "What travels inside a report"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A .dgd file carries more than the pages show. Before you give the file itself to someone, think of:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "SQL queries:"
+                },
+                {
+                  "t": "text",
+                  "v": " the last 100 that were run in the "
+                },
+                {
+                  "t": "bold",
+                  "v": "SQL Editor"
+                },
+                {
+                  "t": "text",
+                  "v": ", with their times. To clear them, open the SQL Editor, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "History"
+                },
+                {
+                  "t": "text",
+                  "v": " › "
+                },
+                {
+                  "t": "bold",
+                  "v": "Clear history"
+                },
+                {
+                  "t": "text",
+                  "v": " and save. See "
+                },
+                {
+                  "t": "link",
+                  "v": "Clean and shape data with steps",
+                  "to": "data-steps"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Earlier versions,"
+                },
+                {
+                  "t": "text",
+                  "v": " if you keep them. See "
+                },
+                {
+                  "t": "link",
+                  "v": "Open, save and name your reports",
+                  "to": "files"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "The data"
+                },
+                {
+                  "t": "text",
+                  "v": " behind the tables and charts, also rows that no page shows."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A PDF has none of these."
               }
             ]
           },
@@ -44910,6 +45265,33 @@
                 {
                   "t": "text",
                   "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "unsafe or unknown entry …"
+                },
+                {
+                  "t": "text",
+                  "v": ": the report was saved by a newer DocuGrid. Open it with that version or a later one. If the name is "
+                },
+                {
+                  "t": "code",
+                  "v": "sql_history.json"
+                },
+                {
+                  "t": "text",
+                  "v": ", clearing the SQL history there and saving is enough (see "
+                },
+                {
+                  "t": "link",
+                  "v": "How DocuGrid keeps your work safe",
+                  "to": "security"
+                },
+                {
+                  "t": "text",
+                  "v": ")."
                 }
               ],
               [

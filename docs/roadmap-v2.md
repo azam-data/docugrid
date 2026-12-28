@@ -67,7 +67,7 @@ full check. No planned feature was dropped.
 | Comments and track changes, done | 1 (TC) | 7 (13d, and 6 in v3) | 6 |
 | Templates, own styles, list formats and the report's look, done | 1 (12) | 6 | 5 |
 | Several documents in one file, printing and mail merge, done | 1 (MD) | 7 | 7 |
-| Known limits from v1, and an easier ribbon | 1 (13) | 5 (13d moved to TC) | 7 |
+| Known limits from v1, and an easier ribbon, done | 1 (13) | 5 (13d moved to TC) | 7 |
 | Free-layout pages, text wrap, sidebars and picture tools | 2 (14, 15) | 11 | 10 |
 | Sign-back on any PDF | 1 (16) | 4 | 3 |
 | Smaller files | 1 (17) | 4 | 3 |
@@ -480,13 +480,16 @@ Phase TC.)
   button on the Insert tab (today a double-click on the page's margin);
   a search box that finds any command by name; and go to a page or a
   heading (`Ctrl+G`).
-- **13-4 (1):** equation buttons: click to put in a fraction, root, power,
+- **13-4 (1, done):** equation buttons: click to put in a fraction, root, power,
   sum, brackets, matrix or Greek letter, with the equation drawn as it is
   built. Typing LaTeX stays.
-- **13-5 (1):** MCP: offer a smaller set of tools for AI apps that cap
+- **13-5 (1, done):** MCP: offer a smaller set of tools for AI apps that cap
   tools; a contents page in the PDF guide; the app remembers the editor
   chosen under View (pages or classic) between runs. The last session of
   the phase.
+
+All seven sessions are done (December 2026); `phase-13-notes.md` has the key
+files, decisions and known limits of each.
 
 ### Phases 14 and 15: Free-layout pages, text wrap, sidebars and picture tools (10 sessions)
 

@@ -4,7 +4,7 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use docugrid_cli::{Agent, COMMANDS, Grants, Level, Policy, Server, TOOL, schema_json};
+use docugrid_cli::{Agent, COMMANDS, Grants, Level, Policy, Server, TOOL, ToolSet, schema_json};
 use docugrid_core::SessionConfig;
 
 const HELP: &str = "\
@@ -21,10 +21,12 @@ USAGE
         --edit DIR    files in DIR may be opened, and documents saved there
         --export DIR  files in DIR may be opened, and PDF and Word exports
                       written there
-  dgd mcp [--read DIR]... [--edit DIR]... [--export DIR]...
+  dgd mcp [--tools all|few] [--read DIR]... [--edit DIR]... [--export DIR]...
       A local tool server for AI agents (Model Context Protocol over
       standard input and output; no network port is opened). Each command
       agents may use is a tool, with the same folder limits as dgd run.
+        --tools few   30 tools, for AI apps that take only so many: the main
+                      commands, and two tools that list and run the others
   dgd template list | check FILE | new FILE --out REPORT.dgd | schema
       Templates for letterheads, letters, memos and reports: list those
       beside the program, check one and explain every problem, make a
@@ -135,10 +137,25 @@ fn run(args: &[String]) -> Result<(), String> {
     serve(|line| Some(agent.run_line(line)))
 }
 
+/// Takes `--tools` out of the options of `dgd mcp`; the folders are left.
+fn tool_set(args: &[String]) -> Result<(ToolSet, Vec<String>), String> {
+    // Options come in pairs, so a folder of that name isn't taken for it.
+    let Some(pair) = args.iter().step_by(2).position(|a| a == "--tools") else {
+        return Ok((ToolSet::default(), args.to_vec()));
+    };
+    let at = 2 * pair;
+    let set = args
+        .get(at + 1)
+        .ok_or("--tools needs all or few")?
+        .parse()?;
+    Ok((set, [&args[..at], &args[at + 2..]].concat()))
+}
+
 fn mcp(args: &[String]) -> Result<(), String> {
-    let grants = grants(args)?;
+    let (set, folders) = tool_set(args)?;
+    let grants = grants(&folders)?;
     let agent = Agent::new(grants.clone(), config())?;
-    let mut server = Server::new(agent, &grants);
+    let mut server = Server::new(agent, &grants, set);
     serve(|line| server.handle(line))
 }
 

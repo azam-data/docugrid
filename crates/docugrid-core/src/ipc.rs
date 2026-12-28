@@ -547,7 +547,8 @@ pub enum Request {
     /// The user's writing settings: whether the text is checked while
     /// typing, for grammar too, which English is right, their own
     /// dictionary, AutoCorrect (Phase 11 part 5), the rulers and their
-    /// units, the symbols used last, autosave and versions kept by saving (Phase WP).
+    /// units, the symbols used last, autosave and versions kept by saving
+    /// (Phase WP), and which editor the window starts with (Phase 13).
     /// They belong to the user, not to the report. AutoCorrect works on
     /// typed letters only: text that a command puts in stays as given.
     WritingSettings,
@@ -573,6 +574,8 @@ pub enum Request {
         replacements: Option<Vec<Replacement>>,
         #[serde(default)]
         ruler: Option<bool>,
+        #[serde(default)]
+        classic_editor: Option<bool>,
         #[serde(default)]
         units: Option<Units>,
         #[serde(default)]
@@ -1948,6 +1951,8 @@ pub enum Response {
         replacements: Vec<Replacement>,
         /// Show the rulers of the page.
         ruler: bool,
+        /// Start in the classic editor, as last picked under View.
+        classic_editor: bool,
         /// What the rulers and windows measure lengths in.
         units: Units,
         /// The symbols put in last, newest first.

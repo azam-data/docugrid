@@ -47,7 +47,7 @@ before.
 5. **13-3, second half:** the Header and footer button, the search box for commands, Ctrl+G. (Done.)
 6. **13-4:** equation buttons. (Done.)
 7. **13-5:** fewer MCP tools, the guide's contents page, the editor chosen under
-   View kept between runs; the guide pages of the phase.
+   View kept between runs; the guide pages of the phase. (Done.)
 
 ## The SQL editor (session 1)
 
