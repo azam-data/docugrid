@@ -25929,6 +25929,8 @@
      * the report's own undo. */
     cellBox: null,
     cellTarget: null,
+    /** The place of a click, while the app core still looks it up. */
+    landing: null,
     /** The latest click's caret lookup (a double-click waits for it), and
      * all that a press of the mouse on the pages set off. */
     click: null,
@@ -26289,7 +26291,15 @@
     }
     live.dragging = true;
     live.click = caretAt(point);
-    const [figures, hit] = await Promise.all([figuresOn(point.page), live.click]);
+    const landing = Promise.all([figuresOn(point.page), live.click]);
+    live.landing = landing;
+    let figures;
+    let hit;
+    try {
+      [figures, hit] = await landing;
+    } finally {
+      if (live.landing === landing) live.landing = null;
+    }
     const figure = !extend && figureAt(picturesOf(figures), point);
     if (figure) {
       live.dragging = false;
@@ -26438,6 +26448,13 @@
   }
   async function onKeyDown2(e) {
     if (isInputMethodKey(e)) return;
+    if (live.landing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      const { target, key: key2, code: code2, shiftKey } = e;
+      const again = () => target.dispatchEvent(new KeyboardEvent("keydown", { key: key2, code: code2, shiftKey, bubbles: true, cancelable: true }));
+      live.landing.then(again, again);
+      return;
+    }
     const zoom = zoomKey(e);
     if (zoom) {
       e.preventDefault();

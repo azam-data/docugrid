@@ -312,7 +312,10 @@ looked at: 46 pages, its page numbers those of the PDF), and the kept editor in 
 
 - **Bug fixed, older than this phase:** a click made while the pages still followed a change to a table (a row added a moment ago) was
   undone by that change's own caret move, so what was typed next went into the new row. A click on the pages now clears `live.cellTarget`
-  (`onMouseDown` in `pageedit.js`). The new e2e test of the Table tab found it.
+  (`onMouseDown` in `pageedit.js`).
+- **Another of the same kind:** a key pressed right after a click, before the app core had found the click's place, went where the caret was
+  before. While `live.landing` is set, `onKeyDown` holds plain keys back and sends them once the click has its place. The new e2e test of
+  the Table tab found both.
 - The Windows app compiled as written.
 - **The guide's pictures are still the old ones:** the cloud machine can't download what a run uploads. To replace them, download
   **guide-screenshots** from the pull request's last run, copy the pictures into `docs/guide/img` and run `npm run build`.
