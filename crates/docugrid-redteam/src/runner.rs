@@ -338,6 +338,7 @@ fn session(opts: &Options) -> Result<Session<FakeHost>, String> {
         font_dirs: Vec::new(),
         recent_list: None,
         recovery_dir: None,
+        reviews_dir: None,
         dictionaries: None,
         writing_file: None,
         templates: None,

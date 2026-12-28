@@ -299,6 +299,7 @@ pub fn run() {
                 font_dirs: pc_font_dirs(),
                 recent_list: data_dir.as_ref().map(|dir| dir.join("recent-files.json")),
                 recovery_dir: data_dir.as_ref().map(|dir| dir.join("recovery")),
+                reviews_dir: data_dir.as_ref().map(|dir| dir.join("signback")),
                 dictionaries: docugrid_core::default_dictionaries(),
                 templates: docugrid_core::template::library::default_dir(),
                 writing_file: data_dir.map(|dir| dir.join("writing.json")),

@@ -39,6 +39,11 @@ impl Host for FakeHost {
 }
 
 fn session() -> Session<FakeHost> {
+    session_keeping(None)
+}
+
+/// A session that keeps its reviews in `dir`, as the app does.
+fn session_keeping(dir: Option<&Path>) -> Session<FakeHost> {
     let config = SessionConfig {
         worker_exe: None,
         render_worker_exe: None,
@@ -56,6 +61,7 @@ fn session() -> Session<FakeHost> {
         font_dirs: Vec::new(),
         recent_list: None,
         recovery_dir: None,
+        reviews_dir: dir.map(Path::to_owned),
         dictionaries: None,
         writing_file: None,
         templates: None,
@@ -273,6 +279,128 @@ fn studio_lines_up_cleans_saves_and_verifies() {
     assert!(second.exists());
 }
 
+fn open_pdf(s: &mut Session<FakeHost>, path: &Path) -> Value {
+    s.host_mut().open.push_back(path.to_owned());
+    call(s, &json!({"cmd": "signback_open_pdf"}))
+}
+
+fn reviews(s: &mut Session<FakeHost>) -> Vec<Value> {
+    let r = call(s, &json!({"cmd": "signback_reviews"}));
+    r["reviews"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_review_is_kept_between_runs() {
+    let f = files();
+    let kept = f.dir.path().join("kept");
+    let mut s = session_keeping(Some(&kept));
+    let r = open_pdf(&mut s, &f.pdf);
+    assert_eq!(r["scans"], json!([]));
+    assert!(reviews(&mut s).is_empty(), "nothing to keep yet");
+    let two = add_scan(&mut s, &f.upside_down);
+    assert_eq!(two["kept"], true, "{two}");
+    let one = add_scan(&mut s, &f.tampered);
+    let ink = &one["ink"];
+    let x = ink["x_mm"].as_f64().unwrap() + ink["w_mm"].as_f64().unwrap() / 2.0;
+    let y = ink["y_mm"].as_f64().unwrap() + ink["h_mm"].as_f64().unwrap() / 2.0;
+    let brushed = call(
+        &mut s,
+        &json!({"cmd": "signback_erase", "scan": one["scan"],
+                "strokes": [{"points": [[x - 4.0, y], [x + 4.0, y]], "radius_mm": 3.0}]}),
+    );
+    assert_eq!(brushed["edits"], 1, "{brushed}");
+    drop(s);
+
+    // The next run lists it, without a path, and brings all of it back.
+    let mut s = session_keeping(Some(&kept));
+    let r = call(&mut s, &json!({"cmd": "signback_state"}));
+    assert!(message(&r).contains("Open the exported PDF first"), "{r}");
+    let list = reviews(&mut s);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["file_name"], "board-pack.pdf");
+    assert_eq!(
+        (&list[0]["scans"], &list[0]["saved"]),
+        (&json!(2), &json!(false))
+    );
+    no_path(&json!(list), f.dir.path());
+    let id = list[0]["id"].clone();
+    let r = call(&mut s, &json!({"cmd": "signback_open_review", "id": id}));
+    assert_eq!(kind(&r), "signback_pdf", "{r}");
+    no_path(&r, f.dir.path());
+    let scans = r["scans"].as_array().unwrap();
+    assert_eq!(scans.len(), 2);
+    assert_eq!(
+        (&scans[0]["page"], &scans[1]["page"]),
+        (&json!(1), &json!(2))
+    );
+    assert_eq!(scans[0]["findings"], one["findings"]);
+    assert_eq!(scans[0]["edits"], 1);
+    assert!(scans[0]["ink"].is_null() && scans[0]["page_png"].is_null());
+    let shown = call(
+        &mut s,
+        &json!({"cmd": "signback_show_scan", "scan": scans[0]["scan"]}),
+    );
+    for part in [
+        "aligned_png",
+        "page_png",
+        "tamper",
+        "match_score",
+        "page_width_mm",
+    ] {
+        assert_eq!(shown[part], one[part], "{part}");
+    }
+    assert_eq!(shown["ink"], brushed["ink"]);
+    let undone = call(
+        &mut s,
+        &json!({"cmd": "signback_undo_erase", "scan": scans[0]["scan"]}),
+    );
+    assert_eq!(undone["ink"], one["ink"], "undo works on after a restart");
+    let r = call(&mut s, &json!({"cmd": "signback_drop_review", "id": id}));
+    assert!(message(&r).contains("is open"), "{r}");
+
+    // Saving marks it; the warnings have to be ticked again.
+    let r = call(&mut s, &json!({"cmd": "signback_save"}));
+    assert!(message(&r).contains("warnings"), "{r}");
+    s.host_mut().save.push_back(f.dir.path().join("signed.pdf"));
+    let r = call(
+        &mut s,
+        &json!({"cmd": "signback_save", "accept_findings": true}),
+    );
+    assert_eq!(r["record"]["ok"], true, "{r}");
+    assert_eq!(reviews(&mut s)[0]["saved"], true);
+
+    // Another PDF doesn't lose it; picking a moved PDF brings it back.
+    let other = f.dir.path().join("other.pdf");
+    let mut bytes = synth::exported().to_vec();
+    bytes.extend_from_slice(b"\n% another\n");
+    std::fs::write(&other, bytes).unwrap();
+    let r = open_pdf(&mut s, &other);
+    assert_eq!((kind(&r), &r["scans"]), ("signback_pdf", &json!([])), "{r}");
+    let moved = f.dir.path().join("moved.pdf");
+    std::fs::rename(&f.pdf, &moved).unwrap();
+    let r = call(&mut s, &json!({"cmd": "signback_open_review", "id": id}));
+    assert!(message(&r).contains("moved, renamed or changed"), "{r}");
+    let r = open_pdf(&mut s, &moved);
+    assert_eq!(r["scans"].as_array().unwrap().len(), 2);
+    assert_eq!(r["saved"], true);
+    let list = reviews(&mut s);
+    assert_eq!(list[0]["file_name"], "moved.pdf");
+
+    // A change after the save shows, and a deleted review is gone.
+    let r = call(
+        &mut s,
+        &json!({"cmd": "signback_remove_scan", "scan": r["scans"][0]["scan"]}),
+    );
+    assert_eq!(kind(&r), "ok");
+    assert_eq!(reviews(&mut s)[0]["saved"], false);
+    open_pdf(&mut s, &other);
+    let r = call(&mut s, &json!({"cmd": "signback_drop_review", "id": id}));
+    assert_eq!(r["reviews"], json!([]), "{r}");
+    assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 0);
+    let r = call(&mut s, &json!({"cmd": "signback_open_review", "id": id}));
+    assert!(message(&r).contains("not there any more"), "{r}");
+}
+
 #[test]
 fn studio_refuses_bad_requests() {
     let mut s = session();
@@ -281,6 +409,9 @@ fn studio_refuses_bad_requests() {
         json!({"cmd": "signback_undo_erase", "scan": 9}),
         json!({"cmd": "signback_remove_scan", "scan": 9}),
         json!({"cmd": "signback_save"}),
+        json!({"cmd": "signback_state"}),
+        json!({"cmd": "signback_show_scan", "scan": 9}),
+        json!({"cmd": "signback_open_review", "id": "../.."}),
     ] {
         let r = call(&mut s, &req);
         assert_eq!(kind(&r), "error", "{req} → {r}");

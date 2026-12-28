@@ -470,7 +470,7 @@ Phase TC.)
   suggestions that match any part of a name, history kept in the file,
   Tidy up that can be undone and that indents nested `CASE`; a popped-out
   editor that sees new sources.
-- **13-2 (2):** Review Studio keeps its state, more than one sign-back
+- **13-2 (2):** Review Studio keeps its state (done), more than one sign-back
   round per export, and undo of font changes.
 - **13-3 (2):** a ribbon that a Word user finds their way in: a
   **References** tab (footnotes, endnotes, cross-references, contents

@@ -3,7 +3,7 @@
 import { call, callInOrder, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { store, on, emit } from './store.js';
-import { initSignback } from './signback.js';
+import { initSignback, refreshReviews } from './signback.js';
 import { MAIL_MERGE, THIS_DOCUMENT, contentsNote, exportChoices, groupRequest, isGroupChoice, keptChoice, printedLine } from './exportmodel.js';
 import { initMailMerge, listMergeTables, mergeChoice, mergeRow, showMerge } from './mailmerge.js';
 import { savedFilesLine } from './mailmergemodel.js';
@@ -214,6 +214,7 @@ function subtab(name) {
     $(`subtab-${t}`).classList.toggle('active', t === name);
     show($(`publish-tab-${t}`), t === name);
   }
+  if (name === 'signback') refreshReviews();
 }
 
 export function initPublish() {

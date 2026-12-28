@@ -38,6 +38,11 @@ pub fn chroma(c: [f32; 3]) -> f32 {
 }
 
 impl Rgb {
+    /// No picture.
+    pub fn empty() -> Self {
+        Self::new(0, 0)
+    }
+
     pub fn new(w: usize, h: usize) -> Self {
         Self {
             w,

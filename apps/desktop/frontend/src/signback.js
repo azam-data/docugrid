@@ -2,13 +2,16 @@
 // Three steps: load the exported PDF and line up scans of its signed pages,
 // look at the ink and the warnings (and brush away specks), then save the
 // signed PDF with its SHA-256 record. Rust does all the work; this page
-// only shows pictures and numbers and never sees a folder path.
+// only shows pictures and numbers and never sees a folder path. It also
+// keeps each review on this PC, to go on with later.
 import { call } from './ipc.js';
 import { $, h, fill, show, base64Url, toast } from './dom.js';
+import { whenLabel } from './recentmodel.js';
 
 const studio = {
   pdf: null, // { file_name, pages, size_bytes, sha256 }
-  scans: [], // ScanView objects from Rust
+  scans: [], // from Rust, by page; a scan gets its pictures when first shown
+  kept: false, // the review is written down on this PC
   selected: null, // scan id
   view: 'ink',
   finding: -1,
@@ -53,7 +56,7 @@ function sync() {
   $('sb-open-pdf').disabled = studio.busy;
   $('sb-add-scan').disabled = !hasPdf || studio.busy;
   $('sb-page').disabled = !hasPdf || studio.busy;
-  const canBrush = Boolean(s && s.ink) && studio.view === 'ink';
+  const canBrush = Boolean(s && s.has_ink) && studio.view === 'ink';
   $('sb-brush').disabled = !canBrush;
   if (!canBrush) $('sb-brush').checked = false;
   $('sb-brush-size').disabled = !canBrush;
@@ -61,9 +64,10 @@ function sync() {
   const tamper = studio.scans.some((x) => x.tamper);
   show($('sb-accept-row'), tamper);
   if (!tamper) $('sb-accept').checked = false;
-  const anyInk = studio.scans.some((x) => x.ink);
+  const anyInk = studio.scans.some((x) => x.has_ink);
   $('sb-save').disabled = studio.busy || !anyInk || (tamper && !$('sb-accept').checked);
   $('sb-verify').disabled = studio.busy;
+  for (const b of $('sb-reviews').querySelectorAll('button')) b.disabled = studio.busy;
   const sheet = document.querySelector('#sb-canvas .sb-sheet');
   if (sheet) sheet.classList.toggle('brushing', $('sb-brush').checked);
 }
@@ -75,11 +79,20 @@ function scanBadges(s) {
   if (tamper) out.push(h('span', { class: 'sb-badge warn' }, `${tamper} warning${tamper === 1 ? '' : 's'}`));
   if (touch) out.push(h('span', { class: 'sb-badge look' }, `${touch} to look at`));
   if (!s.findings.length) out.push(h('span', { class: 'sb-badge ok' }, 'no warnings'));
-  if (!s.ink) out.push(h('span', { class: 'sb-badge look' }, 'no ink'));
+  if (!s.has_ink) out.push(h('span', { class: 'sb-badge look' }, 'no ink'));
   return out;
 }
 
+/** Says whether the scans will still be there after DocuGrid closes. */
+function renderKept() {
+  const text = studio.kept
+    ? 'Kept on this PC: you can close DocuGrid and go on later.'
+    : 'DocuGrid could not keep this review on this PC. Save the signed PDF before you close it.';
+  fill($('sb-kept'), studio.scans.length ? text : '');
+}
+
 function renderScans() {
+  renderKept();
   fill(
     $('sb-scans'),
     studio.scans.map((s) =>
@@ -171,6 +184,11 @@ function renderSheet() {
     sync();
     return;
   }
+  if (!s.page_png) {
+    fill(canvas, h('div', { class: 'empty-state muted' }, 'Opening the scan…'));
+    sync();
+    return;
+  }
   const ink = studio.view === 'ink';
   const baseUrl = base64Url(ink ? s.page_png : s.aligned_png, 'image/png');
   urls.push(baseUrl);
@@ -254,34 +272,48 @@ function applyInk(r) {
   const s = studio.scans.find((x) => x.scan === r.scan);
   if (!s) return;
   s.ink = r.ink;
+  s.has_ink = Boolean(r.ink);
   s.edits = r.edits;
+  studio.kept = r.kept;
   renderScans();
   renderSheet();
 }
 
 // ----- actions ------------------------------------------------------------
 
-function select(id) {
+async function select(id) {
   studio.selected = id;
   studio.finding = -1;
   renderScans();
   renderFindings();
   renderSheet();
+  const s = selectedScan();
+  if (!s || s.page_png) return;
+  const r = await call('signback_show_scan', { scan: id });
+  if (r.kind !== 'signback_scan') {
+    toast(r.message || 'The scan could not be shown.', 'error');
+    return;
+  }
+  Object.assign(s, r);
+  if (studio.selected === id) renderSheet();
 }
 
-async function openPdf() {
+/** Opens a PDF, picked now or one of a kept review, with what is kept of it. */
+async function openPdf(cmd, args) {
   setBusy('Opening the PDF…');
-  const r = await call('signback_open_pdf');
+  const r = await call(cmd, args);
   setBusy('');
   if (r.kind === 'cancelled') return;
   if (r.kind !== 'signback_pdf') {
-    fill($('sb-pdf'), h('div', { class: 'preview-warning' }, r.message || 'The PDF could not be opened.'));
+    // The studio still has the PDF from before.
+    toast(r.message || 'The PDF could not be opened.', 'error');
+    $('sb-busy').textContent = r.message || 'The PDF could not be opened.';
     return;
   }
   studio.pdf = r;
-  studio.scans = [];
-  studio.selected = null;
-  fill($('sb-result'));
+  studio.scans = r.scans;
+  studio.kept = r.kept;
+  fill($('sb-result'), r.saved ? h('div', { class: 'muted' }, 'A signed PDF of these scans has been saved.') : null);
   fill(
     $('sb-pdf'),
     h('div', { class: 'sb-scan-name' }, r.file_name),
@@ -290,9 +322,58 @@ async function openPdf() {
   const pages = [h('option', { value: '' }, 'Find the page for me')];
   for (let i = 1; i <= r.pages; i += 1) pages.push(h('option', { value: String(i) }, `Page ${i}`));
   fill($('sb-page'), pages);
-  renderScans();
-  renderFindings();
-  renderSheet();
+  $('sb-accept').checked = false;
+  if (r.scans.length) toast(`Your review is back, with ${scanCount(r.scans.length)}.`);
+  if (r.lost) {
+    const them = r.lost === 1 ? '1 scan could not be brought back. Add it again.' : `${r.lost} scans could not be brought back. Add them again.`;
+    $('sb-busy').textContent = them;
+  }
+  select(r.scans.length ? r.scans[0].scan : null);
+  refreshReviews();
+}
+
+const scanCount = (n) => `${n} scan${n === 1 ? '' : 's'}`;
+
+function reviewRow(review) {
+  const what = [scanCount(review.scans), whenLabel(review.at, Date.now()), review.saved ? 'signed PDF saved' : ''].filter(Boolean).join(', ');
+  return h(
+    'div',
+    { class: 'recovery-row' },
+    h('div', { class: 'recovery-name' }, h('strong', { dir: 'auto', title: review.file_name }, review.file_name), h('div', { class: 'muted' }, what)),
+    h('button', { class: 'btn-subtle btn-xs', type: 'button', onclick: () => openPdf('signback_open_review', { id: review.id }) }, 'Go on'),
+    h(
+      'button',
+      {
+        class: 'btn-subtle btn-xs',
+        type: 'button',
+        onclick: async (e) => {
+          // A second press: a review can't be brought back.
+          const button = e.currentTarget;
+          if (!button.dataset.sure) {
+            button.dataset.sure = '1';
+            button.textContent = 'Delete for good?';
+            return;
+          }
+          const r = await call('signback_drop_review', { id: review.id });
+          if (r.kind === 'error') toast(r.message, 'error');
+          else drawReviews(r.reviews);
+        },
+      },
+      'Delete',
+    ),
+  );
+}
+
+/** The reviews kept from before, but for the open one. */
+function drawReviews(reviews) {
+  const others = reviews.filter((r) => r.id !== studio.pdf?.sha256);
+  fill($('sb-reviews'), others.length ? [h('span', { class: 'panel-label' }, 'Reviews kept on this PC'), others.map(reviewRow)] : null);
+}
+
+/** Lists the kept reviews, when the studio is shown or another PDF is in it. */
+export async function refreshReviews() {
+  const r = await call('signback_reviews');
+  if (r.kind === 'signback_reviews') drawReviews(r.reviews);
 }
 
 async function addScan() {
@@ -309,6 +390,7 @@ async function addScan() {
   }
   studio.scans.push(r);
   studio.scans.sort((a, b) => a.page - b.page);
+  studio.kept = r.kept;
   fill($('sb-result'));
   select(r.scan);
 }
@@ -320,10 +402,7 @@ async function removeScan(id) {
     return;
   }
   studio.scans = studio.scans.filter((s) => s.scan !== id);
-  if (studio.selected === id) studio.selected = studio.scans.length ? studio.scans[0].scan : null;
-  renderScans();
-  renderFindings();
-  renderSheet();
+  select(studio.selected === id ? (studio.scans[0]?.scan ?? null) : studio.selected);
 }
 
 async function undoStroke() {
@@ -403,7 +482,7 @@ async function verify() {
 }
 
 export function initSignback() {
-  $('sb-open-pdf').addEventListener('click', openPdf);
+  $('sb-open-pdf').addEventListener('click', () => openPdf('signback_open_pdf'));
   $('sb-add-scan').addEventListener('click', addScan);
   $('sb-undo').addEventListener('click', undoStroke);
   $('sb-save').addEventListener('click', save);

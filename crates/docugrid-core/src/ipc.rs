@@ -767,8 +767,21 @@ pub enum Request {
         merge: Option<MailMerge>,
     },
     /// Sign-back Review Studio, step 1: pick the exported PDF that was
-    /// printed and signed. Clears any scans from an earlier PDF.
+    /// printed and signed. The scans of an earlier PDF leave the studio; in
+    /// the app, a review of this PDF kept from before comes back.
     SignbackOpenPdf,
+    /// The reviews kept on this PC, the last one worked on first.
+    SignbackReviews,
+    /// Go on with a review of `signback_reviews` by its `id`; answers like
+    /// `signback_open_pdf`.
+    SignbackOpenReview { id: String },
+    /// Delete a kept review; answers with those left.
+    SignbackDropReview { id: String },
+    /// The PDF and the scans in the studio now, without their pictures.
+    SignbackState,
+    /// One scan in the studio with its pictures, as `signback_add_scan`
+    /// gave it, and its ink as it is now.
+    SignbackShowScan { scan: u32 },
     /// Step 1: pick a scan or photo of a signed page and check it against
     /// the PDF. `page` (1-based) skips the search for the page.
     SignbackAddScan {
@@ -2005,6 +2018,18 @@ pub enum Response {
         pages: usize,
         size_bytes: u64,
         sha256: String,
+        /// Its scans, by page.
+        scans: Vec<ScanInfo>,
+        /// A signed PDF was saved since the last change.
+        saved: bool,
+        /// The review is kept on this PC.
+        kept: bool,
+        /// Scans of a kept review that could not be brought back.
+        lost: usize,
+    },
+    /// The sign-back reviews kept on this PC.
+    SignbackReviews {
+        reviews: Vec<ReviewView>,
     },
     /// A checked scan.
     SignbackScan(ScanView),
@@ -2013,6 +2038,8 @@ pub enum Response {
         scan: u32,
         ink: Option<InkView>,
         edits: usize,
+        /// The review is kept on this PC.
+        kept: bool,
     },
     /// The signed PDF was written.
     SignbackSaved {
@@ -2558,9 +2585,23 @@ pub struct BrushStroke {
     pub radius_mm: f64,
 }
 
+/// A sign-back review kept on this PC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReviewView {
+    pub id: String,
+    /// The exported PDF's name.
+    pub file_name: String,
+    /// When it last changed (milliseconds since 1970, UTC).
+    pub at: u64,
+    /// How many scans it has.
+    pub scans: usize,
+    /// A signed PDF was saved since the last change.
+    pub saved: bool,
+}
+
 /// A scan checked against the PDF.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ScanView {
+pub struct ScanInfo {
     pub scan: u32,
     pub file_name: String,
     /// 1-based.
@@ -2578,8 +2619,20 @@ pub struct ScanView {
     pub findings: Vec<FindingView>,
     /// Some findings point to a change in the printed content.
     pub tamper: bool,
-    pub ink: Option<InkView>,
+    /// There is ink left to merge.
+    pub has_ink: bool,
+    /// Brush strokes.
     pub edits: usize,
+}
+
+/// A scan with its pictures.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ScanView {
+    #[serde(flatten)]
+    pub info: ScanInfo,
+    /// The review is kept on this PC.
+    pub kept: bool,
+    pub ink: Option<InkView>,
     /// The straightened scan, PNG as base64.
     pub aligned_png: String,
     /// The PDF page, PNG as base64.

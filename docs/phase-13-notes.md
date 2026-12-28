@@ -41,7 +41,7 @@ before.
 ## The seven sessions
 
 1. **13-1:** the SQL editor. (Done.)
-2. **13-2, first half:** Review Studio keeps its state.
+2. **13-2, first half:** Review Studio keeps its state. (Done.)
 3. **13-2, second half:** more than one sign-back round, undo of font changes.
 4. **13-3, first half:** the easier ribbon.
 5. **13-3, second half.**
@@ -104,3 +104,32 @@ in `security.md` that a report carries the statements run in it.
   History once it was run.
 - The history can be read by whoever gets the file. The History list says so.
 - A statement that was open but never run isn't kept.
+
+## The Review Studio keeps its state (session 2)
+
+- **Kept on the PC, never in the `.dgd` file:** `docugrid-core/src/reviews.rs`, the folder
+  `signback` beside `recovery` in the app's data folder (`SessionConfig::reviews_dir`). So
+  older versions open reports as before, and nobody who gets a report gets a signature.
+- **One folder for each exported PDF,** called after its SHA-256: `review.json` (where the PDF
+  was, the time, each scan's name, `signback_core::Check` and strokes) and three PNGs for each scan (ink as
+  found, straightened scan, page). The PNGs are written once and never change; a stroke
+  rewrites only `review.json`. Neither the PDF nor the scan files are copied.
+- **`Studio` (`signback_ops.rs`)** calls `changed()` after each change (add, erase, undo, remove),
+  which writes the review; `keep()` writes without saying it changed. **Session 3:** call `changed()` for
+  anything new in it, and give new fields in `review.json` `#[serde(default)]`; `saved` says a signed PDF
+  was written since the last change.
+- Opening a PDF, from the list or picked, looks its review up by SHA-256, so a moved PDF works.
+  A review without scans is deleted. 20 are kept; the one left alone longest goes first.
+- **Requests:** `signback_reviews`, `signback_open_review`, `signback_drop_review` are for people (they are of
+  files outside an agent's folders). Agents have the new `signback_state` (what is in the studio) and
+  `signback_show_scan` (one scan with its pictures). `dgd` keeps no reviews.
+- `signback_open_pdf` answers with `scans` (`ScanInfo`, no pictures); the page asks for a scan's pictures
+  when it is first shown.
+- The tick for warnings isn't kept: it has to be set again before saving.
+
+### Known limits
+
+- The kept pictures aren't encrypted, like the recovery copy of a report without a passphrase. The
+  Help page says so.
+- With the same PDF in two DocuGrid windows, the last change wins.
+- Which page was selected, the brush and its size aren't kept.

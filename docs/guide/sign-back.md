@@ -21,6 +21,16 @@ It works only with PDFs exported with **Add sign-back corner marks** ticked (see
 - **A warning over the printed text can mean the paper was changed after printing.** Look at it closely before you go on.
 - The **Clean-up brush** removes dust and specks from the ink. Pick a **Size**, then brush over the specks. **Undo stroke** takes the last one back. The warnings stay as they were found.
 
+## Stop and go on later
+
+DocuGrid keeps the review on your PC after every change: the scans, the ink and your brush strokes. You can close DocuGrid, or open another PDF, and nothing is lost.
+
+- To go on, open the **Smart Sign-Back Studio** and click **Go on** beside the PDF under **Reviews kept on this PC**. Tick again that you have looked at the warnings before you save.
+- If the PDF was moved or renamed since, click **Open exported PDF…** and pick it where it is now. The review comes back with it.
+- **Delete**, clicked twice, removes a review. To remove the one that is open, take away its scans with **✕**.
+
+> A kept review holds small pictures of the signed pages. They are in DocuGrid's own folder in your Windows account, not encrypted, and never in your report or its file. Delete a review when you no longer need it. DocuGrid keeps the last 20.
+
 ## 3. Save and seal
 
 1. If there are warnings, tick **I have looked at the warnings on these pages**.

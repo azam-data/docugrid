@@ -74,6 +74,11 @@ const SQL_HISTORY: &str = "only a person can clear the SQL history";
 /// that people had open.
 const RECOVERY: &str = "recovery copies are for people working in DocuGrid; agents save with save";
 
+/// Why agents don't see the kept reviews: they are of PDFs outside the
+/// folders they were given, with people's signatures.
+const REVIEWS: &str = "the sign-back reviews kept on this PC are for people; agents open the PDF \
+     with signback_open_pdf and see what is in the studio with signback_state";
+
 /// Why agents leave the version history alone: it is what people go back to
 /// when a change, an agent's too, was wrong.
 const VERSIONS: &str = "the versions kept in a report are for people working in DocuGrid";
@@ -180,6 +185,11 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::MailMergeTable { .. } => ("mail_merge_table", Policy::Read),
         Request::Print { .. } => ("print", Policy::PeopleOnly(PRINT)),
         Request::SignbackOpenPdf { .. } => ("signback_open_pdf", Policy::Open),
+        Request::SignbackReviews { .. } => ("signback_reviews", Policy::PeopleOnly(REVIEWS)),
+        Request::SignbackOpenReview { .. } => ("signback_open_review", Policy::PeopleOnly(REVIEWS)),
+        Request::SignbackDropReview { .. } => ("signback_drop_review", Policy::PeopleOnly(REVIEWS)),
+        Request::SignbackState { .. } => ("signback_state", Policy::Read),
+        Request::SignbackShowScan { .. } => ("signback_show_scan", Policy::Read),
         Request::SignbackAddScan { .. } => ("signback_add_scan", Policy::Open),
         Request::SignbackErase { .. } => ("signback_erase", Policy::Change),
         Request::SignbackUndoErase { .. } => ("signback_undo_erase", Policy::Change),
@@ -412,6 +422,11 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("mail_merge_table", Policy::Read),
     ("print", Policy::PeopleOnly(PRINT)),
     ("signback_open_pdf", Policy::Open),
+    ("signback_reviews", Policy::PeopleOnly(REVIEWS)),
+    ("signback_open_review", Policy::PeopleOnly(REVIEWS)),
+    ("signback_drop_review", Policy::PeopleOnly(REVIEWS)),
+    ("signback_state", Policy::Read),
+    ("signback_show_scan", Policy::Read),
     ("signback_add_scan", Policy::Open),
     ("signback_erase", Policy::Change),
     ("signback_undo_erase", Policy::Change),

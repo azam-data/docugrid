@@ -29,7 +29,7 @@ pub mod raster;
 pub mod reference;
 pub mod scan;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub use merge::{SignedPage, Verified, merge, verify};
@@ -58,8 +58,9 @@ pub enum SignbackError {
     Merge(String),
 }
 
-/// What [`check`] found on one scan.
-#[derive(Debug, Clone, Serialize)]
+/// What [`check`] found on one scan. Its JSON leaves out the pictures: the
+/// pixels of the ink come back with [`Ink::read_png`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Check {
     /// Page of the PDF, 0-based (`page_index` in JSON; add 1 for the page number).
     #[serde(rename = "page_index")]
@@ -81,7 +82,7 @@ pub struct Check {
     /// SHA-256 of the scan file, in hex.
     pub scan_sha256: String,
     /// The straightened, light-corrected scan at 200 dpi.
-    #[serde(skip)]
+    #[serde(skip, default = "raster::Rgb::empty")]
     pub aligned: raster::Rgb,
 }
 
@@ -98,7 +99,7 @@ impl Check {
 }
 
 /// The ink cut out of a scan, placed on the page.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Ink {
     /// Left edge from the page's left edge, mm.
     pub x_mm: f64,
@@ -184,6 +185,19 @@ impl Ink {
         }
         out
     }
+
+    /// Puts back the pixels that [`Self::png`] wrote. False when the
+    /// picture isn't this ink's.
+    pub fn read_png(&mut self, png: &[u8]) -> bool {
+        let Ok(img) = image::load_from_memory_with_format(png, image::ImageFormat::Png) else {
+            return false;
+        };
+        if (img.width() as usize, img.height() as usize) != (self.width_px, self.height_px) {
+            return false;
+        }
+        self.rgba = img.into_rgba8().into_raw();
+        true
+    }
 }
 
 impl std::fmt::Debug for Ink {
@@ -200,7 +214,7 @@ impl std::fmt::Debug for Ink {
 }
 
 /// A possible change to the printed content.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
     pub kind: FindingKind,
     /// Box from the page's top-left corner, mm.
@@ -212,7 +226,7 @@ pub struct Finding {
     pub area_mm2: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FindingKind {
     /// Dark marks that are not in the PDF, on or right next to printed

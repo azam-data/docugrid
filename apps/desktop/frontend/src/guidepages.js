@@ -12757,6 +12757,100 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "Stop and go on later"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid keeps the review on your PC after every change: the scans, the ink and your brush strokes. You can close DocuGrid, or open another PDF, and nothing is lost."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "To go on, open the "
+       },
+       {
+        "t": "bold",
+        "v": "Smart Sign-Back Studio"
+       },
+       {
+        "t": "text",
+        "v": " and click "
+       },
+       {
+        "t": "bold",
+        "v": "Go on"
+       },
+       {
+        "t": "text",
+        "v": " beside the PDF under "
+       },
+       {
+        "t": "bold",
+        "v": "Reviews kept on this PC"
+       },
+       {
+        "t": "text",
+        "v": ". Tick again that you have looked at the warnings before you save."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If the PDF was moved or renamed since, click "
+       },
+       {
+        "t": "bold",
+        "v": "Open exported PDF…"
+       },
+       {
+        "t": "text",
+        "v": " and pick it where it is now. The review comes back with it."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Delete"
+       },
+       {
+        "t": "text",
+        "v": ", clicked twice, removes a review. To remove the one that is open, take away its scans with "
+       },
+       {
+        "t": "bold",
+        "v": "✕"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "A kept review holds small pictures of the signed pages. They are in DocuGrid's own folder in your Windows account, not encrypted, and never in your report or its file. Delete a review when you no longer need it. DocuGrid keeps the last 20."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "3. Save and seal"
       }
      ]

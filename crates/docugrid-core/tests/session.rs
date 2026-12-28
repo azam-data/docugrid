@@ -144,6 +144,7 @@ fn session_with(key: [u8; 32], font_dirs: Vec<std::path::PathBuf>) -> Session<Fa
         font_dirs,
         recent_list: None,
         recovery_dir: None,
+        reviews_dir: None,
         dictionaries: dictionaries(),
         writing_file: None,
         templates: None,

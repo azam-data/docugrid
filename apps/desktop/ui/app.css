@@ -836,6 +836,8 @@ select:focus, input:focus { border-color: var(--accent); }
   display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
   border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; margin-right: 6px;
 }
+.sb-reviews { max-height: 190px; overflow-y: auto; }
+.sb-reviews .recovery-name strong { display: block; overflow: hidden; text-overflow: ellipsis; }
 .sb-scans { display: flex; flex-direction: column; gap: 4px; }
 .sb-scan {
   display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border: 1px solid var(--border);

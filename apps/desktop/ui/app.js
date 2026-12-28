@@ -30181,7 +30181,9 @@
     pdf: null,
     // { file_name, pages, size_bytes, sha256 }
     scans: [],
-    // ScanView objects from Rust
+    // from Rust, by page; a scan gets its pictures when first shown
+    kept: false,
+    // the review is written down on this PC
     selected: null,
     // scan id
     view: "ink",
@@ -30219,7 +30221,7 @@
     $("sb-open-pdf").disabled = studio.busy;
     $("sb-add-scan").disabled = !hasPdf || studio.busy;
     $("sb-page").disabled = !hasPdf || studio.busy;
-    const canBrush = Boolean(s && s.ink) && studio.view === "ink";
+    const canBrush = Boolean(s && s.has_ink) && studio.view === "ink";
     $("sb-brush").disabled = !canBrush;
     if (!canBrush) $("sb-brush").checked = false;
     $("sb-brush-size").disabled = !canBrush;
@@ -30227,9 +30229,10 @@
     const tamper = studio.scans.some((x) => x.tamper);
     show($("sb-accept-row"), tamper);
     if (!tamper) $("sb-accept").checked = false;
-    const anyInk = studio.scans.some((x) => x.ink);
+    const anyInk = studio.scans.some((x) => x.has_ink);
     $("sb-save").disabled = studio.busy || !anyInk || tamper && !$("sb-accept").checked;
     $("sb-verify").disabled = studio.busy;
+    for (const b of $("sb-reviews").querySelectorAll("button")) b.disabled = studio.busy;
     const sheet2 = document.querySelector("#sb-canvas .sb-sheet");
     if (sheet2) sheet2.classList.toggle("brushing", $("sb-brush").checked);
   }
@@ -30240,10 +30243,15 @@
     if (tamper) out.push(h("span", { class: "sb-badge warn" }, `${tamper} warning${tamper === 1 ? "" : "s"}`));
     if (touch) out.push(h("span", { class: "sb-badge look" }, `${touch} to look at`));
     if (!s.findings.length) out.push(h("span", { class: "sb-badge ok" }, "no warnings"));
-    if (!s.ink) out.push(h("span", { class: "sb-badge look" }, "no ink"));
+    if (!s.has_ink) out.push(h("span", { class: "sb-badge look" }, "no ink"));
     return out;
   }
+  function renderKept() {
+    const text2 = studio.kept ? "Kept on this PC: you can close DocuGrid and go on later." : "DocuGrid could not keep this review on this PC. Save the signed PDF before you close it.";
+    fill($("sb-kept"), studio.scans.length ? text2 : "");
+  }
   function renderScans() {
+    renderKept();
     fill(
       $("sb-scans"),
       studio.scans.map(
@@ -30333,6 +30341,11 @@
       sync();
       return;
     }
+    if (!s.page_png) {
+      fill(canvas, h("div", { class: "empty-state muted" }, "Opening the scan…"));
+      sync();
+      return;
+    }
     const ink = studio.view === "ink";
     const baseUrl = base64Url(ink ? s.page_png : s.aligned_png, "image/png");
     urls.push(baseUrl);
@@ -30410,30 +30423,42 @@
     const s = studio.scans.find((x) => x.scan === r.scan);
     if (!s) return;
     s.ink = r.ink;
+    s.has_ink = Boolean(r.ink);
     s.edits = r.edits;
+    studio.kept = r.kept;
     renderScans();
     renderSheet();
   }
-  function select2(id) {
+  async function select2(id) {
     studio.selected = id;
     studio.finding = -1;
     renderScans();
     renderFindings();
     renderSheet();
+    const s = selectedScan();
+    if (!s || s.page_png) return;
+    const r = await call("signback_show_scan", { scan: id });
+    if (r.kind !== "signback_scan") {
+      toast(r.message || "The scan could not be shown.", "error");
+      return;
+    }
+    Object.assign(s, r);
+    if (studio.selected === id) renderSheet();
   }
-  async function openPdf() {
+  async function openPdf(cmd, args) {
     setBusy("Opening the PDF…");
-    const r = await call("signback_open_pdf");
+    const r = await call(cmd, args);
     setBusy("");
     if (r.kind === "cancelled") return;
     if (r.kind !== "signback_pdf") {
-      fill($("sb-pdf"), h("div", { class: "preview-warning" }, r.message || "The PDF could not be opened."));
+      toast(r.message || "The PDF could not be opened.", "error");
+      $("sb-busy").textContent = r.message || "The PDF could not be opened.";
       return;
     }
     studio.pdf = r;
-    studio.scans = [];
-    studio.selected = null;
-    fill($("sb-result"));
+    studio.scans = r.scans;
+    studio.kept = r.kept;
+    fill($("sb-result"), r.saved ? h("div", { class: "muted" }, "A signed PDF of these scans has been saved.") : null);
     fill(
       $("sb-pdf"),
       h("div", { class: "sb-scan-name" }, r.file_name),
@@ -30442,9 +30467,51 @@
     const pages2 = [h("option", { value: "" }, "Find the page for me")];
     for (let i2 = 1; i2 <= r.pages; i2 += 1) pages2.push(h("option", { value: String(i2) }, `Page ${i2}`));
     fill($("sb-page"), pages2);
-    renderScans();
-    renderFindings();
-    renderSheet();
+    $("sb-accept").checked = false;
+    if (r.scans.length) toast(`Your review is back, with ${scanCount(r.scans.length)}.`);
+    if (r.lost) {
+      const them = r.lost === 1 ? "1 scan could not be brought back. Add it again." : `${r.lost} scans could not be brought back. Add them again.`;
+      $("sb-busy").textContent = them;
+    }
+    select2(r.scans.length ? r.scans[0].scan : null);
+    refreshReviews();
+  }
+  var scanCount = (n) => `${n} scan${n === 1 ? "" : "s"}`;
+  function reviewRow(review) {
+    const what = [scanCount(review.scans), whenLabel(review.at, Date.now()), review.saved ? "signed PDF saved" : ""].filter(Boolean).join(", ");
+    return h(
+      "div",
+      { class: "recovery-row" },
+      h("div", { class: "recovery-name" }, h("strong", { dir: "auto", title: review.file_name }, review.file_name), h("div", { class: "muted" }, what)),
+      h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => openPdf("signback_open_review", { id: review.id }) }, "Go on"),
+      h(
+        "button",
+        {
+          class: "btn-subtle btn-xs",
+          type: "button",
+          onclick: async (e) => {
+            const button5 = e.currentTarget;
+            if (!button5.dataset.sure) {
+              button5.dataset.sure = "1";
+              button5.textContent = "Delete for good?";
+              return;
+            }
+            const r = await call("signback_drop_review", { id: review.id });
+            if (r.kind === "error") toast(r.message, "error");
+            else drawReviews(r.reviews);
+          }
+        },
+        "Delete"
+      )
+    );
+  }
+  function drawReviews(reviews) {
+    const others = reviews.filter((r) => r.id !== studio.pdf?.sha256);
+    fill($("sb-reviews"), others.length ? [h("span", { class: "panel-label" }, "Reviews kept on this PC"), others.map(reviewRow)] : null);
+  }
+  async function refreshReviews() {
+    const r = await call("signback_reviews");
+    if (r.kind === "signback_reviews") drawReviews(r.reviews);
   }
   async function addScan() {
     const pageValue = $("sb-page").value;
@@ -30460,6 +30527,7 @@
     }
     studio.scans.push(r);
     studio.scans.sort((a, b) => a.page - b.page);
+    studio.kept = r.kept;
     fill($("sb-result"));
     select2(r.scan);
   }
@@ -30470,10 +30538,7 @@
       return;
     }
     studio.scans = studio.scans.filter((s) => s.scan !== id);
-    if (studio.selected === id) studio.selected = studio.scans.length ? studio.scans[0].scan : null;
-    renderScans();
-    renderFindings();
-    renderSheet();
+    select2(studio.selected === id ? studio.scans[0]?.scan ?? null : studio.selected);
   }
   async function undoStroke() {
     const s = selectedScan();
@@ -30547,7 +30612,7 @@
     );
   }
   function initSignback() {
-    $("sb-open-pdf").addEventListener("click", openPdf);
+    $("sb-open-pdf").addEventListener("click", () => openPdf("signback_open_pdf"));
     $("sb-add-scan").addEventListener("click", addScan);
     $("sb-undo").addEventListener("click", undoStroke);
     $("sb-save").addEventListener("click", save);
@@ -30917,6 +30982,7 @@
       $(`subtab-${t}`).classList.toggle("active", t === name);
       show($(`publish-tab-${t}`), t === name);
     }
+    if (name === "signback") refreshReviews();
   }
   function initPublish() {
     on("workspace", (name) => {
@@ -44660,6 +44726,100 @@
                   "v": " takes the last one back. The warnings stay as they were found."
                 }
               ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Stop and go on later"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "DocuGrid keeps the review on your PC after every change: the scans, the ink and your brush strokes. You can close DocuGrid, or open another PDF, and nothing is lost."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "To go on, open the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Smart Sign-Back Studio"
+                },
+                {
+                  "t": "text",
+                  "v": " and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Go on"
+                },
+                {
+                  "t": "text",
+                  "v": " beside the PDF under "
+                },
+                {
+                  "t": "bold",
+                  "v": "Reviews kept on this PC"
+                },
+                {
+                  "t": "text",
+                  "v": ". Tick again that you have looked at the warnings before you save."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "If the PDF was moved or renamed since, click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Open exported PDF…"
+                },
+                {
+                  "t": "text",
+                  "v": " and pick it where it is now. The review comes back with it."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Delete"
+                },
+                {
+                  "t": "text",
+                  "v": ", clicked twice, removes a review. To remove the one that is open, take away its scans with "
+                },
+                {
+                  "t": "bold",
+                  "v": "✕"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "A kept review holds small pictures of the signed pages. They are in DocuGrid's own folder in your Windows account, not encrypted, and never in your report or its file. Delete a review when you no longer need it. DocuGrid keeps the last 20."
+              }
             ]
           },
           {

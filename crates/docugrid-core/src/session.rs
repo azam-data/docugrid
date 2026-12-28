@@ -143,6 +143,9 @@ pub struct SessionConfig {
     /// The folder for recovery copies of unsaved changes (Phase WP), in the
     /// app's own data folder. `None`: none are made.
     pub recovery_dir: Option<PathBuf>,
+    /// The folder for reviews in the Smart Sign-Back Studio (Phase 13), in
+    /// the app's own data folder. `None`: they last for the session.
+    pub reviews_dir: Option<PathBuf>,
     /// The folder with the spellcheck dictionaries (Phase 11 part 5).
     /// `None`: spelling is not checked.
     pub dictionaries: Option<PathBuf>,
@@ -169,6 +172,7 @@ impl Default for SessionConfig {
             font_dirs: Vec::new(),
             recent_list: None,
             recovery_dir: None,
+            reviews_dir: None,
             dictionaries: None,
             writing_file: None,
             templates: None,
@@ -637,6 +641,7 @@ impl<H: Host> Session<H> {
             recent: RecentFiles::new(config.recent_list.clone()),
             writing: Writing::new(config.writing_file.clone()),
             speller: proof_ops::Speller::new(config.dictionaries.as_deref()),
+            studio: signback_ops::new_studio(config.reviews_dir.clone()),
             config,
             doc: OpenDoc::new()?,
             locked: None,
@@ -644,7 +649,6 @@ impl<H: Host> Session<H> {
             sources_version: 0,
             data_revision: 0,
             installed: None,
-            studio: signback_ops::SharedStudio::default(),
             pending_template: None,
         })
     }
@@ -1070,7 +1074,12 @@ impl<H: Host> Session<H> {
                 let source = ExportOf::asked(group.as_ref(), merge.as_ref())?;
                 self.print(signback_marks, changes, source)
             }
-            Request::SignbackOpenPdf => reply(self.signback_open_pdf()?),
+            Request::SignbackOpenPdf => Ok(self.signback_open_pdf()),
+            Request::SignbackReviews => reply(self.signback_reviews()),
+            Request::SignbackOpenReview { id } => self.signback_open_review(id),
+            Request::SignbackDropReview { id } => reply(self.signback_drop_review(&id)?),
+            Request::SignbackState => reply(self.signback_state()?),
+            Request::SignbackShowScan { scan } => reply(self.signback_show_scan(scan)?),
             Request::SignbackAddScan { page } => self.signback_add_scan(page),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
             Request::SignbackUndoErase { scan } => reply(self.signback_undo_erase(scan)?),

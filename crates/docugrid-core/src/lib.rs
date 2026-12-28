@@ -24,6 +24,7 @@ pub mod ipc;
 mod layout;
 pub mod print;
 mod recent;
+mod reviews;
 mod samples;
 mod session;
 pub mod sql_history;
