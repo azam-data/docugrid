@@ -110,8 +110,12 @@ linked frames, canvas export to Word and cover templates are Phase 15).
 **Checked on the cloud machine:** the unit tests of `canvas.rs` and
 `canvasmodel.js`, a typeset test (`tests/canvas.rs`: pages, the page map,
 a PDF/UA export read back in reading order with H1 kept, a loose block
-refused), `npm test`, `npm run check`, and the ast, core, cli and docx
-tests. **Not run:** veraPDF on a free-layout PDF, the Windows app.
+refused), `npm test`, `npm run check`, the ast, core, cli and docx
+tests (the six known failures only), clippy on ast and typeset, and
+`docs/samples/phase-14-cover.jsonl` through `dgd run` (a cover made, saved
+and exported; its picture looked right). `templates/TEMPLATE-GUIDE.md` has a
+free-layout section, as its test wants every key of the format named.
+**Not run:** veraPDF on a free-layout PDF, the Windows app.
 
 ### Known limits (session 1)
 
