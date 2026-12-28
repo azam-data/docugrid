@@ -258,13 +258,13 @@ pub(crate) fn check_canvas(
             if f.inset > Frame::MAX_INSET {
                 return Err(invalid(format!("{at}.inset"), "the inset is 0 to 20 mm"));
             }
-            if let Some(l) = &f.line {
-                if !(1..=FrameLine::MAX_WIDTH).contains(&l.width) {
-                    return Err(invalid(
-                        format!("{at}.line.width"),
-                        "a frame's line is 0.1 to 5 mm thick",
-                    ));
-                }
+            if let Some(l) = &f.line
+                && !(1..=FrameLine::MAX_WIDTH).contains(&l.width)
+            {
+                return Err(invalid(
+                    format!("{at}.line.width"),
+                    "a frame's line is 0.1 to 5 mm thick",
+                ));
             }
             let FrameContent::Blocks { blocks } = &f.content else {
                 continue;
@@ -426,6 +426,7 @@ impl CanvasPage {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

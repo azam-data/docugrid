@@ -308,7 +308,39 @@ fields.
 | `master_page` | yes | the name of a Master Page in the theme |
 | `title` | no | the section's name, shown in the outline and by `section_title` in headers |
 | `columns` | no | `{"count": 2, "gap_mm": 6, "line": false}`: count 2 to 4, gap 4 to 20 mm |
+| `canvas` | no | makes the section a free-layout page, as for a cover or a flyer: see below |
 | `blocks` | yes | the section's blocks, in order (may be empty) |
+
+#### A free-layout section
+
+With `canvas`, the section's pages are drawn from frames placed by hand
+instead of text flowing down the page. Its `blocks` are what the frames show,
+**in reading order** (the order a screen reader reads them): give each block an
+`id`, and put every block in one frame. A frame's blocks stand together in the
+list.
+
+```json
+"canvas": { "pages": [ { "frames": [
+  { "id": "band", "rect": { "x": 0, "y": 0, "w": 2100, "h": 900 }, "fill": "#1F4E79",
+    "content": { "type": "shape", "shape": "rectangle" } },
+  { "id": "title-frame", "rect": { "x": 200, "y": 300, "w": 1700, "h": 500 }, "inset": 30,
+    "content": { "type": "blocks", "blocks": ["title", "subtitle"] } }
+] } ] }
+```
+
+| Key | What it is |
+|---|---|
+| `pages` | 1 to 100 pages, each with its `frames`, from the back to the front (a later frame is drawn over an earlier one) |
+| `id` | the frame's name: letters, digits, `_` or `-`, each once in the document |
+| `rect` | where the frame stands and its size, in **tenths of a millimetre** from the paper's top left corner: `x`, `y`, `w` (width) and `h` (height); `w` and `h` 20 to 20000 (one may be 0 for a line) |
+| `content` | `{"type": "blocks", "blocks": [ids]}`: text, a picture, a chart, a table or an equation; or `{"type": "shape", "shape": …}`: `rectangle`, `rounded_rectangle`, `ellipse` or `line` (from the top left corner to the bottom right one). Shapes are decoration and are not read aloud |
+| `fill` | the background colour, `#RRGGBB` |
+| `line` | the outline: `{"color": "#RRGGBB", "width": 5}`, the width in tenths of a millimetre (1 to 50) |
+| `inset` | the space inside the outline, in tenths of a millimetre (0 to 200) |
+| `locked` | `true`: it can't be moved on the screen until it is unlocked |
+
+A free-layout section has no `columns`, and can't hold a contents list, an
+index, a reference list or breaks.
 
 ### A block
 

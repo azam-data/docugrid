@@ -1,0 +1,128 @@
+# Phase 14 notes (for the next session)
+
+Read this first instead of exploring the code. Keep it short; update it at
+the end of each session. Plan: `roadmap-v2.md`, "Phases 14 and 15"
+(free-layout pages, text wrap, sidebars and picture tools, 6 sessions here;
+linked frames, canvas export to Word and cover templates are Phase 15).
+`phase-13-notes.md` covers the phase before, and how to run the tests.
+
+## How this phase is built
+
+- One branch, `phase-14`, made from `main` on 2026-12-28 (3130af2). Each
+  session is a new thread: start from the branch's newest commit, read this
+  file, do your part, run quick local tests for what you touched, commit and
+  push at each working step, and add to this file and
+  `phase-14-manual-checks.md`.
+- One pull request for the phase, after session 6, by a small session of its
+  own that runs the full checks, fixes and merges.
+- Packages: the owner said yes on 2026-12-24 to the project's listed npm and
+  Rust packages, jsdom and the Rust compiler, on the cloud machine, for the
+  later v2 phases too. A package the project doesn't list yet needs a yes of
+  its own.
+- The download is about 82 of 85 MB, and 1,056 pages use 508 of 520 MB: add
+  nothing large.
+- Tests: as in `phase-13-notes.md` ("Running the quick tests"). Start the
+  first `cargo test --no-run` with the usual packages in the background at
+  once; it takes about 20 minutes.
+
+## The six sessions
+
+1. **14-1:** the free-layout model: frames, layers, reading order, checks,
+   the PDF (PDF/UA) of a free-layout section; snapping, layer and reading
+   order sums for the screen. (Done.)
+2. **14-2:** the free-layout screen: a new free-layout section (Insert ›
+   Free-layout page) and pages; frames for text, pictures, charts and shapes
+   drawn, moved and resized with snapping and guides (`canvasmodel.js`), Alt
+   to move freely; typing in a text frame (Enter and Backspace that add or
+   take away blocks also change the frame: see "Editing" below); a Layers
+   list and a Reading order list in one side pane, with the clash warnings;
+   lock, fill, line, inset on a Frame tab; the page view shows the pages.
+3. **14-3:** text wrap on ordinary pages: a picture or chart placed left or
+   right (WP-1, `Placement`) has the paragraphs that follow flow beside it,
+   in the PDF, the page view and the Word copy (Word's square wrap); a
+   "Wrap text" switch on the Picture and Chart tabs; where the wrap ends.
+4. **14-4:** sidebars and pull quotes: a box beside the text (left or
+   right, a width, the frame's fill, line and inset reused), holding
+   paragraphs, or a quote or key figure in large type; read after the
+   paragraph it stands beside, in the PDF and the Word copy (a text box with
+   its text also in reading order); Insert › Sidebar and Pull quote.
+5. **14-5:** picture tools on the Picture tab: crop (the `Crop` the file
+   already has: handles on the pages and numbers on the tab), rotate (90°
+   steps and free), a border (colour and thickness); in the PDF, the page
+   view and the Word copy; on pictures in frames too.
+6. **14-6:** agent commands for all of it (frames, wrap, sidebars, picture
+   tools) beside the plain `set_canvas`; the guide's pages; e2e tests; the
+   speed test; tidy up, and notes for the checks session.
+
+## The free-layout model (session 1)
+
+- **Where:** `docugrid-ast/src/canvas.rs`. A section with `canvas: Some(..)`
+  is free-layout. `canvas.pages[].frames[]` are its pages and frames; each
+  page's frames run from the back to the front (**layers**). The section's
+  `blocks` are what the frames show, in **reading order**: each block is in
+  one frame, a frame's blocks stand together, in order. So find, spelling,
+  comments, tracked changes, the tagged PDF and the Word copy follow the
+  reading order with nothing more to do. Shapes (rectangle, rounded
+  rectangle, ellipse, line) hold no blocks: they are artifacts.
+- **Lengths** are whole tenths of a mm (`Rect { x, y, w, h }`, from the
+  paper's top left corner, not the bleed); `Rect::mm()` gives mm. A line may
+  be 0 one way. A frame may stand 20 cm off the page.
+- **One command:** `set_canvas { section, canvas }` (`None` makes the section
+  ordinary again; refused on a section with text columns). It doesn't check
+  the frames itself: `history.rs` checks every free-layout section **after
+  the whole transaction** (`check_canvases`) and rolls it all back if a block
+  is outside a frame, a frame names a block twice, and so on. So a block put
+  in, taken out or moved in a free-layout section must come with its
+  `set_canvas` in the same transaction; on its own it is refused.
+- **Frame ids** (`FrameId`) differ across the whole document; block ids too,
+  as before.
+- **What a frame can show:** paragraphs, headings, lists, tables, charts,
+  equations, pictures (`fits_in_frame`). Contents lists, the index, the
+  reference list and breaks can't be in a free-layout section.
+- **Draw order** (`CanvasPage::draw_plan`): a tagged PDF is read and drawn in
+  the order it is written, so frames with blocks are written in reading
+  order, and each shape where it is over the frames below it that it
+  overlaps and under those above, when it can. Overlapping frames whose
+  layers disagree with the reading order are **clashes**: the reading order
+  wins (the frame read first is drawn under), and `clashes` names them for
+  the screen to warn. A shape that can't be both over and under stays under.
+- **The PDF** (`compile.rs`, `canvas`): the section's pages have no margins,
+  header or footer (the page background is kept); each frame is
+  `#place(top + left, dx, dy, block(width, height, inset, fill, stroke, clip:
+  true))` holding its blocks, laid out with the frame's width as the text
+  width (pictures and charts fit it). A shape is `pdf.artifact(kind:
+  "other", ..)`. Each canvas page starts with `#box()` so an empty page is
+  still a page. The next section starts a new page, as always.
+- **The editor** (`ast.js`, `schema.js`): the section node has a `canvas`
+  attribute, kept as it is; `diff` sends `set_canvas` after the block
+  commands when it has changed. Nothing on the screen sets it yet.
+- **Sums for the screen** (`canvasmodel.js`, unit tested): `snapMove`
+  (left, middle or right edge to the page's edges and middle, the margins
+  and the other frames, within 2 mm; else a 5 mm grid; `free` for Alt),
+  `snapResize` (only the moving edges; `keepRatio` for Shift and pictures),
+  `moveLayer` (front, back, forward, backward), `readingOrder`,
+  `moveInReading` (moves a frame's run of blocks before or after the next
+  frame's), `overlapping`.
+- **For sidebars on ordinary pages (session 4):** reuse `Frame`'s look
+  (`fill`, `line`, `inset`, `FrameLine`) and `FrameContent`, anchored to a
+  block instead of a page position; don't make a second box type.
+
+**Checked on the cloud machine:** the unit tests of `canvas.rs` and
+`canvasmodel.js`, a typeset test (`tests/canvas.rs`: pages, the page map,
+a PDF/UA export read back in reading order with H1 kept, a loose block
+refused), `npm test`, `npm run check`, and the ast, core, cli and docx
+tests. **Not run:** veraPDF on a free-layout PDF, the Windows app.
+
+### Known limits (session 1)
+
+- Nothing on the screen makes a free-layout section yet (session 2); an agent
+  can, with `edit` and `set_canvas` or `insert_section`.
+- Typing Enter in a free-layout section's text, in today's editor, is refused
+  (the new block is in no frame) until session 2 adds it to the frame.
+- Text that doesn't fit its frame is cut off at the frame's edge.
+- The Word copy shows a free-layout section's blocks one after another, in
+  reading order, as ordinary text (Phase 15 places them).
+- A free-layout page with the Print shop preset's bleed: frames are placed
+  from the trim corner; not yet looked at in a print shop PDF.
+- A free-layout section with only shapes and no blocks can't be shown by
+  today's editor (its section needs a block).
