@@ -289,7 +289,7 @@ function showPointer(e) {
 
 /** Makes the change `build(state, section)` gives, as one undo step; those
  * with the same `step` one after another are one together. */
-function change(build, step = null) {
+function alter(build, step = null) {
   pagesCanvas.change(() => make(build, step));
 }
 
@@ -304,7 +304,7 @@ function make(build, step = null) {
   return true;
 }
 
-const setRect = (id, rect, label, step = null) => change((state, section) => changeFrame(state, section, id, (f) => ({ ...f, rect }), label), step);
+const setRect = (id, rect, label, step = null) => alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, rect }), label), step);
 
 /** Puts a new frame of `kind` at `rect` on the page in use. */
 function put(kind, rect, node = null) {
@@ -407,7 +407,7 @@ function remove() {
   const { id } = now.frame;
   pagesCanvas.letGo();
   use(now, id);
-  change((state, section) => removeFrame(state, section, id, emptyLines.make()));
+  alter((state, section) => removeFrame(state, section, id, emptyLines.make()));
 }
 
 function setTool(kind) {
@@ -461,7 +461,7 @@ function key(e) {
  * comes: a held key's steps wait for one another. */
 function moveBy(id, step) {
   const move = (f) => ({ ...f, rect: { ...f.rect, x: f.rect.x + step.x, y: f.rect.y + step.y } });
-  change((state, section) => changeFrame(state, section, id, move, 'Move frame'), `nudge:${id}`);
+  alter((state, section) => changeFrame(state, section, id, move, 'Move frame'), `nudge:${id}`);
 }
 
 function done(e) {
@@ -514,7 +514,7 @@ function deletePage() {
     return;
   }
   pagesCanvas.letGo();
-  change((state, section) => {
+  alter((state, section) => {
     const tr = removePage(state, section, now.page, emptyLines.make());
     if (!tr) toast('This is the report’s only page. Add an ordinary section first (Insert › Section).');
     return tr;
@@ -548,20 +548,20 @@ export const frames = {
   },
   /** Changes the frame in use: `set(frame)` gives the new one. */
   change(set, label) {
-    withFrame(({ id }) => change((state, section) => changeFrame(state, section, id, set, label)));
+    withFrame(({ id }) => alter((state, section) => changeFrame(state, section, id, set, label)));
   },
   /** 'front', 'forward', 'backward' or 'back', of the frame in use or `id`. */
   layer(where, id = ui.frame) {
-    change((state, section, now) => {
+    alter((state, section, now) => {
       const i = now.frames.findIndex((f) => f.id === id);
       const next = i < 0 ? now.frames : moveLayer(now.frames, i, where);
       return next.every((f, k) => f === now.frames[k]) ? null : setLayers(state, section, now.page, next);
     });
   },
   /** One earlier (-1) or later (1) in the reading order. */
-  reading: (delta, id = ui.frame) => change((state, section) => moveReading(state, section, id, delta)),
+  reading: (delta, id = ui.frame) => alter((state, section) => moveReading(state, section, id, delta)),
   lock(id = ui.frame) {
-    change((state, section) => changeFrame(state, section, id, (f) => ({ ...f, locked: !f.locked }), 'Lock frame'));
+    alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, locked: !f.locked }), 'Lock frame'));
   },
   remove,
   fit: () => withFrame(({ id }) => fit(id)),

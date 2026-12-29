@@ -11026,16 +11026,16 @@
       preferredSide = "start";
     }
     view2.input.lastKeyCode = null;
-    let change4 = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
-    if (change4)
+    let change3 = findDiff(compare.content, parse.doc.content, parse.from, preferredPos, preferredSide);
+    if (change3)
       view2.input.domChangeCount++;
-    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change4 || change4.endA >= change4.endB) && dispatchKey(view2, "Enter")) {
+    if ((ios && view2.input.lastIOSEnter > Date.now() - 225 || android) && addedNodes.some((n) => isElt(n) && !isInline.test(n.nodeName)) && (!change3 || change3.endA >= change3.endB) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (!change4) {
+    if (!change3) {
       if (typeOver2 && sel instanceof TextSelection && !sel.empty && sel.$head.sameParent(sel.$anchor) && !view2.composing && !(parse.sel && parse.sel.anchor != parse.sel.head)) {
-        change4 = { start: sel.from, endA: sel.to, endB: sel.to };
+        change3 = { start: sel.from, endA: sel.to, endB: sel.to };
       } else {
         if (parse.sel) {
           let sel2 = resolveSelection(view2, view2.state.doc, parse.sel);
@@ -11049,40 +11049,40 @@
         return;
       }
     }
-    if (view2.state.selection.from < view2.state.selection.to && change4.start == change4.endB && view2.state.selection instanceof TextSelection) {
-      if (change4.start > view2.state.selection.from && change4.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
-        change4.start = view2.state.selection.from;
-      } else if (change4.endA < view2.state.selection.to && change4.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
-        change4.endB += view2.state.selection.to - change4.endA;
-        change4.endA = view2.state.selection.to;
+    if (view2.state.selection.from < view2.state.selection.to && change3.start == change3.endB && view2.state.selection instanceof TextSelection) {
+      if (change3.start > view2.state.selection.from && change3.start <= view2.state.selection.from + 2 && view2.state.selection.from >= parse.from) {
+        change3.start = view2.state.selection.from;
+      } else if (change3.endA < view2.state.selection.to && change3.endA >= view2.state.selection.to - 2 && view2.state.selection.to <= parse.to) {
+        change3.endB += view2.state.selection.to - change3.endA;
+        change3.endA = view2.state.selection.to;
       }
     }
-    let $from = parse.doc.resolveNoCache(change4.start - parse.from);
-    let $to = parse.doc.resolveNoCache(change4.endB - parse.from);
-    let $fromA = doc4.resolve(change4.start);
-    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change4.endA;
+    let $from = parse.doc.resolveNoCache(change3.start - parse.from);
+    let $to = parse.doc.resolveNoCache(change3.endB - parse.from);
+    let $fromA = doc4.resolve(change3.start);
+    let inlineChange = $from.sameParent($to) && $from.parent.inlineContent && $fromA.end() >= change3.endA;
     if ((ios && view2.input.lastIOSEnter > Date.now() - 225 && (!inlineChange || addedNodes.some((n) => n.nodeName == "DIV" || n.nodeName == "P")) || !inlineChange && looksLikeEnter(parse.doc, $from.pos, $to.pos)) && dispatchKey(view2, "Enter")) {
       view2.input.lastIOSEnter = 0;
       return;
     }
-    if (view2.state.selection.anchor > change4.start && (inlineChange ? change4.endA > change4.start && change4.endB == change4.start : looksLikeBlockJoin(doc4, change4.start, change4.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
+    if (view2.state.selection.anchor > change3.start && (inlineChange ? change3.endA > change3.start && change3.endB == change3.start : looksLikeBlockJoin(doc4, change3.start, change3.endA, $from, $to)) && dispatchKey(view2, "Backspace")) {
       if (android && chrome)
         view2.domSel.suppressChanges();
       return;
     }
-    if (chrome && change4.endB == change4.start)
+    if (chrome && change3.endB == change3.start)
       view2.input.lastChromeDelete = Date.now();
-    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change4.endA) {
-      change4.endB -= 2;
-      $to = parse.doc.resolveNoCache(change4.endB - parse.from);
+    if (android && !inlineChange && $from.start() != $to.start() && $to.parentOffset == 0 && $from.depth == $to.depth && parse.sel && parse.sel.anchor == parse.sel.head && parse.sel.head == change3.endA) {
+      change3.endB -= 2;
+      $to = parse.doc.resolveNoCache(change3.endB - parse.from);
       setTimeout(() => dispatchKey(view2, "Enter"), 20);
     }
-    let chFrom = change4.start, chTo = change4.endA;
+    let chFrom = change3.start, chTo = change3.endA;
     let mkTr = (base2) => {
-      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change4.start - parse.from, change4.endB - parse.from));
+      let tr = base2 || view2.state.tr.replace(chFrom, chTo, parse.doc.slice(change3.start - parse.from, change3.endB - parse.from));
       if (parse.sel) {
         let sel2 = resolveSelection(view2, tr.doc, parse.sel);
-        if (sel2 && !(chrome && view2.composing && sel2.empty && (change4.start != change4.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
+        if (sel2 && !(chrome && view2.composing && sel2.empty && (change3.start != change3.endB || view2.input.lastChromeDelete < Date.now() - 100) && (sel2.head == chFrom || sel2.head == tr.mapping.map(chTo) - 1)))
           tr.setSelection(sel2);
       }
       if (compositionID)
@@ -11093,13 +11093,13 @@
     if (inlineChange) {
       if ($from.pos == $to.pos) {
         let tr = mkTr(view2.state.tr.delete(chFrom, chTo));
-        let marks = doc4.resolve(change4.start).marksAcross(doc4.resolve(change4.endA));
+        let marks = doc4.resolve(change3.start).marksAcross(doc4.resolve(change3.endA));
         if (marks)
           tr.ensureMarks(marks);
         view2.dispatch(tr);
       } else if (
         // Adding or removing a mark
-        change4.endA == change4.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change4.endA - $fromA.start())))
+        change3.endA == change3.endB && (markChange = isMarkChange($from.parent.content.cut($from.parentOffset, $to.parentOffset), $fromA.parent.content.cut($fromA.parentOffset, change3.endA - $fromA.start())))
       ) {
         let tr = mkTr(view2.state.tr);
         if (markChange.type == "add")
@@ -13073,7 +13073,7 @@
       return null;
     }
   }
-  var withFormat = (format3, change4) => cleanFormat({ ...format3, ...change4 });
+  var withFormat = (format3, change3) => cleanFormat({ ...format3, ...change3 });
   function indentBy(format3, steps) {
     const now = format3?.indent_start_tenths_mm ?? 0;
     const next2 = Math.min(MAX_INDENT_MM * 10, Math.max(0, now + steps * INDENT_STEP));
@@ -13354,9 +13354,9 @@
     hyphenation: "hyphenation",
     drop_cap: "large first letter"
   };
-  function styleParts(change4) {
-    if (!change4) return [];
-    const { text: text2 = {}, not_from_file = [], align, format: format3 = {} } = change4;
+  function styleParts(change3) {
+    if (!change3) return [];
+    const { text: text2 = {}, not_from_file = [], align, format: format3 = {} } = change3;
     const parts = /* @__PURE__ */ new Set([...Object.keys(text2).map((k) => ({ size_half_pt: "size", letter_spacing_tenths_pt: "letter_spacing" })[k] ?? k), ...not_from_file, ...format3.not_from_style ?? []]);
     if (align) parts.add("align");
     for (const [part, keys2] of Object.entries(PARTS)) if (keys2.some((k) => format3[k] !== void 0)) parts.add(part);
@@ -13940,17 +13940,17 @@
     return true;
   };
   var atItemStart = ({ selection: { $from, empty: empty2 } }) => empty2 && $from.parent.type === schema.nodes.item_text && $from.parentOffset === 0;
-  var changeList = (change4) => (state, dispatch) => {
+  var changeList = (change3) => (state, dispatch) => {
     const { tr, selection } = state;
     const here = listHere(state);
     if (here) {
-      const { ordered: ordered2, look: look3 } = change4(here.node.attrs, Math.max(here.path.length, 1) - 1);
+      const { ordered: ordered2, look: look3 } = change3(here.node.attrs, Math.max(here.path.length, 1) - 1);
       if (dispatch) dispatch(tr.setNodeMarkup(here.pos, null, { ...here.node.attrs, ordered: ordered2, look: look3 }).setMeta("label", "List format"));
       return true;
     }
     const { $from } = selection;
     if ($from.depth !== 2 || !$from.parent.isTextblock) return false;
-    const { ordered, look: look2 } = change4({ ordered: false, look: null }, 0);
+    const { ordered, look: look2 } = change3({ ordered: false, look: null }, 0);
     if (dispatch) {
       const pos = $from.before();
       tr.replaceWith(pos, $from.after(), listOf($from.parent, ordered, $from.parent.content, look2));
@@ -14518,7 +14518,7 @@
         else if (mark5?.attrs.author !== who.author) changes2.push(() => tr.addMark(...range, formatted.create({ ...who, was })));
       });
     });
-    changes2.forEach((change4) => change4());
+    changes2.forEach((change3) => change3());
   }
   function restyled(step2) {
     if (step2 instanceof AttrStep) return step2.pos;
@@ -14581,14 +14581,14 @@
     });
     return text2;
   }
-  function marked(content, change4, keep = () => false) {
+  function marked(content, change3, keep = () => false) {
     const out = [];
     content.forEach((node) => {
-      if (!node.isInline) out.push(node.copy(marked(node.content, change4, keep)));
+      if (!node.isInline) out.push(node.copy(marked(node.content, change3, keep)));
       else if (keep(node)) out.push(node);
       else {
         const plain3 = node.marks.filter((mark5) => !CHANGES.includes(mark5.type));
-        out.push(node.mark(change4 ? change4.addToSet(plain3) : plain3));
+        out.push(node.mark(change3 ? change3.addToSet(plain3) : plain3));
       }
     });
     return Fragment.from(out);
@@ -17165,13 +17165,13 @@
     }
     return { tr, frame: id, block: block3 };
   }
-  function changeFrame(state, section, id, change4, label2) {
+  function changeFrame(state, section, id, change3, label2) {
     let changed2 = false;
     const pages2 = section.canvas.pages.map((p) => ({
       ...p,
       frames: p.frames.map((f) => {
         if (f.id !== id) return f;
-        const next2 = tidy2(change4(f));
+        const next2 = tidy2(change3(f));
         changed2 = JSON.stringify(next2) !== JSON.stringify(tidy2(f));
         return next2;
       })
@@ -18095,10 +18095,10 @@
   }
   function put(latex) {
     const text2 = input();
-    const change4 = putIn(text2.value, text2.selectionStart, text2.selectionEnd, latex);
-    typeOver(text2, change4.text, change4.start, change4.end);
+    const change3 = putIn(text2.value, text2.selectionStart, text2.selectionEnd, latex);
+    typeOver(text2, change3.text, change3.start, change3.end);
     text2.focus();
-    text2.setSelectionRange(change4.caret, change4.caret);
+    text2.setSelectionRange(change3.caret, change3.caret);
     draw();
   }
   var pieceButton = ([id, face, name, latex]) => h("button", { class: face.length > 1 ? "symbol wide" : "symbol", type: "button", title: name, "aria-label": name, dataset: { piece: id }, onclick: () => put(latex) }, face);
@@ -18461,12 +18461,12 @@
 
   // src/notes.js
   var look = () => store.state?.type_look;
-  function openNote(attrs, put4, change4 = true) {
+  function openNote(attrs, put4, change3 = true) {
     const endnote = Boolean(attrs.endnote);
     const name = endnote ? "endnote" : "footnote";
     const at = store.state?.endnotes_at || "report";
     const fields = [{ id: "text", label: "Text", type: "textarea", value: noteText(attrs.inlines) }];
-    if (change4) {
+    if (change3) {
       const options2 = [["foot", "At the foot of its page (footnote)"], ["end", "With the endnotes"]];
       fields.push({ id: "place", label: "Printed", type: "select", value: endnote ? "end" : "foot", options: options2 });
     }
@@ -18474,14 +18474,14 @@
       const options2 = [["report", "At the end of the report"], ["section", "At the end of their section"]];
       fields.push({ id: "at", label: "All endnotes are printed", type: "select", value: at, options: options2 });
     }
-    const intro = change4 ? "To take the note out, delete its number in the text." : `The number goes in at the cursor, numbered with the other ${name}s.`;
-    dialog(change4 ? `Change ${name}` : name === "endnote" ? "Endnote" : "Footnote", intro, fields, change4 ? "Change" : "Insert", async (values) => {
+    const intro = change3 ? "To take the note out, delete its number in the text." : `The number goes in at the cursor, numbered with the other ${name}s.`;
+    dialog(change3 ? `Change ${name}` : name === "endnote" ? "Endnote" : "Footnote", intro, fields, change3 ? "Change" : "Insert", async (values) => {
       const inlines = editedNote(attrs.inlines, values.text);
       if (!inlines.length) {
         toast("Type the note’s text first.", "error");
         return false;
       }
-      put4({ inlines, endnote: change4 ? values.place === "end" : endnote });
+      put4({ inlines, endnote: change3 ? values.place === "end" : endnote });
       if (values.at && values.at !== at) await setEndnotePlace(values.at);
       return true;
     });
@@ -18522,13 +18522,13 @@
       return true;
     });
   }
-  function openContents(attrs, put4, change4 = true) {
+  function openContents(attrs, put4, change3 = true) {
     const fields = [
       { id: "list", label: "List", type: "select", value: attrs.list, options: LISTS },
       { id: "title", label: "Title (empty for none)", value: contentsTitle(attrs, look()) },
       { id: "levels", label: "Headings listed", type: "select", value: String(attrs.levels || 3), options: [["1", "Heading 1 only"], ["2", "Headings 1 and 2"], ["3", "Headings 1 to 3"], ["4", "Headings 1 to 4"], ["5", "Headings 1 to 5"], ["6", "All headings"]] }
     ];
-    dialog(change4 ? "Change contents list" : "Contents list", "Goes in after this paragraph. The pages fill it in and keep its page numbers right.", fields, change4 ? "Change" : "Insert", (values) => {
+    dialog(change3 ? "Change contents list" : "Contents list", "Goes in after this paragraph. The pages fill it in and keep its page numbers right.", fields, change3 ? "Change" : "Insert", (values) => {
       const made = contentsFromForm(values, look());
       if (made.error) {
         toast(made.error, "error");
@@ -18748,24 +18748,24 @@
       return true;
     });
   }
-  async function openCitation(attrs, put4, change4 = Boolean(attrs)) {
+  async function openCitation(attrs, put4, change3 = Boolean(attrs)) {
     await refresh();
     if (!known.sources.length) {
-      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put4, change4));
+      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put4, change3));
       return;
     }
     const options2 = known.sources.map((v) => [v.source.id, sourceLine(v)]);
     const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
     const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
-    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put4, change4));
+    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put4, change3));
     dialog(
-      change4 ? "Change citation" : "Citation",
+      change3 ? "Change citation" : "Citation",
       h("div", null, h("p", null, "Cites a work. The reference list (References > Reference list) lists the works cited."), add),
       [
         { id: "source", label: "Source", type: "select", value: first, options: options2 },
         { id: "pages", label: "Pages (optional), such as 12 or 12-14", value: attrs?.pages || "" }
       ],
-      change4 ? "Change" : "Insert",
+      change3 ? "Change" : "Insert",
       (values) => {
         const pages2 = values.pages.trim();
         if ([...pages2].length > 40) {
@@ -18777,14 +18777,14 @@
       }
     );
   }
-  function openBibliography(attrs, change4) {
+  function openBibliography(attrs, change3) {
     dialog(
       "Reference list",
       "Made from the report’s sources. References > Sources adds and changes them.",
       [{ id: "all", label: "List every source, not only those cited", type: "checkbox", value: attrs.all }],
       "Change",
       (values) => {
-        change4({ all: values.all });
+        change3({ all: values.all });
         return true;
       }
     );
@@ -18792,8 +18792,8 @@
   async function openSources() {
     await refresh();
     const rows2 = known.sources.map((v) => {
-      const change4 = h("button", { class: "btn-subtle", type: "button" }, "Change");
-      change4.onclick = () => editSource(v, () => openSources());
+      const change3 = h("button", { class: "btn-subtle", type: "button" }, "Change");
+      change3.onclick = () => editSource(v, () => openSources());
       const drop = h("button", { class: "btn-subtle", type: "button" }, "Delete");
       drop.onclick = async () => {
         if (v.uses) {
@@ -18802,7 +18802,7 @@
         }
         if (await editSources("Delete source", [{ op: "remove_source", source: v.source.id }])) openSources();
       };
-      return h("div", { class: "source-row" }, h("span", { class: "source-line" }, sourceLine(v), h("span", { class: "muted" }, v.uses ? ` · cited ${v.uses}×` : " · not cited")), change4, drop);
+      return h("div", { class: "source-row" }, h("span", { class: "source-line" }, sourceLine(v), h("span", { class: "muted" }, v.uses ? ` · cited ${v.uses}×` : " · not cited")), change3, drop);
     });
     const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
     add.onclick = () => editSource(null, () => openSources());
@@ -20300,7 +20300,7 @@
     alignJustify: () => alignSelected("justify"),
     list: toggleList,
     /** Changes how the list here is marked (`listlook.js`), or makes one. */
-    changeList: (change4) => changeList(change4)(view.state, view.dispatch),
+    changeList: (change3) => changeList(change3)(view.state, view.dispatch),
     moveItem: (inwards) => moveItemBy(inwards)(view.state, view.dispatch),
     dir: () => {
       const b = currentBlock(view.state);
@@ -20375,11 +20375,11 @@
     /** A table block's `{ layout, lines }` (values in `TABLE_LAYOUTS` and
      * `TABLE_LINES`), set first to what `change` holds (Phase 10 part 2: the
      * pages' cell menu); null when the block is not a table. */
-    tableLook: (id, change4 = {}) => {
+    tableLook: (id, change3 = {}) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node || node.type !== schema.nodes.table_ref) return null;
-      const next2 = { layout: node.attrs.layout, lines: node.attrs.lines, ...change4 };
+      const next2 = { layout: node.attrs.layout, lines: node.attrs.lines, ...change3 };
       if (next2.layout !== node.attrs.layout || next2.lines !== node.attrs.lines) {
         const label2 = next2.lines !== node.attrs.lines ? "Table lines" : "Table layout";
         view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next2 }).setMeta("label", label2));
@@ -20391,13 +20391,13 @@
      * 'center' or 'right'); null for any other block. With `change` (a new
      * `width` or `place`), sets it first as one undo step (Phase 10 part 4:
      * the frame round it on the pages). */
-    figure: (id, change4 = {}) => {
+    figure: (id, change3 = {}) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node) return null;
       const kind = node.type === schema.nodes.image ? "image" : node.type === schema.nodes.chart_ref ? "chart" : null;
       if (!kind) return null;
-      const next2 = { width: node.attrs.width, place: node.attrs.place, ...change4 };
+      const next2 = { width: node.attrs.width, place: node.attrs.place, ...change3 };
       if (next2.width !== node.attrs.width || next2.place !== node.attrs.place) {
         const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next2 });
         const what = kind === "image" ? "picture" : "chart";
@@ -21349,7 +21349,7 @@
     editAtom(pos, openNote, "Change note");
   }
   function editCrossRef(pos) {
-    editAtom(pos, ({ target }, change4) => openCrossRef(reportBlocks(), target, change4), "Change cross-reference");
+    editAtom(pos, ({ target }, change3) => openCrossRef(reportBlocks(), target, change3), "Change cross-reference");
   }
   var MADE = ["contents", "index", "bibliography", "page_break", "column_break"];
   function removeMadeBeside(back3) {
@@ -27589,11 +27589,11 @@
       true
     );
   }
-  function setTableLook(cell, change4) {
+  function setTableLook(cell, change3) {
     live.keys = live.keys.then(async () => {
       const was = editorCommands.tableLook(cell.block);
-      if (!was || Object.entries(change4).every(([key3, value2]) => was[key3] === value2)) return;
-      editorCommands.tableLook(cell.block, change4);
+      if (!was || Object.entries(change3).every(([key3, value2]) => was[key3] === value2)) return;
+      editorCommands.tableLook(cell.block, change3);
       clearSideUndo();
       live.cellTarget = cell;
       relayout();
@@ -27940,17 +27940,17 @@
       })
     );
   }
-  function changeReport(change4) {
+  function changeReport(change3) {
     live.keys = live.keys.then(async () => {
       await caughtUp();
-      if (change4() === false) return;
+      if (change3() === false) return;
       clearSideUndo();
       relayout();
     });
   }
-  function changeFigure(block3, change4) {
+  function changeFigure(block3, change3) {
     changeReport(() => {
-      editorCommands.figure(block3, change4);
+      editorCommands.figure(block3, change3);
     });
   }
   function removeBlock(block3) {
@@ -28242,10 +28242,10 @@
       });
     },
     /** Sets the layout or lines of the table with the caret. */
-    tableLook(change4) {
+    tableLook(change3) {
       focusPages();
       const cell = cellOf(live.focus);
-      if (cell) setTableLook(cell, change4);
+      if (cell) setTableLook(cell, change3);
     },
     change: changeReport,
     remove: removeBlock
@@ -29067,13 +29067,13 @@
   }
   var signed = (text2) => ({ author: userName(), text: text2, created: stamp(/* @__PURE__ */ new Date()) });
   function actions(c) {
-    const change4 = (next2, label2) => reportComments.change({ ...c, ...next2 }, label2);
+    const change3 = (next2, label2) => reportComments.change({ ...c, ...next2 }, label2);
     return h(
       "div",
       { class: "comment-actions" },
-      c.resolved ? null : button("Reply", () => openForm(c.id, "Reply", "", (text2) => change4({ replies: [...c.replies || [], signed(text2)] }, "Reply"))),
-      c.resolved ? null : button("Edit", () => openForm(c.id, "Save", c.text, (text2) => change4({ text: text2 }, "Edit comment"))),
-      button(c.resolved ? "Reopen" : "Resolve", () => change4({ resolved: !c.resolved }, c.resolved ? "Reopen comment" : "Resolve comment")),
+      c.resolved ? null : button("Reply", () => openForm(c.id, "Reply", "", (text2) => change3({ replies: [...c.replies || [], signed(text2)] }, "Reply"))),
+      c.resolved ? null : button("Edit", () => openForm(c.id, "Save", c.text, (text2) => change3({ text: text2 }, "Edit comment"))),
+      button(c.resolved ? "Reopen" : "Resolve", () => change3({ resolved: !c.resolved }, c.resolved ? "Reopen comment" : "Resolve comment")),
       button("Delete", () => {
         margin.now = null;
         reportComments.remove(c.id);
@@ -29217,7 +29217,7 @@
   }
   function reviewItems(changes2, comments, spotOfChange, spotOfComment) {
     const items2 = [
-      ...changes2.map((change4, i2) => ({ id: change4.id, change: change4, from: spotOfChange(i2) })),
+      ...changes2.map((change3, i2) => ({ id: change3.id, change: change3, from: spotOfChange(i2) })),
       ...comments.filter((c) => !c.resolved).map((comment) => ({ id: `comment:${comment.id}`, comment, from: spotOfComment(comment) }))
     ];
     let last = 0;
@@ -29293,13 +29293,13 @@
     if (color2) name.style.color = color2;
     return h("div", { class: "comment-head" }, name, h("span", { class: "muted" }, said(at, /* @__PURE__ */ new Date())));
   }
-  function changeCard({ change: change4 }) {
-    const { what, text: text2 } = describe(change4);
+  function changeCard({ change: change3 }) {
+    const { what, text: text2 } = describe(change3);
     return [
-      head(change4.author, change4.at, colorOf(change4.author)),
+      head(change3.author, change3.at, colorOf(change3.author)),
       h("div", { class: "review-what" }, what),
-      text2 ? h("div", { class: `review-text ${change4.kind}`, dir: "auto" }, text2) : null,
-      h("div", { class: "comment-actions" }, button2("Accept", () => settle(true, [change4.id])), button2("Reject", () => settle(false, [change4.id])))
+      text2 ? h("div", { class: `review-text ${change3.kind}`, dir: "auto" }, text2) : null,
+      h("div", { class: "comment-actions" }, button2("Accept", () => settle(true, [change3.id])), button2("Reject", () => settle(false, [change3.id])))
     ];
   }
   function commentCard({ comment }) {
@@ -29346,9 +29346,9 @@
     paint4();
     $("review-list").querySelector(".now")?.scrollIntoView({ block: "nearest" });
     showFinal(false);
-    const { change: change4, comment } = item2;
-    const spot = change4 ? change4.place : reportComments.words().find((w) => w.ids.includes(comment.id))?.place;
-    const block3 = (change4 || comment).block;
+    const { change: change3, comment } = item2;
+    const spot = change3 ? change3.place : reportComments.words().find((w) => w.ids.includes(comment.id))?.place;
+    const block3 = (change3 || comment).block;
     if (editorMode() === "pages") pagesReview.go(spot, block3);
     else reportFind.go(spot, block3);
   }
@@ -29378,8 +29378,8 @@
     if (ids && r.count) goTo4(Math.min(at, pane.items.length - 1));
   }
   function settleCurrent(accept) {
-    const { change: change4 } = pane.open && pane.items[current3()] || {};
-    if (change4) settle(accept, [change4.id]);
+    const { change: change3 } = pane.open && pane.items[current3()] || {};
+    if (change3) settle(accept, [change3.id]);
     else reviewStep(false);
   }
   async function openReview(open3) {
@@ -29480,8 +29480,8 @@
     const changes2 = [];
     const own = ENDS_WORD.test(last) && ownReplacement(before, replacements);
     const hyphens = !own && dashes && dash(before, last);
-    const change4 = own || hyphens;
-    if (change4) changes2.push({ start: change4[0], end, put: change4[1] });
+    const change3 = own || hyphens;
+    if (change3) changes2.push({ start: change3[0], end, put: change3[1] });
     if (quotes && QUOTES[last]) changes2.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
     return changes2;
   }
@@ -46487,7 +46487,7 @@
     }
     editor2.classList.toggle("over-frame", over);
   }
-  function change2(build2, step2 = null) {
+  function alter(build2, step2 = null) {
     pagesCanvas.change(() => make(build2, step2));
   }
   function make(build2, step2 = null) {
@@ -46500,7 +46500,7 @@
     check();
     return true;
   }
-  var setRect = (id, rect, label2, step2 = null) => change2((state, section) => changeFrame(state, section, id, (f) => ({ ...f, rect }), label2), step2);
+  var setRect = (id, rect, label2, step2 = null) => alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, rect }), label2), step2);
   function put3(kind, rect, node = null) {
     const typing = kind === "text";
     const edit = () => make((state, section, now) => {
@@ -46582,7 +46582,7 @@
     const { id } = now.frame;
     pagesCanvas.letGo();
     use(now, id);
-    change2((state, section) => removeFrame(state, section, id, emptyLines.make()));
+    alter((state, section) => removeFrame(state, section, id, emptyLines.make()));
   }
   function setTool(kind) {
     ui.tool = kind;
@@ -46626,7 +46626,7 @@
   }
   function moveBy(id, step2) {
     const move3 = (f) => ({ ...f, rect: { ...f.rect, x: f.rect.x + step2.x, y: f.rect.y + step2.y } });
-    change2((state, section) => changeFrame(state, section, id, move3, "Move frame"), `nudge:${id}`);
+    alter((state, section) => changeFrame(state, section, id, move3, "Move frame"), `nudge:${id}`);
   }
   function done(e) {
     e.preventDefault();
@@ -46672,7 +46672,7 @@
       return;
     }
     pagesCanvas.letGo();
-    change2((state, section) => {
+    alter((state, section) => {
       const tr = removePage(state, section, now.page, emptyLines.make());
       if (!tr) toast("This is the report’s only page. Add an ordinary section first (Insert › Section).");
       return tr;
@@ -46702,20 +46702,20 @@
     },
     /** Changes the frame in use: `set(frame)` gives the new one. */
     change(set2, label2) {
-      withFrame(({ id }) => change2((state, section) => changeFrame(state, section, id, set2, label2)));
+      withFrame(({ id }) => alter((state, section) => changeFrame(state, section, id, set2, label2)));
     },
     /** 'front', 'forward', 'backward' or 'back', of the frame in use or `id`. */
     layer(where, id = ui.frame) {
-      change2((state, section, now) => {
+      alter((state, section, now) => {
         const i2 = now.frames.findIndex((f) => f.id === id);
         const next2 = i2 < 0 ? now.frames : moveLayer(now.frames, i2, where);
         return next2.every((f, k) => f === now.frames[k]) ? null : setLayers(state, section, now.page, next2);
       });
     },
     /** One earlier (-1) or later (1) in the reading order. */
-    reading: (delta, id = ui.frame) => change2((state, section) => moveReading(state, section, id, delta)),
+    reading: (delta, id = ui.frame) => alter((state, section) => moveReading(state, section, id, delta)),
     lock(id = ui.frame) {
-      change2((state, section) => changeFrame(state, section, id, (f) => ({ ...f, locked: !f.locked }), "Lock frame"));
+      alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, locked: !f.locked }), "Lock frame"));
     },
     remove: remove2,
     fit: () => withFrame(({ id }) => fit(id)),
@@ -46778,20 +46778,20 @@
   var REST_MS = 120;
   var onPages = () => editorMode() === "pages";
   var selected = () => onPages() ? pagesBlock.selected() : editorCommands.selectedBlock();
-  function changeReport2(change4) {
-    if (onPages()) pagesBlock.change(change4);
-    else change4();
+  function changeReport2(change3) {
+    if (onPages()) pagesBlock.change(change3);
+    else change3();
   }
   var withBlock = (run2) => () => {
     const now = selected();
     if (now) run2(now.block);
   };
-  var setFigure = (change4) => withBlock((block3) => changeReport2(() => {
-    editorCommands.figure(block3, change4);
+  var setFigure = (change3) => withBlock((block3) => changeReport2(() => {
+    editorCommands.figure(block3, change3);
   }));
-  var setLook = (change4) => withBlock((block3) => {
-    if (onPages()) pagesBlock.tableLook(change4);
-    else editorCommands.tableLook(block3, change4);
+  var setLook = (change3) => withBlock((block3) => {
+    if (onPages()) pagesBlock.tableLook(change3);
+    else editorCommands.tableLook(block3, change3);
   });
   var remove3 = withBlock((block3) => {
     if (onPages()) pagesBlock.remove(block3);
@@ -48595,7 +48595,7 @@ ${command.tip}`;
     });
     return blocks;
   }
-  function changeFormat(change4) {
+  function changeFormat(change3) {
     if (pagesText.inCell()) {
       toast("A table cell’s text is set out in Tables & Calc.");
       return;
@@ -48606,7 +48606,7 @@ ${command.tip}`;
       const styles = store.state?.styles;
       for (const { node, pos } of selectedBlocks()) {
         const { format: format3 } = node.attrs;
-        tr.setNodeAttribute(pos, "format", formatToShow(change4(shownFormat(format3, styles)), format3, styles));
+        tr.setNodeAttribute(pos, "format", formatToShow(change3(shownFormat(format3, styles)), format3, styles));
       }
       if (tr.docChanged) view2.dispatch(tr.setMeta("label", "Paragraph spacing"));
     });
@@ -48693,8 +48693,8 @@ ${command.tip}`;
         toast(error, "error");
         return false;
       }
-      const change4 = formatChange(shown3, format3);
-      changeFormat((f) => withFormat(f, change4));
+      const change3 = formatChange(shown3, format3);
+      changeFormat((f) => withFormat(f, change3));
       return true;
     });
   }
@@ -48709,8 +48709,8 @@ ${command.tip}`;
       () => changeFormat((f) => withFormat(f, { line_percent: p === 100 ? void 0 : p }))
     ]);
     const space = (id, words2) => {
-      const { set: set2, change: change4 } = spaceToggle(format3, id);
-      return [`${set2 ? "Remove" : "Add"} space ${words2}`, () => changeFormat((f) => withFormat(f, change4))];
+      const { set: set2, change: change3 } = spaceToggle(format3, id);
+      return [`${set2 ? "Remove" : "Add"} space ${words2}`, () => changeFormat((f) => withFormat(f, change3))];
     };
     popMenu(
       [
@@ -49353,10 +49353,10 @@ ${command.tip}`;
     el.append(svg("title", {}, list3.map((c) => changeSaid(c, /* @__PURE__ */ new Date())).join("\n")));
     return el;
   }
-  function sign({ at: { kind, x, top, bottom, rtl }, change: change4 }, w) {
+  function sign({ at: { kind, x, top, bottom, rtl }, change: change3 }, w) {
     const size = (bottom - top) / 1.2;
-    const fill2 = colorOf2(change4.author);
-    const text2 = { fill: fill2, class: `change-sign ${change4.kind}` };
+    const fill2 = colorOf2(change3.author);
+    const text2 = { fill: fill2, class: `change-sign ${change3.kind}` };
     if (kind === "paragraph") return [svg("text", { ...text2, x: x + (rtl ? -1 : 1), y: top + 0.9 * size, "font-size": size * 0.9, "text-anchor": rtl ? "end" : "start" }, "¶")];
     const y = (top + bottom) / 2;
     const long = kind === "page_break" ? w - 2 * x : 90;
@@ -50601,9 +50601,9 @@ ${command.tip}`;
     return v.kind === "before" ? "Kept before going back to an earlier version" : "Kept when the report was saved";
   }
   var HOW = { added: "added", removed: "removed", changed: "changed", moved: "moved", look: "looks different" };
-  function changeTitle(change4) {
-    const under2 = change4.under && change4.what !== "Heading" ? `under “${change4.under.split("\n")[0]}”` : "";
-    return { title: `${change4.what} ${HOW[change4.kind]}`, under: under2 };
+  function changeTitle(change3) {
+    const under2 = change3.under && change3.what !== "Heading" ? `under “${change3.under.split("\n")[0]}”` : "";
+    return { title: `${change3.what} ${HOW[change3.kind]}`, under: under2 };
   }
   var count2 = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
   function compareSummary(r) {
@@ -50641,13 +50641,13 @@ ${command.tip}`;
     toast(`This is “${versionTitle(version, Date.now())}”. Save to keep it. The report as it was is in the version history.`);
   }
   var piece = (p) => h({ removed: "del", added: "ins" }[p.fate] || "span", null, p.text);
-  function changeRow(change4) {
-    const { title, under: under2 } = changeTitle(change4);
+  function changeRow(change3) {
+    const { title, under: under2 } = changeTitle(change3);
     return h(
       "div",
       { class: "version-change" },
       h("div", { class: "muted" }, h("strong", null, title), under2 ? h("span", { dir: "auto" }, ` ${under2}`) : null),
-      change4.text.length ? h("div", { class: "version-text", dir: "auto" }, change4.text.map(piece)) : null
+      change3.text.length ? h("div", { class: "version-text", dir: "auto" }, change3.text.map(piece)) : null
     );
   }
   function cellTable(r) {
@@ -51120,7 +51120,7 @@ ${command.tip}`;
     /** The next document that loads is one of this file, opened from here. */
     switching: false
   };
-  async function change3(cmd, args = {}) {
+  async function change2(cmd, args = {}) {
     await settled();
     panel.cursors.set(store.state.document, editorView().state.selection.from);
     const r = await callInOrder(cmd, args);
@@ -51149,9 +51149,9 @@ ${command.tip}`;
     const r = await callInOrder("documents");
     if (r.kind === "documents") take(r);
   }
-  var openDocument = (id) => id === store.state?.document ? null : change3("switch_document", { id });
+  var openDocument = (id) => id === store.state?.document ? null : change2("switch_document", { id });
   async function remove4(cmd, args, what) {
-    if (await change3(cmd, args)) toast(deletedNote(what));
+    if (await change2(cmd, args)) toast(deletedNote(what));
   }
   var groupField = (value2) => ({
     id: "group",
@@ -51168,7 +51168,7 @@ ${command.tip}`;
       "It shares the file’s tables, charts and look. Its text, settings, comments and versions are its own.",
       [{ id: "title", label: "Title", value: "" }, groupField(group2)],
       "Add document",
-      (v) => change3("add_document", { title: v.title || "Untitled document", group: pickedGroup(v.group) })
+      (v) => change2("add_document", { title: v.title || "Untitled document", group: pickedGroup(v.group) })
     );
   }
   function rename2(doc4) {
@@ -51177,7 +51177,7 @@ ${command.tip}`;
       "The name in this list. Leave it empty to show the document’s title.",
       [{ id: "name", label: "Name", value: doc4.name }],
       "Rename",
-      (v) => change3("rename_document", { id: doc4.id, name: v.name || null })
+      (v) => change2("rename_document", { id: doc4.id, name: v.name || null })
     );
   }
   function moveToGroup(doc4) {
@@ -51187,16 +51187,16 @@ ${command.tip}`;
       `“${doc4.name}” is in one group at a time. To have it in two, duplicate it.`,
       [groupField(panel.groups[group2].name)],
       "Move",
-      (v) => change3("move_document", { id: doc4.id, group: pickedGroup(v.group) })
+      (v) => change2("move_document", { id: doc4.id, group: pickedGroup(v.group) })
     );
   }
   function askGroupName(title, value2, ok, done2) {
     dialog(title, "Groups keep documents of a kind together, such as Monthly report or Board memo.", [{ id: "name", label: "Name", value: value2 }], ok, done2);
   }
-  var newGroup = () => askGroupName("New group", freeGroupName(panel.groups), "Add group", (v) => change3("add_group", { name: v.name }));
+  var newGroup = () => askGroupName("New group", freeGroupName(panel.groups), "Add group", (v) => change2("add_group", { name: v.name }));
   function move2(doc4, step2) {
     const to = stepPlace(panel.groups, doc4.id, step2);
-    return to ? change3("move_document", { id: doc4.id, ...to }) : null;
+    return to ? change2("move_document", { id: doc4.id, ...to }) : null;
   }
   async function withOpen(doc4, then) {
     if (!doc4.open) await openDocument(doc4.id);
@@ -51221,7 +51221,7 @@ ${command.tip}`;
       [
         ["Open", doc4.open ? null : () => openDocument(doc4.id)],
         ["Rename…", () => rename2(doc4), "F2"],
-        ["Duplicate", () => change3("duplicate_document", { id: doc4.id }), "A copy of its text, settings and comments, beside it. The tables and charts stay shared."],
+        ["Duplicate", () => change2("duplicate_document", { id: doc4.id }), "A copy of its text, settings and comments, beside it. The tables and charts stay shared."],
         ["Move to group…", () => moveToGroup(doc4)],
         ["Move up", stepPlace(panel.groups, doc4.id, -1) && (() => move2(doc4, -1)), "Alt+Shift+Up"],
         ["Move down", stepPlace(panel.groups, doc4.id, 1) && (() => move2(doc4, 1)), "Alt+Shift+Down"],
@@ -51240,13 +51240,13 @@ ${command.tip}`;
     const at = panel.groups.indexOf(group2);
     const { name } = group2;
     const others = panel.groups.some((g) => g !== group2 && g.documents.length);
-    const moveTo = (to) => () => change3("move_group", { name, at: to });
+    const moveTo = (to) => () => change2("move_group", { name, at: to });
     popMenu(
       [
         ["New document here…", () => newDocument(name)],
         ["New from a template here…", () => openTemplates(name, openAnswer)],
         null,
-        ["Rename…", () => askGroupName("Rename group", name, "Rename", (v) => change3("rename_group", { name, to: v.name }))],
+        ["Rename…", () => askGroupName("Rename group", name, "Rename", (v) => change2("rename_group", { name, to: v.name }))],
         ["Move up", at > 0 ? moveTo(at - 1) : null],
         ["Move down", at < panel.groups.length - 1 ? moveTo(at + 1) : null],
         null,
@@ -51422,7 +51422,7 @@ Click to open. Drag to move. Right-click for more.`,
       if (!dragging) return;
       panel.dragged = true;
       window.setTimeout(() => panel.dragged = false, 0);
-      if (drop) change3("move_document", { id, ...drop.to });
+      if (drop) change2("move_document", { id, ...drop.to });
     };
     const onEscape = (k) => k.key === "Escape" && stop();
     document.addEventListener("mousemove", onMove2);
@@ -51454,7 +51454,7 @@ Click to open. Drag to move. Right-click for more.`,
     $("btn-documents").addEventListener("click", () => showDocuments(!panel.open));
     $("documents-close").addEventListener("click", () => showDocuments(false));
     $("btn-document-new").addEventListener("click", (e) => newMenu(e.currentTarget));
-    $("documents-restore").addEventListener("click", () => change3("restore_deleted"));
+    $("documents-restore").addEventListener("click", () => change2("restore_deleted"));
     $("document-list").addEventListener("keydown", onKey4);
     $("document-list").addEventListener("mousedown", startDrag);
   }
