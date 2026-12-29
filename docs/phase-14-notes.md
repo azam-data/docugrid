@@ -41,7 +41,7 @@ linked frames, canvas export to Word and cover templates are Phase 15).
    right, a width, the frame's fill, line and inset reused), holding
    paragraphs, or a quote or key figure in large type; read after the
    paragraph it stands beside, in the PDF and the Word copy (a text box with
-   its text also in reading order); Insert › Sidebar and Pull quote.
+   its text also in reading order); Insert › Sidebar and Pull quote. (Done.)
 5. **14-5:** picture tools on the Picture tab: crop (the `Crop` the file
    already has: handles on the pages and numbers on the tab), rotate (90°
    steps and free), a border (colour and thickness); in the PDF, the page
@@ -225,3 +225,53 @@ session 6's speed test should measure.
   the next page, where they stay narrow.
 - Up from a full line can land in the caption when that is the nearest line.
 - In Word a table or equation may stand beside the picture if there is room.
+
+## Sidebars and pull quotes (session 4)
+
+- **Model** (`docugrid-ast/src/sidebar.rs`): there is no list of boxes. A
+  paragraph, heading or list says which box it is in, `Block::sidebar`
+  (`side`, `width`, `text`, and a frame's `fill`, `line` and `inset`), and
+  blocks one after another that say the same are one box, as Word does with
+  framed paragraphs. So splitting, moving and deleting blocks need nothing
+  more. `SidebarRun::at` finds a box and whether it stands `beside` the block
+  above it; not below a table, picture, break or another box: then it stands
+  beside the text below it. The PDF and the Word copy both ask it, and
+  `Sidebar::has_room`.
+- **PDF** (`compile/sidebars.rs`): the box is written after its paragraph as
+  `#place(..) <dg-side-50-30>`, with `<dg-side-start>` before the paragraph.
+  Our Typst sets it at that mark and reads it where it is written
+  (`typst-layout`'s sixth change, `typst-pdf`'s second). A box taller than the
+  page is an ordinary block there and goes on over the pages. In columns, in a
+  frame or with no room it is a block among the text.
+- **Word** (`docugrid-docx/src/sidebars.rs`): a text box anchored at the end of
+  the paragraph's text, level with its top. Its height is reckoned from the
+  letters; Word fits it to the text (`spAutoFit`). `Writer::large` is the look
+  of large words, also for live values.
+- **Editor:** the `sidebar` attribute of the three text nodes; `sidebarmodel.js`
+  (no window), `sidebardoc.js` (transactions, Enter and Backspace at its edge,
+  the plugin that keeps new text in the box), `sidebartab.js` (the tab and the
+  Insert buttons, also **Key figure**). `cleanSidebar` keeps the keys in one
+  order, since equal boxes are compared as JSON.
+- **Agents** set `sidebar` with `insert_block` and `replace_block`; commands of
+  its own are for session 6, with the guide's page. `TEMPLATE-GUIDE.md` has it.
+
+**Checked on the cloud machine:** the unit tests, `tests/wrap.rs` (place, a page's
+top, no room, taller than a page, the PDF/UA order also when the paragraph goes
+on on the next page), the Word test, the usual packages' tests (the five that need
+the data engine fail only), `npm test`, `npm run check`, clippy on ast, typeset
+and docx, a sample report looked at as a PDF and as a Word file in LibreOffice,
+and in jsdom with the real app core (`sidebar.mjs`, `quote.mjs` in this
+session's `.task-notes`). **Not run:** Windows, real Word, veraPDF, e2e, the
+speed test (typing in a paragraph with a box lays it out two or three times).
+
+### Known limits (session 4)
+
+- A box doesn't go along when the paragraph it stands beside is moved or
+  deleted: it stands beside the one that is then above it.
+- A quote is slanted only with a font that has italics; the built-in ones have
+  none (the Word copy is slanted).
+- Changes to a box's look are not tracked, like other settings of a block.
+- A box near a page's foot can leave the first line of the next page narrow.
+- In Word a box beside a list is level with the list's last item; notes in a box
+  are in brackets, as Word has none in text boxes.
+- Boxes hold text only: no pictures, tables or charts.
