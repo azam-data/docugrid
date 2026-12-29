@@ -4593,7 +4593,8 @@ fn a_file_holds_several_documents() {
         (&r["state"]["title"], &r["state"]["documents"]),
         (&json!("Monthly"), &json!(2))
     );
-    assert_eq!(r["state"]["can_undo"], false);
+    // Its text has no steps yet: undo would take the document away again.
+    assert_eq!(r["state"]["undo_label"], "Add document Monthly");
     // The same block ids do no harm in another document.
     type_text(&mut s, "b1", "Monthly text");
     let section = first_section(&mut s);
@@ -4612,9 +4613,15 @@ fn a_file_holds_several_documents() {
     );
     let versions_here = call(&mut s, &json!({"cmd":"versions"}));
     assert_eq!(versions(&versions_here), []);
-    // The rename is a step of the other document's too, so it is undone there.
-    let r = call(&mut s, &json!({"cmd":"calc_undo"}));
-    assert!(r["message"].as_str().unwrap().contains("Monthly"), "{r}");
+    // The rename is a step of the other document's too: undone from here, it
+    // is undone in both.
+    let r = ok(call(&mut s, &json!({"cmd":"calc_undo"})));
+    assert!(text(&r).contains("Sales") && !text(&r).contains("Income"));
+    let r = go_to(&mut s, &second);
+    assert!(text(&r).contains("Sales") && !text(&r).contains("Income"));
+    ok(call(&mut s, &json!({"cmd":"calc_redo"})));
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Income"));
     // An older text comes back with the table's new name.
     let gone =
         json!({"cmd":"edit","label":"Delete","commands":[{"op":"remove_block","block":"t1"}]});
@@ -5008,13 +5015,24 @@ fn a_document_changes_the_look_for_itself() {
         json!({"name":"Key","kind":"paragraph","text":{"italic":true,"color":"#112233"},"format":{"space_before_pt":20}})
     );
 
-    // Its undo is the document's own, whatever happened to the file's look.
+    // The changes to the file's look came later: they are undone first, in
+    // this document too, and then its own.
+    for label in ["Change a style", "Report look"] {
+        let r = ok(&mut s, json!({"cmd":"undo"}));
+        assert_eq!(r["undone"], json!({"label":label,"changed":["look"]}));
+        assert_eq!(
+            r["state"]["styles"]["key"]["text"]["color"],
+            json!("#112233")
+        );
+    }
     let r = ok(&mut s, json!({"cmd":"undo"}));
     assert_eq!(
         r["state"]["styles"]["key"]["text"],
-        json!({"bold":true,"italic":true})
+        json!({"bold":true})
     );
-    ok(&mut s, json!({"cmd":"redo"}));
+    for _ in 0..3 {
+        ok(&mut s, json!({"cmd":"redo"}));
+    }
 
     for (refused, why) in [
         (

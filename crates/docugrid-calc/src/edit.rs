@@ -37,7 +37,7 @@ pub const MAX_BLANK_COLUMNS: i32 = 50;
 pub const MAX_BLANK_ROWS: i32 = 1_000;
 
 /// A copy of the whole workbook, for undo.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct CalcSnapshot {
     model: Vec<u8>,
     tables: BTreeMap<String, TableGeometry>,

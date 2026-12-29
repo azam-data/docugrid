@@ -30,6 +30,8 @@ const IN_USE: &str = "Another DocuGrid window has that report open.";
 pub(super) struct Changes {
     unsaved: bool,
     uncopied: bool,
+    /// How often it was changed.
+    count: u64,
 }
 
 impl Changes {
@@ -37,6 +39,12 @@ impl Changes {
     pub(super) fn mark(&mut self) {
         self.unsaved = true;
         self.uncopied = true;
+        self.count += 1;
+    }
+
+    #[cfg(debug_assertions)]
+    pub(super) fn count(self) -> u64 {
+        self.count
     }
 
     pub(super) fn unsaved(self) -> bool {

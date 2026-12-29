@@ -8,6 +8,7 @@
 //! the table as Parquet. Only then does the document change.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use docugrid_pipeline::sql::{ChangeKind, CheckedChange, check_read, owned};
 use docugrid_pipeline::{
@@ -15,35 +16,11 @@ use docugrid_pipeline::{
     Pipeline, Source, SourceKind,
 };
 
+use super::timeline::{Copies, SqlNote};
 use super::{Host, Response, Result, Session, WorkerRequest, WorkerResponse, worker_error};
 use crate::ipc::SqlLogEntry;
 use dgd_dataworker::client::ClientError;
 use dgd_dataworker::protocol::{MAX_SNAPSHOT_BYTES, from_hex};
-
-/// Most SQL changes that can be undone.
-pub(super) const MAX_SQL_UNDO: usize = 5;
-/// Most bytes the SQL undo steps may hold together.
-pub(super) const MAX_SQL_UNDO_BYTES: usize = 128 * 1024 * 1024;
-
-/// What one SQL change replaced, so it can be undone.
-pub(super) struct SqlUndo {
-    /// The data queries before (without the change log, which stays).
-    queries: DataQueries,
-    /// The table's source and its bytes before (`None`: it did not exist).
-    source: Id,
-    before: Option<Vec<u8>>,
-    /// What to say when it is undone.
-    what: String,
-    /// Whether the saved SQL view was approved before the change, so undo
-    /// restores that approval and no more.
-    view_trusted: bool,
-}
-
-impl SqlUndo {
-    fn size(&self) -> usize {
-        self.before.as_ref().map_or(0, Vec::len)
-    }
-}
 
 fn hash(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
@@ -175,8 +152,6 @@ impl<H: Host> Session<H> {
         };
 
         let before_bytes = self.doc.snapshots.get(&source).cloned();
-        let before_queries = self.doc.queries.clone();
-        let view_trusted = change.kind.is_view() && self.doc.trust.is_allowed(&source);
         let mut q = self.doc.queries.clone();
         let (table_name, message) = match change.kind {
             ChangeKind::Create | ChangeKind::CreateView => {
@@ -292,14 +267,14 @@ impl<H: Host> Session<H> {
         let after = match (&bytes, change.kind) {
             (Some(b), _) => Some(hash(b)),
             (None, ChangeKind::Drop) => None,
-            (None, _) => before_bytes.as_deref().map(hash),
+            (None, _) => before_bytes.as_ref().map(|b| hash(b)),
         };
         q.change_log.push(ChangeEntry {
             at: now_iso(),
             statement,
             table: table_name.chars().take(200).collect(),
             rows,
-            before: before_bytes.as_deref().map(hash),
+            before: before_bytes.as_ref().map(|b| hash(b)),
             after,
         });
         if q.change_log.len() > MAX_CHANGE_LOG {
@@ -308,42 +283,35 @@ impl<H: Host> Session<H> {
         }
 
         let sources_before = self.sources_version;
-        self.set_queries(q)?;
-        // A view the user just wrote runs without the Trust Banner.
-        if matches!(
-            change.kind,
-            ChangeKind::CreateView | ChangeKind::ReplaceView
-        ) {
-            self.doc.trust.approve(&source).map_err(|e| e.to_string())?;
-        }
-        match (&bytes, change.kind) {
-            (Some(b), _) => {
-                self.doc.snapshots.insert(source.clone(), b.clone());
+        self.file_step(message.trim_end_matches('.'), Copies::NoCalc, |s| {
+            s.set_queries(q)?;
+            // A view the user just wrote runs without the Trust Banner.
+            if matches!(
+                change.kind,
+                ChangeKind::CreateView | ChangeKind::ReplaceView
+            ) {
+                s.doc.trust.approve(&source).map_err(|e| e.to_string())?;
             }
-            (None, ChangeKind::Drop) => {
-                self.doc.snapshots.remove(&source);
+            match (bytes, change.kind) {
+                (Some(b), _) => {
+                    s.doc.snapshots.insert(source.clone(), Arc::new(b));
+                }
+                (None, ChangeKind::Drop) => {
+                    s.doc.snapshots.remove(&source);
+                }
+                (None, _) => {}
             }
-            (None, _) => {}
-        }
+            Ok(())
+        })?;
+        self.doc.timeline.note_sql(SqlNote {
+            source,
+            what: message.clone(),
+        });
         // The worker already holds the table as it now is.
         if self.sources_version != sources_before
             && let Some(e) = self.engine.as_mut()
         {
             e.sources_version = self.sources_version;
-        }
-
-        // The undo step.
-        self.doc.sql_undo.push(SqlUndo {
-            queries: before_queries,
-            source,
-            before: before_bytes,
-            what: message.clone(),
-            view_trusted,
-        });
-        while self.doc.sql_undo.len() > MAX_SQL_UNDO
-            || self.doc.sql_undo.iter().map(SqlUndo::size).sum::<usize>() > MAX_SQL_UNDO_BYTES
-        {
-            self.doc.sql_undo.remove(0);
         }
         Ok(Response::SqlChanged {
             message,
@@ -353,45 +321,41 @@ impl<H: Host> Session<H> {
 
     /// Undoes the last SQL change.
     pub(super) fn data_sql_undo(&mut self) -> Result<Response> {
-        let step = self
-            .doc
-            .sql_undo
-            .pop()
-            .ok_or("There's no SQL change to undo.")?;
-        let mut q = step.queries;
-        q.change_log = std::mem::take(&mut self.doc.queries.change_log);
-        let after = self.doc.snapshots.get(&step.source).map(|b| hash(b));
-        let table = names_of(&q, &step.source)
-            .or_else(|| names_of(&self.doc.queries, &step.source))
-            .unwrap_or_else(|| step.source.to_string());
-        q.change_log.push(ChangeEntry {
-            at: now_iso(),
-            statement: "UNDO".into(),
-            table,
-            rows: 0,
-            before: after,
-            after: step.before.as_deref().map(hash),
-        });
-        if q.change_log.len() > MAX_CHANGE_LOG {
-            let extra = q.change_log.len() - MAX_CHANGE_LOG;
-            q.change_log.drain(..extra);
-        }
-        self.set_queries(q)?;
-        if step.view_trusted {
-            let _ = self.doc.trust.approve(&step.source);
-        }
-        match step.before {
-            Some(b) => self.doc.snapshots.insert(step.source, b),
-            None => self.doc.snapshots.remove(&step.source),
-        };
-        // The worker loads every table again on the next run.
-        self.stop_engine();
-        self.sources_version += 1;
-        let what = step.what.trim_end_matches('.');
+        let what = self.undo_sql()?;
+        let what = what.trim_end_matches('.');
         Ok(Response::SqlChanged {
             message: format!("Undone: {what}."),
             data: self.data_view(),
         })
+    }
+
+    /// Notes in the change log that a SQL change was undone (`back`) or made
+    /// again. `before` and `old`: the table's bytes and the queries just
+    /// before that.
+    pub(super) fn log_sql_turn(
+        &mut self,
+        change: &SqlNote,
+        before: Option<&[u8]>,
+        old: &DataQueries,
+        back: bool,
+    ) {
+        let doc = &mut self.doc;
+        let table = names_of(&doc.queries, &change.source)
+            .or_else(|| names_of(old, &change.source))
+            .unwrap_or_else(|| change.source.to_string());
+        let log = &mut doc.queries.change_log;
+        log.push(ChangeEntry {
+            at: now_iso(),
+            statement: if back { "UNDO" } else { "REDO" }.into(),
+            table,
+            rows: 0,
+            before: before.map(hash),
+            after: doc.snapshots.get(&change.source).map(|b| hash(b)),
+        });
+        if log.len() > MAX_CHANGE_LOG {
+            let extra = log.len() - MAX_CHANGE_LOG;
+            log.drain(..extra);
+        }
     }
 
     /// The change log, newest first.

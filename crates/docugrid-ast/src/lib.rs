@@ -52,7 +52,7 @@ pub use find::{FindOptions, Finder, TextMatch, TextRef, TextSlot, WordCount};
 pub use format::{
     BorderStyle, Indents, ParagraphBorder, ParagraphFormat, TabAlign, TabLeader, TabStop,
 };
-pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction};
+pub use history::{DEFAULT_HISTORY_LIMIT, History, Transaction, next_stamp};
 pub use index::{IndexItem, IndexPlace, index_items, index_mark_at};
 pub use list::{Counting, ListLook, Marker, Signs};
 pub use model::{

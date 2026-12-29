@@ -268,9 +268,13 @@ pub enum Request {
     State,
     /// The whole document (after open, undo and redo).
     Document,
-    /// Start a new untitled document (unsaved changes are the UI's to
-    /// confirm first).
-    NewDocument,
+    /// Start a new untitled document. Refused while the open one has changes
+    /// that aren't saved, unless `discard_unsaved` is true: they are lost
+    /// then, and undo doesn't bring them back.
+    NewDocument {
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// The documents in the open file and their groups (Phase MD). They
     /// share its tables, charts and look.
     Documents,
@@ -334,13 +338,21 @@ pub enum Request {
         #[serde(default)]
         value: Option<docugrid_ast::SettingValue>,
     },
-    /// Pick a `.dgd` file and open it.
-    OpenDocument,
+    /// Pick a `.dgd` file and open it. Refused while the open one has changes
+    /// that aren't saved, unless `discard_unsaved` is true.
+    OpenDocument {
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// The reports opened or saved lately, newest first (Phase 11).
     RecentFiles,
     /// Open a report of `recent_files` by its `id`; answers like
     /// `open_document`.
-    OpenRecent { id: String },
+    OpenRecent {
+        id: String,
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// Take a report off that list, or every one without an `id`. The
     /// files themselves stay.
     ForgetRecent {
@@ -355,7 +367,11 @@ pub enum Request {
     RecoveryCopies,
     /// Open one of `recovery_copies` by its `id`; answers like
     /// `open_document`.
-    Recover { id: String },
+    Recover {
+        id: String,
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// Delete one of `recovery_copies`; answers like it.
     DropRecovery { id: String },
     /// The versions kept in the report's file (Phase WP), newest first.
@@ -364,7 +380,7 @@ pub enum Request {
     /// next save. Answers like `versions`.
     KeepVersion { name: String },
     /// Make one of `versions` the open report. The report as it was is kept
-    /// as a version first; undo steps go. Answers like `document`.
+    /// as a version first. Answers like `document`.
     RestoreVersion { id: String },
     /// Delete one of `versions`, or all of them without an `id`. Answers
     /// like `versions`.
@@ -398,12 +414,16 @@ pub enum Request {
     /// group's name, it becomes a document of the open file in that group
     /// instead (made if there is none): its tables, key figures, charts and
     /// pages join the file's, or are shared where the file has the same;
-    /// under another name where it has others by that name.
+    /// under another name where it has others by that name. Without it, the
+    /// call is refused while the open report has changes that aren't saved,
+    /// unless `discard_unsaved` is true.
     TemplateCreate {
         #[serde(default)]
         values: BTreeMap<String, String>,
         #[serde(default)]
         add_to: Option<String>,
+        #[serde(default)]
+        discard_unsaved: bool,
     },
     /// The figures in these tables, which came with a template as samples,
     /// are to stay: they are no longer in the state's
@@ -666,9 +686,13 @@ pub enum Request {
         #[serde(default)]
         name: Option<String>,
     },
-    /// Undo one step.
+    /// Undo the last change to the file, whatever it changed: the open
+    /// document's text, Calc, charts, look, data or the list of documents.
+    /// What was typed in another document is undone with that one open.
+    /// Answers like `document`, with what was undone in `undone`.
     Undo,
-    /// Redo one step.
+    /// Redo the last undone change. A new change means that nothing can be
+    /// redone.
     Redo,
     /// Live split preview: the first pages as SVG.
     Preview {
@@ -1053,9 +1077,11 @@ pub enum Request {
         #[serde(default)]
         transpose: bool,
     },
-    /// Undo the last Calc change (with its document part, if any).
+    /// Undo the last change to Calc or a chart, with all else that it
+    /// changed. Refused when a later step changed one of those things too;
+    /// `undo` takes the steps in order.
     CalcUndo,
-    /// Redo the last undone Calc change.
+    /// Redo the last undone change to Calc or a chart.
     CalcRedo,
     /// Make a table from a range, or a blank one at the range's corner.
     CalcCreateTable {
@@ -1353,7 +1379,8 @@ pub enum Request {
     /// The function names SQL may call, for the SQL editor's completion
     /// list (part 4b-7).
     DataSqlFunctions,
-    /// Undo the last SQL change to a SQL table (part 4b-6b).
+    /// Undo the last SQL change to a SQL table (part 4b-6b). Refused when a
+    /// later step changed the data too; `undo` takes the steps in order.
     DataSqlUndo,
     /// The SQL change log.
     DataSqlLog,
@@ -1984,6 +2011,10 @@ pub enum Response {
     Document {
         document: Document,
         state: DocState,
+        /// After `undo` and `redo`: the step that was undone or redone;
+        /// nothing when there was none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        undone: Option<UndoneView>,
     },
     /// The templates to pick from, by name.
     Templates {
@@ -2523,6 +2554,17 @@ impl Response {
             message: message.into(),
         }
     }
+}
+
+/// A step that was undone or redone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UndoneView {
+    /// What it was called, as in `undo_label`.
+    pub label: String,
+    /// What it changed: `text` (of the open document), `calc` (charts too),
+    /// `data`, `look`, `documents` (which there are and how they are
+    /// arranged) or `sample_figures`.
+    pub changed: Vec<String>,
 }
 
 /// Document chrome state.

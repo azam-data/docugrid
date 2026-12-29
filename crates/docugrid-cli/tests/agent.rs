@@ -183,10 +183,18 @@ fn work_stays_inside_the_given_folders() {
     let r = run(&mut a, &json!({"cmd":"save"}));
     assert!(message(&r).contains("--edit"), "{r}");
 
+    // Unsaved work isn't dropped for another file.
+    let r = run(
+        &mut a,
+        &with_file(json!({"cmd":"open_document"}), &d.read.join("copy.dgd")),
+    );
+    assert!(message(&r).contains("discard_unsaved"), "{r}");
+
     // Files outside the folders can't be opened, even by `..`.
     std::fs::copy(&doc, d.outside.join("secret.dgd")).unwrap();
     let sneaky = d.read.join("..").join("private").join("secret.dgd");
-    let r = run(&mut a, &with_file(json!({"cmd":"open_document"}), &sneaky));
+    let open = json!({"cmd":"open_document","discard_unsaved":true});
+    let r = run(&mut a, &with_file(open, &sneaky));
     assert!(message(&r).contains("outside"), "{r}");
     // Answers never carry the folder.
     assert!(!r.to_string().contains(&*d.outside.to_string_lossy()));

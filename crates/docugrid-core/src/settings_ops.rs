@@ -11,6 +11,7 @@
 //! anything is shown.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use dgd_dataworker::duck::Rows;
 use dgd_vault::Package;
@@ -32,16 +33,26 @@ const MAX_PART_BYTES: usize = 32 * 1024 * 1024;
 /// One document's rows of the views that read its settings.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Kept {
+pub(super) struct Kept {
     /// The settings they were worked out with: those that count, sorted.
     settings: Vec<Setting>,
     views: BTreeMap<String, Rows>,
 }
 
+/// The rows of every document that has some.
+pub(super) type KeptRows = BTreeMap<DocumentId, Kept>;
+
+/// Rough memory use of kept rows in bytes.
+pub(super) fn rows_size(kept: &KeptRows) -> usize {
+    let tables = kept.values().flat_map(|k| k.views.values());
+    tables.map(|t| t.rows.len() * t.columns.len() * 32).sum()
+}
+
 /// The rows of every document, and whose Calc and the charts hold now.
 #[derive(Debug)]
 pub(super) struct SettingRows {
-    kept: BTreeMap<DocumentId, Kept>,
+    /// Shared with the undo steps until it changes.
+    kept: Arc<KeptRows>,
     /// The document whose rows are in Calc's tables and the charts; `None`
     /// when an undo there may have put back another's.
     placed: Option<DocumentId>,
@@ -59,7 +70,7 @@ pub(super) struct SettingRows {
 impl Default for SettingRows {
     fn default() -> Self {
         Self {
-            kept: BTreeMap::new(),
+            kept: Arc::default(),
             placed: None,
             settings: Vec::new(),
             check: true,
@@ -73,7 +84,7 @@ impl SettingRows {
     /// Those saved in `package`, whose workbook has the open document's.
     pub(super) fn read(package: &Package) -> Result<Self> {
         let damaged = |why: &str| format!("{SETTING_ROWS_PART}: {why}");
-        let kept: BTreeMap<DocumentId, Kept> = match package.part(SETTING_ROWS_PART) {
+        let kept: KeptRows = match package.part(SETTING_ROWS_PART) {
             None => BTreeMap::new(),
             Some(json) if json.len() > MAX_PART_BYTES => return Err(damaged("too large")),
             Some(json) => serde_json::from_slice(json).map_err(|e| damaged(&e.to_string()))?,
@@ -88,7 +99,7 @@ impl SettingRows {
             return Err(damaged("a view's rows are not a table"));
         }
         Ok(Self {
-            kept,
+            kept: Arc::new(kept),
             placed: Some(package.open_id().clone()),
             ..Self::default()
         })
@@ -98,12 +109,24 @@ impl SettingRows {
         self.placings
     }
 
+    pub(super) fn kept_rows(&self) -> Arc<KeptRows> {
+        Arc::clone(&self.kept)
+    }
+
+    /// Puts back the rows of an undo step, which gets those of now.
+    pub(super) fn swap_rows(&mut self, rows: &mut Arc<KeptRows>) {
+        std::mem::swap(&mut self.kept, rows);
+        self.placed = None;
+        self.check = true;
+    }
+
     /// Puts back what was kept for `id`, after its document was shown with
     /// other settings.
     fn put_back(&mut self, id: &DocumentId, kept: Option<Kept>) {
+        let all = Arc::make_mut(&mut self.kept);
         match kept {
-            Some(kept) => self.kept.insert(id.clone(), kept),
-            None => self.kept.remove(id),
+            Some(kept) => all.insert(id.clone(), kept),
+            None => all.remove(id),
         };
         self.placed = None;
         self.check = true;
@@ -132,9 +155,9 @@ impl SettingRows {
                 settings: settings.to_vec(),
                 views: BTreeMap::new(),
             });
-            self.kept.insert(id.clone(), kept);
+            Arc::make_mut(&mut self.kept).insert(id.clone(), kept);
         }
-        self.kept.entry(id.clone()).or_default()
+        Arc::make_mut(&mut self.kept).entry(id.clone()).or_default()
     }
 }
 
@@ -459,8 +482,11 @@ impl<H: Host> Session<H> {
             .filter(|v| Id::new(v).is_ok_and(|v| !self.behind(&v).views.is_disjoint(changed)))
             .cloned()
             .collect();
+        if stale.is_empty() {
+            return;
+        }
         let open = self.doc.package.open_id().clone();
-        for (id, kept) in &mut self.doc.setting_rows.kept {
+        for (id, kept) in Arc::make_mut(&mut self.doc.setting_rows.kept) {
             if *id != open {
                 kept.views.retain(|v, _| !stale.contains(v));
             }

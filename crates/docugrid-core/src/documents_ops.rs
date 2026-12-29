@@ -2,27 +2,27 @@
 //! one to another, adding, arranging and deleting them.
 //!
 //! The file's data, charts and theme are shared; each document has its text,
-//! with its comments, tracked changes and versions, and its own undo steps.
+//! with its comments, tracked changes and versions, and its own undo steps for
+//! what is typed; those of what the file shares are in `timeline.rs`.
 //! One document is open at a time ([`dgd_vault::Package::document`]) and
 //! only that one is laid out. What changes the shared names (a table renamed
 //! in Calc) changes them in every document.
 //!
 //! A deleted document is kept aside, with its undo steps and versions, until
-//! the file is closed: [`Session::restore_deleted`] brings it back.
+//! the file is closed: [`Session::restore_deleted`] brings it back, as undoing
+//! the delete does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dgd_vault::{Package, TakenDocuments, VaultError};
 use docugrid_ast::{
-    AstError, Block, DEFAULT_HISTORY_LIMIT, Document, DocumentId, DocumentList, History,
+    AstError, Block, Document, DocumentId, DocumentList, History,
 };
 use docugrid_calc::moveref::{Axis, shift_refs};
 use docugrid_calc::structref::{self, Rename};
-use docugrid_typeset::Theme;
 
-use super::{
-    OpenDoc, Result, Session, blank_document, theme_ops::ThemeHistory, versions_ops::TakenVersions,
-};
+use super::timeline::{Copies, LostBlock, loses};
+use super::{OpenDoc, Result, Session, blank_document, versions_ops::TakenVersions};
 use crate::calcdoc::{self, document_blocks};
 use crate::host::Host;
 use crate::ipc::{DocumentView, GroupView, Response};
@@ -31,33 +31,33 @@ const NO_SUCH_DOCUMENT: &str = "That document is not in this file.";
 /// Most deletes that can be taken back; the oldest are forgotten first.
 const MAX_DELETED: usize = 20;
 
-/// The undo steps of a document that is not the open one (session only).
-struct Elsewhere {
-    history: History,
-    theme_history: ThemeHistory,
-    /// The theme when the document was left: its theme steps, which put back
-    /// whole themes, hold only while nothing else changed it.
-    theme: Theme,
+/// What one delete, or one document added and undone, took away (session
+/// only).
+struct Deleted {
+    /// The document or group, as the panel called it; `None` when undoing or
+    /// redoing a step took it away, so that brings it back.
+    label: Option<String>,
+    taken: TakenDocuments,
+    steps: BTreeMap<DocumentId, History>,
+    versions: TakenVersions,
 }
 
-/// What one delete took away (session only).
-struct Deleted {
-    /// The document or group, as the panel called it.
-    label: String,
-    taken: TakenDocuments,
-    steps: BTreeMap<DocumentId, Elsewhere>,
-    versions: TakenVersions,
+impl Deleted {
+    fn ids(&self) -> BTreeSet<DocumentId> {
+        self.taken.documents.keys().cloned().collect()
+    }
 }
 
 /// What the session knows of the documents beside their text.
 #[derive(Default)]
 pub(super) struct Documents {
-    elsewhere: BTreeMap<DocumentId, Elsewhere>,
+    /// The undo steps of those that are not the open one.
+    elsewhere: BTreeMap<DocumentId, History>,
     /// Documents, not the open one, whose text changed since the last save.
     edited: Vec<DocumentId>,
     /// Where the open document's steps stood when it was opened or saved.
     seen: (u64, usize),
-    /// The latest delete last.
+    /// Those kept aside, the latest last.
     deleted: Vec<Deleted>,
 }
 
@@ -71,10 +71,19 @@ impl Documents {
         }
     }
 
-    pub(super) fn was_deleted(&self, id: &DocumentId) -> bool {
-        self.deleted
-            .iter()
-            .any(|d| d.taken.documents.contains_key(id))
+    /// The steps of a document that is not the open one.
+    pub(super) fn known_history(&self, id: &DocumentId) -> Option<&History> {
+        self.elsewhere.get(id)
+    }
+
+    pub(super) fn history_of(&mut self, id: &DocumentId) -> Option<&mut History> {
+        self.elsewhere.get_mut(id)
+    }
+
+    /// The steps of all but the open one, also of those kept aside.
+    pub(super) fn histories(&mut self) -> impl Iterator<Item = &mut History> {
+        let aside = self.deleted.iter_mut().flat_map(|d| d.steps.values_mut());
+        self.elsewhere.values_mut().chain(aside)
     }
 }
 
@@ -129,6 +138,13 @@ impl OpenDoc {
         self.package.documents().skip(1)
     }
 
+    /// The text of a document that is not the open one changed.
+    pub(super) fn edited_aside(&mut self, id: &DocumentId) {
+        if !self.documents.edited.contains(id) {
+            self.documents.edited.push(id.clone());
+        }
+    }
+
     /// Those of them changed since the last save.
     pub(super) fn edited_elsewhere(&self) -> &[DocumentId] {
         &self.documents.edited
@@ -160,38 +176,38 @@ impl OpenDoc {
         if known.seen != standing(&self.history) && !known.edited.contains(&left) {
             known.edited.push(left.clone());
         }
-        let (mut history, mut theme_history) =
-            (History::new(DEFAULT_HISTORY_LIMIT), ThemeHistory::default());
-        if let Some(back) = known.elsewhere.remove(id) {
-            if back.theme == self.theme {
-                (history, theme_history) = (back.history, back.theme_history);
-            } else if !back.theme_history.has_edits() {
-                history = back.history;
-            }
-        }
+        let history = known.elsewhere.remove(id).unwrap_or_default();
         known.seen = standing(&history);
-        let steps = Elsewhere {
-            history: std::mem::replace(&mut self.history, history),
-            theme_history: std::mem::replace(&mut self.theme_history, theme_history),
-            theme: self.theme.clone(),
-        };
+        let steps = std::mem::replace(&mut self.history, history);
         known.elsewhere.insert(left, steps);
         Ok(())
     }
 
-    /// Carries a rename in Calc into every document but `except`, which has
+    /// Carries a change in Calc into every document but `except`, which has
     /// it as an undo step of its own; in their undo steps too, so that an
-    /// older text comes back with the new name. True when the open
-    /// document's text changed.
+    /// older text comes back with the new name. A block that is as one of
+    /// `lost` is after deleted rows gets back what it was before them.
+    /// Answers whether the open document's text changed, and the blocks that
+    /// lost something.
     pub(super) fn rename_in_documents(
         &mut self,
         rename: Follow<'_>,
         except: Option<&DocumentId>,
-    ) -> bool {
+        lost: &[LostBlock],
+    ) -> (bool, Vec<LostBlock>) {
         let mut changed = false;
+        let mut losing: Vec<LostBlock> = Vec::new();
         let mut follow = |block: &mut Block| {
-            if let Some(renamed) = followed_block(block, rename) {
-                *block = renamed;
+            let back = lost.iter().find(|(now, _)| now == block);
+            let next = match back {
+                Some((_, was)) => Some(was.clone()),
+                None => followed_block(block, rename),
+            };
+            if let Some(next) = next {
+                let was = std::mem::replace(block, next);
+                if loses(rename) && !losing.iter().any(|(_, b)| *b == was) {
+                    losing.push((block.clone(), was));
+                }
                 changed = true;
             }
         };
@@ -203,19 +219,19 @@ impl OpenDoc {
             document_blocks(document).for_each(&mut follow);
             if *id == open {
                 self.history.edit_blocks(&mut follow);
-            } else if let Some(steps) = self.documents.elsewhere.get_mut(id) {
-                steps.history.edit_blocks(&mut follow);
+            } else if let Some(history) = self.documents.elsewhere.get_mut(id) {
+                history.edit_blocks(&mut follow);
             }
         }
         for deleted in &mut self.documents.deleted {
             for document in deleted.taken.documents.values_mut() {
                 document_blocks(document).for_each(&mut follow);
             }
-            for steps in deleted.steps.values_mut() {
-                steps.history.edit_blocks(&mut follow);
+            for history in deleted.steps.values_mut() {
+                history.edit_blocks(&mut follow);
             }
         }
-        changed && except != Some(&open)
+        (changed && except != Some(&open), losing)
     }
 }
 
@@ -228,11 +244,12 @@ impl OpenDoc {
         Ok(())
     }
 
-    /// Deletes the documents `ids`, which `take` takes out of the package;
-    /// the next one that stays is opened when the open one is among them.
-    fn delete(
+    /// Takes the documents `ids` out of the file, by `take`, and keeps them
+    /// aside; the next one that stays is opened when the open one is among
+    /// them.
+    fn set_aside(
         &mut self,
-        label: String,
+        label: Option<String>,
         ids: &[DocumentId],
         take: impl FnOnce(&mut Package) -> std::result::Result<TakenDocuments, VaultError>,
     ) -> Result<()> {
@@ -265,12 +282,86 @@ impl OpenDoc {
             steps,
             versions,
         });
-        if known.deleted.len() > MAX_DELETED {
-            let gone = known.deleted.remove(0);
-            self.calc_history.unlink(&gone.taken.documents);
-        }
-        self.changes.mark();
         Ok(())
+    }
+
+    /// Puts back the documents kept aside at `at`.
+    fn bring_back(&mut self, at: usize) -> Result<()> {
+        let taken = &self.documents.deleted[at].taken;
+        self.package.put_back(taken).map_err(refused)?;
+        let back = self.documents.deleted.remove(at);
+        // The file may have been saved without them since.
+        self.documents
+            .edited
+            .extend(back.taken.documents.into_keys());
+        self.documents.elsewhere.extend(back.steps);
+        self.versions
+            .put_back(&mut self.package, &self.assets, back.versions)
+    }
+
+    /// Makes `list` the file's list of documents, as an undo step has it:
+    /// what it lacks is kept aside, what it has more is brought back. The
+    /// open document stays open, unless it goes. Answers with the list there
+    /// was.
+    pub(super) fn swap_list(&mut self, mut list: DocumentList) -> Result<DocumentList> {
+        let now = self.package.list().clone();
+        let wanted: BTreeSet<DocumentId> = list.entries().map(|e| e.id.clone()).collect();
+        while let Some(at) = self
+            .documents
+            .deleted
+            .iter()
+            .rposition(|d| !d.ids().is_disjoint(&wanted))
+        {
+            self.bring_back(at)?;
+        }
+        if !wanted.contains(self.package.open_id()) {
+            self.switch_to(&list.open)?;
+        }
+        list.open.clone_from(self.package.open_id());
+        let have = self.package.list().entries().map(|e| e.id.clone());
+        let gone: Vec<DocumentId> = have.filter(|id| !wanted.contains(id)).collect();
+        for id in gone {
+            self.set_aside(None, std::slice::from_ref(&id), |p| p.take_document(&id))?;
+        }
+        self.package
+            .arrange(|l| {
+                *l = list;
+                Ok(())
+            })
+            .map_err(refused)?;
+        Ok(now)
+    }
+
+    /// The last delete that can be taken back by `restore_deleted`: its place
+    /// and what it was.
+    fn last_deleted(&self) -> Option<(usize, String)> {
+        let deleted = self.documents.deleted.iter().enumerate();
+        deleted
+            .rev()
+            .find_map(|(at, d)| Some((at, d.label.clone()?)))
+    }
+
+    /// Forgets what was deleted too long ago, and what no undo step needs
+    /// any more.
+    pub(super) fn tidy_deleted(&mut self) {
+        let timeline = &self.timeline;
+        let mut labels = 0;
+        let mut gone = BTreeSet::new();
+        let mut kept = Vec::new();
+        for one in std::mem::take(&mut self.documents.deleted).into_iter().rev() {
+            labels += usize::from(one.label.is_some());
+            let ids = one.ids();
+            if (one.label.is_some() && labels <= MAX_DELETED) || timeline.needs(&ids) {
+                kept.push(one);
+            } else {
+                gone.extend(ids);
+            }
+        }
+        kept.reverse();
+        self.documents.deleted = kept;
+        if !gone.is_empty() {
+            self.timeline.unlink(&gone);
+        }
     }
 }
 
@@ -335,7 +426,7 @@ impl<H: Host> Session<H> {
         });
         Response::Documents {
             groups: groups.collect(),
-            deleted: self.doc.documents.deleted.last().map(|d| d.label.clone()),
+            deleted: self.doc.last_deleted().map(|(_, label)| label),
             state,
         }
     }
@@ -367,12 +458,15 @@ impl<H: Host> Session<H> {
                 section.master_page.clone_from(first);
             }
         }
-        let doc = &mut self.doc;
-        let id = doc
-            .package
-            .add_document(document, None, group)
-            .map_err(refused)?;
-        doc.show_new(&id)?;
+        let label = format!("Add document {}", document.title);
+        self.file_step(&label, Copies::NoCalc, |s| {
+            let doc = &mut s.doc;
+            let id = doc
+                .package
+                .add_document(document, None, group)
+                .map_err(refused)?;
+            doc.show_new(&id)
+        })?;
         Ok(self.document_response())
     }
 
@@ -380,7 +474,7 @@ impl<H: Host> Session<H> {
     /// stay the first one's.
     pub(super) fn duplicate_document(&mut self, id: &str) -> Result<Response> {
         let id = self.known_document(id)?;
-        let doc = &mut self.doc;
+        let doc = &self.doc;
         let labels: Vec<String> = doc
             .package
             .list()
@@ -392,23 +486,31 @@ impl<H: Host> Session<H> {
         let (group, at) = list.place(&id).ok_or(NO_SUCH_DOCUMENT)?;
         let group = list.groups[group].name.clone();
         let document = doc.package.document_of(&id).ok_or(NO_SUCH_DOCUMENT)?;
-        let copy = doc
-            .package
-            .add_document(document.clone(), Some(name), Some(&group))
-            .map_err(refused)?;
-        doc.package
-            .arrange(|list| list.move_to(&copy, &group, Some(at + 1)))
-            .map_err(refused)?;
-        doc.show_new(&copy)?;
+        let document = document.clone();
+        let label = format!("Copy document {}", doc.document_label(&id));
+        self.file_step(&label, Copies::NoCalc, |s| {
+            let doc = &mut s.doc;
+            let copy = doc
+                .package
+                .add_document(document, Some(name), Some(&group))
+                .map_err(refused)?;
+            doc.package
+                .arrange(|list| list.move_to(&copy, &group, Some(at + 1)))
+                .map_err(refused)?;
+            doc.show_new(&copy)
+        })?;
         Ok(self.document_response())
     }
 
-    /// Changes names, groups and places in the list.
+    /// Changes names, groups and places in the list, as one undo step.
     pub(super) fn arrange_documents(
         &mut self,
+        label: &str,
         change: impl FnOnce(&mut DocumentList) -> std::result::Result<(), AstError>,
     ) -> Result<Response> {
-        self.doc.package.arrange(change).map_err(refused)?;
+        self.file_step(label, Copies::NoCalc, |s| {
+            s.doc.package.arrange(change).map_err(refused)
+        })?;
         self.doc.changes.mark();
         Ok(self.documents_answer())
     }
@@ -420,7 +522,7 @@ impl<H: Host> Session<H> {
         // Its title typed as the name: it goes on following the title.
         let title = self.doc.package.document_of(&id).map(|d| d.title.as_str());
         let name = name.filter(|n| Some(*n) != title).map(str::to_owned);
-        self.arrange_documents(|list| list.rename(&id, name))
+        self.arrange_documents("Rename document", |list| list.rename(&id, name))
     }
 
     pub(super) fn move_document(
@@ -430,7 +532,7 @@ impl<H: Host> Session<H> {
         at: Option<usize>,
     ) -> Result<Response> {
         let id = self.known_document(id)?;
-        self.arrange_documents(|list| list.move_to(&id, group, at))
+        self.arrange_documents("Move document", |list| list.move_to(&id, group, at))
     }
 
     pub(super) fn delete_document(&mut self, id: &str) -> Result<Response> {
@@ -459,7 +561,10 @@ impl<H: Host> Session<H> {
         take: impl FnOnce(&mut Package) -> std::result::Result<TakenDocuments, VaultError>,
     ) -> Result<Response> {
         let open = self.doc.package.open_id().clone();
-        self.doc.delete(label, ids, take)?;
+        self.file_step(&format!("Delete {label}"), Copies::NoCalc, |s| {
+            s.doc.set_aside(Some(label.clone()), ids, take)
+        })?;
+        self.doc.changes.mark();
         Ok(if *self.doc.package.open_id() == open {
             self.documents_answer()
         } else {
@@ -469,20 +574,12 @@ impl<H: Host> Session<H> {
 
     /// Takes the last delete back.
     pub(super) fn restore_deleted(&mut self) -> Result<Response> {
-        let doc = &mut self.doc;
-        let last = doc.documents.deleted.last();
-        let last = last.ok_or("Nothing was deleted since this report was opened.")?;
-        doc.package.put_back(&last.taken).map_err(refused)?;
-        if let Some(back) = doc.documents.deleted.pop() {
-            // The file may have been saved without them since.
-            doc.documents
-                .edited
-                .extend(back.taken.documents.into_keys());
-            doc.documents.elsewhere.extend(back.steps);
-            doc.versions
-                .put_back(&mut doc.package, &doc.assets, back.versions)?;
-        }
-        doc.changes.mark();
+        let last = self.doc.last_deleted();
+        let (at, label) = last.ok_or("Nothing was deleted since this report was opened.")?;
+        self.file_step(&format!("Bring back {label}"), Copies::NoCalc, |s| {
+            s.doc.bring_back(at)
+        })?;
+        self.doc.changes.mark();
         Ok(self.documents_answer())
     }
 }
