@@ -99,7 +99,12 @@ speed test (typing in a chain lays the whole text of the chain out again).
 - **Shown:** numbers and a dashed line for the chain in use (`chainMarks`); "2 of 3" in
   Layers, one row with its pages ("p. 1–2") in Reading order.
 
-CHECKED
+**Checked on the cloud machine:** `npm test`, `npm run check`, `tests/canvas.rs`,
+`livehost.rs`, `caret.rs` and `wrap.rs` of typeset, clippy on typeset and core, and in
+jsdom with the real app core: `links.mjs`, `links2.mjs` (link by a click and a drag,
+marks, lists, caret, arrows over two pages, cut off, fit, widths, unlink, undo,
+selecting) and Phase 14's `frames.mjs`, in the project folder's `.task-notes`. **Not
+run:** a real browser or Windows, the core, cli and docx tests, the speed test.
 
 ### Known limits (session 2)
 
