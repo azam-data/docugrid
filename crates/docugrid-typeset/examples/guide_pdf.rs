@@ -40,13 +40,14 @@ fn guide() -> Value {
 /// The app's button symbols that the PDF's bundled fonts lack, in words, so
 /// the PDF stays PDF/A (every glyph embedded) and reads aloud sensibly.
 fn pdf_text(s: &str) -> String {
-    const SWAPS: [(&str, &str); 11] = [
+    const SWAPS: [(&str, &str); 12] = [
         ("▮▾", "highlight button"),
         ("A▾", "A (text colour)"),
         ("⇄", "direction button"),
         ("⧉", "copy button"),
         ("✓", "tick"),
         ("✕", "×"),
+        ("⚠", "warning sign"),
         ("●", "•"),
         ("←", "<-"),
         ("→", "->"),
