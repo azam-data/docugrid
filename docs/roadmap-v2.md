@@ -508,7 +508,8 @@ request per phase, branches `phase-14` and `phase-15`.
   has a place for it, nothing in the app sets it), rotate, and a border.
 - **15 (4):** frames that link so text flows from one to the next, export
   to PDF and Word, and templates for covers and one-page flyers, with
-  agent commands in each session.
+  agent commands in each session. (15-1, linked frames in the file, the PDF
+  and the agent commands, is done; the split is in `phase-15-notes.md`.)
 
 ### Phase 16: Sign-back on any PDF (3 sessions)
 

@@ -57,3 +57,22 @@ small session after the last one; add nothing large (the download is 82.7 of
   page, and a linked frame is listed as an empty text frame.
 - `Canvas::head` walks all frames for each frame; fine for the hundreds a page has.
 
+**Checked on the cloud machine:** the unit tests of `canvas.rs`, `canvasmodel.js` and
+`canvasdoc.js`, `tests/canvas.rs` (a PDF/UA export of a text through three frames on
+two pages, every paragraph once, whole and in reading order; the caret in the
+later frames), `tests/agent.rs`, the usual packages' tests (the six known
+failures only), `npm test`, `npm run check`, clippy on ast, typeset, core and cli,
+and the picture of a PDF looked at. **Not run:** veraPDF
+(`canvas-linked.pdf` is written for it in CI), Windows, a real browser or jsdom, the
+speed test (typing in a chain lays the whole text of the chain out again).
+
+### Known limits (session 1)
+
+- Frames of different widths: see **Width** above.
+- Text that doesn't fit the last frame of a chain is cut off there, as in a frame
+  without links; nothing tells an agent so but `preview`.
+- The Word copy shows the text once, in reading order, as before (15-3).
+- A picture's or chart's size goes by the narrowest frame's width; one too tall for
+  what is left of a frame goes to the next.
+- Text links forwards only: to the same page or a later one of its section.
+
