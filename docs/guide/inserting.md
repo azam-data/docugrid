@@ -28,6 +28,24 @@ To put a picture or a half-width chart at the side, click it and press **Left**,
 
 The **Picture** tab has the same choices, and a box for an exact width in percent of the column. **Own size** shows the picture at its own size again. For a chart, the **Chart** tab has **Full**, **Half** or **Landscape** width and **Edit chart**.
 
+### Let the text go around it
+
+1. Click the picture or chart.
+2. On its tab, click **Wrap text**. It moves to the right, and the paragraphs after it stand beside it.
+3. Click **Left** to have it at the other side. **Centre** ends the wrapping.
+
+Below its foot the text is as wide as the page again. A table, an equation or another picture starts below it too. Text needs some room: a picture wider than about three quarters of the column has none beside it. **Wrap text** does not work in columns or on a free-layout page.
+
+### Crop, turn or frame a picture
+
+The **Picture** tab has these too:
+
+- **Crop:** drag the handles over the picture; what goes is pale. Press `Enter` to crop or `Escape` to leave it. **Left**, **Right**, **Top** and **Bottom** take exact percents. **No crop** brings all of it back.
+- **Rotate:** turn it by a quarter with the two buttons, or type an **Angle**.
+- **Border:** type a thickness and pick a **Border colour**. 0 takes the border away.
+
+> **A crop hides, it does not delete.** The part you cut away stays in the .dgd file, so anyone you send that file to can bring it back. It is not in the PDF or the Word copy, except for a drawing (SVG): there the hidden part is out of sight but still in the file. If something in a picture must not be seen, cut it out in a picture program before you put it in the report.
+
 ## A symbol
 
 Click **Insert** › **Symbol** and click the ones you need, such as ৳ or ©. The panel stays open until you close it, and shows the ones you used last.
@@ -55,6 +73,8 @@ To change an equation, double-click it on the pages (or click it in the classic 
 ## A page break
 
 To start the next block on a new page, press `Ctrl+Enter` or click **Page break** on the **Insert** tab.
+
+To draw a cover or a page where you place everything yourself, see [Draw a cover or a free-layout page](free-layout.md).
 
 To start a new part of the report with a different look, such as a landscape page for a wide table, add a section instead. See [Organise with the outline and sections](outline-sections.md).
 
