@@ -3094,9 +3094,9 @@ fn font_changes_are_undone_in_the_file_and_in_one_document() {
         );
         assert_eq!(r["state"]["undo_label"], "Document font", "{r}");
     };
-    set(&mut s, "Lora", "file");
-    set(&mut s, "Inter", "document");
-    set(&mut s, "Merriweather", "file");
+    set(&mut s, "Noto Sans Bengali", "file");
+    set(&mut s, "Noto Naskh Arabic", "document");
+    set(&mut s, "Noto Sans Math", "file");
     // The document's own font goes over the file's.
     let mut seen = Vec::new();
     for cmd in ["undo", "undo", "undo", "redo", "redo", "redo"] {
@@ -3104,7 +3104,7 @@ fn font_changes_are_undone_in_the_file_and_in_one_document() {
         let own = r["state"]["own_look"]["type"]["font"].clone();
         seen.push((font(&r), own));
     }
-    let (none, lora, inter) = (json!(null), json!("Lora"), json!("Inter"));
+    let (none, lora, inter) = (json!(null), json!("Noto Sans Bengali"), json!("Noto Naskh Arabic"));
     let steps = [
         (inter.clone(), inter.clone()),
         (lora.clone(), none.clone()),
@@ -3775,12 +3775,24 @@ fn sparklines_follow_calc() {
     let state = call(&mut s, &json!({"cmd":"state"}));
     assert_eq!(state["broken"], json!([]));
 
-    // A reference that is lost stops the export, not the preview.
+    // A reference that is lost stops the export, not the preview. A table
+    // that isn't there is refused (rule 3), so it goes after the sparkline.
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"G"}));
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"G","top":1,"left":1,"rows":[["Amount"],["1"],["2"]]}),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"G","name":"Gone",
+                "range":{"top":1,"left":1,"bottom":3,"right":1},"header":true}),
+    );
     let lost = paragraph(
         "b2",
         json!([{"type":"sparkline","reference":"Gone[Amount]"}]),
     );
-    insert(&mut s, &sec, 1, lost);
+    assert_eq!(kind(&insert(&mut s, &sec, 1, lost)), "edited");
+    call(&mut s, &json!({"cmd":"calc_delete_table","table":"Gone","keep_cells":true}));
     let state = call(&mut s, &json!({"cmd":"state"}));
     assert!(
         state["broken"]
@@ -5042,7 +5054,7 @@ fn a_document_changes_the_look_for_itself() {
     // Back to the file's look, part by part.
     let r = ok(&mut s, json!({"cmd":"follow_file_look","style":"key"}));
     assert_eq!(r["state"]["own_look"].get("styles"), None);
-    ok(&mut s, json!({"cmd":"set_document_font","font":"Lora"}));
+    ok(&mut s, json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}));
     let r = ok(
         &mut s,
         json!({"cmd":"set_document_font","font":null,"scope":"document"}),
@@ -5054,7 +5066,7 @@ fn a_document_changes_the_look_for_itself() {
         r["state"].get("own_look").or(r["state"].get("file_look")),
         None
     );
-    assert_eq!(r["state"]["type_look"]["font"], "Lora");
+    assert_eq!(r["state"]["type_look"]["font"], "Noto Sans Bengali");
 
     // Set as the file has it, a style is no change.
     let house = r["state"]["styles"]["key"].clone();

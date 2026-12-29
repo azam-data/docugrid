@@ -123,3 +123,61 @@ run:** a real browser or Windows, the core, cli and docx tests, the speed test.
 - The guide's free-layout page says nothing of Link and Unlink yet.
 - Speed: typing in a chain lays the whole chain out again. Not measured in session 2;
   run the speed test at the phase's end.
+
+## Gap fixes 1 and 3 (session A, 2026-12-30)
+
+From the check against the owner's 10 rules (`CLAUDE.md`), approved 2026-12-29.
+Gap 2 (undo) is the next session's.
+
+- **Gap 1, live values follow their cells (rule 2):** `moveref::shift_refs` moves the
+  A1 references to one sheet as inserted or deleted rows or columns move the cells
+  (`$` doesn't hold them, as in Excel); a reference whose cells are all deleted
+  becomes `#REF!`, a range loses only the deleted part, a reference without a sheet
+  is left alone. Used for:
+  - **the documents:** Data Pills, sparklines and `{{...}}` in equations, in every
+    document and saved text. `calc_rename` became `calc_follow` with a `Follow`
+    (`Rename` or `Shift`, `documents_ops.rs`), so a shift is one joint undo step with
+    Calc, as a rename is; `CalcStep.shifted` takes the other documents back on Calc
+    undo. Used by `calc_insert_rows`, `calc_delete_rows`, `calc_insert_columns`,
+    `calc_delete_columns` and `calc_table_edit`.
+  - **named cells:** `after_shift` in `edit.rs` (IronCalc left them in place).
+  - Charts and table blocks go by table and column names, so they needed nothing.
+  - `#` is now allowed in a data reference (`validate.rs`), for `#REF!`. Builds before
+    this refuse a file holding one.
+- **Gap 3, wrong names are refused (rule 3):** `structref::used_names` lists the
+  tables (with columns), sheets and named cells a formula or reference names, and
+  `CalcWorkbook::name_problem` says the first that isn't there, with what is:
+  "No table called Deposits. Tables here: Loans." (at most 20 listed). Used by:
+  - `calc_set_cell` and `calc_set_cells` (so also Calc's own paste).
+  - every `edit` (`names_ops.rs`, called from `apply_edit`): Data Pills, sparklines,
+    equations, table blocks, cross-references and `#` links, and the font of text.
+    Only names the document doesn't use already are checked, so a file that holds a
+    broken name opens and its paragraphs can still be typed in and split. Typing costs
+    one look at the block it replaces.
+  - `set_document_font` and Report look: a font must be bundled, on this PC or used in
+    the file already (`check_font`).
+
+### Known limits (gap fixes)
+
+- Pasting text from another file whose live values name a table that isn't here is
+  refused as a whole, with the reason.
+- Undoing a row delete brings back the open document's live values exactly; in the
+  file's other documents one that became `#REF!` stays so.
+- Cut and paste of cells in Calc doesn't move the live values to them (Calc's own
+  formulas don't follow a cut either). Sorting doesn't either.
+- Not checked: frames of free-layout pages, `Settings[...]` names, and words inside
+  `LET` or `LAMBDA`, which may be the formula's own.
+- `edit_with_tables` (a pasted table) is not checked, as it makes its tables itself.
+- Fonts in own styles are not checked yet.
+
+**Checked on the cloud machine:** the tests of ast, calc, core and cli (the six known
+failures only), clippy on ast, calc and core; new tests `live_values_follow_inserted_and_deleted_rows`
+and `wrong_names_are_refused_with_the_choices` (core), and three in calc. Four older
+tests that put in a missing table or a font not here were changed to make it first.
+**Not run:** the Windows app, the screen (no UI code changed), the speed test (typing
+not changed but for one look at the block).
+
+### For gap 2 (undo, next session)
+
+- Data steps, saving a chart and Refresh All still have no undo step; Calc's undo is
+  still its own beside the document's. `calc_follow` is the joint-step pattern to build on.

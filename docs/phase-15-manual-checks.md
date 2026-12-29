@@ -51,3 +51,27 @@ These use `dgd`, beside DocuGrid in its folder, and the sample in
     brings it back. **Unlink** in the first: the text ends there.
 16. Type in the first frame of a full chain: is it as quick as in an ordinary frame?
 17. Save, close and open the report, and export it as PDF: both look as on the screen.
+
+## Gap fixes 1 and 3 (live values follow their cells; wrong names refused)
+
+18. In Calc put 100 in Sheet1 A1 and 200 in A2. In the report insert a live value
+    for Sheet1!A2: it shows 200. Insert a row above row 1 in Calc: the live value
+    still shows 200, and says Sheet1!A3.
+19. Undo in Calc: it says Sheet1!A2 again. Redo: Sheet1!A3.
+20. Insert two columns at A: it says Sheet1!C3, still 200.
+21. Delete the row with 200: the live value shows as broken (#REF!), never another
+    number, and the export lists it.
+22. Name a cell (for example Second = Sheet1!$A$2), insert a row above it: the name
+    now points at A3 and a live value of Second still shows 200.
+23. In Calc type `=SUM(Nope[Amount])`: a message says there is no table called Nope
+    and lists the tables. Type `=SUM(YourTable[Nope])`: it lists that table's columns.
+    Nothing is written in the cell.
+24. With the agent or `dgd`, insert a live value `Deposits[Amount]`, a table block for
+    a missing table, a cross-reference to a missing ID and text in "Nope Font": each
+    is refused with what is there, and the report is unchanged.
+25. Set the document font to a font that isn't on this PC: refused, with the fonts
+    that are. A font installed on this PC still works.
+26. Open an older report that has a broken live value: it opens, and you can type in
+    that paragraph and press Enter in it.
+27. Paste text with live values from another report whose tables aren't here: a
+    message says which table is missing, and nothing is pasted.
