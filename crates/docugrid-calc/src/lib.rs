@@ -203,6 +203,20 @@ fn check_table_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// "Tables here: A, B." with at most 20 names; `none` when there are none.
+fn choices(lead: &str, names: &[String], none: &str) -> String {
+    if names.is_empty() {
+        return none.to_owned();
+    }
+    let shown: Vec<&str> = names.iter().take(20).map(String::as_str).collect();
+    let more = names.len().saturating_sub(20);
+    if more > 0 {
+        format!("{lead}: {}, and {more} more.", shown.join(", "))
+    } else {
+        format!("{lead}: {}.", shown.join(", "))
+    }
+}
+
 fn looks_like_cell(s: &str) -> bool {
     let letters = s.chars().take_while(char::is_ascii_uppercase).count();
     let rest = &s[letters..];
@@ -800,6 +814,61 @@ impl CalcWorkbook {
     #[must_use]
     pub fn table(&self, name: &str) -> Option<&TableGeometry> {
         self.tables.get(&name.to_lowercase())
+    }
+
+    /// The first table, column, sheet or named cell that `formula` (a
+    /// formula or Data Pill reference) names and this workbook does not
+    /// have, as a short sentence that lists the ones it has (rule 3, gap fix
+    /// 3). `None` when every name is known.
+    #[must_use]
+    pub fn name_problem(&self, formula: &str) -> Option<String> {
+        use structref::UsedName;
+        for used in structref::used_names(formula) {
+            match used {
+                UsedName::Table { name, columns } => {
+                    if settings::is_settings(&name) {
+                        continue;
+                    }
+                    let Some(t) = self.table(&name) else {
+                        let names: Vec<String> =
+                            self.tables.values().map(|t| t.name.clone()).collect();
+                        return Some(format!(
+                            "No table called {name}. {}",
+                            choices("Tables here", &names, "There are no tables yet.")
+                        ));
+                    };
+                    for c in columns {
+                        if !t.columns.iter().any(|x| x.trim().eq_ignore_ascii_case(&c)) {
+                            return Some(format!(
+                                "Table {} has no column {c}. {}",
+                                t.name,
+                                choices("Its columns", &t.columns, "It has no columns.")
+                            ));
+                        }
+                    }
+                }
+                UsedName::Sheet(sheet) => {
+                    let sheets = self.sheet_names();
+                    if !sheets.iter().any(|s| s.eq_ignore_ascii_case(&sheet)) {
+                        return Some(format!(
+                            "No sheet called {sheet}. {}",
+                            choices("Sheets here", &sheets, "There are no sheets.")
+                        ));
+                    }
+                }
+                UsedName::Name(name) => {
+                    let names: Vec<String> =
+                        self.named_ranges().into_iter().map(|n| n.name).collect();
+                    if !names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+                        return Some(format!(
+                            "No named cell called {name}. {}",
+                            choices("Named cells here", &names, "There are no named cells.")
+                        ));
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// The formula as the user wrote it.

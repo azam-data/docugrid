@@ -16,6 +16,7 @@ use dgd_vault::{Package, TakenDocuments, VaultError};
 use docugrid_ast::{
     AstError, Block, DEFAULT_HISTORY_LIMIT, Document, DocumentId, DocumentList, History,
 };
+use docugrid_calc::moveref::{Axis, shift_refs};
 use docugrid_calc::structref::{self, Rename};
 use docugrid_typeset::Theme;
 
@@ -184,12 +185,12 @@ impl OpenDoc {
     /// document's text changed.
     pub(super) fn rename_in_documents(
         &mut self,
-        rename: Rename<'_>,
+        rename: Follow<'_>,
         except: Option<&DocumentId>,
     ) -> bool {
         let mut changed = false;
         let mut follow = |block: &mut Block| {
-            if let Some(renamed) = renamed_block(block, rename) {
+            if let Some(renamed) = followed_block(block, rename) {
                 *block = renamed;
                 changed = true;
             }
@@ -270,6 +271,38 @@ impl OpenDoc {
         }
         self.changes.mark();
         Ok(())
+    }
+}
+
+/// What the documents follow when Calc changes: a rename, or rows or
+/// columns inserted or deleted.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Follow<'a> {
+    /// A table, sheet or named cell renamed.
+    Rename(Rename<'a>),
+    /// Rows or columns inserted or deleted.
+    Shift(Shift<'a>),
+}
+
+/// Rows or columns of `sheet` inserted (`delta` > 0) or deleted at `at`
+/// (1-based), which the A1 references in Data Pills, sparklines and
+/// equations follow as Calc's formulas do (gap fix 1, 2026-12-30).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Shift<'a> {
+    pub sheet: &'a str,
+    pub axis: Axis,
+    pub at: i32,
+    pub delta: i32,
+}
+
+/// `block` as `follow` changes it; `None` when it is untouched.
+pub(super) fn followed_block(block: &Block, follow: Follow<'_>) -> Option<Block> {
+    match follow {
+        Follow::Rename(rename) => renamed_block(block, rename),
+        Follow::Shift(s) => {
+            let mut reference = |r: &str| shift_refs(r, s.sheet, s.axis, s.at, s.delta);
+            calcdoc::rename_block(block, &mut reference, &|_| None)
+        }
     }
 }
 

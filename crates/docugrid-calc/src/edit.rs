@@ -13,6 +13,7 @@ use ironcalc_base::types::{Color, HorizontalAlignment, Style};
 use serde::{Deserialize, Serialize};
 
 use crate::borders::{BorderChange, CellBorders, borders_of, set_borders, vertical, vertical_word};
+use crate::moveref::{Axis, shift_refs};
 use crate::structref::{self, Rename, RewriteError, TableGeometry};
 use crate::{
     CalcError, CalcValue, CalcWorkbook, CellAddress, CellInput, MAX_CALC_ROWS, MAX_COLUMN, MAX_ROW,
@@ -490,10 +491,20 @@ impl CalcWorkbook {
         }
         self.sheet_index(sheet)?;
         for (r, line) in rows.iter().enumerate() {
-            for c in 0..line.len() {
+            for (c, input) in line.iter().enumerate() {
                 let row = top + i32::try_from(r).unwrap_or(i32::MAX);
                 let col = left + i32::try_from(c).unwrap_or(i32::MAX);
                 Self::check_cell(row, col)?;
+                // Rule 3: a formula naming a table, column, sheet or named
+                // cell that isn't here is refused, not kept as #REF!.
+                if let CellInput::Formula(f) = input
+                    && let Some(problem) = self.name_problem(f)
+                {
+                    return Err(CalcError::Cell(format!(
+                        "{}{row}: {problem}",
+                        structref::column_letters(col)
+                    )));
+                }
                 if let Some(t) = self.header_table_at(sheet, row, col) {
                     return Err(CalcError::Table(format!(
                         "{}{row} is a column heading of table {}; rename the table's columns there instead",
@@ -1309,8 +1320,20 @@ impl CalcWorkbook {
     fn after_shift(
         &mut self,
         sheet: &str,
+        (axis, at, delta): (Axis, i32, i32),
         shift: impl Fn(&CellAddress) -> Option<CellAddress>,
     ) -> Result<()> {
+        // IronCalc leaves named cells where they were; they follow their
+        // cells as formulas do (gap fix 1). A name whose cells are all
+        // deleted points at `#REF!`.
+        for (name, scope, formula) in self.model.get_defined_name_list() {
+            let moved = shift_refs(&formula, sheet, axis, at, delta);
+            if moved != formula {
+                self.model
+                    .update_defined_name(&name, scope, &name, scope, &moved)
+                    .map_err(engine)?;
+            }
+        }
         let move_keys = |m: &mut BTreeMap<CellAddress, String>| {
             let old = std::mem::take(m);
             for (a, v) in old {
@@ -1445,7 +1468,7 @@ impl CalcWorkbook {
         }
         self.model.insert_rows(index, row, count).map_err(engine)?;
         self.tables = next;
-        self.after_shift(sheet, |a| {
+        self.after_shift(sheet, (Axis::Rows, row, count), |a| {
             Some(CellAddress {
                 row: if a.row >= row { a.row + count } else { a.row },
                 ..a.clone()
@@ -1486,7 +1509,7 @@ impl CalcWorkbook {
         self.keep_merged_content(sheet, false, row, end)?;
         self.model.delete_rows(index, row, count).map_err(engine)?;
         self.tables = next;
-        self.after_shift(sheet, |a| {
+        self.after_shift(sheet, (Axis::Rows, row, -count), |a| {
             if a.row < row {
                 Some(a.clone())
             } else if a.row <= end {
@@ -1626,7 +1649,7 @@ impl CalcWorkbook {
             .map_err(engine)?;
         self.tables = next;
         self.write_headings(sheet)?;
-        self.after_shift(sheet, |a| {
+        self.after_shift(sheet, (Axis::Columns, col, count), |a| {
             Some(CellAddress {
                 col: if a.col >= col { a.col + count } else { a.col },
                 ..a.clone()
@@ -1680,7 +1703,7 @@ impl CalcWorkbook {
             .map_err(engine)?;
         self.tables = next;
         self.write_headings(sheet)?;
-        self.after_shift(sheet, |a| {
+        self.after_shift(sheet, (Axis::Columns, col, -count), |a| {
             if a.col < col {
                 Some(a.clone())
             } else if a.col <= end {
@@ -2322,5 +2345,57 @@ mod tests {
         assert_eq!(shift_decimals("general", 1), "0.0");
         assert_eq!(shift_decimals("0.00%", -1), "0.0%");
         assert_eq!(shift_decimals("#,##0.00;(#,##0.00)", -2), "#,##0;(#,##0)");
+    }
+
+    #[test]
+    fn named_cells_follow_inserted_and_deleted_rows() {
+        let mut b = book();
+        b.define_name("Top", None, "Data!$C$3").unwrap();
+        b.define_name("Low", None, "Data!$C$4").unwrap();
+        b.insert_rows("Data", 1, 2).unwrap();
+        let refers = |b: &CalcWorkbook, n: &str| b.named(n).unwrap().refers_to;
+        assert_eq!(refers(&b, "Top"), "Data!$C$5");
+        b.delete_rows("Data", 6, 1).unwrap();
+        assert!(refers(&b, "Low").contains("#REF!"), "{}", refers(&b, "Low"));
+        assert_eq!(refers(&b, "Top"), "Data!$C$5");
+        b.insert_columns("Data", 1, 1).unwrap();
+        assert_eq!(refers(&b, "Top"), "Data!$D$5");
+    }
+
+    #[test]
+    fn formulas_naming_what_is_not_here_are_refused() {
+        let mut b = book();
+        let set = |b: &mut CalcWorkbook, f: &str| {
+            b.set_cells("Sheet1", 9, 1, vec![vec![I::Formula(f.into())]])
+        };
+        let err = set(&mut b, "=SUM(Deposits[Amount])")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("No table called Deposits. Tables here: Loans."),
+            "{err}"
+        );
+        let err = set(&mut b, "=SUM(Loans[Nope])").unwrap_err().to_string();
+        assert!(
+            err.contains("Table Loans has no column Nope. Its columns: Branch, Principal."),
+            "{err}"
+        );
+        let err = set(&mut b, "=Nowhere!A1").unwrap_err().to_string();
+        assert!(err.contains("No sheet called Nowhere."), "{err}");
+        let err = set(&mut b, "=Rate*2").unwrap_err().to_string();
+        assert!(err.contains("No named cell called Rate."), "{err}");
+        assert!(b.formula("Sheet1", 9, 1).is_none());
+        for ok in [
+            "=SUM(loans[principal])",
+            "=SUM(Loans[[#Totals],[Principal]])",
+            "='Data'!$C$3+Data!C3:C4+$A1+A$1",
+            "=SUM(Data!B:C)+SUM(Data!2:3)+TRUE",
+            "=LET(x, 2, x*3)",
+            "=IF(A1>2,\"Rate\",0)",
+        ] {
+            set(&mut b, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+        b.define_name("Rate", None, "Data!$C$3").unwrap();
+        set(&mut b, "=Rate*2").unwrap();
     }
 }

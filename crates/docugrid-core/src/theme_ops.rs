@@ -144,6 +144,9 @@ impl<H: Host> Session<H> {
     /// Puts `look` in the theme, or in the open document what of it differs
     /// from the theme. One undo step.
     fn change_type(&mut self, label: &str, look: ReportLook, scope: LookScope) -> Result<Response> {
+        if let Some(font) = look.font.as_deref().filter(|f| !f.is_empty()) {
+            self.check_font(font)?;
+        }
         let mut theme = match scope {
             LookScope::File => self.doc.theme.clone(),
             LookScope::Document => self.doc.theme_of(self.doc.document()).into_owned(),

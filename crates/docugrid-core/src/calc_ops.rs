@@ -9,7 +9,10 @@ use docugrid_calc::{
 };
 use docugrid_charts::ChartSet;
 
-use super::{Result, Session, documents_ops::renamed_block, parse_cell_input};
+use docugrid_calc::moveref::Axis;
+
+use super::documents_ops::{Follow, Shift, followed_block};
+use super::{Result, Session, parse_cell_input};
 use crate::calcdoc;
 use crate::host::Host;
 use crate::ipc::{CalcTarget, CellView, ImpactView, Request, Response, TableEdit};
@@ -31,6 +34,9 @@ pub(super) struct CalcStep {
     doc_link: Option<DocLink>,
     /// The rename that it was: the other documents follow it both ways.
     renamed: Option<Renamed>,
+    /// The rows or columns it inserted or deleted, which the other
+    /// documents follow both ways too.
+    shifted: Option<Shifted>,
     /// Which rows of views that read document settings the copy has
     /// (`SettingRows::placings`).
     placings: u64,
@@ -77,6 +83,38 @@ impl Renamed {
             CalcTarget::Sheet(_) => Rename::Sheet { old, new },
             CalcTarget::Table(_) => Rename::Table { old, new },
             CalcTarget::Name(_) => Rename::Name { old, new },
+        }
+    }
+}
+
+/// A [`Shift`] to keep.
+#[derive(Debug, Clone)]
+struct Shifted {
+    sheet: String,
+    axis: Axis,
+    at: i32,
+    delta: i32,
+}
+
+impl Shifted {
+    fn of(s: Shift<'_>) -> Self {
+        Self {
+            sheet: s.sheet.to_owned(),
+            axis: s.axis,
+            at: s.at,
+            delta: s.delta,
+        }
+    }
+
+    /// The shift as it was made, or the one that takes it back (rows
+    /// deleted come back empty: a reference that was broken stays so in
+    /// the documents that are not open).
+    fn shift(&self, back: bool) -> Shift<'_> {
+        Shift {
+            sheet: &self.sheet,
+            axis: self.axis,
+            at: self.at,
+            delta: if back { -self.delta } else { self.delta },
         }
     }
 }
@@ -146,6 +184,34 @@ impl CalcHistory {
     }
 }
 
+/// The [`Shift`] of inserting (`delta` > 0) or deleting rows or columns.
+fn shift_of(sheet: &str, axis: Axis, at: i32, delta: i32) -> Shift<'_> {
+    Shift {
+        sheet,
+        axis,
+        at,
+        delta,
+    }
+}
+
+/// "No table called X. Tables here: A, B." (rule 3), listing at most 20.
+pub(super) fn no_such(kind: &str, name: &str, lead: &str, names: &[String]) -> String {
+    if names.is_empty() {
+        return format!("No {kind} called {name}. There are none here yet.");
+    }
+    let shown: Vec<&str> = names.iter().take(20).map(String::as_str).collect();
+    let more = names.len().saturating_sub(20);
+    let tail = if more > 0 {
+        format!(", and {more} more")
+    } else {
+        String::new()
+    };
+    format!(
+        "No {kind} called {name}. {lead}: {}{tail}.",
+        shown.join(", ")
+    )
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -158,6 +224,7 @@ impl<H: Host> Session<H> {
             charts: self.doc.charts.clone(),
             doc_link: None,
             renamed: None,
+            shifted: None,
             placings: self.doc.setting_rows.placings(),
         }
     }
@@ -316,13 +383,37 @@ impl<H: Host> Session<H> {
         rename: Rename<'_>,
         f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<(), docugrid_calc::CalcError>,
     ) -> Result<Response> {
+        self.calc_follow(label, Follow::Rename(rename), f)
+    }
+
+    /// Rows or columns inserted or deleted in Calc, which the A1
+    /// references in every document follow, as one joint undo step (gap
+    /// fix 1). `shift` is worked out by the caller from where Calc puts
+    /// them.
+    fn calc_shift(
+        &mut self,
+        label: &str,
+        shift: Shift<'_>,
+        f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<(), docugrid_calc::CalcError>,
+    ) -> Result<Response> {
+        self.calc_follow(label, Follow::Shift(shift), f)
+    }
+
+    /// A change in Calc that the documents follow (`follow`), with them, as
+    /// one joint undo step.
+    fn calc_follow(
+        &mut self,
+        label: &str,
+        follow: Follow<'_>,
+        f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<(), docugrid_calc::CalcError>,
+    ) -> Result<Response> {
         let mut step = self.calc_step(label);
         if let Err(e) = f(&mut self.doc.calc) {
             let _ = self.doc.calc.restore(&step.calc);
             return Err(e.to_string());
         }
         // Charts bound to a renamed table.
-        if let Rename::Table { old, new } = rename {
+        if let Follow::Rename(Rename::Table { old, new }) = follow {
             for b in self.doc.charts.bindings.values_mut() {
                 if b.table.eq_ignore_ascii_case(old) {
                     new.clone_into(&mut b.table);
@@ -334,13 +425,13 @@ impl<H: Host> Session<H> {
             .sections
             .iter()
             .flat_map(|s| &s.blocks)
-            .filter_map(|b| renamed_block(b, rename))
+            .filter_map(|b| followed_block(b, follow))
             .map(|block| docugrid_ast::Command::ReplaceBlock { block })
             .collect();
         let texts = doc.saved_texts.iter();
         commands.extend(
             texts
-                .filter_map(|t| calcdoc::rename_saved_text(t, |b| renamed_block(b, rename)))
+                .filter_map(|t| calcdoc::rename_saved_text(t, |b| followed_block(b, follow)))
                 .map(|text| docugrid_ast::Command::SaveText { text, index: None }),
         );
         if !commands.is_empty() {
@@ -355,14 +446,17 @@ impl<H: Host> Session<H> {
             ) {
                 let _ = self.doc.calc.restore(&step.calc);
                 self.doc.charts = step.charts;
-                return Err(format!("the document could not follow the rename: {e}"));
+                return Err(format!("the document could not follow the change: {e}"));
             }
             step.doc_link = Some(self.doc_link(label));
         }
         let doc_changed = step.doc_link.is_some();
         let open = self.doc.package.open_id().clone();
-        self.doc.rename_in_documents(rename, Some(&open));
-        step.renamed = Some(Renamed::of(rename));
+        self.doc.rename_in_documents(follow, Some(&open));
+        match follow {
+            Follow::Rename(rename) => step.renamed = Some(Renamed::of(rename)),
+            Follow::Shift(shift) => step.shifted = Some(Shifted::of(shift)),
+        }
         self.doc.calc_history.push(step);
         self.after_calc_change();
         Ok(self.calc_changed(doc_changed, None))
@@ -398,6 +492,7 @@ impl<H: Host> Session<H> {
         let mut redo = self.calc_step(&step.label);
         redo.doc_link.clone_from(&step.doc_link);
         redo.renamed.clone_from(&step.renamed);
+        redo.shifted.clone_from(&step.shifted);
         self.restore_step(&step)?;
         let mut doc_changed = step.doc_link.is_some();
         if doc_changed {
@@ -406,6 +501,7 @@ impl<H: Host> Session<H> {
             self.doc.theme_history.forget_later(&self.doc.history);
         }
         doc_changed |= self.follow_rename(step.renamed.as_ref(), step.doc_link.as_ref(), true);
+        doc_changed |= self.follow_shift(step.shifted.as_ref(), step.doc_link.as_ref(), true);
         self.doc.calc_history.redo.push(redo);
         self.after_calc_change();
         Ok(self.calc_changed(doc_changed, None))
@@ -437,7 +533,9 @@ impl<H: Host> Session<H> {
             undo.doc_link = Some(self.doc_link(&link.label));
         }
         doc_changed |= self.follow_rename(step.renamed.as_ref(), step.doc_link.as_ref(), false);
+        doc_changed |= self.follow_shift(step.shifted.as_ref(), step.doc_link.as_ref(), false);
         undo.renamed = step.renamed;
+        undo.shifted = step.shifted;
         // Keep the redo stack: push straight onto undo.
         self.doc.calc_history.undo.push(undo);
         self.after_calc_change();
@@ -455,7 +553,23 @@ impl<H: Host> Session<H> {
     ) -> bool {
         renamed.is_some_and(|r| {
             let except = link.map(|l| &l.document);
-            self.doc.rename_in_documents(r.rename(back), except)
+            self.doc
+                .rename_in_documents(Follow::Rename(r.rename(back)), except)
+        })
+    }
+
+    /// The documents follow rows or columns inserted or deleted, as
+    /// [`Self::follow_rename`] does a rename.
+    fn follow_shift(
+        &mut self,
+        shifted: Option<&Shifted>,
+        link: Option<&DocLink>,
+        back: bool,
+    ) -> bool {
+        shifted.is_some_and(|s| {
+            let except = link.map(|l| &l.document);
+            self.doc
+                .rename_in_documents(Follow::Shift(s.shift(back)), except)
         })
     }
 
@@ -892,15 +1006,32 @@ impl<H: Host> Session<H> {
                     TableEdit::ColumnLeft | TableEdit::ColumnRight => "Insert column",
                     TableEdit::DeleteColumn => "Delete column",
                 };
-                self.calc_change(&format!("{label} in {table}"), |c| match edit {
+                let t = self.doc.calc.table(&table).cloned().ok_or_else(|| {
+                    let names: Vec<String> =
+                        self.doc.calc.tables().map(|t| t.name.clone()).collect();
+                    no_such("table", &table, "Tables here", &names)
+                })?;
+                let col_at = t.left_col + i32::try_from(col).unwrap_or(0);
+                let shift = match edit {
+                    TableEdit::RowAbove => {
+                        shift_of(&t.sheet, Axis::Rows, t.header_row + row.max(1), 1)
+                    }
+                    TableEdit::RowBelow => {
+                        shift_of(&t.sheet, Axis::Rows, t.header_row + row + 1, 1)
+                    }
+                    TableEdit::DeleteRow => shift_of(&t.sheet, Axis::Rows, t.header_row + row, -1),
+                    TableEdit::ColumnLeft => shift_of(&t.sheet, Axis::Columns, col_at, 1),
+                    TableEdit::ColumnRight => shift_of(&t.sheet, Axis::Columns, col_at + 1, 1),
+                    TableEdit::DeleteColumn => shift_of(&t.sheet, Axis::Columns, col_at, -1),
+                };
+                self.calc_shift(&format!("{label} in {table}"), shift, |c| match edit {
                     TableEdit::RowAbove => c.insert_table_rows(&table, row.max(1), 1),
                     TableEdit::RowBelow => c.insert_table_rows(&table, row + 1, 1),
                     TableEdit::DeleteRow => c.delete_table_rows(&table, row, 1),
                     TableEdit::ColumnLeft => c.insert_table_columns(&table, col, 1),
                     TableEdit::ColumnRight => c.insert_table_columns(&table, col + 1, 1),
                     TableEdit::DeleteColumn => c.delete_table_columns(&table, col, 1),
-                })?;
-                self.calc_changed(false, None)
+                })?
             }
             Request::CalcDefineName {
                 name,
@@ -946,20 +1077,24 @@ impl<H: Host> Session<H> {
                 }
             }
             Request::CalcInsertRows { sheet, at, count } => {
-                self.calc_change("Insert rows", |c| c.insert_rows(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Rows, at, count);
+                self.calc_shift("Insert rows", shift, |c| c.insert_rows(&sheet, at, count))?
             }
             Request::CalcDeleteRows { sheet, at, count } => {
-                self.calc_change("Delete rows", |c| c.delete_rows(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Rows, at, -count);
+                self.calc_shift("Delete rows", shift, |c| c.delete_rows(&sheet, at, count))?
             }
             Request::CalcInsertColumns { sheet, at, count } => {
-                self.calc_change("Insert columns", |c| c.insert_columns(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Columns, at, count);
+                self.calc_shift("Insert columns", shift, |c| {
+                    c.insert_columns(&sheet, at, count)
+                })?
             }
             Request::CalcDeleteColumns { sheet, at, count } => {
-                self.calc_change("Delete columns", |c| c.delete_columns(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Columns, at, -count);
+                self.calc_shift("Delete columns", shift, |c| {
+                    c.delete_columns(&sheet, at, count)
+                })?
             }
             Request::CalcSetSize {
                 sheet,

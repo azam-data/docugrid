@@ -112,10 +112,13 @@ pub(crate) fn is_font_name(s: &str) -> bool {
 }
 
 /// Data pill references: `Table[Column]`, `Sheet!C2`, `Table[Column][3]`.
+/// `#` is for `#REF!`, which a reference becomes when its cells are
+/// deleted (gap fix 1, 2026-12-30); builds before it refuse such a file.
 pub(crate) fn is_data_reference(s: &str) -> bool {
     (1..=256).contains(&s.len())
         && s.chars().all(|c| {
-            c.is_alphanumeric() || matches!(c, '_' | '[' | ']' | '!' | ':' | '$' | '.' | ' ' | '-')
+            c.is_alphanumeric()
+                || matches!(c, '_' | '[' | ']' | '!' | ':' | '$' | '.' | ' ' | '-' | '#')
         })
 }
 

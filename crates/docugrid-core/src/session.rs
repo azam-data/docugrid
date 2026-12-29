@@ -61,6 +61,8 @@ mod hidden_ops;
 mod live_ops;
 #[path = "merge_ops.rs"]
 mod merge_ops;
+#[path = "names_ops.rs"]
+mod names_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 #[path = "print_ops.rs"]
@@ -1210,6 +1212,12 @@ impl<H: Host> Session<H> {
                 input,
             } => {
                 let input = parse_cell_input(&input);
+                // Rule 3: refuse a formula naming what isn't here.
+                if let docugrid_calc::CellInput::Formula(f) = &input
+                    && let Some(problem) = self.doc.calc.name_problem(f)
+                {
+                    return Err(problem);
+                }
                 self.calc_change("Typing in Calc", |c| c.set_cell(&sheet, row, col, input))?;
                 reply(Response::State(self.state()))
             }
@@ -1623,6 +1631,7 @@ impl<H: Host> Session<H> {
 
     /// Runs `tx` on the open document, all of it or nothing.
     fn apply_edit(&mut self, tx: Transaction) -> Result<Response> {
+        self.check_new_names(&tx.commands)?;
         let doc = self.doc.package.document_mut();
         self.doc
             .history

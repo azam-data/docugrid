@@ -764,6 +764,156 @@ pub fn uses_sheet(formula: &str, sheet: &str) -> bool {
     ) != formula
 }
 
+/// A name a formula or reference uses, for [`used_names`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UsedName {
+    /// `Name[...]`, with the columns named inside the brackets (empty when
+    /// they could not be read).
+    Table {
+        /// The table's name as written.
+        name: String,
+        /// Column names inside the brackets, as written.
+        columns: Vec<String>,
+    },
+    /// `Name!` or `'Name'!`.
+    Sheet(String),
+    /// A word that is no function, cell, sheet or table: a named cell.
+    Name(String),
+}
+
+/// Every table (with its columns), sheet and named cell that a formula or
+/// Data Pill reference names, in order (gap fix 3, 2026-12-30). Text in
+/// double quotes is skipped. Inside `LET` or `LAMBDA` words are not taken
+/// as named cells, as they may be the formula's own.
+#[must_use]
+pub fn used_names(formula: &str) -> Vec<UsedName> {
+    let chars: Vec<char> = formula.chars().collect();
+    let upper = formula.to_uppercase();
+    let own_words = upper.contains("LET(") || upper.contains("LAMBDA(");
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut after_sheet = false;
+    while i < chars.len() {
+        let c = chars[i];
+        let was_after_sheet = std::mem::take(&mut after_sheet);
+        if c == '"' || c == '\'' {
+            let start = i;
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == c {
+                    if chars.get(i + 1) == Some(&c) {
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            let end = i.min(chars.len());
+            i = (i + 1).min(chars.len());
+            if c == '\'' && chars.get(i) == Some(&'!') {
+                let inner: String = chars[start + 1..end].iter().collect();
+                out.push(UsedName::Sheet(inner.replace("''", "'")));
+                i += 1;
+                after_sheet = true;
+            }
+        } else if c == '[' {
+            i = bracket_close(&chars, i);
+        } else if is_ident_start(c) && (i == 0 || !is_ident_char(chars[i - 1])) {
+            let start = i;
+            while i < chars.len() && is_ident_char(chars[i]) {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect();
+            match chars.get(i) {
+                Some('[') => {
+                    let end = bracket_close(&chars, i);
+                    let inside: String = chars[i..end].iter().collect();
+                    let columns = bracket_columns(&inside);
+                    out.push(UsedName::Table {
+                        name: ident,
+                        columns,
+                    });
+                    i = end;
+                }
+                Some('!') => {
+                    out.push(UsedName::Sheet(ident));
+                    i += 1;
+                    after_sheet = true;
+                }
+                Some('(') => {}
+                next => {
+                    let up = ident.to_uppercase();
+                    let before = start.checked_sub(1).and_then(|p| chars.get(p));
+                    let in_range =
+                        next == Some(&':') || before == Some(&':') || before == Some(&'$');
+                    let cell_like = crate::looks_like_cell(&up)
+                        || crate::looks_like_r1c1(&up)
+                        || up == "TRUE"
+                        || up == "FALSE"
+                        || (in_range
+                            && up.chars().all(|c| c.is_ascii_uppercase())
+                            && up.len() <= 3)
+                        || chars.get(i) == Some(&'$');
+                    if !was_after_sheet && !own_words && !cell_like {
+                        out.push(UsedName::Name(ident));
+                    }
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// One past the `]` that closes the `[` at `i`.
+fn bracket_close(chars: &[char], i: usize) -> usize {
+    let mut depth = 0;
+    let mut j = i;
+    while j < chars.len() {
+        match chars[j] {
+            '\'' => j += 1,
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return j + 1;
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    chars.len()
+}
+
+/// The column names inside `[...]` (both ends of `[[A]:[B]]`).
+fn bracket_columns(inside: &str) -> Vec<String> {
+    let mut p = Parser {
+        chars: inside.chars().collect(),
+        pos: 0,
+        ctx: CellContext {
+            sheet: "",
+            row: 0,
+            col: 0,
+        },
+    };
+    match p.spec() {
+        Ok(Spec {
+            columns: Some((first, last)),
+            ..
+        }) => {
+            let mut v = vec![first.trim().to_owned()];
+            if !last.trim().eq_ignore_ascii_case(first.trim()) {
+                v.push(last.trim().to_owned());
+            }
+            v
+        }
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

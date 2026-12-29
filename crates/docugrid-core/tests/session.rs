@@ -820,8 +820,10 @@ fn calc_cells_pills_and_live_charts() {
     );
     assert_eq!(pills["values"], json!(["30", null, null]));
 
-    // Broken pill blocks export but not preview.
+    // Broken pill blocks export but not preview. A pill to a sheet that
+    // isn't there is refused (rule 3), so its sheet goes after it.
     let sec = first_section(&mut s);
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Missing"}));
     insert(
         &mut s,
         &sec,
@@ -830,6 +832,10 @@ fn calc_cells_pills_and_live_charts() {
             "b000000000000000000000002",
             json!([{"type":"text","text":"Profit was "},{"type":"data_pill","reference":"Missing!Z9"}]),
         ),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_delete_sheet","sheet":"Missing"}),
     );
     let state = call(&mut s, &json!({"cmd":"state"}));
     assert!(state["broken"].to_string().contains("Missing!Z9"));
@@ -5057,4 +5063,206 @@ fn a_document_changes_the_look_for_itself() {
         json!({"cmd":"save_style","id":"key","style":house,"scope":"document"}),
     );
     assert_eq!(r["state"].get("own_look"), None);
+}
+
+/// Gap fix 1 (rule 2): a live value tied to a cell keeps showing that cell
+/// when rows or columns are inserted or deleted, in one undo step with
+/// Calc, and shows as broken when its cell is deleted.
+#[test]
+fn live_values_follow_inserted_and_deleted_rows() {
+    let mut s = session();
+    for (r, v) in [(1, "100"), (2, "200")] {
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":r,"col":1,"input":v}),
+        );
+    }
+    call(
+        &mut s,
+        &json!({"cmd":"calc_define_name","name":"Second","refers_to":"Sheet1!$A$2"}),
+    );
+    let sec = first_section(&mut s);
+    let r = insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000091",
+            json!([{"type":"data_pill","reference":"Sheet1!A2"},
+                   {"type":"text","text":" "},
+                   {"type":"data_pill","reference":"Second"},
+                   {"type":"math","latex":"{{Sheet1!A2}} \\times 2"}]),
+        ),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    let value = |s: &mut Session<FakeHost>, reference: &str| {
+        call(s, &json!({"cmd":"resolve_pills","references":[reference]}))["values"][0].clone()
+    };
+    let doc =
+        |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"document"}))["document"].to_string();
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_insert_rows","sheet":"Sheet1","at":1,"count":1}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let text = doc(&mut s);
+    assert!(
+        text.contains("\"Sheet1!A3\"") && text.contains("{{Sheet1!A3}}"),
+        "{text}"
+    );
+    assert_eq!(value(&mut s, "Sheet1!A3"), json!("200"));
+    assert_eq!(value(&mut s, "Second"), json!("200"));
+
+    // Undo and redo take the document along.
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(doc(&mut s).contains("\"Sheet1!A2\""));
+    call(&mut s, &json!({"cmd":"calc_redo"}));
+    assert!(doc(&mut s).contains("\"Sheet1!A3\""));
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_insert_columns","sheet":"Sheet1","at":1,"count":2}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert!(doc(&mut s).contains("\"Sheet1!C3\""));
+    assert_eq!(value(&mut s, "Sheet1!C3"), json!("200"));
+
+    // Its cell deleted: broken, never another cell's number.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_delete_rows","sheet":"Sheet1","at":3,"count":1}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let text = doc(&mut s);
+    assert!(
+        !text.contains("Sheet1!C3") && text.contains("#REF!"),
+        "{text}"
+    );
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    assert!(state["broken"].to_string().contains("#REF!"), "{state}");
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(doc(&mut s).contains("\"Sheet1!C3\""));
+}
+
+/// Gap fix 3 (rule 3): a name that isn't here is refused with the ones
+/// that are, and nothing changes; a name the file already had is kept.
+#[test]
+fn wrong_names_are_refused_with_the_choices() {
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Data","top":1,"left":1,
+                "rows":[["Item","Amount"],["Cash","10"],["Loans","20"]]}),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Data","name":"Sales",
+                "range":{"top":1,"left":1,"bottom":3,"right":2},"header":true}),
+    );
+    let sec = first_section(&mut s);
+    let blocks = |s: &mut Session<FakeHost>| {
+        call(s, &json!({"cmd":"document"}))["document"]["sections"][0]["blocks"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    let before = blocks(&mut s);
+    let refused = |s: &mut Session<FakeHost>, inlines: Value, says: &str| {
+        let r = insert(s, &sec, 0, paragraph("b000000000000000000000092", inlines));
+        assert_eq!(kind(&r), "error", "{r}");
+        assert!(r.to_string().contains(says), "{r}");
+    };
+    refused(
+        &mut s,
+        json!([{"type":"data_pill","reference":"Deposits[Amount]"}]),
+        "No table called Deposits. Tables here: Sales.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"data_pill","reference":"Sales[Nope]"}]),
+        "Table Sales has no column Nope. Its columns: Item, Amount.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"data_pill","reference":"Nowhere!A1"}]),
+        "No sheet called Nowhere. Sheets here: Sheet1, Data.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"cross_ref","target":"b000000000000000000000099"}]),
+        "No heading, table or figure has the ID b000000000000000000000099.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"text","text":"x","marks":{"font":"Nope Font"}}]),
+        "No font called Nope Font. Fonts here: ",
+    );
+    let r = insert(
+        &mut s,
+        &sec,
+        0,
+        json!({"id":"b000000000000000000000093","content":{"type":"table","table":"Nope"}}),
+    );
+    assert!(
+        r.to_string()
+            .contains("No table called Nope. Tables here: Sales."),
+        "{r}"
+    );
+    assert_eq!(blocks(&mut s), before);
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Nope Font"}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+    assert!(r.to_string().contains("Noto Sans"), "{r}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}),
+    );
+    assert_ne!(kind(&r), "error", "{r}");
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":1,"col":1,"input":"=SUM(Sales[Nope])"}),
+    );
+    assert!(
+        r.to_string().contains("Table Sales has no column Nope"),
+        "{r}"
+    );
+
+    // A name that breaks later stays editable.
+    let ok = insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000094",
+            json!([{"type":"data_pill","reference":"Sales[Amount]"}]),
+        ),
+    );
+    assert_eq!(kind(&ok), "edited", "{ok}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_delete_table","table":"Sales","keep_cells":true}),
+    );
+    assert_ne!(kind(&r), "error", "{r}");
+    let typed = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Typing","commands":[{"op":"replace_block","block":
+            {"id":"b000000000000000000000094","content":{"type":"paragraph","inlines":[
+                {"type":"data_pill","reference":"Sales[Amount]"},{"type":"text","text":" more"}]}}}]}),
+    );
+    assert_eq!(kind(&typed), "edited", "{typed}");
+    let split = insert(
+        &mut s,
+        &sec,
+        1,
+        paragraph(
+            "b000000000000000000000095",
+            json!([{"type":"data_pill","reference":"Sales[Amount]"}]),
+        ),
+    );
+    assert_eq!(kind(&split), "edited", "{split}");
 }
