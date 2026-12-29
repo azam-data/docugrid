@@ -1753,7 +1753,7 @@ impl<'a> Writer<'a> {
                 aspect: files.aspect,
             }
         } else {
-            let pic = match self.stored_picture(asset, bytes, width_mm, None) {
+            let pic = match self.stored_picture(asset, bytes, width_mm, None, 0) {
                 Ok(pic) => pic,
                 Err(e) => {
                     self.broken.insert(e.to_string());

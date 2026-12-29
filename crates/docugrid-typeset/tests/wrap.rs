@@ -600,11 +600,11 @@ fn text_goes_around_a_turned_picture() {
             upright["content"]["rotate"] = json!(90);
             json!([
                 pic,
-                para("p1", &WORDS.repeat(8)),
+                para("p1", &WORDS.repeat(14)),
                 askew,
-                para("p2", &WORDS.repeat(8)),
+                para("p2", &WORDS.repeat(14)),
                 upright,
-                para("p3", &WORDS.repeat(10)),
+                para("p3", &WORDS.repeat(16)),
             ])
         },
         |laid| {

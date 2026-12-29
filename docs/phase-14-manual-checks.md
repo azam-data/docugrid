@@ -168,3 +168,39 @@ Make an ordinary report with a few long paragraphs and a heading or two.
     as tall as its text. A footnote in a box is in brackets there.
 56. Classic editor: the box's paragraphs are set in, with a blue line; Enter,
     Backspace and undo work as on the pages.
+
+## Picture tools (session 5)
+
+Make an ordinary report with a paragraph, a photo and another paragraph, and
+click the photo: its tab, **Picture**, shows.
+
+57. **Crop**: the whole photo shows with eight handles. Drag them: what goes is
+    pale, and the numbers on the tab follow. Drag the photo itself: another part
+    of it stays. **Enter** crops. What is left keeps its size and stays selected.
+58. **Crop** again: the whole photo is still there. **Esc** leaves it as it was;
+    a click elsewhere on the page crops. **No crop** brings all of it back.
+59. Type numbers in **Left**, **Right**, **Top** and **Bottom**, with the
+    handles showing and without. 99 is refused: at least 5% has to stay.
+60. **Left** and **Right** under Rotate turn the photo by a quarter; press one
+    three times quickly. Type 15 and -15 in **Angle**. The text below makes
+    room, and a wide photo turned upright stays on the page.
+61. Crop a turned photo: the handles are turned with it and go with the mouse.
+62. **Border**: type 1 (mm), then pick a **Border colour**. It turns and is
+    cropped with the photo. 0, or **No border** in the colours, takes it away.
+63. Drag a handle of the frame round a turned photo with a border: it gets the
+    size that the label said.
+64. **Wrap text** beside a turned photo with a border: the text keeps clear of
+    its corners.
+65. Each change is one Ctrl+Z. Redo works too.
+66. On a free-layout page: crop, turn and border a photo in a frame. The frame
+    goes along, and what is left of the photo stays where it was. In a locked
+    frame a message says to unlock it.
+67. Do 57 to 62 with a logo (a drawing with few colours) as well.
+68. Export to PDF: the same as the pages. The parts of a photo that were cut away
+    are not in the PDF.
+69. Export to Word: crop, turn and border are there, for wrapped photos too.
+    Click a photo turned by 15 degrees: Word shows its own turning handle.
+70. Classic editor: the numbers, the turning buttons and the border work on a
+    selected photo; it shows there as it was, whole and upright. **Crop** says
+    that the handles are on the pages.
+71. Save, close and open the report: all of it is as it was.

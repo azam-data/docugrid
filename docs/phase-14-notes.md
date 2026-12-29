@@ -45,7 +45,7 @@ linked frames, canvas export to Word and cover templates are Phase 15).
 5. **14-5:** picture tools on the Picture tab: crop (the `Crop` the file
    already has: handles on the pages and numbers on the tab), rotate (90°
    steps and free), a border (colour and thickness); in the PDF, the page
-   view and the Word copy; on pictures in frames too.
+   view and the Word copy; on pictures in frames too. (Done.)
 6. **14-6:** agent commands for all of it (frames, wrap, sidebars, picture
    tools) beside the plain `set_canvas`; the guide's pages; e2e tests; the
    speed test; tidy up, and notes for the checks session.
@@ -275,3 +275,46 @@ speed test (typing in a paragraph with a box lays it out two or three times).
 - In Word a box beside a list is level with the list's last item; notes in a box
   are in brackets, as Word has none in text boxes.
 - Boxes hold text only: no pictures, tables or charts.
+
+## Picture tools (session 5)
+
+- **Model:** `Image` has `rotate` (whole degrees clockwise, 0 to 359, left out
+  when 0) and `border` (a `FrameLine`) beside `crop`. First the crop, then the
+  border round what is left, then the turn of both. `width` is that of the
+  cropped picture with its border **before** it is turned, so turning doesn't
+  change its size; it is made smaller only when it would be wider than the
+  column or higher than 90% of the text. In a free-layout frame it is what the
+  turned picture takes up, so 100 always fills the frame.
+- **One place for the sizes:** `PictureBox::of` (`docugrid-typeset/src/picture.rs`,
+  unit tested). The PDF and the Word copy both ask it. A picture of its own
+  size, cropped, is as much smaller; a drawing (SVG) of its own size is now as
+  wide in Word as in the PDF.
+- **PDF:** `rotate(.., reflow: true, pad(.., block(image(..) + place(rect(..)))))`
+  in the figure. The border is inside the width, half of it over the picture's
+  edge (a block's `stroke` would be drawn under the picture).
+- **Word:** `docugrid_media::turn` turns the picture itself by quarters; the
+  rest, 45 degrees at most, is Word's own `rot`, with the room for it in
+  `wp:effectExtent`. The border is `a:ln`.
+- **Screen:** `picturemodel.js` (sums, unit tested) and `pictureedit.js` (the
+  tab's groups, the crop handles on the pages). While cropping, `cropping` holds
+  all of it and listens before the pages do; nothing changes in the report until
+  it ends. `frameAfter` gives the frame of a picture alone in its frame, in the
+  same undo step. `FigureBox::own` is a turned picture's size before it is
+  turned; its box is what it takes up.
+- **Agents** set `crop`, `rotate` and `border` with `replace_block`; commands of
+  their own are for session 6, with the guide's page.
+
+CHECKED
+
+### Known limits (session 5)
+
+- What is cut away stays in the .dgd file, so it can come back. It isn't in the
+  PDF or the Word copy, but for drawings (SVG), whose hidden shapes stay in the
+  file's data.
+- The width is in whole percent of the column, so what a crop leaves can change
+  size by half a percent.
+- The classic editor shows a picture whole and upright, and doesn't fit a
+  free-layout frame to it.
+- A picture is turned by the buttons or a number, not by a handle on the pages.
+- With changes tracked, crop, turn and border are not tracked, like other
+  settings of a block.

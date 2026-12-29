@@ -2476,10 +2476,13 @@ impl Ctx<'_> {
             lit(&alt)
         );
         if let Some(line) = border {
-            // The line's middle is on the picture's edge, as in Word.
+            // The line's middle is on the picture's edge and it is over the
+            // picture, as in Word; a block's own stroke would be under it.
             picture = format!(
-                "pad({}mm, block(stroke: {}mm + {}, {picture}))",
+                "pad({}mm, block({picture} + place(top + left, pdf.artifact(kind: \"other\", rect(width: {}mm, height: {}mm, stroke: {}mm + {})))))",
                 num(size.border / 2.0),
+                num(size.width),
+                num(size.height),
                 num(size.border),
                 rgb(line.color.as_str())
             );
