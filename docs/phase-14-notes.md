@@ -354,7 +354,18 @@ speed test (typing is not touched), and nobody has seen the ribbon's new groups.
 - `change_frame` doesn't move a frame and change its blocks at once when the move
   changes the reading order.
 
-SPEED
+### Typing speed
+
+`typingcheck --in-process --keys 90` on the cloud machine (release, without link-time
+optimisation), 95 keys in 100. The target is 100 ms.
+
+| Report | As before | `--beside` (new: a wrapped picture and a sidebar at the paragraphs typed in) |
+|---|---|---|
+| 8 chapters | 17 ms at 33 pages | 17 ms at 39 pages |
+| 28 chapters | 40 ms at 108 pages | 39 ms at 131 pages |
+
+So the second and third layout of a paragraph beside something isn't felt. Phase 13
+had 21 and 46 ms. Not measured: through the worker, on Windows, or with 1,056 pages.
 
 ## For the checks session
 
