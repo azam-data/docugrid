@@ -13,6 +13,7 @@ import { editorMode, focusDocument, pagesBlock } from './pageedit.js';
 import { cellChanges, PLACES } from './pagemath.js';
 import { dialog } from './calc.js';
 import { frames } from './canvasedit.js';
+import { initPictureEdit, pictureGroups, showPicture } from './pictureedit.js';
 import { showSidebar, sidebarHere } from './sidebartab.js';
 
 /** How long the selection rests before the tabs follow it, so typing and
@@ -160,6 +161,7 @@ export const blockTabs = [
     groups: [
       placeGroup('picture', 'Picture'),
       { name: 'Size', pri: 4, rows: [['picture-width-box'], ['picture-own-width']] },
+      ...pictureGroups,
       {
         name: 'Picture',
         pri: 3,
@@ -265,6 +267,7 @@ async function follow() {
     showWrap(tab, figure);
     if (now.kind === 'image' && document.activeElement !== $('picture-width')) showWidth(width);
     $('picture-own-width').disabled = width === null;
+    if (now.kind === 'image') showPicture(now.block);
   }
   const sidebar = sidebarHere();
   showSidebar(sidebar?.box);
@@ -291,5 +294,6 @@ function initWidth() {
 
 export function initBlockTabs() {
   initWidth();
+  initPictureEdit();
   for (const event of ['selection-changed', 'document-changed', 'document-loaded', 'editor-mode', 'final-text', 'frame-changed']) on(event, later);
 }

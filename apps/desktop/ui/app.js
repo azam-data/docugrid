@@ -7000,19 +7000,19 @@
         }
         return rect;
       } else {
-        let from = offset, to = offset, takeSide = side < 0 ? 1 : -1;
+        let from = offset, to = offset, takeSide2 = side < 0 ? 1 : -1;
         if (side < 0 && !offset) {
           to++;
-          takeSide = -1;
+          takeSide2 = -1;
         } else if (side >= 0 && offset == node.nodeValue.length) {
           from--;
-          takeSide = 1;
+          takeSide2 = 1;
         } else if (side < 0) {
           from--;
         } else {
           to++;
         }
-        return flattenV(singleRect(textRange(node, from, to), takeSide), takeSide < 0);
+        return flattenV(singleRect(textRange(node, from, to), takeSide2), takeSide2 < 0);
       }
     }
     let $dom = view2.state.doc.resolve(pos - (atom2 || 0));
@@ -13480,11 +13480,11 @@
   var keptAttrs = ({ attrs: { id, dir, lang, span, format: format3, sidebar, track: track2 } }) => ({ id, dir, lang, span, format: format3, sidebar, track: track2 });
   function listOf(node, ordered, content = node.content, look2 = null) {
     const { nodes } = schema;
-    const { track: track2, ...kept } = keptAttrs(node);
+    const { track: track2, ...kept2 } = keptAttrs(node);
     const ends = track2 && { ...track2 };
     if (ends) delete ends.formatted;
     const text2 = nodes.item_text.create({ track: ends && Object.keys(ends).length ? ends : null }, content);
-    return nodes.list.create({ ...kept, ordered, look: look2 }, [nodes.list_item.create(null, [text2])]);
+    return nodes.list.create({ ...kept2, ordered, look: look2 }, [nodes.list_item.create(null, [text2])]);
   }
   var STYLE_INSET = 12;
   function trackAttrs(node) {
@@ -13669,7 +13669,7 @@
       equation: atom("equation", { latex: { default: "" } }, "math-block"),
       image: atom(
         "image",
-        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, width: { default: null }, place: { default: "center" }, wrap: { default: false }, caption: { default: [] } },
+        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, rotate: { default: 0 }, border: { default: null }, width: { default: null }, place: { default: "center" }, wrap: { default: false }, caption: { default: [] } },
         "embed-image",
         (a) => typeof a.asset === "string" && ASSET_RE.test(a.asset)
       ),
@@ -13933,24 +13933,24 @@
   }
   function moved(list3, path, inwards) {
     const [i2, ...rest] = path;
-    const put4 = (from, count3, ...items2) => [...list3.slice(0, from), ...items2, ...list3.slice(from + count3)];
+    const put5 = (from, count3, ...items2) => [...list3.slice(0, from), ...items2, ...list3.slice(from + count3)];
     if (!rest.length) {
       if (!inwards || !i2) return null;
       const before = list3[i2 - 1];
       const at = before.childCount > 1 ? before.child(1).childCount : 0;
-      return { items: put4(i2 - 1, 2, withUnder(before, [list3[i2]])), path: [i2 - 1, at] };
+      return { items: put5(i2 - 1, 2, withUnder(before, [list3[i2]])), path: [i2 - 1, at] };
     }
     const under2 = list3[i2].child(1).content.content;
     if (!inwards && rest.length === 1) {
       const [k] = rest;
       const left = under2.slice(0, k);
       const parent = list3[i2].type.create(list3[i2].attrs, [list3[i2].firstChild, ...left.length ? [schema.nodes.sublist.create(null, left)] : []]);
-      return { items: put4(i2, 1, parent, withUnder(under2[k], under2.slice(k + 1))), path: [i2 + 1] };
+      return { items: put5(i2, 1, parent, withUnder(under2[k], under2.slice(k + 1))), path: [i2 + 1] };
     }
     const inner = moved(under2, rest, inwards);
     if (!inner) return null;
     const item2 = list3[i2].type.create(list3[i2].attrs, [list3[i2].firstChild, schema.nodes.sublist.create(null, inner.items)]);
-    return { items: put4(i2, 1, item2), path: [i2, ...inner.path] };
+    return { items: put5(i2, 1, item2), path: [i2, ...inner.path] };
   }
   function moveItem(node, path, inwards) {
     const next2 = moved(node.content.content, path, inwards);
@@ -14107,7 +14107,7 @@
       case "equation":
         return schema.nodes.equation.create({ ...base2, latex: c.latex });
       case "image":
-        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
+        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, rotate: c.rotate || 0, border: c.border || null, width: c.width || null, place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
       case "page_break":
         return schema.nodes.page_break.create(base2);
       case "column_break":
@@ -14203,28 +14203,28 @@
         return;
       }
       const { track: track2 } = marksTo(child.marks);
-      const put4 = (inline2) => out.push(track2 ? { ...inline2, track: track2 } : inline2);
+      const put5 = (inline2) => out.push(track2 ? { ...inline2, track: track2 } : inline2);
       switch (child.type.name) {
         case "data_pill":
-          put4({ type: "data_pill", reference: child.attrs.reference });
+          put5({ type: "data_pill", reference: child.attrs.reference });
           break;
         case "sparkline":
-          put4({ type: "sparkline", ...toAst(child.attrs) });
+          put5({ type: "sparkline", ...toAst(child.attrs) });
           break;
         case "citation":
-          put4(child.attrs.pages ? { type: "citation", source: child.attrs.source, pages: child.attrs.pages } : { type: "citation", source: child.attrs.source });
+          put5(child.attrs.pages ? { type: "citation", source: child.attrs.source, pages: child.attrs.pages } : { type: "citation", source: child.attrs.source });
           break;
         case "math_inline":
-          put4({ type: "math", latex: child.attrs.latex });
+          put5({ type: "math", latex: child.attrs.latex });
           break;
         case "cross_ref":
-          put4({ type: "cross_ref", target: child.attrs.target });
+          put5({ type: "cross_ref", target: child.attrs.target });
           break;
         case "footnote":
-          put4({ type: "footnote", inlines: child.attrs.inlines, ...child.attrs.endnote && { endnote: true } });
+          put5({ type: "footnote", inlines: child.attrs.inlines, ...child.attrs.endnote && { endnote: true } });
           break;
         case "line_break":
-          put4({ type: "line_break" });
+          put5({ type: "line_break" });
           break;
         default:
           break;
@@ -14289,6 +14289,8 @@
       case "image":
         block3.content = { type: "image", asset: a.asset, alt: a.alt };
         if (a.crop) block3.content.crop = a.crop;
+        if (a.rotate) block3.content.rotate = a.rotate;
+        if (a.border) block3.content.border = a.border;
         if (a.width) block3.content.width = a.width;
         if (a.place !== "center") block3.content.place = a.place;
         if (a.wrap) block3.content.wrap = true;
@@ -14478,8 +14480,8 @@
   }
   var trackOf = (node) => node.attrs.track || {};
   var endsOf = (node) => {
-    const { inserted: put4, deleted: out } = trackOf(node);
-    return { ...put4 && { inserted: put4 }, ...out && { deleted: out } };
+    const { inserted: put5, deleted: out } = trackOf(node);
+    return { ...put5 && { inserted: put5 }, ...out && { deleted: out } };
   };
   var lookOf = (node) => trackOf(node).formatted ? { formatted: trackOf(node).formatted } : {};
   var isOwn = (node, who) => trackOf(node).inserted?.author === who.author && !trackOf(node).deleted;
@@ -14738,24 +14740,24 @@
   }
   function remake(tr, state, each) {
     const out = state.tr;
-    const kept = new Kept();
+    const kept2 = new Kept();
     tr.steps.forEach((step2) => {
-      const here2 = step2.map(kept);
-      if (here2) each(out, here2, kept, step2);
+      const here2 = step2.map(kept2);
+      if (here2) each(out, here2, kept2, step2);
     });
-    out.setSelection(placed(tr, out.doc, kept, state.selection));
+    out.setSelection(placed(tr, out.doc, kept2, state.selection));
     Object.assign(out.meta, tr.meta);
     if (tr.storedMarksSet) out.setStoredMarks(tr.storedMarks);
     if (tr.scrolledIntoView) out.scrollIntoView();
     return out;
   }
-  function placed(tr, doc4, kept, before) {
+  function placed(tr, doc4, kept2, before) {
     const sel = tr.selection;
     const [first] = tr.steps;
     const forward = before.empty && first instanceof ReplaceStep && first.from === before.head;
     const side = forward ? 1 : -1;
-    if (sel instanceof TextSelection) return TextSelection.between(doc4.resolve(kept.map(sel.anchor, side)), doc4.resolve(kept.map(sel.head, side)));
-    const at = kept.map(sel.from, 1);
+    if (sel instanceof TextSelection) return TextSelection.between(doc4.resolve(kept2.map(sel.anchor, side)), doc4.resolve(kept2.map(sel.head, side)));
+    const at = kept2.map(sel.from, 1);
     if (sel instanceof NodeSelection && doc4.nodeAt(at)?.type === sel.node.type) return NodeSelection.create(doc4, at);
     return Selection.near(doc4.resolve(Math.min(at, doc4.content.size)));
   }
@@ -14783,15 +14785,15 @@
   }
   function tracked2(tr, state, who) {
     const moves = movesBlocks(tr);
-    return remake(tr, state, (out, here2, kept, step2) => {
+    return remake(tr, state, (out, here2, kept2, step2) => {
       const before = out.doc;
       const whole3 = here2 instanceof ReplaceStep && !inText(before, here2);
       if (here2 instanceof ReplaceStep && !(whole3 && moves)) {
-        kept.follow(step2, step2.from, replaceTracked(out, here2, who));
+        kept2.follow(step2, step2.from, replaceTracked(out, here2, who));
         return;
       }
       out.step(here2);
-      kept.follow(step2);
+      kept2.follow(step2);
       if (here2 instanceof AddMarkStep || here2 instanceof RemoveMarkStep) trackWordLooks(out, before, here2.from, here2.to, who);
       else trackBlockLook(out, before, here2, who);
     });
@@ -16505,7 +16507,7 @@
     const target = formulaInput();
     const menu = h("div", { id: "fx-menu", class: "fx-menu", role: "menu", "aria-label": `${group2} functions` });
     const keep = (e) => e.preventDefault();
-    const onKey6 = (e) => {
+    const onKey7 = (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -16544,11 +16546,11 @@
     placeNear(menu, button5.getBoundingClientRect());
     button5.setAttribute("aria-expanded", "true");
     document.addEventListener("mousedown", outside, true);
-    document.addEventListener("keydown", onKey6, true);
+    document.addEventListener("keydown", onKey7, true);
     fxMenuClose = () => {
       fxMenuClose = null;
       document.removeEventListener("mousedown", outside, true);
-      document.removeEventListener("keydown", onKey6, true);
+      document.removeEventListener("keydown", onKey7, true);
       button5.setAttribute("aria-expanded", "false");
       menu.remove();
     };
@@ -18174,14 +18176,14 @@
   function takesScript(latex) {
     return /[\p{L}\p{N})\]}]$/u.test(latex) && !BETWEEN.includes(/\\[a-z]+$/i.exec(latex)?.[0]);
   }
-  function putIn(latex, start2, end, put4) {
+  function putIn(latex, start2, end, put5) {
     const chosen = latex.slice(start2, end);
-    let text2 = put4;
+    let text2 = put5;
     let from = start2;
     const before = latex.slice(0, start2).trimEnd();
-    if (put4.startsWith("{#}") && !chosen && takesScript(before)) {
+    if (put5.startsWith("{#}") && !chosen && takesScript(before)) {
       from = before.length;
-      text2 = put4.slice(3);
+      text2 = put5.slice(3);
     }
     const pad = (s, left) => left.endsWith("{") && s.startsWith("{") ? ` ${s}` : s;
     const [head2, tail] = text2.split("#");
@@ -18482,7 +18484,7 @@
     refreshSoon();
     return { dom, ignoreMutation: () => true, destroy: () => views2.delete(body) };
   }
-  function openIndexTerm(words2, now, put4) {
+  function openIndexTerm(words2, now, put5) {
     const fields = [
       { id: "term", label: "Listed as", value: now?.term ?? [...words2].slice(0, 100).join("") },
       { id: "sub", label: "And under that, as (optional)", value: now?.sub ?? "" },
@@ -18509,7 +18511,7 @@
           }
           places2 = r.matches.map((m) => m.at);
         }
-        const n = put4(made.attrs, places2);
+        const n = put5(made.attrs, places2);
         const where = n > 1 ? ` in ${n} places` : "";
         toast(made.attrs ? `Marked for the index${where}: ${termLabel(made.attrs)}` : `Taken out of the index${where}.`);
         return true;
@@ -18606,7 +18608,7 @@
 
   // src/notes.js
   var look = () => store.state?.type_look;
-  function openNote(attrs, put4, change3 = true) {
+  function openNote(attrs, put5, change3 = true) {
     const endnote = Boolean(attrs.endnote);
     const name = endnote ? "endnote" : "footnote";
     const at = store.state?.endnotes_at || "report";
@@ -18626,7 +18628,7 @@
         toast("Type the note’s text first.", "error");
         return false;
       }
-      put4({ inlines, endnote: change3 ? values.place === "end" : endnote });
+      put5({ inlines, endnote: change3 ? values.place === "end" : endnote });
       if (values.at && values.at !== at) await setEndnotePlace(values.at);
       return true;
     });
@@ -18637,7 +18639,7 @@
     else absorb(r);
   }
   var GROUPS2 = [["heading", "Headings"], ["table", "Tables"], ["figure", "Figures"], ["equation", "Equations"]];
-  function openCrossRef(blocks, target, put4) {
+  function openCrossRef(blocks, target, put5) {
     const all2 = crossRefTargets(blocks, look());
     if (!all2.length) {
       toast("There is no heading, table, figure or equation to refer to yet.");
@@ -18663,11 +18665,11 @@
       h("label", { class: "field" }, h("span", { class: "panel-label" }, "Which one"), list3)
     );
     dialog(target ? "Change cross-reference" : "Cross-reference", body, [], target ? "Change" : "Insert", () => {
-      put4({ target: list3.value });
+      put5({ target: list3.value });
       return true;
     });
   }
-  function openContents(attrs, put4, change3 = true) {
+  function openContents(attrs, put5, change3 = true) {
     const fields = [
       { id: "list", label: "List", type: "select", value: attrs.list, options: LISTS },
       { id: "title", label: "Title (empty for none)", value: contentsTitle(attrs, look()) },
@@ -18679,7 +18681,7 @@
         toast(made.error, "error");
         return false;
       }
-      put4(made.attrs);
+      put5(made.attrs);
       return true;
     });
     const [list3, title, levels] = ["list", "title", "levels"].map((id) => document.getElementById(`cd-${id}`));
@@ -18893,16 +18895,16 @@
       return true;
     });
   }
-  async function openCitation(attrs, put4, change3 = Boolean(attrs)) {
+  async function openCitation(attrs, put5, change3 = Boolean(attrs)) {
     await refresh();
     if (!known.sources.length) {
-      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put4, change3));
+      editSource(null, (id) => openCitation({ source: id, pages: attrs?.pages ?? null }, put5, change3));
       return;
     }
     const options2 = known.sources.map((v) => [v.source.id, sourceLine(v)]);
     const first = attrs?.source && known.sources.some((v) => v.source.id === attrs.source) ? attrs.source : known.sources[0].source.id;
     const add = h("button", { class: "btn-subtle", type: "button" }, "New source…");
-    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put4, change3));
+    add.onclick = () => editSource(null, (id) => openCitation({ source: id, pages: $("cd-pages")?.value || null }, put5, change3));
     dialog(
       change3 ? "Change citation" : "Citation",
       h("div", null, h("p", null, "Cites a work. The reference list (References > Reference list) lists the works cited."), add),
@@ -18917,7 +18919,7 @@
           toast("The pages are 40 characters at most.", "error");
           return false;
         }
-        put4({ source: values.source, pages: pages2 || null });
+        put5({ source: values.source, pages: pages2 || null });
         return true;
       }
     );
@@ -20277,9 +20279,9 @@
   function applyStyle2(value2) {
     const b = currentBlock(view.state);
     if (!b) return;
-    const kept = { ...keptAttrs(b.node), format: withoutStyle(b.node.attrs.format) };
+    const kept2 = { ...keptAttrs(b.node), format: withoutStyle(b.node.attrs.format) };
     if (!b.node.isTextblock) {
-      if (b.node.attrs.format?.style) setBlockAttrs({ format: kept.format });
+      if (b.node.attrs.format?.style) setBlockAttrs({ format: kept2.format });
       return;
     }
     const { align } = b.node.attrs;
@@ -20287,10 +20289,10 @@
     let attrs;
     if (value2.startsWith("h")) {
       type = schema.nodes.heading;
-      attrs = { ...kept, level: Number(value2.slice(1)), align };
+      attrs = { ...kept2, level: Number(value2.slice(1)), align };
     } else {
       type = schema.nodes.paragraph;
-      attrs = { ...kept, style: value2, align };
+      attrs = { ...kept2, style: value2, align };
     }
     view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
     view.focus();
@@ -20305,10 +20307,10 @@
         return;
       }
       const paras = [];
-      const kept = keptAttrs(b.node);
+      const kept2 = keptAttrs(b.node);
       const items2 = flatItems(b.node);
       items2.forEach((li, i2) => {
-        const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i2, items2.length) };
+        const own = { ...kept2, track: li.firstChild.attrs.track, format: listPart(kept2.format, i2, items2.length) };
         paras.push(schema.nodes.paragraph.create(i2 === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
       });
       view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
@@ -20570,6 +20572,15 @@
       }
       const { canvas: canvas2, columns } = view.state.doc.resolve(at).parent.attrs;
       return { kind, ...next2, canWrap: !canvas2 && !(columns && columns.count > 1) };
+    },
+    /** Picture `id`'s look, `{ asset, crop, rotate, border, width }`
+     * (`picturemodel.js`), or null for any other block. */
+    picture: (id) => {
+      const at = blockPosById(id);
+      const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+      if (!node || node.type !== schema.nodes.image) return null;
+      const { asset, crop, rotate, border, width } = node.attrs;
+      return { asset, crop, rotate, border, width };
     },
     /** A picture's alt text, set first to `text` when given. */
     altText: (id, text2 = null) => {
@@ -20936,7 +20947,7 @@
     correct(changes2, label2) {
       const caret = view.state.selection.head;
       const { tr } = view.state;
-      for (const { back: back3, length, put: put4 } of [...changes2].reverse()) tr.insertText(put4, caret - back3, caret - back3 + length);
+      for (const { back: back3, length, put: put5 } of [...changes2].reverse()) tr.insertText(put5, caret - back3, caret - back3 + length);
       view.dispatch(tr.setMeta("label", label2));
       typedAt = view.state.selection.head;
       lastCorrection = { after: view.state.doc, caret };
@@ -22379,13 +22390,13 @@
     const steps = [];
     const dropped = cols.filter((c) => !c.keep).map((c) => c.name);
     if (dropped.length) steps.push({ op: "drop", columns: dropped });
-    const kept = cols.filter((c) => c.keep);
+    const kept2 = cols.filter((c) => c.keep);
     const byType = /* @__PURE__ */ new Map();
-    for (const c of kept) {
+    for (const c of kept2) {
       if (c.type && c.type !== c.detected) byType.set(c.type, [...byType.get(c.type) || [], c.name]);
     }
     for (const [to, columns] of byType) steps.push({ op: "change_type", columns, to });
-    const renames = kept.filter((c) => c.rename && c.rename !== c.name).map((c) => ({ from: c.name, to: c.rename }));
+    const renames = kept2.filter((c) => c.rename && c.rename !== c.name).map((c) => ({ from: c.name, to: c.rename }));
     if (renames.length) steps.push({ op: "rename", renames });
     return steps;
   }
@@ -22870,8 +22881,8 @@
   function replaceMatches(text2, matches2, by) {
     const start2 = matches2[0].start;
     const end = matches2[matches2.length - 1].end;
-    const kept = matches2.slice(1).map((m, i2) => text2.slice(matches2[i2].end, m.start));
-    return { start: start2, end, text: [by, ...kept.map((k) => k + by)].join("") };
+    const kept2 = matches2.slice(1).map((m, i2) => text2.slice(matches2[i2].end, m.start));
+    return { start: start2, end, text: [by, ...kept2.map((k) => k + by)].join("") };
   }
   function errorPosition(message) {
     if (!message) return null;
@@ -22992,7 +23003,7 @@
     };
     what.addEventListener("input", () => searchSoon2(true));
     for (const box3 of [matchCase, wholeWords]) box3.addEventListener("change", () => search2(editor2.from(), true));
-    const onKey6 = (e) => {
+    const onKey7 = (e) => {
       if (e.isComposing) return;
       const mod = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
       const key3 = e.key.toLowerCase();
@@ -23012,7 +23023,7 @@
     return {
       el,
       open: open3,
-      onKey: onKey6,
+      onKey: onKey7,
       marks: () => ({ matches: matches2, current: current6 }),
       /** The text was typed in: the old matches no longer hold. */
       changed: () => {
@@ -23045,7 +23056,7 @@
       text: () => box3.value,
       from: () => box3.selectionStart,
       selected: () => box3.value.slice(box3.selectionStart, box3.selectionEnd),
-      put: (text2, start2, end) => put4(text2, start2, end),
+      put: (text2, start2, end) => put5(text2, start2, end),
       mark: (go2) => {
         draw10();
         if (go2) showMatch();
@@ -23098,7 +23109,7 @@
       box3.removeAttribute("aria-activedescendant");
       fill(strip, h("span", { class: "muted" }, hint));
     };
-    const put4 = (text2, start2 = 0, end = box3.value.length) => {
+    const put5 = (text2, start2 = 0, end = box3.value.length) => {
       own = true;
       typeOver(box3, text2, start2, end);
       own = false;
@@ -23113,7 +23124,7 @@
       const pos = box3.selectionStart;
       const word = /^[A-Za-z_][A-Za-z0-9_]*$/.test(item2.label) ? item2.label : `"${item2.label.replaceAll('"', '""')}"`;
       const tail = item2.kind === "function" ? "(" : "";
-      put4(word + tail, list3.start, pos);
+      put5(word + tail, list3.start, pos);
       wantColumns(box3.value);
     };
     const show3 = (force = false) => {
@@ -23214,7 +23225,7 @@
       strip,
       refresh: draw10,
       close: close7,
-      put: put4,
+      put: put5,
       openFind: () => finder.open(),
       /** Marks where an error message points, if it says, and puts the caret there. */
       showError(message, base2 = 0) {
@@ -23940,9 +23951,9 @@
         };
         const load = async (id, first) => {
           data.joinColumns = await columnsOf(id);
-          const kept = first && s ? s.on : [...keys2.children].map((row3) => ({ left: row3.children[0].value, right: "" }));
+          const kept2 = first && s ? s.on : [...keys2.children].map((row3) => ({ left: row3.children[0].value, right: "" }));
           keys2.replaceChildren();
-          for (const k of kept.length ? kept : [{ left: "", right: "" }]) {
+          for (const k of kept2.length ? kept2 : [{ left: "", right: "" }]) {
             addKey(k.left, k.right || (data.joinColumns.includes(k.left) ? k.left : ""));
           }
           const brought = first && s ? s.columns.map((c) => c.column) : [];
@@ -28146,7 +28157,7 @@
   function changeReport(change3) {
     live.keys = live.keys.then(async () => {
       await caughtUp();
-      if (change3() === false) return;
+      if (await change3() === false) return;
       clearSideUndo();
       relayout();
     });
@@ -28181,6 +28192,11 @@
     const info = editorCommands.figure(f.block);
     live.drag = { handle, x: clientX, from: f, place: info && info.place, width: f.right - f.left, height: f.bottom - f.top, to: f };
   }
+  function shownPercent(f, scaled = 1) {
+    const line = (editorCommands.picture(f.block)?.border?.width || 0) * (72 / 254);
+    const width = f.own ? f.own[0] : f.right - f.left;
+    return widthPercent((width + line) * scaled, figureColumn(f.block));
+  }
   function dragResize(clientX) {
     const d = live.drag;
     const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale(), d.place);
@@ -28190,8 +28206,7 @@
     if (!frame2) return;
     Object.assign(frame2.style, shadeStyle(d.to, scale()));
     const size = frame2.querySelector(".live-fig-size");
-    const column = figureColumn(d.from.block);
-    size.textContent = `${widthPercent(width, column)}% of the column`;
+    size.textContent = `${shownPercent(d.from, width / d.width)}% of the column`;
     show(size, true);
   }
   function figureColumn(block3) {
@@ -28211,7 +28226,7 @@
     }
     const info = editorCommands.figure(d.from.block);
     if (!info) return;
-    const percent2 = widthPercent(width, figureColumn(d.from.block));
+    const percent2 = shownPercent(d.from, width / d.width);
     const next2 = info.kind === "chart" ? chartWidthFor(percent2, info.width) : percent2;
     if (next2 === info.width) {
       drawFigure();
@@ -28423,12 +28438,18 @@
       if (live.final) return null;
       if (live.figure) {
         const info = editorCommands.figure(live.figure.block);
-        const { block: block3, left, right } = live.figure;
-        return info && { kind: info.kind, block: block3, shown: widthPercent(right - left, figureColumn(block3)) };
+        return info && { kind: info.kind, block: live.figure.block, shown: shownPercent(live.figure) };
       }
       const cell = cellOf(live.focus);
       return cell ? { kind: "table", block: cell.block, cell } : canvas.figure();
     },
+    /** Where picture `block` is on the pages (`FigureBox`), or null. */
+    async boxOf(block3) {
+      const [box3] = await pagesCanvas.boxes([block3]);
+      return box3 || null;
+    },
+    /** How much of its column the figure at `box` fills, in percent. */
+    shown: (box3) => shownPercent(box3),
     /** The block with the caret, or null. */
     caret: () => live.final || live.figure ? null : live.focus?.block ?? null,
     /** Whether the pages, and with them the caret, are still following a change. */
@@ -29657,14 +29678,14 @@
   };
   function ownReplacement(text2, replacements) {
     let best = null;
-    for (const { typed: typed2, put: put4 } of replacements) {
+    for (const { typed: typed2, put: put5 } of replacements) {
       const start2 = text2.length - typed2.length;
       if (start2 < 0 || best && start2 >= best[0]) continue;
       const prev = text2[start2 - 1];
       if (prev !== void 0 && !OPENS.test(prev) && !/[“”‘’"'\ufffc]/.test(prev)) continue;
       const found2 = text2.slice(start2);
-      if (found2 === typed2) best = [start2, put4];
-      else if (typed2 === typed2.toLowerCase() && found2 === capital(typed2)) best = [start2, capital(put4)];
+      if (found2 === typed2) best = [start2, put5];
+      else if (typed2 === typed2.toLowerCase() && found2 === capital(typed2)) best = [start2, capital(put5)];
     }
     return best;
   }
@@ -29692,13 +29713,13 @@
     if (quotes && QUOTES[last]) changes2.push({ start: end, end: text2.length, put: curly(before, last, arabic) });
     return changes2;
   }
-  var replacementLines = (replacements) => replacements.map(({ typed: typed2, put: put4 }) => `${typed2} = ${put4}`).join("\n");
+  var replacementLines = (replacements) => replacements.map(({ typed: typed2, put: put5 }) => `${typed2} = ${put5}`).join("\n");
   function replacementsFrom(text2) {
     const replacements = [];
     for (const line of text2.split("\n").filter((l) => l.trim())) {
-      const [, typed2, put4] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
-      if (!typed2 || !put4) return { bad: line.trim() };
-      replacements.push({ typed: typed2, put: put4 });
+      const [, typed2, put5] = line.match(/^\s*([^=]*?)\s*=\s*(.*?)\s*$/) || [];
+      if (!typed2 || !put5) return { bad: line.trim() };
+      replacements.push({ typed: typed2, put: put5 });
     }
     return { replacements };
   }
@@ -29712,7 +29733,7 @@
     const changes2 = corrections(seen, settings, arabic);
     if (!changes2.length) return;
     reportTyping.correct(
-      changes2.map(({ start: start2, end, put: put4 }) => ({ back: text2.length - start2, length: end - start2, put: put4 })),
+      changes2.map(({ start: start2, end, put: put5 }) => ({ back: text2.length - start2, length: end - start2, put: put5 })),
       "AutoCorrect"
     );
   }
@@ -30093,18 +30114,18 @@
     let start2 = true;
     let stopped = false;
     letters2.forEach((c, i2) => {
-      let put4 = c;
-      if (how === "upper") put4 = c.toUpperCase();
+      let put5 = c;
+      if (how === "upper") put5 = c.toUpperCase();
       else {
-        put4 = c.toLowerCase();
+        put5 = c.toLowerCase();
         const alone = c === "I" && !IN_WORD.test(letters2[i2 - 1] ?? " ") && !/[\p{L}\p{M}\p{N}]/u.test(letters2[i2 + 1] ?? " ");
-        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put4 = capital2(c);
+        if (LETTER.test(c) && how !== "lower" && (start2 || how === "sentence" && alone)) put5 = capital2(c);
       }
       if (how === "title") start2 = !IN_WORD.test(c);
       else if (/\s/.test(c)) start2 = start2 || stopped;
       else if (STOP.test(c)) stopped = true;
       else if (IN_WORD.test(c)) start2 = stopped = false;
-      out.push(put4, ...Array(c.length - 1).fill(""));
+      out.push(put5, ...Array(c.length - 1).fill(""));
     });
     return out;
   }
@@ -30154,8 +30175,8 @@
   }
   var hasText = (texts, name) => texts.some((t) => sameName(t.name, name));
   function renameCommands(texts, names) {
-    const kept = names.filter(Boolean);
-    const twice = kept.find((n, i2) => kept.slice(0, i2).some((m) => sameName(n, m)));
+    const kept2 = names.filter(Boolean);
+    const twice = kept2.find((n, i2) => kept2.slice(0, i2).some((m) => sameName(n, m)));
     if (twice) return { twice };
     const changed2 = texts.filter((t, i2) => names[i2] !== t.name);
     const commands = changed2.map(({ name }) => ({ op: "remove_saved_text", name }));
@@ -30200,16 +30221,16 @@
       const text2 = words($from.parent);
       const $at = doc4.resolve(at);
       const there = $at.parent.isTextblock ? words($at.parent) : "";
-      const put4 = moveSpaces(
+      const put5 = moveSpaces(
         text2.slice($from.parentOffset, $to.parentOffset),
         { before: text2[$from.parentOffset - 1] ?? "", after: text2[$to.parentOffset] ?? "" },
         { left: there[$at.parentOffset - 1] ?? "", right: there[$at.parentOffset] ?? "" }
       );
-      if (put4.takeBefore) cutFrom -= 1;
-      if (put4.takeAfter) cutTo += 1;
+      if (put5.takeBefore) cutFrom -= 1;
+      if (put5.takeAfter) cutTo += 1;
       const inline2 = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
       const space = (s, beside) => s ? [schema.text(s, beside.isText ? beside.marks : [])] : [];
-      const all2 = [...space(put4.lead, inline2.firstChild), ...inline2.content, ...space(put4.trail, inline2.lastChild)];
+      const all2 = [...space(put5.lead, inline2.firstChild), ...inline2.content, ...space(put5.trail, inline2.lastChild)];
       slice = new Slice(Fragment.from(all2), 0, 0);
     }
     slice = withoutDeleted(slice);
@@ -30242,10 +30263,10 @@
         const start2 = Math.max(a, offset);
         const end = Math.min(b, offset + child.nodeSize);
         if (!child.isText || start2 >= end) return;
-        const put4 = units.slice(start2 - a, end - a).join("");
-        if (put4 === child.text.slice(start2 - offset, end - offset)) return;
+        const put5 = units.slice(start2 - a, end - a).join("");
+        if (put5 === child.text.slice(start2 - offset, end - offset)) return;
         const [f2, t2] = [start2, end].map((o) => tr.mapping.map(pos + 1 + o));
-        tr.replaceWith(f2, t2, schema.text(put4, child.marks));
+        tr.replaceWith(f2, t2, schema.text(put5, child.marks));
       });
     }
     if (!tr.docChanged) return true;
@@ -30914,7 +30935,7 @@
       const url = asset && await assetUrl(asset);
       if (url && input2.value === asset) shown3.src = url;
     };
-    const put4 = (asset) => {
+    const put5 = (asset) => {
       input2.value = asset;
       draw10();
       input2.dispatchEvent(new Event("input", { bubbles: true }));
@@ -30922,9 +30943,9 @@
     choose3.addEventListener("click", async () => {
       const r = await call("insert_image");
       if (r.kind === "error") toast(r.message, "error");
-      else if (r.kind === "image") put4(r.asset);
+      else if (r.kind === "image") put5(r.asset);
     });
-    remove5.addEventListener("click", () => put4(""));
+    remove5.addEventListener("click", () => put5(""));
     draw10();
     return h("div", { class: "field" }, h("span", { class: "panel-label" }, label2), h("div", { class: "pd-pick" }, input2, shown3, choose3, remove5));
   }
@@ -31083,7 +31104,7 @@
       const { look: look2 } = lookFromForm(read());
       if (look2) sample.draw(look2);
     };
-    const put4 = (values) => {
+    const put5 = (values) => {
       for (const [id, value2] of Object.entries(values)) {
         if (inputs[id].type === "checkbox") inputs[id].checked = value2;
         else inputs[id].value = inputs[id].type === "color" ? value2.toLowerCase() : value2;
@@ -31096,7 +31117,7 @@
       pick: (other) => {
         scope = other;
         const next2 = asRead(formFromLook(lookIn(scope).type_look));
-        put4(carry(read(), before, next2));
+        put5(carry(read(), before, next2));
         before = next2;
       },
       follow: openReportLook
@@ -31106,7 +31127,7 @@
       { class: "page-setup report-look", oninput: follow4 },
       choice3,
       h("p", { class: "muted" }, `This is the look of the whole ${choice3 ? "document" : "report"}. Text with a size, colour or style of its own keeps it.`),
-      h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => put4(formFromReady(r)) }, r.name))),
+      h("div", { class: "look-ready", role: "group", "aria-label": "Ready-made looks" }, READY_LOOKS.map((r) => h("button", { class: "btn-subtle", type: "button", onclick: () => put5(formFromReady(r)) }, r.name))),
       sample.node,
       heading("Font"),
       row(pick2("font", "Document font", [["", "Noto Sans"], ...fonts])),
@@ -46694,13 +46715,13 @@
     }
     editor2.classList.toggle("over-frame", over);
   }
-  function alter(build2, step2 = null) {
-    pagesCanvas.change(() => make(build2, step2));
+  function alter(build3, step2 = null) {
+    pagesCanvas.change(() => make(build3, step2));
   }
-  function make(build2, step2 = null) {
+  function make(build3, step2 = null) {
     const view2 = editorView();
     const now = current5();
-    const tr = now && build2(view2.state, now.section, now);
+    const tr = now && build3(view2.state, now.section, now);
     if (!tr) return false;
     if (step2) tr.setMeta("coalesce", step2);
     view2.dispatch(tr);
@@ -47243,7 +47264,7 @@
     frames.change((f) => ({ ...f, line: tenths ? { color: f.line?.color || "#1F4E79", width: tenths } : null }), "Frame line");
   }
   function initFrameTab() {
-    const entry = (box3, take2) => {
+    const entry2 = (box3, take2) => {
       box3.addEventListener("change", take2);
       box3.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
@@ -47253,8 +47274,8 @@
         if (e.key === "Enter" || e.key === "Escape") focusDocument();
       });
     };
-    for (const name of FIELDS) entry($(`frame-${name}`), () => takeField(name));
-    entry($("frame-line-width"), takeLineWidth);
+    for (const name of FIELDS) entry2($(`frame-${name}`), () => takeField(name));
+    entry2($("frame-line-width"), takeLineWidth);
     for (const [id, run2] of [["frame-fill", setFill], ["frame-line", setLine]]) {
       $(id).addEventListener("mousedown", (e) => e.preventDefault());
       $(id).addEventListener("click", run2);
@@ -47273,17 +47294,352 @@
     emit("frame-tool", null);
   }
 
-  // src/sidebartab.js
+  // src/picturemodel.js
+  var LEAST = 50;
+  var SIDES3 = ["left", "top", "right", "bottom"];
+  var NO_CROP = { left: 0, top: 0, right: 0, bottom: 0 };
+  var OPPOSITE = { left: "right", right: "left", top: "bottom", bottom: "top" };
+  var between = (low, n, high) => Math.min(high, Math.max(low, n));
+  var storedCrop = (crop) => crop && SIDES3.some((s) => crop[s]) ? crop : null;
+  function kept(crop) {
+    const c = crop || NO_CROP;
+    return { w: 1 - (c.left + c.right) / 1e3, h: 1 - (c.top + c.bottom) / 1e3 };
+  }
+  function cropSide(crop, side, value2) {
+    const c = crop || NO_CROP;
+    return { ...c, [side]: between(0, Math.round(value2), 1e3 - LEAST - c[OPPOSITE[side]]) };
+  }
+  function dragCrop(crop, handle, dx, dy) {
+    const c = crop || NO_CROP;
+    if (handle === "move") {
+      const x = Math.round(between(-c.left, dx, c.right));
+      const y = Math.round(between(-c.top, dy, c.bottom));
+      return { left: c.left + x, right: c.right - x, top: c.top + y, bottom: c.bottom - y };
+    }
+    let next2 = c;
+    if (handle.includes("w")) next2 = cropSide(next2, "left", c.left + dx);
+    if (handle.includes("e")) next2 = cropSide(next2, "right", c.right - dx);
+    if (handle.includes("n")) next2 = cropSide(next2, "top", c.top + dy);
+    if (handle.includes("s")) next2 = cropSide(next2, "bottom", c.bottom - dy);
+    return next2;
+  }
+  var wholeTurn = (degrees) => (Math.round(degrees) % 360 + 360) % 360;
+  function turnedBy({ x, y }, degrees) {
+    const a = degrees * Math.PI / 180;
+    return { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) };
+  }
+  function turnedSize({ w, h: h2 }, degrees) {
+    const a = degrees * Math.PI / 180;
+    const [cos, sin] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))];
+    return { w: w * cos + h2 * sin, h: w * sin + h2 * cos };
+  }
+  function pictureAfter(now, change3, shown3 = null) {
+    const next2 = { ...now, ...change3 };
+    next2.crop = storedCrop(next2.crop);
+    const wide = shown3 ?? now.width;
+    if ("crop" in change3 && wide) {
+      const width = between(10, Math.round(wide * kept(next2.crop).w / kept(now.crop).w), 100);
+      if (now.width || width !== wide) next2.width = width;
+    }
+    return next2;
+  }
+  function frameAfter(frame2, now, next2, own) {
+    const [before, after] = [kept(now.crop), kept(next2.crop)];
+    const whole3 = { w: own.w / before.w, h: own.h / before.h };
+    const room = (look2, part) => {
+      const line = look2.border?.width || 0;
+      return turnedSize({ w: whole3.w * part.w + line, h: whole3.h * part.h + line }, look2.rotate);
+    };
+    const [was, is] = [room(now, before), room(next2, after)];
+    const middle = (crop) => {
+      const c = crop || NO_CROP;
+      return { x: (c.left - c.right) / 2e3 * whole3.w, y: (c.top - c.bottom) / 2e3 * whole3.h };
+    };
+    const [m, n] = [middle(now.crop), middle(next2.crop)];
+    const moved2 = turnedBy({ x: n.x - m.x, y: n.y - m.y }, now.rotate);
+    const { rect } = frame2;
+    const inset = frame2.inset || 0;
+    const w = is.w + 2 * inset;
+    return {
+      ...frame2,
+      rect: {
+        x: Math.round(rect.x + rect.w / 2 + moved2.x - w / 2),
+        y: Math.round(rect.y + was.h / 2 + moved2.y - is.h / 2),
+        w: Math.round(w),
+        h: Math.round(rect.h + is.h - was.h)
+      }
+    };
+  }
+
+  // src/pictureedit.js
+  var TENTHS2 = 254 / 72;
+  var THICKEST2 = 50;
+  var USUAL_COLOR = "#1F4E79";
+  var HANDLES2 = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
   var onPages = () => editorMode() === "pages";
+  function selectedPicture() {
+    const now = onPages() ? pagesBlock.selected() : editorCommands.selectedBlock();
+    return now?.kind === "image" ? now.block : null;
+  }
+  function build(block3, change3, label2, box3) {
+    const { state } = editorView();
+    let at = null;
+    state.doc.descendants((node, pos) => {
+      if (node.attrs.id === block3) at = { node, pos };
+      return !at && node.type.name === "section";
+    });
+    if (!at) return null;
+    const { crop, rotate, border, width } = at.node.attrs;
+    const now = { crop, rotate, border, width };
+    const found2 = frameOfBlock(state.doc, block3);
+    const alone = found2 && kindOf(found2.section, found2.frame) === "image";
+    const next2 = pictureAfter(now, typeof change3 === "function" ? change3(now) : change3, box3 && pagesBlock.shown(box3));
+    if (JSON.stringify(next2) === JSON.stringify(now)) return null;
+    if (alone) next2.width = box3 ? 100 : width;
+    let tr = null;
+    if (alone && box3) {
+      if (found2.frame.locked) {
+        toast("This frame is locked. Unlock it on the Frame tab first.");
+        return null;
+      }
+      const [w, height] = box3.own || [box3.right - box3.left, box3.bottom - box3.top];
+      const own = { w: w * TENTHS2, h: height * TENTHS2 };
+      const fitted = frameAfter(found2.frame, now, next2, own);
+      if (fitted.rect.w < MIN_SIDE || fitted.rect.h < MIN_SIDE) {
+        toast("The picture would be too small. Make its frame larger first.");
+        return null;
+      }
+      tr = changeFrame(state, found2.section, found2.frame.id, () => fitted, label2);
+    }
+    return (tr || state.tr).setNodeMarkup(at.pos, null, { ...at.node.attrs, ...next2 }).setMeta("label", label2);
+  }
+  function changePicture(block3, change3, label2, box3 = null) {
+    const make4 = (where) => {
+      const tr = build(block3, change3, label2, where);
+      if (!tr) return false;
+      editorView().dispatch(tr);
+      return true;
+    };
+    if (onPages()) pagesBlock.change(async () => make4(box3 || await pagesBlock.boxOf(block3)));
+    else make4(null);
+  }
+  var lookOf4 = (block3) => editorCommands.picture(block3);
+  var withPicture = (run2) => (e) => {
+    const block3 = selectedPicture();
+    const look2 = block3 && lookOf4(block3);
+    if (look2) run2(block3, look2, e);
+  };
+  var turnBy = (degrees) => withPicture((block3) => {
+    finishCrop(true);
+    changePicture(block3, (now) => ({ rotate: wholeTurn(now.rotate + degrees) }), "Turn picture");
+  });
+  function setBorder(block3, look2, border) {
+    changePicture(block3, { border: border && { color: border.color || look2.border?.color || USUAL_COLOR, width: border.width || look2.border?.width || 5 } }, "Picture border");
+  }
+  var cropping = null;
+  async function startCrop(block3, look2) {
+    if (!onPages()) {
+      toast("The crop handles are on the pages (View › Pages). Here, type how much to cut from each side.");
+      return;
+    }
+    const [box3, url] = await Promise.all([pagesBlock.boxOf(block3), assetUrl(look2.asset)]);
+    if (!box3 || !url || cropping || selectedPicture() !== block3) return;
+    cropping = { block: block3, look: look2, box: box3, url, next: look2.crop || NO_CROP, el: null, drag: null };
+    $("page-editor").classList.add("cropping");
+    drawCrop();
+    showCrop(cropping.next, true);
+  }
+  function finishCrop(keep) {
+    if (!cropping) return;
+    const { block: block3, look: look2, box: box3, next: next2, el } = cropping;
+    cropping = null;
+    el?.remove();
+    $("page-editor").classList.remove("cropping");
+    showCrop(look2.crop, false);
+    if (keep) changePicture(block3, { crop: next2 }, "Crop picture", box3);
+  }
+  function wholeSize({ box: box3, look: look2 }) {
+    const [w, height] = box3.own || [box3.right - box3.left, box3.bottom - box3.top];
+    const part = kept(look2.crop);
+    const px2 = pagesCanvas.scale();
+    return { w: w / part.w * px2, h: height / part.h * px2 };
+  }
+  function drawCrop() {
+    const { box: box3, look: look2, url, next: next2 } = cropping;
+    const page3 = pagesCanvas.pages()[box3.page];
+    if (!page3) return;
+    const whole3 = wholeSize(cropping);
+    const was = look2.crop || NO_CROP;
+    const part = kept(look2.crop);
+    const x = -(was.left / 1e3 + part.w / 2) * whole3.w;
+    const y = -(was.top / 1e3 + part.h / 2) * whole3.h;
+    const size = { width: `${whole3.w}px`, height: `${whole3.h}px` };
+    const stays = kept(next2);
+    const [left, top] = [next2.left / 1e3 * whole3.w, next2.top / 1e3 * whole3.h];
+    const stay = { left: `${x + left}px`, top: `${y + top}px`, width: `${stays.w * whole3.w}px`, height: `${stays.h * whole3.h}px` };
+    const picture3 = (style) => h("img", { src: url, alt: "", draggable: "false", style: { ...size, ...style } });
+    const px2 = pagesCanvas.scale();
+    const el = h(
+      "div",
+      { class: "picture-crop", style: { left: `${(box3.left + box3.right) / 2 * px2}px`, top: `${(box3.top + box3.bottom) / 2 * px2}px`, transform: `rotate(${look2.rotate}deg)` } },
+      h("div", { class: "crop-whole", style: { left: `${x}px`, top: `${y}px`, ...size } }, picture3({})),
+      h("div", { class: "crop-stays", style: stay }, picture3({ left: `${-left}px`, top: `${-top}px` })),
+      h(
+        "div",
+        { class: "crop-frame", "data-crop": "move", style: stay, title: "Drag a handle to crop, or the picture to choose what stays. Enter crops, Esc leaves it as it was." },
+        HANDLES2.map((handle) => h("div", { class: `frame-handle at-${handle}`, "data-crop": handle, "aria-hidden": "true" }))
+      )
+    );
+    cropping.el?.remove();
+    cropping.el = el;
+    page3.el.append(el);
+  }
+  function setCrop(crop) {
+    cropping.next = crop;
+    drawCrop();
+    showCrop(crop, true);
+  }
+  function onPress(e) {
+    if (!cropping) return;
+    if (!cropping.el.contains(e.target)) {
+      if (!e.target.closest?.(".picture-crop-tool")) finishCrop(true);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.target.closest("[data-crop]")?.dataset.crop;
+    if (handle && e.button === 0) cropping.drag = { handle, x: e.clientX, y: e.clientY, from: cropping.next };
+  }
+  function onDrag(e) {
+    const drag = cropping?.drag;
+    if (!drag) return;
+    e.stopPropagation();
+    const way = turnedBy({ x: e.clientX - drag.x, y: e.clientY - drag.y }, -cropping.look.rotate);
+    const whole3 = wholeSize(cropping);
+    setCrop(dragCrop(drag.from, drag.handle, way.x / whole3.w * 1e3, way.y / whole3.h * 1e3));
+  }
+  function onKey3(e) {
+    if (!cropping || e.target.closest?.(".picture-crop-tool")) return;
+    const undo2 = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z";
+    if (e.key === "Enter") finishCrop(true);
+    else if (e.key === "Escape" || undo2) finishCrop(false);
+    else if (e.ctrlKey || e.metaKey || e.altKey || /^F\d/.test(e.key)) {
+      if (!["Control", "Meta", "Alt"].includes(e.key)) finishCrop(true);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  var pictureGroups = [
+    {
+      name: "Crop",
+      pri: 4,
+      rows: [
+        ["picture-crop", "picture-crop-left-box", "picture-crop-top-box"],
+        ["picture-crop-none", "picture-crop-right-box", "picture-crop-bottom-box"]
+      ]
+    },
+    { name: "Rotate", pri: 4, rows: [["picture-turn-left", "picture-turn-right"], ["picture-angle-box"]] },
+    { name: "Border", pri: 4, rows: [["picture-border-width-box"], ["picture-border-color"]] }
+  ];
+  function put4(id, value2) {
+    const box3 = $(id);
+    if (document.activeElement !== box3) box3.value = value2;
+  }
+  function showCrop(crop, busy) {
+    for (const side of SIDES3) put4(`picture-crop-${side}`, (crop?.[side] || 0) / 10);
+    $("picture-crop-none").disabled = !storedCrop(crop);
+    $("picture-crop").classList.toggle("btn-active", busy);
+    $("picture-crop").setAttribute("aria-pressed", String(busy));
+  }
+  function showPicture(block3) {
+    const look2 = lookOf4(block3);
+    if (!look2) return;
+    if (!cropping) showCrop(look2.crop, false);
+    put4("picture-angle", look2.rotate);
+    put4("picture-border-width", look2.border ? look2.border.width / 10 : "");
+    $("picture-border-color").style.borderBottomColor = look2.border?.color || "transparent";
+  }
+  function entry(id, take2) {
+    const box3 = $(id);
+    const back3 = () => {
+      const block3 = selectedPicture();
+      box3.blur();
+      if (block3) showPicture(block3);
+    };
+    box3.addEventListener("change", withPicture((block3, look2) => {
+      const wrong = take2(Number(box3.value), block3, look2);
+      if (!wrong) return;
+      toast(wrong);
+      back3();
+    }));
+    box3.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        finishCrop(false);
+        back3();
+      }
+      if (e.key === "Enter" || e.key === "Escape") focusDocument();
+    });
+  }
+  function takeSide(side, percent2, block3, look2) {
+    const crop = cropping ? cropping.next : look2.crop;
+    const next2 = cropSide(crop, side, percent2 * 10);
+    if (!(percent2 >= 0) || next2[side] !== Math.round(percent2 * 10)) return "At least 5% of the picture’s width and height has to stay.";
+    if (cropping) setCrop(next2);
+    else changePicture(block3, { crop: next2 }, "Crop picture");
+    return null;
+  }
+  function initPictureEdit() {
+    const press4 = (id, run2) => {
+      $(id).addEventListener("mousedown", (e) => e.preventDefault());
+      $(id).addEventListener("click", run2);
+    };
+    press4("picture-crop", withPicture((block3, look2) => {
+      if (cropping) finishCrop(true);
+      else startCrop(block3, look2);
+    }));
+    press4("picture-crop-none", withPicture((block3) => {
+      if (cropping) setCrop(NO_CROP);
+      else changePicture(block3, { crop: null }, "Crop picture");
+    }));
+    for (const side of SIDES3) entry(`picture-crop-${side}`, (percent2, block3, look2) => takeSide(side, percent2, block3, look2));
+    press4("picture-turn-left", turnBy(-90));
+    press4("picture-turn-right", turnBy(90));
+    entry("picture-angle", (degrees, block3) => {
+      if (!(Math.abs(degrees) <= 360)) return "Type an angle from -360 to 360 degrees.";
+      changePicture(block3, { rotate: wholeTurn(degrees) }, "Turn picture");
+      return null;
+    });
+    entry("picture-border-width", (mm3, block3, look2) => {
+      const width = Math.round(mm3 * 10);
+      if (!(width >= 0 && width <= THICKEST2)) return `A picture’s border is up to ${THICKEST2 / 10} mm thick.`;
+      setBorder(block3, look2, width ? { width } : null);
+      return null;
+    });
+    press4("picture-border-color", withPicture((block3, look2, e) => {
+      pickColor(e.currentTarget, "Border", look2.border?.color, "No border", (color2) => setBorder(block3, look2, color2 ? { color: color2 } : null));
+    }));
+    window.addEventListener("mousedown", onPress, true);
+    window.addEventListener("mousemove", onDrag, true);
+    window.addEventListener("mouseup", () => {
+      if (cropping) cropping.drag = null;
+    }, true);
+    window.addEventListener("keydown", onKey3, true);
+    on("pages-zoomed", () => cropping && drawCrop());
+    for (const event of ["document-changed", "document-loaded", "editor-mode", "final-text"]) on(event, () => finishCrop(false));
+  }
+
+  // src/sidebartab.js
+  var onPages2 = () => editorMode() === "pages";
   function sidebarHere() {
-    const block3 = onPages() ? pagesBlock.caret() : editorCommands.caretBlock();
+    const block3 = onPages2() ? pagesBlock.caret() : editorCommands.caretBlock();
     const box3 = block3 && editorCommands.sidebar.of(block3);
     return box3 ? { block: block3, box: box3 } : null;
   }
   function changeReport2(change3) {
     const now = sidebarHere();
     if (!now) return;
-    if (onPages()) pagesBlock.change(() => change3(now.block));
+    if (onPages2()) pagesBlock.change(() => change3(now.block));
     else change3(now.block);
     focusDocument();
   }
@@ -47366,7 +47722,7 @@
     set2({ line: tenths ? { color: now.box.line?.color ?? "#1F4E79", width: tenths } : null }, "Sidebar line");
   }
   function initSidebarTab() {
-    const entry = (input2, take2) => {
+    const entry2 = (input2, take2) => {
       input2.addEventListener("change", take2);
       input2.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
@@ -47376,8 +47732,8 @@
         if (e.key === "Enter" || e.key === "Escape") focusDocument();
       });
     };
-    for (const name of Object.keys(FIELDS2)) entry($(`sidebar-${name}`), () => takeField2(name));
-    entry($("sidebar-line-width"), takeLineWidth2);
+    for (const name of Object.keys(FIELDS2)) entry2($(`sidebar-${name}`), () => takeField2(name));
+    entry2($("sidebar-line-width"), takeLineWidth2);
     const color2 = (id, title, none2, now, change3) => {
       $(id).addEventListener("mousedown", (e) => e.preventDefault());
       $(id).addEventListener("click", (e) => {
@@ -47393,10 +47749,10 @@
 
   // src/blocktabs.js
   var REST_MS = 120;
-  var onPages2 = () => editorMode() === "pages";
-  var selected = () => onPages2() ? pagesBlock.selected() : editorCommands.selectedBlock();
+  var onPages3 = () => editorMode() === "pages";
+  var selected = () => onPages3() ? pagesBlock.selected() : editorCommands.selectedBlock();
   function changeReport3(change3) {
-    if (onPages2()) pagesBlock.change(change3);
+    if (onPages3()) pagesBlock.change(change3);
     else change3();
   }
   var withBlock = (run2) => () => {
@@ -47415,16 +47771,16 @@
     });
   };
   var setLook = (change3) => withBlock((block3) => {
-    if (onPages2()) pagesBlock.tableLook(change3);
+    if (onPages3()) pagesBlock.tableLook(change3);
     else editorCommands.tableLook(block3, change3);
   });
   var remove3 = withBlock((block3) => {
-    if (onPages2()) pagesBlock.remove(block3);
+    if (onPages3()) pagesBlock.remove(block3);
     else blockMoves.remove(block3);
   });
-  function askText(title, intro, label2, value2, put4) {
+  function askText(title, intro, label2, value2, put5) {
     dialog(title, intro, [{ id: "text", label: label2, value: value2 }], "OK", async ({ text: text2 }) => {
-      if (text2 !== value2) changeReport3(() => put4(text2));
+      if (text2 !== value2) changeReport3(() => put5(text2));
       focusDocument();
       return true;
     });
@@ -47505,6 +47861,7 @@
       groups: [
         placeGroup("picture", "Picture"),
         { name: "Size", pri: 4, rows: [["picture-width-box"], ["picture-own-width"]] },
+        ...pictureGroups,
         {
           name: "Picture",
           pri: 3,
@@ -47570,7 +47927,7 @@
     $("picture-width").value = width ?? "";
   }
   async function follow2() {
-    if (onPages2() && pagesBlock.moving()) {
+    if (onPages3() && pagesBlock.moving()) {
       later();
       return;
     }
@@ -47590,6 +47947,7 @@
       showWrap(tab, figure);
       if (now.kind === "image" && document.activeElement !== $("picture-width")) showWidth(width);
       $("picture-own-width").disabled = width === null;
+      if (now.kind === "image") showPicture(now.block);
     }
     const sidebar = sidebarHere();
     showSidebar(sidebar?.box);
@@ -47613,6 +47971,7 @@
   }
   function initBlockTabs() {
     initWidth();
+    initPictureEdit();
     for (const event of ["selection-changed", "document-changed", "document-loaded", "editor-mode", "final-text", "frame-changed"]) on(event, later);
   }
 
@@ -49416,7 +49775,7 @@ ${command.tip}`;
     const format3 = shownFormat(node.attrs.format, store.state?.styles);
     const f = format3 ?? {};
     ruler.block = { format: format3, rtl, para: node.type.name === "paragraph" };
-    if (!ruler.el) ruler.el = build();
+    if (!ruler.el) ruler.el = build2();
     const el = ruler.el;
     const width = layOut(el, ACROSS);
     const { pxPerMm, margins } = ruler.at;
@@ -49440,7 +49799,7 @@ ${command.tip}`;
     kind.textContent = mark2(ruler.kind, rtl);
     kind.style.left = `${2 - margins.left * pxPerMm}px`;
   }
-  function build() {
+  function build2() {
     const kind = h("button", { class: "ruler-kind", type: "button", title: "The kind of stop a click on the ruler adds: click to change it" });
     kind.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -50015,7 +50374,7 @@ ${command.tip}`;
       row3.scrollIntoView({ block: "nearest" });
     }
   }
-  function onKey3(e) {
+  function onKey4(e) {
     const row3 = e.target.closest && e.target.closest(".ol-row");
     if (!row3) return;
     const rows2 = [...$("section-list").querySelectorAll(".ol-row")];
@@ -50067,7 +50426,7 @@ ${command.tip}`;
       ol.chartsLoaded = false;
       schedule2(0);
     });
-    $("section-list").addEventListener("keydown", onKey3);
+    $("section-list").addEventListener("keydown", onKey4);
     $("btn-outline-fold").addEventListener("click", () => foldAll(true));
     $("btn-outline-unfold").addEventListener("click", () => foldAll(false));
     new MutationObserver(() => visible() && schedule2(0)).observe($("doc-outline"), { attributes: true, attributeFilter: ["class"] });
@@ -51707,7 +52066,7 @@ Click to open. Drag to move. Right-click for more.`,
     row3.focus();
   }
   var documentOf = (row3) => panel.groups.flatMap((g) => g.documents).find((d) => d.id === row3?.dataset.document);
-  function onKey4(e) {
+  function onKey5(e) {
     const row3 = e.target.closest(".ol-row");
     if (!row3 || e.target !== row3) return;
     const doc4 = documentOf(row3);
@@ -51803,7 +52162,7 @@ Click to open. Drag to move. Right-click for more.`,
     $("documents-close").addEventListener("click", () => showDocuments(false));
     $("btn-document-new").addEventListener("click", (e) => newMenu(e.currentTarget));
     $("documents-restore").addEventListener("click", () => change2("restore_deleted"));
-    $("document-list").addEventListener("keydown", onKey4);
+    $("document-list").addEventListener("keydown", onKey5);
     $("document-list").addEventListener("mousedown", startDrag);
   }
 
@@ -51907,7 +52266,7 @@ Click to open. Drag to move. Right-click for more.`,
       thumbs.jumped = null;
     });
   }
-  function onKey5(e) {
+  function onKey6(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") {
       focusDocument();
@@ -51948,7 +52307,7 @@ Click to open. Drag to move. Right-click for more.`,
       setOpen(false);
       focusDocument();
     });
-    $("thumb-list").addEventListener("keydown", onKey5);
+    $("thumb-list").addEventListener("keydown", onKey6);
     $("page-editor").addEventListener("scroll", onScroll, { passive: true });
     on("page-count", drawLater);
     on("page-pictures", paint7);

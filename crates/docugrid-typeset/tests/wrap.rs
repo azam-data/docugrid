@@ -126,12 +126,21 @@ fn lay(
     blocks: impl FnOnce(&str) -> Value + Send + 'static,
     check: impl FnOnce(Laid) + Send + 'static,
 ) {
+    let section =
+        |asset: &str| json!({"id": "s", "master_page": "report-body", "blocks": blocks(asset)});
+    lay_section(section, check);
+}
+
+/// Lays out one `section`, made with a picture's name.
+fn lay_section(
+    section: impl FnOnce(&str) -> Value + Send + 'static,
+    check: impl FnOnce(Laid) + Send + 'static,
+) {
     std::thread::Builder::new()
         .stack_size(docugrid_typeset::job::STACK_SIZE)
         .spawn(move || {
             let (store, names) = report::assets();
-            let v = json!({"schema_version": 1, "title": "Test", "sections": [
-                {"id": "s", "master_page": "report-body", "blocks": blocks(&names[0])}]});
+            let v = json!({"schema_version": 1, "title": "Test", "sections": [section(&names[0])]});
             let document = Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
             let theme = theme();
             let charts = report::charts();
@@ -570,5 +579,90 @@ fn a_box_is_read_after_the_paragraph_it_stands_beside() {
         text.iter()
             .any(|t| t.contains("Beside starts.") && t.contains("Beside ends.")),
         "one paragraph: {text:?}"
+    );
+}
+
+/// Phase 14: a picture cropped, with a border and turned takes the room it
+/// needs once turned, and its box on the pages comes with its own size.
+#[test]
+fn text_goes_around_a_turned_picture() {
+    lay(
+        |asset| {
+            // 85 mm wide and 42.5 mm high; its right half is cut away.
+            let mut pic = picture("pic", asset, "right");
+            pic["content"]["crop"] = json!({"left": 0, "top": 0, "right": 500, "bottom": 0});
+            pic["content"]["width"] = json!(25);
+            pic["content"]["border"] = json!({"color": "#112233", "width": 10});
+            let mut askew = pic.clone();
+            askew["id"] = json!("askew");
+            askew["content"]["rotate"] = json!(30);
+            let mut upright = picture("upright", asset, "right");
+            upright["content"]["rotate"] = json!(90);
+            json!([
+                pic,
+                para("p1", &WORDS.repeat(8)),
+                askew,
+                para("p2", &WORDS.repeat(8)),
+                upright,
+                para("p3", &WORDS.repeat(10)),
+            ])
+        },
+        |laid| {
+            let size = |f: At| (f.right - f.left, f.bottom - f.top);
+            let pic = laid.figure("pic");
+            near(pic.right, 189.5, 0.1);
+            near(size(pic).0, 41.5, 0.1);
+            near(size(pic).1, 41.5, 0.1);
+            let askew = laid.figure("askew");
+            near(size(askew).0, 41.5 * (0.866 + 0.5), 0.1);
+            let upright = laid.figure("upright");
+            near(size(upright).0, 42.5, 0.1);
+            near(size(upright).1, 85.0, 0.1);
+            near(upright.right, 190.0, 0.1);
+            for (id, text, room) in [
+                ("pic", "p1", 42.5),
+                ("askew", "p2", 58.0),
+                ("upright", "p3", 42.5),
+            ] {
+                let (beside, below) = split(&laid, text, laid.placed(id));
+                assert!(beside.len() > 2 && below.len() > 2, "{id}");
+                near(beside[1].left, 20.0, 0.5);
+                assert!(
+                    beside.iter().all(|l| l.right < 190.0 - room - GAP + 0.1),
+                    "{id}"
+                );
+            }
+            let own = |id: &str| {
+                let block = BlockId::new(id).unwrap();
+                laid.0.block_boxes(&[block]).remove(0).own
+            };
+            assert_eq!(own("pic"), None);
+            let [w, h] = own("upright").unwrap();
+            near(w * 25.4 / 72.0, 85.0, 0.1);
+            near(h * 25.4 / 72.0, 42.5, 0.1);
+        },
+    );
+}
+
+/// In a free-layout frame a turned picture is as wide as the frame, also when
+/// it is wider than that before it is turned.
+#[test]
+fn a_turned_picture_fills_its_frame() {
+    lay_section(
+        |asset| {
+            let mut pic = picture("pic", asset, "center");
+            pic["content"]["width"] = json!(100);
+            pic["content"]["rotate"] = json!(270);
+            json!({"id": "s", "master_page": "report-body", "blocks": [pic],
+                "canvas": {"pages": [{"frames": [{"id": "f", "rect": {"x": 500, "y": 300, "w": 400, "h": 900},
+                    "content": {"type": "blocks", "blocks": ["pic"]}}]}]}})
+        },
+        |laid| {
+            let pic = laid.figure("pic");
+            near(pic.left, 50.0, 0.1);
+            near(pic.right, 90.0, 0.1);
+            near(pic.top, 30.0, 0.1);
+            near(pic.bottom, 110.0, 0.1);
+        },
     );
 }

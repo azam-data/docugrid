@@ -99,7 +99,7 @@ export function blockToNode(b) {
     case 'equation':
       return schema.nodes.equation.create({ ...base, latex: c.latex });
     case 'image':
-      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || 'center', wrap: Boolean(c.wrap), caption: c.caption || [] });
+      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, rotate: c.rotate || 0, border: c.border || null, width: c.width || null, place: c.place || 'center', wrap: Boolean(c.wrap), caption: c.caption || [] });
     case 'page_break':
       return schema.nodes.page_break.create(base);
     case 'column_break':
@@ -295,6 +295,8 @@ export function nodeToBlock(node) {
     case 'image':
       block.content = { type: 'image', asset: a.asset, alt: a.alt };
       if (a.crop) block.content.crop = a.crop;
+      if (a.rotate) block.content.rotate = a.rotate;
+      if (a.border) block.content.border = a.border;
       if (a.width) block.content.width = a.width;
       if (a.place !== 'center') block.content.place = a.place;
       if (a.wrap) block.content.wrap = true;

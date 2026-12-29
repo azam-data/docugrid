@@ -2119,7 +2119,7 @@ function placeButtons(block, what, place) {
 function changeReport(change) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
-    if (change() === false) return;
+    if ((await change()) === false) return;
     clearSideUndo();
     relayout();
   });
@@ -2163,6 +2163,15 @@ function startResize(handle, clientX) {
   live.drag = { handle, x: clientX, from: f, place: info && info.place, width: f.right - f.left, height: f.bottom - f.top, to: f };
 }
 
+/** How much of its column figure `f` fills, in percent: a turned picture
+ * before it is turned, and with its border, as its width setting counts.
+ * `scaled`: were it that many times as large. */
+function shownPercent(f, scaled = 1) {
+  const line = (editorCommands.picture(f.block)?.border?.width || 0) * (72 / 254);
+  const width = f.own ? f.own[0] : f.right - f.left;
+  return widthPercent((width + line) * scaled, figureColumn(f.block));
+}
+
 /** Shows the frame at the width a handle is dragged to (the picture
  * itself changes once the handle is let go). */
 function dragResize(clientX) {
@@ -2174,8 +2183,7 @@ function dragResize(clientX) {
   if (!frame) return;
   Object.assign(frame.style, shadeStyle(d.to, scale()));
   const size = frame.querySelector('.live-fig-size');
-  const column = figureColumn(d.from.block);
-  size.textContent = `${widthPercent(width, column)}% of the column`;
+  size.textContent = `${shownPercent(d.from, width / d.width)}% of the column`;
   show(size, true);
 }
 
@@ -2200,7 +2208,7 @@ function endResize() {
   }
   const info = editorCommands.figure(d.from.block);
   if (!info) return;
-  const percent = widthPercent(width, figureColumn(d.from.block));
+  const percent = shownPercent(d.from, width / d.width);
   const next = info.kind === 'chart' ? chartWidthFor(percent, info.width) : percent;
   if (next === info.width) {
     drawFigure();
@@ -2445,12 +2453,18 @@ export const pagesBlock = {
     if (live.final) return null;
     if (live.figure) {
       const info = editorCommands.figure(live.figure.block);
-      const { block, left, right } = live.figure;
-      return info && { kind: info.kind, block, shown: widthPercent(right - left, figureColumn(block)) };
+      return info && { kind: info.kind, block: live.figure.block, shown: shownPercent(live.figure) };
     }
     const cell = cellOf(live.focus);
     return cell ? { kind: 'table', block: cell.block, cell } : canvas.figure();
   },
+  /** Where picture `block` is on the pages (`FigureBox`), or null. */
+  async boxOf(block) {
+    const [box] = await pagesCanvas.boxes([block]);
+    return box || null;
+  },
+  /** How much of its column the figure at `box` fills, in percent. */
+  shown: (box) => shownPercent(box),
   /** The block with the caret, or null. */
   caret: () => (live.final || live.figure ? null : (live.focus?.block ?? null)),
   /** Whether the pages, and with them the caret, are still following a change. */

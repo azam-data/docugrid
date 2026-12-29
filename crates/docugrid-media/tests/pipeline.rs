@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use docugrid_media::{
     AssetStore, Crop, ExportPreset, Format, ImportOptions, MediaError, Track, import,
-    is_asset_name, prepare_for_export,
+    is_asset_name, prepare_for_export, turn,
 };
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 
@@ -262,4 +262,11 @@ fn crops_are_baked_and_presets_resample() {
     let svg = prepare_for_export(&logo.bytes, 50.0, Some(crop), ExportPreset::Print).expect("svg");
     assert_eq!(svg.format, Format::Svg);
     assert_eq!((svg.width, svg.height), (100, 120));
+    let turned = turn(svg, 3, ExportPreset::Print).expect("turned");
+    assert_eq!((turned.width, turned.height), (120, 100));
+    assert!(
+        String::from_utf8(turned.bytes)
+            .unwrap()
+            .contains("matrix(0 -1 1 0 0 100)")
+    );
 }

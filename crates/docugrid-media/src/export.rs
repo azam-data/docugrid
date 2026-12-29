@@ -198,6 +198,69 @@ pub fn fade(
     })
 }
 
+/// Turns a prepared picture clockwise by `quarters` of a full turn, for a
+/// file format that is best given the picture already turned (Word).
+///
+/// # Errors
+/// [`MediaError`] when `picture` does not decode.
+pub fn turn(picture: Prepared, quarters: u8, preset: ExportPreset) -> Result<Prepared, MediaError> {
+    let quarters = quarters % 4;
+    if quarters == 0 {
+        return Ok(picture);
+    }
+    if picture.format == Format::Svg {
+        return turn_svg(&picture, quarters);
+    }
+    let img = decode(&picture.bytes)?;
+    let img = match quarters {
+        1 => img.rotate90(),
+        2 => img.rotate180(),
+        _ => img.rotate270(),
+    };
+    let asset = match picture.format {
+        Format::Jpeg => encode_jpeg(&img, preset.jpeg_quality(), Track::Photo)?,
+        _ => encode_png(&img, Track::Screenshot)?,
+    };
+    Ok(Prepared {
+        bytes: asset.bytes,
+        format: asset.format,
+        width: asset.width,
+        height: asset.height,
+    })
+}
+
+fn turn_svg(picture: &Prepared, quarters: u8) -> Result<Prepared, MediaError> {
+    let svg = std::str::from_utf8(&picture.bytes).map_err(|_| MediaError::Unsupported)?;
+    let (w, h) = (picture.width, picture.height);
+    let (tw, th) = if quarters == 2 { (w, h) } else { (h, w) };
+    let matrix = match quarters {
+        1 => format!("0 1 -1 0 {h} 0"),
+        2 => format!("-1 0 0 -1 {w} {h}"),
+        _ => format!("0 -1 1 0 0 {w}"),
+    };
+    let inner = nested_svg(svg, w, h)?;
+    let outer = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {tw} {th}" width="{tw}" height="{th}"><g transform="matrix({matrix})">{inner}</g></svg>"#
+    );
+    let clean = docugrid_svg::sanitize(&outer)?;
+    Ok(Prepared {
+        bytes: clean.svg.into_bytes(),
+        format: Format::Svg,
+        width: tw,
+        height: th,
+    })
+}
+
+/// A sanitized SVG as an element of another, `w` by `h` of its units.
+fn nested_svg(svg: &str, w: u32, h: u32) -> Result<String, MediaError> {
+    let (tag, body) = svg
+        .strip_prefix("<svg xmlns=\"http://www.w3.org/2000/svg\"")
+        .and_then(|rest| rest.split_once('>'))
+        .ok_or(MediaError::Invalid("unexpected SVG root"))?;
+    let tag = drop_attr(&drop_attr(tag, "width"), "height");
+    Ok(format!("<svg width=\"{w}\" height=\"{h}\"{tag}>{body}"))
+}
+
 fn crop_svg(bytes: &[u8], crop: Crop) -> Result<Prepared, MediaError> {
     let clean = docugrid_svg::sanitize_bytes(bytes)?;
     let (w, h) = svg_size(&clean.svg).unwrap_or((0, 0));
@@ -216,15 +279,7 @@ fn crop_svg(bytes: &[u8], crop: Crop) -> Result<Prepared, MediaError> {
     let ch = fh * f64::from(1000 - crop.top - crop.bottom) / 1000.0;
     // Nest the original (sized to its full box) inside a viewport that shows
     // only the cropped window.
-    let rest = clean
-        .svg
-        .strip_prefix("<svg xmlns=\"http://www.w3.org/2000/svg\"")
-        .ok_or(MediaError::Invalid("unexpected SVG root"))?;
-    let (tag, body) = rest
-        .split_once('>')
-        .ok_or(MediaError::Invalid("unexpected SVG root"))?;
-    let tag = drop_attr(&drop_attr(tag, "width"), "height");
-    let inner = format!("<svg width=\"{w}\" height=\"{h}\"{tag}>{body}");
+    let inner = nested_svg(&clean.svg, w, h)?;
     let outer = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:.3} {y:.3} {cw:.3} {ch:.3}" width="{cw:.3}" height="{ch:.3}">{inner}</svg>"#
     );

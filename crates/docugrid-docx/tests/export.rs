@@ -213,6 +213,54 @@ fn text_wraps_around_a_picture_in_word() {
     assert!(frames[0].contains("w:wrap=\"around\"") && frames[0].contains("w:xAlign=\"right\""));
 }
 
+/// A picture turned by a quarter goes to Word turned, and the rest of its
+/// turn, its border and the room they take are Word's own.
+#[test]
+fn turned_and_bordered_pictures_in_word() {
+    let (store, names) = assets();
+    let picture = |id: &str, rotate: u16, border: serde_json::Value| {
+        let mut v = serde_json::json!({"id": id, "content": {"type": "image", "asset": names[0],
+            "alt": "Logo", "width": 50, "rotate": rotate}});
+        if !border.is_null() {
+            v["content"]["border"] = border;
+        }
+        v
+    };
+    let line = serde_json::json!({"color": "#123456", "width": 10});
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            picture("quarter", 90, serde_json::Value::Null), picture("askew", 100, line)]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let parts = unzip(&out.bytes);
+    let xml = String::from_utf8(parts["word/document.xml"].clone()).unwrap();
+    let drawings: Vec<&str> = xml.split("<wp:inline").skip(1).collect();
+    let number = |xml: &str, key: &str| -> f64 {
+        let rest = &xml[xml.find(key).unwrap() + key.len()..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let [quarter, askew] = drawings[..] else {
+        panic!("{}", drawings.len())
+    };
+    // Twice as high as wide.
+    let ratio = number(quarter, " cy=\"") / number(quarter, " cx=\"");
+    assert!((ratio - 2.0).abs() < 0.05, "{ratio}");
+    assert!(!quarter.contains(" rot=") && !quarter.contains("effectExtent"));
+    assert!(askew.contains("<a:xfrm rot=\"600000\">") && askew.contains("<a:ln w=\"36000\">"));
+    assert!(askew.contains("<a:srgbClr val=\"123456\"/>"));
+    assert!(number(askew, "effectExtent l=\"") > 36_000.0);
+}
+
 /// Sidebars, pull quotes and key figures are text boxes, anchored in the
 /// paragraph they stand beside.
 #[test]

@@ -38,9 +38,9 @@ use std::io::{Cursor, Write as _};
 
 use docugrid_ast::{
     Align, Block, BlockContent, BlockId, BlockTrack, BorderStyle, Change, ChartWidth, Citations,
-    Comment, ContentsList, DocumentDetails, FormatChange, Indents, IndexTerm, Inline, Lang, Marks,
-    ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section, Sparkline,
-    TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
+    Comment, ContentsList, DocumentDetails, FormatChange, FrameLine, Indents, IndexTerm, Inline,
+    Lang, Marks, ParagraphBorder, ParagraphFormat, ParagraphStyle, Placement, Script, Section,
+    Sparkline, TabAlign, TabLeader, TabStop, TableLayout, TableLines, Track, index_mark_at,
 };
 use docugrid_media::Format;
 use docugrid_typeset::compile::Input;
@@ -49,7 +49,7 @@ use docugrid_typeset::theme::{
     BindingSide, LineRestart, MasterPage, Numbering, Orientation, Running, RunningPair,
     RunningPart, Typography,
 };
-use docugrid_typeset::{SPARKLINE_WIDTH_EM, draw_sparkline, theme::Generated};
+use docugrid_typeset::{PictureBox, Room, SPARKLINE_WIDTH_EM, draw_sparkline, theme::Generated};
 
 use changes::Changes;
 use comments::Comments;
@@ -1096,11 +1096,29 @@ impl<'a> Writer<'a> {
     }
 
     fn picture_xml(&mut self, pic: &Picture, width_mm: f64, alt: &str) -> String {
+        self.shaped_xml(
+            pic,
+            (width_mm, width_mm * pic.aspect),
+            &Shape::default(),
+            alt,
+        )
+    }
+
+    /// A picture `size` mm wide and high, turned and with a border.
+    fn shaped_xml(
+        &mut self,
+        pic: &Picture,
+        size: (f64, f64),
+        Shape {
+            turned,
+            around,
+            line,
+        }: &Shape,
+        alt: &str,
+    ) -> String {
         self.drawing_id += 1;
         let id = self.drawing_id;
-        let cx = emu(width_mm);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-        let cy = ((cx as f64) * pic.aspect).round() as i64;
+        let (cx, cy) = (emu(size.0), emu(size.1));
         let svg = pic.svg.as_ref().map_or_else(String::new, |svg| {
             format!(
                 "<a:extLst><a:ext uri=\"{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}\"><asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"{svg}\"/></a:ext></a:extLst>"
@@ -1108,7 +1126,7 @@ impl<'a> Writer<'a> {
         });
         let alt = esc(alt);
         format!(
-            "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{}\">{svg}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>",
+            "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{around}<wp:docPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{}\">{svg}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{turned}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>{line}</pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>",
             pic.png
         )
     }
@@ -1196,13 +1214,15 @@ impl<'a> Writer<'a> {
         Ok(self.figure(block, &drawing, width_mm, caption))
     }
 
-    /// A picture of the report, ready to be shown `width_mm` wide.
+    /// A picture of the report, ready to be shown `width_mm` wide, turned by
+    /// `quarters` of a full turn.
     fn stored_picture(
         &mut self,
         asset: &str,
         bytes: &[u8],
         width_mm: f64,
         crop: Option<&docugrid_ast::Crop>,
+        quarters: u8,
     ) -> Result<Picture, DocxError> {
         let crop = crop.map(|c| docugrid_media::Crop {
             left: c.left,
@@ -1215,6 +1235,7 @@ impl<'a> Writer<'a> {
             error,
         };
         let prepared = docugrid_media::prepare_for_export(bytes, width_mm, crop, self.input.preset)
+            .and_then(|p| docugrid_media::turn(p, quarters, self.input.preset))
             .map_err(|e| err(e.to_string()))?;
         Ok(match prepared.format {
             Format::Svg => self.svg_picture(&prepared.bytes, width_mm).map_err(err)?,
@@ -1234,25 +1255,44 @@ impl<'a> Writer<'a> {
         })
     }
 
-    fn image(
-        &mut self,
-        block: &Block,
-        asset: &str,
-        alt: &str,
-        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
-        caption: &[Inline],
-    ) -> Result<String, DocxError> {
-        let Some(bytes) = self.input.assets.get(asset) else {
+    fn image(&mut self, block: &Block) -> Result<String, DocxError> {
+        let BlockContent::Image {
+            asset,
+            alt,
+            crop,
+            rotate,
+            border,
+            caption,
+            ..
+        } = &block.content
+        else {
+            return Ok(String::new());
+        };
+        let asset = asset.as_str();
+        let room = Room {
+            width: self.text_width_mm,
+            height: Some(
+                self.current
+                    .as_ref()
+                    .map_or(240.0, |(_, mp)| mp.text_height_mm()),
+            ),
+        };
+        let shown = self
+            .input
+            .assets
+            .get(asset)
+            .and_then(|bytes| Some((bytes, PictureBox::of(&block.content, bytes, room)?)));
+        let Some((bytes, size)) = shown else {
             self.broken.insert(format!("image {asset}"));
             return Ok(String::new());
         };
-        let width_mm =
-            docugrid_ast::image_width_mm(width, natural_width_mm(bytes), self.text_width_mm);
-        let key = format!("{asset}/{crop:?}");
+        // Word is given it turned by quarters; the rest it turns itself.
+        let (quarters, rest) = turns(*rotate);
+        let key = format!("{asset}/{crop:?}/{quarters}");
         let pic = if let Some(p) = self.images.get(&key) {
             p.clone()
         } else {
-            let p = self.stored_picture(asset, bytes, width_mm, crop)?;
+            let p = self.stored_picture(asset, bytes, size.width, crop.as_ref(), quarters)?;
             self.images.insert(key, p.clone());
             p
         };
@@ -1263,8 +1303,14 @@ impl<'a> Writer<'a> {
         if alt.is_empty() {
             alt = "Image".into();
         }
-        let drawing = self.picture_xml(&pic, width_mm, &alt);
-        Ok(self.figure(block, &drawing, width_mm, caption))
+        let drawn = if quarters % 2 == 0 {
+            (size.width, size.height)
+        } else {
+            (size.height, size.width)
+        };
+        let shape = Shape::of(&size, drawn, rest, border.as_ref());
+        let drawing = self.shaped_xml(&pic, drawn, &shape, &alt);
+        Ok(self.figure(block, &drawing, size.box_width, caption))
     }
 
     fn table(
@@ -1414,16 +1460,8 @@ impl<'a> Writer<'a> {
                 let e = self.equation(block, latex);
                 out.push_str(&e);
             }
-            BlockContent::Image {
-                asset,
-                alt,
-                crop,
-                caption,
-                width,
-                ..
-            } => {
-                let shape = (crop.as_ref(), *width);
-                let i = self.image(block, asset.as_str(), alt, shape, caption)?;
+            BlockContent::Image { .. } => {
+                let i = self.image(block)?;
                 out.push_str(&i);
             }
             BlockContent::PageBreak => {
@@ -2094,15 +2132,47 @@ fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> Strin
     s.trim().to_string()
 }
 
-/// Natural width: SVG at 96 px per inch, PNG at 150 DPI (as in the PDF).
-fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
-    match Format::sniff(bytes)? {
-        Format::Png => {
-            let w = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
-            Some(f64::from(w) * 25.4 / 150.0)
+/// What a picture's drawing says of its turn and its border; nothing for one
+/// with neither.
+#[derive(Default)]
+struct Shape {
+    /// The attribute of `a:xfrm`.
+    turned: String,
+    /// The room it takes beyond its own size (`wp:effectExtent`).
+    around: String,
+    /// `a:ln`.
+    line: String,
+}
+
+impl Shape {
+    /// `drawn`: the size Word is given; `rest`: the degrees it turns that.
+    fn of(size: &PictureBox, drawn: (f64, f64), rest: i32, border: Option<&FrameLine>) -> Self {
+        let mut shape = Self::default();
+        if rest != 0 {
+            shape.turned = format!(" rot=\"{}\"", rest.rem_euclid(360) * 60_000);
         }
-        Format::Svg | Format::Jpeg => None,
+        if rest != 0 || border.is_some() {
+            let x = emu(((size.box_width - drawn.0) / 2.0).max(0.0));
+            let y = emu(((size.box_height - drawn.1) / 2.0).max(0.0));
+            shape.around = format!("<wp:effectExtent l=\"{x}\" t=\"{y}\" r=\"{x}\" b=\"{y}\"/>");
+        }
+        if let Some(l) = border {
+            shape.line = format!(
+                "<a:ln w=\"{}\"><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill><a:miter lim=\"800000\"/></a:ln>",
+                emu(size.border),
+                l.color.as_str().trim_start_matches('#')
+            );
+        }
+        shape
     }
+}
+
+/// `degrees` (0 to 359) as quarters of a full turn and the rest, 45 degrees
+/// at most either way.
+fn turns(degrees: u16) -> (u8, i32) {
+    let quarters = (degrees + 45) / 90;
+    let rest = i32::from(degrees) - i32::from(quarters) * 90;
+    (u8::try_from(quarters % 4).unwrap_or(0), rest)
 }
 
 /// Where a paragraph's lines stand (`w:jc`); nothing at their start.

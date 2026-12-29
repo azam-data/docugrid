@@ -263,7 +263,7 @@ export const schema = new Schema({
     equation: atom('equation', { latex: { default: '' } }, 'math-block'),
     image: atom(
       'image',
-      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, width: { default: null }, place: { default: 'center' }, wrap: { default: false }, caption: { default: [] } },
+      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, rotate: { default: 0 }, border: { default: null }, width: { default: null }, place: { default: 'center' }, wrap: { default: false }, caption: { default: [] } },
       'embed-image',
       (a) => typeof a.asset === 'string' && ASSET_RE.test(a.asset),
     ),

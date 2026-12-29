@@ -864,6 +864,15 @@ export const editorCommands = {
     const { canvas, columns } = view.state.doc.resolve(at).parent.attrs;
     return { kind, ...next, canWrap: !canvas && !(columns && columns.count > 1) };
   },
+  /** Picture `id`'s look, `{ asset, crop, rotate, border, width }`
+   * (`picturemodel.js`), or null for any other block. */
+  picture: (id) => {
+    const at = blockPosById(id);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || node.type !== schema.nodes.image) return null;
+    const { asset, crop, rotate, border, width } = node.attrs;
+    return { asset, crop, rotate, border, width };
+  },
   /** A picture's alt text, set first to `text` when given. */
   altText: (id, text = null) => {
     const at = blockPosById(id);

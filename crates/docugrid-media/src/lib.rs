@@ -32,7 +32,7 @@ mod import;
 
 use std::collections::BTreeMap;
 
-pub use export::{BLEED_MM, Crop, ExportPreset, Prepared, fade, prepare_for_export};
+pub use export::{BLEED_MM, Crop, ExportPreset, Prepared, fade, prepare_for_export, turn};
 pub use import::{ImportOptions, import};
 
 /// Largest image file accepted, in bytes.

@@ -32,6 +32,7 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 
 /// What an empty reference list says.
 pub const NO_SOURCES: &str = "No sources are cited yet.";
+use crate::picture::{PictureBox, Room};
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{
     BindingSide, Generated, LineRestart, MasterPage, Orientation, Paper, Running, RunningPair,
@@ -1714,9 +1715,9 @@ impl Ctx<'_> {
             return None;
         }
         let width = match &block.content {
-            BlockContent::Image { asset, width, .. } => {
+            BlockContent::Image { asset, .. } => {
                 let bytes = self.input.assets.get(asset.as_str())?;
-                self.image_width(bytes, *width, mp)
+                self.picture_box(&block.content, bytes, mp)?.box_width
             }
             BlockContent::Chart {
                 width: ChartWidth::Half,
@@ -2299,17 +2300,7 @@ impl Ctx<'_> {
     /// A picture, or a chart as wide as its place, with its caption.
     fn figure(&mut self, block: &Block, mp: &MasterPage) -> Result<String, CompileError> {
         match &block.content {
-            BlockContent::Image {
-                asset,
-                alt,
-                crop,
-                caption,
-                width,
-                ..
-            } => {
-                let shape = (crop.as_ref(), *width);
-                self.image(asset.as_str(), alt, shape, caption, block, mp)
-            }
+            BlockContent::Image { .. } => self.image(block, mp),
             _ => self.chart_figure(block, mp, "100%"),
         }
     }
@@ -2425,32 +2416,50 @@ impl Ctx<'_> {
         Ok(path)
     }
 
-    /// The width a picture is shown at, in mm.
-    fn image_width(&self, bytes: &[u8], width: Option<u8>, mp: &MasterPage) -> f64 {
-        let text_width = if self.in_frame {
-            self.column_mm
+    /// The sizes a picture is shown at.
+    fn picture_box(
+        &self,
+        content: &BlockContent,
+        bytes: &[u8],
+        mp: &MasterPage,
+    ) -> Option<PictureBox> {
+        let room = if self.in_frame {
+            Room {
+                width: self.column_mm,
+                height: None,
+            }
         } else {
-            mp.text_width_mm() / f64::from(mp.columns.max(1))
+            Room {
+                width: mp.text_width_mm() / f64::from(mp.columns.max(1)),
+                height: Some(mp.text_height_mm()),
+            }
         };
-        docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width)
+        PictureBox::of(content, bytes, room)
     }
 
-    fn image(
-        &mut self,
-        asset: &str,
-        alt: &str,
-        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
-        caption: &[Inline],
-        block: &Block,
-        mp: &MasterPage,
-    ) -> Result<String, CompileError> {
+    fn image(&mut self, block: &Block, mp: &MasterPage) -> Result<String, CompileError> {
+        let BlockContent::Image {
+            asset,
+            alt,
+            crop,
+            rotate,
+            border,
+            caption,
+            ..
+        } = &block.content
+        else {
+            return Ok(String::new());
+        };
+        let asset = asset.as_str();
         let assets = self.input.assets;
-        let Some(bytes) = assets.get(asset) else {
+        let shown = assets
+            .get(asset)
+            .and_then(|bytes| Some((bytes, self.picture_box(&block.content, bytes, mp)?)));
+        let Some((bytes, size)) = shown else {
             self.broken.insert(format!("image {asset}"));
             return Ok(String::new());
         };
-        let shown = self.image_width(bytes, width, mp);
-        let path = self.picture_file(asset, bytes, shown, crop)?;
+        let path = self.picture_file(asset, bytes, size.width, crop.as_ref())?;
         let mut alt = alt.trim().to_string();
         if alt.is_empty() {
             alt = plain(caption, self.data());
@@ -2460,12 +2469,27 @@ impl Ctx<'_> {
         }
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Images, block.id.to_string()));
-        Ok(format!(
-            "#figure(kind: image, {}, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
-            self.figure_args(),
+        let mut picture = format!(
+            "image({}, width: {}mm, alt: {})",
             lit(&path),
-            num(shown),
-            lit(&alt),
+            num(size.width),
+            lit(&alt)
+        );
+        if let Some(line) = border {
+            // The line's middle is on the picture's edge, as in Word.
+            picture = format!(
+                "pad({}mm, block(stroke: {}mm + {}, {picture}))",
+                num(size.border / 2.0),
+                num(size.border),
+                rgb(line.color.as_str())
+            );
+        }
+        if *rotate != 0 {
+            picture = format!("rotate({rotate}deg, reflow: true, {picture})");
+        }
+        Ok(format!(
+            "#figure(kind: image, {}, caption: {cap}, {picture}) <{}>",
+            self.figure_args(),
             block.id
         ))
     }
@@ -2473,44 +2497,6 @@ impl Ctx<'_> {
 
 fn truncate(s: &str, chars: usize) -> String {
     s.chars().take(chars).collect()
-}
-
-/// Natural width: SVG at 96 px per inch, rasters at 150 DPI.
-fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
-    match Format::sniff(bytes)? {
-        Format::Svg => {
-            let svg = std::str::from_utf8(bytes).ok()?;
-            let doc = roxml_width(svg)?;
-            Some(doc * 25.4 / 96.0)
-        }
-        Format::Png => {
-            let w = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
-            Some(f64::from(w) * 25.4 / 150.0)
-        }
-        Format::Jpeg => None,
-    }
-}
-
-fn roxml_width(svg: &str) -> Option<f64> {
-    // The sanitized SVG root carries viewBox or width; read either cheaply.
-    let start = svg.find("<svg")?;
-    let tag_end = svg[start..].find('>')? + start;
-    let tag = &svg[start..tag_end];
-    if let Some(i) = tag.find("viewBox=\"") {
-        let rest = &tag[i + 9..];
-        let vb = &rest[..rest.find('"')?];
-        let n: Vec<f64> = vb
-            .split(|c: char| c == ',' || c.is_whitespace())
-            .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse().ok())
-            .collect();
-        if n.len() == 4 && n[2] > 0.0 {
-            return Some(n[2]);
-        }
-    }
-    let i = tag.find(" width=\"")?;
-    let rest = &tag[i + 8..];
-    rest[..rest.find('"')?].trim_end_matches("px").parse().ok()
 }
 
 /// Rough check whether a table is wider than the portrait text area: each

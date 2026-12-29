@@ -80,6 +80,8 @@ fn package() -> Package {
             asset,
             alt: "logo".into(),
             crop: None,
+            rotate: 0,
+            border: None,
             width: None,
             place: docugrid_ast::Placement::default(),
             wrap: false,

@@ -203,6 +203,11 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(n: &u16) -> bool {
+    *n == 0
+}
+
 /// The whole document (`document.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -762,6 +767,15 @@ pub struct Crop {
     pub bottom: u16,
 }
 
+impl Crop {
+    /// The part of the picture's width and height that is left, 0 to 1.
+    #[must_use]
+    pub fn kept(&self) -> (f64, f64) {
+        let left = |a: u16, b: u16| 1.0 - (f64::from(a) + f64::from(b)) / 1000.0;
+        (left(self.left, self.right), left(self.top, self.bottom))
+    }
+}
+
 /// What a block contains.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -822,9 +836,17 @@ pub enum BlockContent {
         alt: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crop: Option<Crop>,
+        /// Turned clockwise by this many degrees, 0 to 359, once cropped
+        /// (Phase 14).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        rotate: u16,
+        /// A line round the cropped picture, turned with it (Phase 14).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        border: Option<crate::FrameLine>,
         /// Width in percent of the column's text width (10 to 100), set by
         /// dragging a handle on the pages (Phase 10 part 4); `None` shows
-        /// the picture at its own size, no wider than the column.
+        /// the picture at its own size, no wider than the column. It is the
+        /// width before the picture is turned.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<u8>,
         #[serde(default, skip_serializing_if = "is_centered")]

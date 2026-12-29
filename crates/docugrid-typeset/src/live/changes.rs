@@ -63,6 +63,7 @@ impl LiveLayout {
                             right: x,
                             bottom: end.map_or(y + LINE, |e| e.2),
                             equation: false,
+                            own: None,
                         }
                     },
                     |b| b.at,

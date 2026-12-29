@@ -29,6 +29,7 @@ pub mod math;
 mod merge;
 mod outline;
 pub mod pcfonts;
+pub mod picture;
 pub mod readback;
 mod sparkline;
 pub mod textmap;
@@ -65,6 +66,7 @@ pub use live::{
 };
 pub use livehost::{LiveCall, LiveCaret, LiveDocument, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};
+pub use picture::{PictureBox, Room};
 pub use readback::{TaggedBlock, extract_tagged_text};
 pub use sparkline::{DrawnSparkline, WIDTH_EM as SPARKLINE_WIDTH_EM, draw_sparkline};
 pub use textmap::{Caret, Slot, TextMap, TextPlace, TextPos};

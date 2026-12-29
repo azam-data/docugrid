@@ -10,7 +10,7 @@ use crate::model::{
     Sparkline,
 };
 use crate::settings::validate_settings;
-use crate::{AstError, BlockTrack, ParagraphBorder, ParagraphFormat, Track};
+use crate::{AstError, BlockTrack, FrameLine, ParagraphBorder, ParagraphFormat, Track};
 
 /// Most keywords of a report.
 const MAX_KEYWORDS: usize = 50;
@@ -358,6 +358,8 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
         BlockContent::Image {
             alt,
             crop,
+            rotate,
+            border,
             caption,
             width,
             ..
@@ -376,6 +378,21 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
                 return Err(invalid(
                     format!("{at}.crop"),
                     "crop removes the whole image",
+                ));
+            }
+            if *rotate >= 360 {
+                return Err(invalid(
+                    format!("{at}.rotate"),
+                    "a picture is turned by 0 to 359 degrees",
+                ));
+            }
+            if border
+                .as_ref()
+                .is_some_and(|l| !(1..=FrameLine::MAX_WIDTH).contains(&l.width))
+            {
+                return Err(invalid(
+                    format!("{at}.border.width"),
+                    "a picture's border is 0.1 to 5 mm thick",
                 ));
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;

@@ -591,6 +591,17 @@ select:focus, input:focus { border-color: var(--accent); }
 .frame-handle.at-s { left: 50%; top: 100%; cursor: ns-resize; }
 .frame-handle.at-sw { left: 0; top: 100%; cursor: nesw-resize; }
 .frame-handle.at-w { left: 0; top: 50%; cursor: ew-resize; }
+/* A picture being cropped (Phase 14): the whole of it, pale where it is cut
+   away, round a point in the middle of the picture as it was. */
+.picture-crop { position: absolute; width: 0; height: 0; z-index: 3; }
+.picture-crop > div { position: absolute; box-sizing: border-box; }
+.picture-crop img { position: absolute; max-width: none; pointer-events: none; }
+.crop-whole { background: #FFFFFF; outline: 1px dashed #64748B; }
+.crop-whole img { left: 0; top: 0; opacity: 0.35; }
+.crop-stays { overflow: hidden; }
+.crop-frame { outline: 2px solid #2563EB; cursor: move; }
+.crop-frame .frame-handle { pointer-events: auto; }
+.cropping .live-figure, .cropping .frame-layer { display: none; }
 .frame-guide { position: absolute; background: #DB2777; }
 .frame-guide.down { top: 0; bottom: 0; width: 1px; }
 .frame-guide.across { left: 0; right: 0; height: 1px; }
