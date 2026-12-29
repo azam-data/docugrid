@@ -745,7 +745,9 @@ impl<'a> Writer<'a> {
                 } => {
                     if self.in_sidebar {
                         // Word has no notes in text boxes.
-                        self.warn("a note in a sidebar is in brackets: Word has none in a text box");
+                        self.warn(
+                            "a note in a sidebar is in brackets: Word has none in a text box",
+                        );
                         let inner = self.inlines(inlines, lang);
                         let edge = |t| self.text_run(t, &Marks::default(), lang);
                         let note = format!("{}{inner}{}", edge(" ("), edge(")"));

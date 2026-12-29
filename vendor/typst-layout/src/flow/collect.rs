@@ -608,7 +608,8 @@ impl<'a> Collector<'a, '_, '_> {
             && let Some((gap, clearance)) = elem.label().and_then(wrap_label)
         {
             let size = placed.layout(self.engine, self.base)?.size();
-            if elem.label().is_some_and(is_side) && !self.base.y.fits(size.y) {
+            // Its frame is never taller than the page, whatever is in it.
+            if elem.label().is_some_and(is_side) && size.y >= self.base.y {
                 return Ok(false);
             }
             self.end_wrap();

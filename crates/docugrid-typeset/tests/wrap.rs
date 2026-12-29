@@ -494,7 +494,11 @@ fn a_box_without_room_or_text_beside_it_stands_in_the_text() {
                 para("p2", "Below it."),
                 picture("pic", asset, "center"),
                 // Below a picture it stands beside the text below it.
-                boxed("q", "Quoted words.", json!({"text": "quote", "line": {"color": "#123456", "width": 5}})),
+                boxed(
+                    "q",
+                    "Quoted words.",
+                    json!({"text": "quote", "line": {"color": "#123456", "width": 5}})
+                ),
                 para("p3", &WORDS.repeat(2)),
                 para("p4", "Tall."),
                 boxed("tall", &WORDS.repeat(60), json!({})),
@@ -534,7 +538,10 @@ fn a_box_is_read_after_the_paragraph_it_stands_beside() {
             heading("h1", 1, "Chapter"),
             // Goes on on the next page.
             para("fill", &WORDS.repeat(38)),
-            para("p1", &format!("Beside starts. {} Beside ends.", WORDS.repeat(9))),
+            para(
+                "p1",
+                &format!("Beside starts. {} Beside ends.", WORDS.repeat(9))
+            ),
             boxed("s1", "The box starts.", json!({})),
             boxed("s2", "The box ends.", json!({})),
             para("p2", "After the box."),

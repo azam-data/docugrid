@@ -129,9 +129,11 @@ impl Ctx<'_> {
             _ => "weight: \"bold\"",
         };
         format!(
-            "#[#set text(size: {}em, fill: {}, {shape}, hyphenate: false)\n{markup}]\n\n",
+            "#[#set text(size: {}em, fill: {}, {shape}, hyphenate: false)\n#set par(spacing: {}em)\n{markup}]\n\n",
             num(text.scale(n)),
-            rgb(&self.input.theme.typography.heading_color)
+            rgb(&self.input.theme.typography.heading_color),
+            // Typst's own space between paragraphs, not larger with the words.
+            num(1.2 / text.scale(n))
         )
     }
 }

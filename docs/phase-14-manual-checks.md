@@ -130,3 +130,41 @@ between with **Insert › Image**.
     gets smaller and isn't cut off.
 42. Open a report saved before this version: its pictures and charts stand as
     they did.
+
+## Sidebars and pull quotes (session 4)
+
+Make an ordinary report with a few long paragraphs and a heading or two.
+
+43. Click in a long paragraph and press **Insert › Sidebar**: a shaded box
+    stands at the right, level with the paragraph's top, with the caret in it.
+    Type: the box grows and the text goes around it. Enter gives another line in
+    it; Enter on an empty last line goes on in the text below the box.
+44. The **Sidebar** tab shows while the caret is in the box and goes when it
+    isn't. **Left** and **Right** move the box; the caret goes with it.
+45. **Width**, **Inset**, **Line**, **Fill colour** and **Line colour** change
+    the whole box, each in one step of Ctrl+Z. At 140 mm wide it stands among
+    the text, with nothing beside it.
+46. Select a sentence and press **Insert › Pull quote**: the words are in the
+    box in large type, in the colour of headings, with a line above and below.
+    The sentence stays in the text too.
+47. **Insert › Key figure**: type `42%`, Enter, and what it is: the figure is
+    very large, the words below it as usual. On the tab, **Normal**, **Quote**
+    and **Key figure** change one into the other.
+48. Put a heading, a list, Bangla and bold words in a sidebar, and select and
+    paste a few paragraphs into it: all stay in the box.
+49. Click and use the arrow keys in the box and in the text beside it: the
+    caret goes where it is put. Backspace at the box's start and at the start of
+    the paragraph below it does nothing, unless the line is empty.
+50. **Into the text** makes the box ordinary paragraphs; **Delete** takes it
+    out with its text. Ctrl+Z brings each back.
+51. Put the caret in the box and insert a table: it goes below the box.
+52. Add lines above until the box no longer fits on the page: it goes to the
+    next page with its paragraph.
+53. In a section with two columns the box is as wide as the column and stands
+    in it. On a free-layout page the buttons say to draw a text frame.
+54. Export to PDF: the same as the pages. Have Acrobat read it aloud: the
+    paragraph, then the box beside it, then the text below.
+55. Export to Word: a real text box with the text around it, at the same side,
+    as tall as its text. A footnote in a box is in brackets there.
+56. Classic editor: the box's paragraphs are set in, with a blue line; Enter,
+    Backspace and undo work as on the pages.

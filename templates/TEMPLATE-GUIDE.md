@@ -391,7 +391,7 @@ columns or on a free-layout page, it stands among the text instead.
 |---|---|---|
 | `side` | `"right"` (the usual), `"left"` | The side of the text it stands at. |
 | `width` | 250 to 1500, needed | Its width in tenths of a mm. |
-| `text` | `"normal"` (the usual), `"quote"`, `"key_figure"` | `"quote"`: larger, slanted, in the colour of headings. `"key_figure"`: the first paragraph very large (the figure), the next ones as usual (what it is). |
+| `text` | `"normal"` (the usual), `"quote"`, `"key_figure"` | `"quote"`: larger, in the colour of headings, and slanted when the font has italics (the built-in ones have none). `"key_figure"`: the first paragraph very large (the figure), the next ones as usual (what it is). |
 | `fill`, `line`, `inset` | as for a free-layout frame | Its background, outline and the space inside. A quote or key figure has its line above and below only. |
 
 The kinds of `content`:

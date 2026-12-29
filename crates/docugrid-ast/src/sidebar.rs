@@ -62,7 +62,7 @@ pub enum SidebarText {
     /// As the report's own.
     #[default]
     Normal,
-    /// Larger, slanted and in the colour of headings.
+    /// Larger, in the colour of headings, and slanted when the font has italics.
     Quote,
     /// The first paragraph very large and bold in the colour of headings
     /// (the figure), the others as usual (what it is).

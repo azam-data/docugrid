@@ -1620,9 +1620,7 @@ impl Ctx<'_> {
                 i += 1;
                 continue;
             }
-            if let (Some(run), Some(s)) =
-                (self.sidebar_at(blocks, &range, i), &blocks[i].sidebar)
-            {
+            if let (Some(run), Some(s)) = (self.sidebar_at(blocks, &range, i), &blocks[i].sidebar) {
                 let (mut out, placed) = self.sidebar(blocks, &run, s, mp)?;
                 if !(placed && run.beside) {
                     if i > range.start {

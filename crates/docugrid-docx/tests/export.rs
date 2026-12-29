@@ -218,7 +218,8 @@ fn text_wraps_around_a_picture_in_word() {
 #[test]
 fn sidebars_are_words_text_boxes() {
     let para = |id: &str, sidebar: serde_json::Value, inlines: serde_json::Value| {
-        let mut v = serde_json::json!({"id": id, "content": {"type": "paragraph", "inlines": inlines}});
+        let mut v =
+            serde_json::json!({"id": id, "content": {"type": "paragraph", "inlines": inlines}});
         if !sidebar.is_null() {
             v["sidebar"] = sidebar;
         }

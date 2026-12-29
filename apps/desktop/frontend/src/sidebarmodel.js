@@ -10,7 +10,7 @@ export const LINE = [0, 50];
 /** What the text of a box can be, as `[value, name, tip]`. */
 export const TEXTS = [
   ['normal', 'Normal', 'Text as in the report'],
-  ['quote', 'Quote', 'Larger, slanted and in the colour of headings'],
+  ['quote', 'Quote', 'Larger, in the colour of headings, and slanted when the font has italics'],
   ['key_figure', 'Key figure', 'The first paragraph very large, for the figure; the next ones say what it is'],
 ];
 
