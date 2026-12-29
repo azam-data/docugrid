@@ -11,7 +11,9 @@ const PANELS = {
 };
 
 async function noOverflow(page, where) {
-  const m = await page.evaluate(() => {
+  const m = await page.evaluate(async () => {
+    // A new window size reaches the ribbon with the next frame drawn.
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
     const pane = [...document.querySelectorAll('.rpane')].find((p) => p.offsetParent !== null);
     const top = document.querySelector('.topbar');
     return {
