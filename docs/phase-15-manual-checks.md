@@ -13,7 +13,7 @@ These use `dgd`, beside DocuGrid in its folder, and the sample in
    The last line says `"kind":"exported"`, and `linked-test.dgd` and
    `linked-test.pdf` are in the folder.
 2. Open `linked-test.pdf`. The story starts in the left frame of page 1, goes on
-   in the right one, and ends in the wide frame of page 2 with "This is the last
+   in the right one, then in the two of page 2, and ends with "This is the last
    line of the story." No line is missing, doubled or cut through between two
    frames, in the Bangla either.
 3. In Acrobat Reader, **View › Read Out Loud** (or the tags pane): it reads the
