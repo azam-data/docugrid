@@ -1,9 +1,8 @@
 # DocuGrid patch to `typst-layout` 0.15.1
 
 This directory is the unmodified `typst-layout` 0.15.1 crate from crates.io
-(Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with three
-changes, in `src/inline/shaping.rs`, `src/flow/compose.rs`, and (the large
-first letter) `src/inline/` and `src/flow/collect.rs`. It is wired in through `[patch.crates-io]`
+(Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with the
+five changes below; each place is marked "DocuGrid patch". It is wired in through `[patch.crates-io]`
 in the workspace `Cargo.toml`.
 
 ## Problem
@@ -107,3 +106,26 @@ its first N lines on one page.
 `src/grid/layouter.rs`, `split_double_lines`: a grid line whose stroke has the
 miter limit 2 is drawn as two lines of its thickness, one each side of the
 edge. DocuGrid writes it for a cell border set to **Double** in Calc.
+
+## Fifth change: text beside a picture
+
+Typst has no text wrap. Here `#place(left, ..) <dg-wrap-G-C>` (or `right`), on
+its own among blocks, has what follows it set narrower until its foot is
+passed, `G` tenths of a mm from it and to `C` tenths of a mm below it (Phase
+14). Most of it is in `src/flow/beside.rs`:
+
+- `flow/collect.rs`: the collector keeps a `Wrap`, how much of the picture is
+  left below the last child (`Wrap::space` collapses spacing as the
+  distributor does). A paragraph is laid out until its number of narrow lines
+  and their heights agree (`lines_beside`). A block whose content is as wide as
+  the flow and that draws nothing passes the picture on to the flow inside it;
+  any other block is set narrower when it fits above the picture's foot, and
+  else starts below; a list is set in two pieces (`AnyList`), in the same tag.
+- `#metadata(none) <dg-wrap-end>` starts what follows below the picture; so
+  does the end of the flow.
+- `flow/distribute.rs`: `PlacedChild::need` sends the picture to the next page
+  when it doesn't fit.
+- `inline/`: `Preparation::beside`; such a paragraph is broken first-fit, as
+  one with a large first letter.
+- `layout_fragment_impl` and `layout_par_impl` take two of their arguments as
+  one, since comemo hashes twelve at most.

@@ -572,6 +572,8 @@ impl<'a> Collector<'a, '_, '_> {
             && let Some((gap, clearance)) = elem.label().and_then(wrap_label)
         {
             self.end_wrap();
+            // As far below what is above it as a block would be.
+            self.rel(styles.resolve(ParElem::spacing).into(), 4);
             let size = placed.layout(self.engine, self.base)?.size();
             placed.need = size.y.min(self.base.y);
             let beside = Beside {

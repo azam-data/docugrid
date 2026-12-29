@@ -2337,10 +2337,12 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Charts, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, {}, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            "#figure(kind: image, {}, caption: {cap}, image({}, width: {width}, alt: {}{})) <{}>",
             self.figure_args(),
             lit(&path),
             lit(&alt),
+            // In a frame too low for it a chart is smaller, not cut off.
+            if self.in_frame { ", fit: \"contain\"" } else { "" },
             block.id
         ))
     }

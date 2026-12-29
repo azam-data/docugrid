@@ -89,3 +89,44 @@ Start with a new report with a few lines of text, in the page editor.
     guides stay on their frames.
 28. Save, close and open the report again; export it to PDF: both show the
     pages as drawn.
+
+## Text around pictures (session 3)
+
+Make an ordinary report with a few long paragraphs, and put a picture in
+between with **Insert › Image**.
+
+29. Click the picture. On the **Picture** tab press **Wrap text**: it goes to
+    the right, half as wide as the text, and the paragraphs after it stand at
+    its left. Below its foot (and its caption) the lines are as wide as the
+    page again. The button stays pressed. Ctrl+Z takes it all back in one step.
+30. Press **Left**: the text goes to its right side. Press **Centre**: the
+    text starts below it again and **Wrap text** is off.
+31. Drag a corner handle to make it narrower and wider: the lines beside it
+    follow. Above about three quarters of the column's width no text stands
+    beside it any more.
+32. Click in the text beside it and type, select with the mouse across the
+    picture's foot, use the arrow keys up and down from the full lines into
+    the narrow ones: the caret stays in the text and is drawn in the right
+    place.
+33. Typing beside it feels no slower than anywhere else.
+34. Beside it put a small heading, a bulleted and a numbered list longer than
+    the picture, an indented paragraph, a justified one and one in Arabic: all
+    stand beside it; the list goes on below at full width with the right
+    numbers.
+35. After a short paragraph beside it put a table, an equation and another
+    picture: each starts below the first picture's foot.
+36. Add lines above until the picture no longer fits on the page: it goes to
+    the next page with the text beside it, and the heading right above it too.
+37. **Chart** tab: **Wrap text** makes the chart half as wide and puts it at
+    the right. **Full** ends the wrapping. Two half charts in a row still stand
+    side by side when neither wraps.
+38. In a section with two columns, and on a free-layout page, **Wrap text** is
+    grey and says why.
+39. Export to PDF: the same as the pages. Have Acrobat read it aloud: the
+    picture's description, its caption, then the text beside it.
+40. Export to Word: the text goes around the picture and its caption in Word
+    too. Dragging the picture's frame there moves both.
+41. On a free-layout page, make a chart's frame lower than the chart: the chart
+    gets smaller and isn't cut off.
+42. Open a report saved before this version: its pictures and charts stand as
+    they did.
