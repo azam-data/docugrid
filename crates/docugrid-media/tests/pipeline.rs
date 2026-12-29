@@ -266,7 +266,7 @@ fn crops_are_baked_and_presets_resample() {
     assert_eq!((turned.width, turned.height), (120, 100));
     assert!(
         String::from_utf8(turned.bytes)
-            .unwrap()
+            .expect("text")
             .contains("matrix(0 -1 1 0 0 100)")
     );
 }

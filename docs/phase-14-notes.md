@@ -304,7 +304,14 @@ speed test (typing in a paragraph with a box lays it out two or three times).
 - **Agents** set `crop`, `rotate` and `border` with `replace_block`; commands of
   their own are for session 6, with the guide's page.
 
-CHECKED
+**Checked on the cloud machine:** the unit tests of `picture.rs` and
+`picturemodel.js`, `tests/wrap.rs` (a turned, cropped and bordered picture with
+text around it, one in a frame), the Word and the media tests, the usual packages'
+tests (the five that need the data engine fail only), `npm test`, `npm run check`,
+clippy on ast, media, typeset and docx, a sample report looked at as a PDF and as a
+Word file in LibreOffice, and in jsdom with the real app core (`picture.mjs` in
+this session's `.task-notes`). **Not run:** Windows, real Word, veraPDF, e2e, the
+speed test (typing is not touched), and nobody has seen the ribbon's new groups.
 
 ### Known limits (session 5)
 
