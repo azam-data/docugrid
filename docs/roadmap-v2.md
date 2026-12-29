@@ -499,7 +499,7 @@ things on the canvas also place pictures and boxes beside the text on
 ordinary pages, so text wrap and sidebars are built with them. One pull
 request per phase, branches `phase-14` and `phase-15`.
 
-- **14 (6):** the canvas page type: frames for text, pictures, charts and
+- **14 (6):** (Done.) the canvas page type: frames for text, pictures, charts and
   shapes, snapping, layers, and the reading order list. On ordinary pages:
   text wrap, so a picture or chart placed left or right (WP-1) has the
   paragraphs flow beside it, and sidebars and pull quotes (a key figure or

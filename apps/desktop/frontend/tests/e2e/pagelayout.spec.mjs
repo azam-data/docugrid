@@ -2,7 +2,8 @@
 // tools, and sidebars.
 import { test, expect, coreDocument, blockTexts, fillReport } from './fixtures.mjs';
 
-test.use({ startEditor: 'pages' });
+// Wide enough that no group of the ribbon is folded away.
+test.use({ startEditor: 'pages', viewport: { width: 1700, height: 950 } });
 
 const PT = 96 / 72; // pixels
 const MM = 96 / 25.4;
@@ -45,7 +46,7 @@ test('a cover is drawn: a text frame, a shape behind it, and undone', async ({ p
   await page.click('#frame-layer-back');
   await expect.poll(kinds).toEqual(['shape', 'blocks']);
   await expect(page.locator('#frames-reading .frame-words')).toHaveText(['Annual report']);
-  await page.keyboard.press('Control+z');
+  await page.click('#btn-undo');
   await expect.poll(kinds).toEqual(['blocks', 'shape']);
 });
 
@@ -70,7 +71,7 @@ test('text goes around a picture, which is cropped, turned and bordered', async 
   await expect.poll(async () => (await now()).rotate).toBe(90);
   await change(page, '#picture-border-width', '1');
   await expect.poll(async () => (await now()).border?.width).toBe(10);
-  await page.keyboard.press('Control+z');
+  await page.click('#btn-undo');
   await expect.poll(async () => (await now()).border).toBeUndefined();
 
   await page.click('#picture-place-center');

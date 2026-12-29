@@ -48,7 +48,7 @@ linked frames, canvas export to Word and cover templates are Phase 15).
    view and the Word copy; on pictures in frames too. (Done.)
 6. **14-6:** agent commands for all of it (frames, wrap, sidebars, picture
    tools) beside the plain `set_canvas`; the guide's pages; e2e tests; the
-   speed test; tidy up, and notes for the checks session.
+   speed test; tidy up, and notes for the checks session. (Done.)
 
 ## The free-layout model (session 1)
 
@@ -162,8 +162,6 @@ run:** a real browser or Windows, so nobody has looked at it yet.
 - With changes tracked, moving, resizing and shapes are not tracked, and a
   page with text can't be deleted whole.
 - The room Fit height leaves for a caption is one line (6 mm).
-- `insert_saved_text` (agents only) into a free-layout section is refused:
-  session 6.
 
 ### Known limits (session 1)
 
@@ -252,8 +250,8 @@ session 6's speed test should measure.
   the plugin that keeps new text in the box), `sidebartab.js` (the tab and the
   Insert buttons, also **Key figure**). `cleanSidebar` keeps the keys in one
   order, since equal boxes are compared as JSON.
-- **Agents** set `sidebar` with `insert_block` and `replace_block`; commands of
-  its own are for session 6, with the guide's page. `TEMPLATE-GUIDE.md` has it.
+- **Agents** set `sidebar` with `insert_block` and `replace_block`; or with
+  `add_sidebar` and `set_sidebar` (session 6). `TEMPLATE-GUIDE.md` has it.
 
 **Checked on the cloud machine:** the unit tests, `tests/wrap.rs` (place, a page's
 top, no room, taller than a page, the PDF/UA order also when the paragraph goes
@@ -301,8 +299,8 @@ speed test (typing in a paragraph with a box lays it out two or three times).
   it ends. `frameAfter` gives the frame of a picture alone in its frame, in the
   same undo step. `FigureBox::own` is a turned picture's size before it is
   turned; its box is what it takes up.
-- **Agents** set `crop`, `rotate` and `border` with `replace_block`; commands of
-  their own are for session 6, with the guide's page.
+- **Agents** set `crop`, `rotate` and `border` with `replace_block`, or with
+  `set_figure` (session 6).
 
 **Checked on the cloud machine:** the unit tests of `picture.rs` and
 `picturemodel.js`, `tests/wrap.rs` (a turned, cropped and bordered picture with
@@ -325,3 +323,53 @@ speed test (typing is not touched), and nobody has seen the ribbon's new groups.
 - A picture is turned by the buttons or a number, not by a handle on the pages.
 - With changes tracked, crop, turn and border are not tracked, like other
   settings of a block.
+
+## Agent commands and the guide (session 6)
+
+- **Nine commands,** each one undo step. `frame_ops.rs` (docugrid-core): `frames`
+  (lists pages, layers, reading order, clashes and the paper's size),
+  `add_free_layout`, `add_frame`, `change_frame`, `delete_frame`,
+  `delete_frame_page`. `figure_ops.rs`: `set_figure` (crop, rotate, border, width,
+  place, wrap; a chart's width), `add_sidebar`, `set_sidebar`. All go through
+  `Session::edit_step`, which `edit` and `insert_saved_text` now share. The
+  screen doesn't use them: it makes the same changes in its editor.
+- **Pages count from 1** in these commands, and the page after the last one is made
+  when a frame is put on it. Frame and section ids are made up by the agent, as
+  block ids are.
+- **The same rules in two places:** `placed` and `change_figure` follow `figureAfter`
+  in `pagemath.js`, and `new_sidebar` follows `newSidebar` in `sidebarmodel.js`.
+  Change both.
+- `insert_saved_text` after a block of a frame puts the text in that frame.
+- **Guide:** new pages `free-layout.md` and `sidebars.md`; parts on wrapping, picture
+  tools and what a crop hides in `inserting.md`; examples to ask for in `agents.md`.
+  No new pictures.
+- **e2e:** `pagelayout.spec.mjs` (a cover, a picture, a key figure), all new.
+
+### Known limits (session 6)
+
+- `set_figure` with `wrap: true` gives a picture of its own size 50% of the column
+  (the screen first looks how wide it is).
+- With changes tracked, `delete_frame`, `delete_frame_page` and leaving a block out in
+  `change_frame` are refused when they would take text out.
+- `change_frame` doesn't move a frame and change its blocks at once when the move
+  changes the reading order.
+
+SPEED
+
+## For the checks session
+
+- **The Windows app's own code (`apps/desktop/src`) is untouched** in this phase, so a
+  build that fails there fails in the crates. All crates were compiled on Linux only.
+- **Never run:** veraPDF on a PDF with free-layout pages, wrapped pictures or sidebars
+  (`vendor/typst-pdf` was patched for the reading order of sidebars), the whole
+  red-team corpus, the 1,056-page memory check (508 of 520 MB before the phase) and
+  the sandboxed worker on Windows.
+- **e2e that never ran:** `pagelayout.spec.mjs`. Its likely weak spots are places
+  on the page in pixels and the ribbon's buttons.
+- **e2e that may fail for a good reason:** `ribbon.spec.mjs` checks that every tab fits
+  the window. Insert has three more buttons, Picture three more groups, and Frame
+  and Sidebar are new tabs.
+- **The tests that fail on the cloud machine only:** five that need the data engine,
+  and `only_the_font_styles_used_are_kept`.
+- **Size:** no package or font was added in the phase.
+- **Old pictures in the guide:** still those of before Phase 13 (see its notes).
