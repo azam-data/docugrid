@@ -256,3 +256,276 @@ fn exports_go_only_to_the_export_folder() {
     let bytes = std::fs::read(&pdf).unwrap();
     assert!(bytes.starts_with(b"%PDF-"));
 }
+
+fn text(id: &str, words: &str) -> Value {
+    json!({"id": id, "content": {"type": "paragraph", "inlines": [{"type": "text", "text": words}]}})
+}
+
+/// Runs a change that has to work.
+fn change(a: &mut Agent, req: &Value) {
+    let answer = run(a, req);
+    assert_eq!(kind(&answer), "edited", "{req}: {answer}");
+}
+
+fn refused(a: &mut Agent, req: &Value, why: &str) {
+    let answer = run(a, req);
+    assert_eq!(kind(&answer), "error", "{req}: {answer}");
+    assert!(message(&answer).contains(why), "{answer}");
+}
+
+/// The ids of the blocks of section `at`, in reading order.
+fn block_ids(a: &mut Agent, at: usize) -> Vec<String> {
+    let doc = run(a, &json!({"cmd": "document"}));
+    let blocks = doc["document"]["sections"][at]["blocks"].as_array();
+    blocks
+        .unwrap()
+        .iter()
+        .map(|b| b["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn frames_are_drawn_moved_filled_and_taken_out() {
+    let d = dirs();
+    let mut a = agent(&d);
+    run(&mut a, &json!({"cmd": "new_document"}));
+    add_paragraph(&mut a, "The report itself.");
+    change(
+        &mut a,
+        &json!({"cmd": "add_free_layout", "id": "cover", "title": "Cover", "before": true}),
+    );
+    let rect = json!({"x": 200, "y": 300, "w": 1700, "h": 400});
+    let frame = |id: &str, more: Value| {
+        let mut f = json!({"id": id, "section": "cover", "page": 1, "rect": rect});
+        for (k, v) in more.as_object().unwrap() {
+            f[k] = v.clone();
+        }
+        json!({"cmd": "add_frame", "frame": f})
+    };
+    let line = json!({"color": "#1F4E79", "width": 5});
+    change(
+        &mut a,
+        &frame(
+            "one",
+            json!({"blocks": [text("t1", "Annual report"), text("t2", "2026")]}),
+        ),
+    );
+    change(
+        &mut a,
+        &frame(
+            "two",
+            json!({"blocks": [text("t3", "Read first")], "read_before": "one"}),
+        ),
+    );
+    change(
+        &mut a,
+        &frame(
+            "band",
+            json!({"shape": "rectangle", "look": {"fill": "#EEF3F8", "line": line}, "layer": "back"}),
+        ),
+    );
+    change(
+        &mut a,
+        &frame(
+            "three",
+            json!({"page": 2, "blocks": [text("t4", "Page two")]}),
+        ),
+    );
+    assert_eq!(block_ids(&mut a, 0), ["t3", "t1", "t2", "t4"]);
+
+    let list = run(&mut a, &json!({"cmd": "frames"}));
+    let section = &list["sections"][0];
+    assert_eq!(section["pages"], 2, "{list}");
+    assert_eq!(section["paper_mm"], json!([210.0, 297.0]));
+    let seen: Vec<_> = section["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["frame"]["id"].as_str().unwrap(),
+                f["page"].as_u64().unwrap(),
+                f["read"].as_u64(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("band", 1, None),
+            ("one", 1, Some(2)),
+            ("two", 1, Some(1)),
+            ("three", 2, Some(1))
+        ]
+    );
+    assert_eq!(section["frames"][1]["shows"], "Annual report / 2026");
+    // "one" lies under "two" in the layers and is read after it.
+    assert_eq!(section["clashes"], json!([["two", "one"]]));
+
+    // To another page, it is read last there; its blocks go along.
+    change(
+        &mut a,
+        &json!({"cmd": "change_frame", "frame": "two", "change": {"page": 2}}),
+    );
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t2", "t4", "t3"]);
+    change(
+        &mut a,
+        &json!({"cmd": "change_frame", "frame": "two", "change": {"read_before": "three"}}),
+    );
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t2", "t3", "t4"]);
+    // Other blocks: one stays in a new place, one goes, one is new.
+    let blocks = json!([text("t5", "New"), text("t1", "Annual report")]);
+    change(
+        &mut a,
+        &json!({"cmd": "change_frame", "frame": "one", "change": {"blocks": blocks, "locked": true}}),
+    );
+    assert_eq!(block_ids(&mut a, 0), ["t5", "t1", "t3", "t4"]);
+
+    let moved = json!({"cmd": "change_frame", "frame": "one", "change": {"rect": rect}});
+    refused(&mut a, &moved, "locked");
+    refused(
+        &mut a,
+        &json!({"cmd": "delete_frame", "frame": "one"}),
+        "locked",
+    );
+    refused(
+        &mut a,
+        &json!({"cmd": "delete_frame", "frame": "none"}),
+        "no frame none",
+    );
+    refused(
+        &mut a,
+        &frame("four", json!({"page": 5, "shape": "line"})),
+        "2 free-layout pages",
+    );
+    refused(&mut a, &frame("four", json!({})), "blocks or a shape");
+
+    change(&mut a, &json!({"cmd": "delete_frame", "frame": "two"}));
+    change(
+        &mut a,
+        &json!({"cmd": "delete_frame_page", "section": "cover", "page": 2}),
+    );
+    assert_eq!(block_ids(&mut a, 0), ["t5", "t1"]);
+
+    // A saved text joins the frame of the block it is put after.
+    let saved = json!({"name": "Note", "blocks": [text("n1", "Kept words")]});
+    change(
+        &mut a,
+        &json!({"cmd": "edit", "label": "x", "commands": [{"op": "save_text", "text": saved}]}),
+    );
+    change(
+        &mut a,
+        &json!({"cmd": "insert_saved_text", "name": "Note", "after": "t5"}),
+    );
+    assert_eq!(block_ids(&mut a, 0).len(), 3);
+    let list = run(&mut a, &json!({"cmd": "frames"}));
+    assert_eq!(
+        list["sections"][0]["frames"][1]["shows"],
+        "New / Kept words / Annual report"
+    );
+
+    // Each was one step: the last one back.
+    run(&mut a, &json!({"cmd": "undo"}));
+    assert_eq!(block_ids(&mut a, 0), ["t5", "t1"]);
+
+    let file = with_file(
+        json!({"cmd": "export_pdf", "preset": "digital"}),
+        &d.export.join("cover.pdf"),
+    );
+    assert_eq!(kind(&run(&mut a, &file)), "exported");
+}
+
+#[test]
+fn pictures_and_sidebars_change_without_sending_their_block() {
+    let d = dirs();
+    let mut a = agent(&d);
+    run(&mut a, &json!({"cmd": "new_document"}));
+    add_paragraph(&mut a, "Beside this.");
+    let first = block_ids(&mut a, 0).remove(0);
+    // A PNG of one grey pixel.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==";
+    let added = run(&mut a, &json!({"cmd": "add_image", "data_base64": png}));
+    let asset = added["image"]["asset"].as_str().or(added["asset"].as_str());
+    let asset = asset.unwrap_or_else(|| panic!("{added}")).to_owned();
+    let section = run(&mut a, &json!({"cmd": "document"}))["document"]["sections"][0]["id"].clone();
+    let picture = json!({"id": "pic", "content": {"type": "image", "asset": asset, "alt": "Grey"}});
+    change(
+        &mut a,
+        &json!({"cmd": "edit", "label": "x", "commands": [
+            {"op": "insert_block", "section": section, "index": 1, "block": picture}]}),
+    );
+    let image = |a: &mut Agent| {
+        run(a, &json!({"cmd": "document"}))["document"]["sections"][0]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["id"] == "pic")
+            .unwrap()["content"]
+            .clone()
+    };
+    let set = |more: Value| json!({"cmd": "set_figure", "block": "pic", "change": more});
+    let crop = json!({"left": 100, "top": 0, "right": 0, "bottom": 50});
+    let border = json!({"color": "#0B3D6B", "width": 5});
+    change(
+        &mut a,
+        &set(json!({"wrap": true, "crop": crop, "rotate": -15, "border": border})),
+    );
+    let now = image(&mut a);
+    assert_eq!(
+        (&now["place"], &now["wrap"], &now["width"], &now["rotate"]),
+        (&json!("right"), &json!(true), &json!(50), &json!(345)),
+    );
+    assert_eq!((&now["crop"], &now["border"]), (&crop, &border));
+    let none = json!({"left": 0, "top": 0, "right": 0, "bottom": 0});
+    let no_line = json!({"color": "#0B3D6B", "width": 0});
+    change(
+        &mut a,
+        &set(json!({"place": "center", "crop": none, "rotate": 0, "border": no_line, "width": 0})),
+    );
+    assert_eq!(image(&mut a), picture["content"]);
+    refused(&mut a, &set(json!({"chart_width": "half"})), "chart");
+    refused(
+        &mut a,
+        &json!({"cmd": "set_figure", "block": first, "change": {}}),
+        "not a picture",
+    );
+
+    change(
+        &mut a,
+        &json!({"cmd": "add_sidebar", "after": first, "text": "key_figure",
+            "blocks": [text("k1", "42%"), text("k2", "of all deposits")]}),
+    );
+    let sidebar = |a: &mut Agent, at: usize| {
+        run(a, &json!({"cmd": "document"}))["document"]["sections"][0]["blocks"][at]["sidebar"]
+            .clone()
+    };
+    assert_eq!(sidebar(&mut a, 1)["text"], "key_figure");
+    assert_eq!(sidebar(&mut a, 1)["line"]["width"], 5);
+    // Another box after a block of this one goes below all of it.
+    change(
+        &mut a,
+        &json!({"cmd": "add_sidebar", "after": "k1", "blocks": [text("s1", "Note")]}),
+    );
+    assert_eq!(block_ids(&mut a, 0)[1..4], ["k1", "k2", "s1"]);
+    // Naming one block changes the box it is in, and no other.
+    let look = json!({"side": "left", "width": 500});
+    change(
+        &mut a,
+        &json!({"cmd": "set_sidebar", "blocks": ["k2"], "look": look}),
+    );
+    assert_eq!(
+        (sidebar(&mut a, 1), sidebar(&mut a, 2)),
+        (look.clone(), look)
+    );
+    assert_eq!(sidebar(&mut a, 3)["fill"], "#EEF3F8");
+    change(&mut a, &json!({"cmd": "set_sidebar", "blocks": ["k1"]}));
+    assert_eq!(
+        (sidebar(&mut a, 1), sidebar(&mut a, 2)),
+        (Value::Null, Value::Null)
+    );
+    refused(
+        &mut a,
+        &json!({"cmd": "set_sidebar", "blocks": ["pic"], "look": {"width": 500}}),
+        "paragraphs",
+    );
+}

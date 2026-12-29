@@ -3,7 +3,7 @@
 //! (`save_text`, `remove_saved_text`), so undo works; this lists them and
 //! puts one in for an agent (the UI puts them in through its editor).
 
-use docugrid_ast::{BlockId, Command, Transaction};
+use docugrid_ast::{BlockId, Command, FrameContent};
 
 use super::{Result, Session};
 use crate::host::Host;
@@ -40,29 +40,47 @@ impl<H: Host> Session<H> {
                 (last, doc.sections[last].blocks.len())
             }
         };
-        let section = &doc.sections[section].id;
-        let commands = text
-            .copy()
-            .map_err(|e| e.to_string())?
+        let section = &doc.sections[section];
+        let blocks = text.copy().map_err(|e| e.to_string())?;
+        // On a free-layout page the text joins the frame it is put in.
+        let canvas = match (&section.canvas, after) {
+            (Some(_), None) => {
+                return Err(
+                    "The report ends with a free-layout page. Name a block of the frame to put \
+                     the text in."
+                        .into(),
+                );
+            }
+            (Some(canvas), Some(after)) => {
+                let mut canvas = canvas.clone();
+                let frames = canvas.pages.iter_mut().flat_map(|p| &mut p.frames);
+                for frame in frames {
+                    if let FrameContent::Blocks { blocks: shown } = &mut frame.content
+                        && let Some(i) = shown.iter().position(|b| b.as_str() == after)
+                    {
+                        let new = blocks.iter().map(|b| b.id.clone());
+                        shown.splice(i + 1..i + 1, new);
+                    }
+                }
+                Some(canvas)
+            }
+            (None, _) => None,
+        };
+        let mut commands: Vec<Command> = blocks
             .into_iter()
             .zip(at..)
             .map(|(block, index)| Command::InsertBlock {
-                section: section.clone(),
+                section: section.id.clone(),
                 index,
                 block,
             })
             .collect();
-        let tx = Transaction {
-            label: "Insert saved text".into(),
-            commands,
-            coalesce: None,
-        };
-        let doc = self.doc.package.document_mut();
-        self.doc
-            .history
-            .apply(doc, tx)
-            .map_err(|e| format!("edit refused: {e}"))?;
-        self.doc.changes.mark();
-        Ok(Response::Edited(self.state()))
+        if canvas.is_some() {
+            commands.push(Command::SetCanvas {
+                section: section.id.clone(),
+                canvas,
+            });
+        }
+        self.edit_step("Insert saved text", commands)
     }
 }

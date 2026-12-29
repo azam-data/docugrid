@@ -50,7 +50,7 @@ test('a cover is drawn: a text frame, a shape behind it, and undone', async ({ p
 });
 
 test('text goes around a picture, which is cropped, turned and bordered', async ({ page, app }) => {
-  const { asset } = (await app.ipc({ cmd: 'add_image', data_base64: PNG })).image;
+  const { asset } = await app.ipc({ cmd: 'add_image', data_base64: PNG });
   const picture = { id: 'pic', content: { type: 'image', asset, alt: 'Grey', width: 40 } };
   await fillReport(app, page, [paragraph('p1', 'Above.'), picture, paragraph('p2', LONG)]);
   const now = async () => (await coreDocument(app)).sections[0].blocks.find((b) => b.id === 'pic').content;

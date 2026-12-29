@@ -1,7 +1,9 @@
 # Phase 14: checks on the owner's PC
 
-Run these on the Windows build at the end of the phase. Items are added by
-each session.
+Run these on the Windows build. **Try these first,** as nobody has seen them in
+a real window yet: 7 to 13 and 28 (draw a cover), 29 to 32 (text around a
+picture), 43 to 47 (sidebars), 57 to 64 (crop, turn and border), then 40, 55
+and 69 (the Word copy, never opened in real Word). The rest can wait.
 
 ## Free-layout pages, made by an agent (session 1)
 
@@ -204,3 +206,18 @@ click the photo: its tab, **Picture**, shows.
     selected photo; it shows there as it was, whole and upright. **Crop** says
     that the handles are on the pages.
 71. Save, close and open the report: all of it is as it was.
+
+## Agents, the guide and speed (session 6)
+
+72. **Help**: the pages *Draw a cover or a free-layout page* and *Add a sidebar,
+    pull quote or key figure* are under **Writing**, and *Add pictures* has parts
+    on wrapping and cropping. Searching for *cover*, *crop* and *sidebar* finds
+    them.
+73. If you use an AI agent with DocuGrid: ask it for a cover page with a title and
+    a coloured band, a key figure beside the first paragraph, and text around a
+    picture that is turned and cropped. Open the report: you can change all of it
+    on the pages as if you had made it yourself.
+74. `typingcheck.exe --beside`: a key beside a picture and a sidebar shows within
+    100 ms on the 33-page report.
+75. Crop a photo, save, send yourself the .dgd file and open it: **No crop** brings
+    the hidden part back, as the guide says.

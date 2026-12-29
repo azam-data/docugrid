@@ -49,8 +49,12 @@ mod documents_ops;
 mod equation_ops;
 #[path = "export_ops.rs"]
 mod export_ops;
+#[path = "figure_ops.rs"]
+mod figure_ops;
 #[path = "find_ops.rs"]
 mod find_ops;
+#[path = "frame_ops.rs"]
+mod frame_ops;
 #[path = "hidden_ops.rs"]
 mod hidden_ops;
 #[path = "live_ops.rs"]
@@ -839,18 +843,11 @@ impl<H: Host> Session<H> {
                     self.edit_with_tables(&label, commands, &tables)?;
                     return reply(Response::Edited(self.state()));
                 }
-                let tx = Transaction {
+                reply(self.apply_edit(Transaction {
                     label,
                     commands,
                     coalesce,
-                };
-                let doc = self.doc.package.document_mut();
-                self.doc
-                    .history
-                    .apply(doc, tx)
-                    .map_err(|e| format!("edit refused: {e}"))?;
-                self.doc.changes.mark();
-                reply(Response::Edited(self.state()))
+                })?)
             }
             Request::SealStep => {
                 self.doc.history.seal_step();
@@ -864,6 +861,29 @@ impl<H: Host> Session<H> {
             Request::IndexTerms => reply(self.index_terms()),
             Request::InsertSavedText { name, after } => {
                 reply(self.insert_saved_text(&name, after.as_deref())?)
+            }
+            Request::Frames => reply(self.frames()),
+            Request::AddFreeLayout {
+                id,
+                title,
+                section,
+                before,
+            } => reply(self.add_free_layout(id, title, section.as_ref(), before)?),
+            Request::AddFrame { frame } => reply(self.add_frame(*frame)?),
+            Request::ChangeFrame { frame, change } => reply(self.change_frame(&frame, *change)?),
+            Request::DeleteFrame { frame } => reply(self.delete_frame(&frame)?),
+            Request::DeleteFramePage { section, page } => {
+                reply(self.delete_frame_page(&section, page)?)
+            }
+            Request::SetFigure { block, change } => reply(self.set_figure(&block, change)?),
+            Request::AddSidebar {
+                after,
+                blocks,
+                text,
+                look,
+            } => reply(self.add_sidebar(&after, blocks, text, look)?),
+            Request::SetSidebar { blocks, look } => {
+                reply(self.set_sidebar(&blocks, look.as_ref())?)
             }
             Request::Changes => reply(self.review_changes()),
             Request::SettleChanges { accept, ids } => {
@@ -1586,6 +1606,26 @@ impl<H: Host> Session<H> {
             Ok(s) => isolation_name(s.isolation).into(),
             Err(_) => "not_started".into(),
         }
+    }
+
+    /// Runs `tx` on the open document, all of it or nothing.
+    fn apply_edit(&mut self, tx: Transaction) -> Result<Response> {
+        let doc = self.doc.package.document_mut();
+        self.doc
+            .history
+            .apply(doc, tx)
+            .map_err(|e| format!("edit refused: {e}"))?;
+        self.doc.changes.mark();
+        Ok(Response::Edited(self.state()))
+    }
+
+    /// Runs `commands` as one undo step called `label`.
+    fn edit_step(&mut self, label: &str, commands: Vec<Command>) -> Result<Response> {
+        self.apply_edit(Transaction {
+            label: label.into(),
+            commands,
+            coalesce: None,
+        })
     }
 
     // ----- document state -------------------------------------------------

@@ -6,7 +6,9 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{
-    Command, Document, DocumentLook, Fate, OwnStyle, SavedText, Setting, Sparkline, StyleId, Styles,
+    Block, BlockId, ChartWidth, Color, Command, Crop, Document, DocumentLook, Fate, Frame, FrameId,
+    FrameLine, OwnStyle, Placement, Rect, SavedText, SectionId, Setting, Shape, Sidebar,
+    SidebarText, Sparkline, StyleId, Styles,
 };
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
@@ -461,6 +463,73 @@ pub enum Request {
         /// A block's id; without it, the end of the last section.
         #[serde(default)]
         after: Option<String>,
+    },
+    /// The free-layout sections with their pages, frames (from the back to the
+    /// front, page by page), what each frame shows and when it is read
+    /// (Phase 14).
+    Frames,
+    /// Add a section of one empty free-layout page, on the master page of the
+    /// section it stands beside (Phase 14). `add_frame` then fills it.
+    AddFreeLayout {
+        /// The new section's id, made up by you.
+        id: SectionId,
+        #[serde(default)]
+        title: Option<String>,
+        /// The section it stands beside; without it, the last one, or with
+        /// `before` the first one.
+        #[serde(default)]
+        section: Option<SectionId>,
+        /// Before that section, as for a cover, and not after it.
+        #[serde(default)]
+        before: bool,
+    },
+    /// Put a frame on a free-layout page (Phase 14): a box with text, a
+    /// picture, a chart, a table or an equation, or a drawn shape. What
+    /// doesn't fit its height is cut off, so look at it with `preview`.
+    AddFrame { frame: Box<NewFrame> },
+    /// Move, resize or restyle a frame, change its layer, its place in the
+    /// reading order or what it holds (Phase 14). What is left out stays.
+    ChangeFrame {
+        frame: FrameId,
+        change: Box<FrameChange>,
+    },
+    /// Take a frame out with what it shows (Phase 14).
+    DeleteFrame { frame: FrameId },
+    /// Take a free-layout page out with all that is on it; its section goes
+    /// with its last page (Phase 14).
+    DeleteFramePage {
+        section: SectionId,
+        /// From 1.
+        page: usize,
+    },
+    /// Crop, turn, border, size or place a picture, let the text go around a
+    /// picture or chart, or size a chart (Phase 14). What is left out stays.
+    SetFigure {
+        block: BlockId,
+        change: FigureChange,
+    },
+    /// Put a sidebar, pull quote or key figure beside the text of an ordinary
+    /// page, level with the block `after`, and read after it (Phase 14).
+    AddSidebar {
+        /// The paragraph, heading or list it stands beside.
+        after: BlockId,
+        /// Paragraphs, headings and lists. Of a key figure, the first
+        /// paragraph is the figure and the next ones say what it is.
+        blocks: Vec<Block>,
+        /// Which kind, with the look that the app's button gives it.
+        #[serde(default)]
+        text: SidebarText,
+        /// A look of your own in place of that one, `text` included.
+        #[serde(default)]
+        look: Option<Sidebar>,
+    },
+    /// Change the look of a sidebar, or put blocks that stand together in one
+    /// (Phase 14). For a block that is in a sidebar, all of it changes.
+    SetSidebar {
+        blocks: Vec<BlockId>,
+        /// Its whole look; without it the blocks are ordinary text again.
+        #[serde(default)]
+        look: Option<Sidebar>,
     },
     /// Find `text` in the report: paragraphs, headings, lists, captions
     /// and footnotes, in reading order, whatever the formatting. Works for
@@ -1466,6 +1535,150 @@ pub struct FindPlace {
     pub end: usize,
 }
 
+/// A frame's background, outline and inner margin; what is left out it has
+/// none of.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FrameStyle {
+    #[serde(default)]
+    pub fill: Option<Color>,
+    #[serde(default)]
+    pub line: Option<FrameLine>,
+    /// In tenths of a millimetre, 0 to 200.
+    #[serde(default)]
+    pub inset: u16,
+}
+
+/// Where a frame goes among the layers of its page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum LayerMove {
+    Front,
+    Back,
+    /// One step to the front.
+    Forward,
+    /// One step to the back.
+    Backward,
+}
+
+/// A frame to add: `blocks` or a `shape`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct NewFrame {
+    /// The new frame's id, made up by you.
+    pub id: FrameId,
+    /// A free-layout section.
+    pub section: SectionId,
+    /// From 1; the number after the last page adds a page.
+    pub page: usize,
+    /// In tenths of a millimetre from the paper's top left corner.
+    pub rect: Rect,
+    /// New blocks that it shows, with ids of their own.
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    /// Decoration, which is not read aloud.
+    #[serde(default)]
+    pub shape: Option<Shape>,
+    #[serde(default)]
+    pub look: FrameStyle,
+    /// Without it, in front of all others.
+    #[serde(default)]
+    pub layer: Option<LayerMove>,
+    /// A frame of the page that is read after this one; without it, this one
+    /// is read last on its page.
+    #[serde(default)]
+    pub read_before: Option<FrameId>,
+}
+
+/// What to change of a frame.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FrameChange {
+    /// In tenths of a millimetre from the paper's top left corner.
+    #[serde(default)]
+    pub rect: Option<Rect>,
+    /// Another page of its section, from 1; the number after the last adds one.
+    #[serde(default)]
+    pub page: Option<usize>,
+    /// Its whole look: what this leaves out it no longer has.
+    #[serde(default)]
+    pub look: Option<FrameStyle>,
+    /// A locked frame isn't moved, resized or deleted.
+    #[serde(default)]
+    pub locked: Option<bool>,
+    #[serde(default)]
+    pub layer: Option<LayerMove>,
+    /// The frame of the page that is read right after it.
+    #[serde(default)]
+    pub read_before: Option<FrameId>,
+    /// All that it shows from now on: a block with the id of one it has takes
+    /// that one's place, and those not named go.
+    #[serde(default)]
+    pub blocks: Option<Vec<Block>>,
+}
+
+/// What to change of a picture or a chart.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct FigureChange {
+    #[serde(default)]
+    pub place: Option<Placement>,
+    /// The text after it goes around it. A centred one goes to the right, a
+    /// chart gets half width, and a picture of its own size or wider than 60
+    /// percent gets 50. `place: center` ends it.
+    #[serde(default)]
+    pub wrap: Option<bool>,
+    /// A picture's width in percent of the column, 10 to 100; 0 is its own
+    /// size.
+    #[serde(default)]
+    pub width: Option<u8>,
+    #[serde(default)]
+    pub chart_width: Option<ChartWidth>,
+    /// What to hide at each edge of a picture, in thousandths of its size; all
+    /// 0 shows the whole of it. The hidden part stays in the .dgd file.
+    #[serde(default)]
+    pub crop: Option<Crop>,
+    /// A picture's turn in degrees, clockwise; 0 is upright.
+    #[serde(default)]
+    pub rotate: Option<i32>,
+    /// A line round a picture, `width` in tenths of a millimetre; 0 takes it
+    /// away.
+    #[serde(default)]
+    pub border: Option<FrameLine>,
+}
+
+/// A free-layout section, as agents see it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FrameSectionView {
+    pub section: SectionId,
+    pub title: Option<String>,
+    /// The paper's width and height.
+    pub paper_mm: Option<(f64, f64)>,
+    /// How many pages it has.
+    pub pages: usize,
+    pub frames: Vec<FrameView>,
+    /// Frames over each other whose layers say one thing and the reading order
+    /// another: the first of each pair is drawn under the second.
+    pub clashes: Vec<(FrameId, FrameId)>,
+}
+
+/// One frame of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FrameView {
+    /// From 1.
+    pub page: usize,
+    /// When it is read on its page, from 1; nothing for a shape.
+    pub read: Option<usize>,
+    /// Its first words, or what kind of block it shows.
+    pub shows: String,
+    pub frame: Frame,
+}
+
 /// One term of the index.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IndexTermView {
@@ -1881,6 +2094,9 @@ pub enum Response {
     },
     IndexTerms {
         terms: Vec<IndexTermView>,
+    },
+    Frames {
+        sections: Vec<FrameSectionView>,
     },
     /// The sources in the order kept; the reference list as plain text,
     /// of the works cited and of them all.

@@ -36,12 +36,15 @@
 //! and sections laid out again a key.
 //!
 //! ```text
-//! typingcheck.exe [--in-process] [--styled] [--chapters N] [--keys N]
+//! typingcheck.exe [--in-process] [--styled] [--beside] [--chapters N] [--keys N]
 //! ```
 //!
 //! `--styled` (Phase 12) gives every paragraph a style of the report's own,
 //! centres the headings and puts a list of 40 items in two levels in each
 //! section, which goes on counting from the one before.
+//!
+//! `--beside` (Phase 14) puts a picture that the text goes around before each
+//! paragraph that is typed in, and a sidebar beside it.
 
 #![allow(clippy::print_stdout, clippy::unwrap_used, clippy::expect_used)]
 
@@ -124,10 +127,41 @@ fn type_char(document: &mut Document, block: &str, c: char) {
     text.push(c);
 }
 
-/// The sample report, with styles and lists for `--styled`.
+fn flag(name: &str) -> bool {
+    std::env::args().any(|a| a == name)
+}
+
+/// Puts a wrapped picture before each chapter's fifth and sixth paragraphs,
+/// the ones typed in, and a sidebar after them.
+fn put_beside(document: &mut Document, picture: &str) {
+    for section in &mut document.sections {
+        let blocks = std::mem::take(&mut section.blocks);
+        for block in blocks {
+            let id = block.id.to_string();
+            if !(id.ends_with("-p5") || id.ends_with("-p6")) {
+                section.blocks.push(block);
+                continue;
+            }
+            let image = json!({"id": format!("{id}-picture"), "content": {"type": "image",
+                "asset": picture, "alt": "A picture", "width": 40, "place": "right", "wrap": true}});
+            let note = json!({"id": format!("{id}-note"),
+                "sidebar": {"side": "left", "width": 400, "fill": "#EEF3F8", "inset": 20},
+                "content": {"type": "paragraph", "inlines":
+                    [{"type": "text", "text": "A note beside the text, a few lines long."}]}});
+            section.blocks.push(serde_json::from_value(image).unwrap());
+            section.blocks.push(block);
+            section.blocks.push(serde_json::from_value(note).unwrap());
+        }
+    }
+}
+
+/// The sample report, with what `--styled` and `--beside` add.
 fn sample(chapters: usize, names: &[String; 3]) -> (Document, Theme) {
     let mut document = report::report(chapters, names);
-    if !std::env::args().any(|a| a == "--styled") {
+    if flag("--beside") {
+        put_beside(&mut document, &names[0]);
+    }
+    if !flag("--styled") {
         return (document, Theme::default());
     }
     let mut theme = serde_json::to_value(Theme::default()).unwrap();
@@ -486,7 +520,7 @@ fn arg(name: &str) -> Option<usize> {
 
 fn main() -> ExitCode {
     let keys = arg("--keys").unwrap_or(60).max(1);
-    let in_process = std::env::args().any(|a| a == "--in-process");
+    let in_process = flag("--in-process");
     let exe = if in_process {
         None
     } else if let Some(exe) = worker() {
