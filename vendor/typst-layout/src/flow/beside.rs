@@ -55,9 +55,23 @@ impl Beside {
 /// tenths of a millimetre.
 pub fn wrap_label(label: Label) -> Option<(Abs, Abs)> {
     let label = label.resolve();
-    let (gap, clearance) = label.as_str().strip_prefix("dg-wrap-")?.split_once('-')?;
+    let name = label.as_str();
+    let sizes = name.strip_prefix("dg-wrap-").or_else(|| name.strip_prefix("dg-side-"))?;
+    let (gap, clearance) = sizes.split_once('-')?;
     let tenths = |s: &str| s.parse::<u16>().ok().map(|n| Abs::mm(f64::from(n) / 10.0));
     Some((tenths(gap)?, tenths(clearance)?))
+}
+
+/// Whether what has this label is a box that stands beside the block above it
+/// and is read after it: `dg-side-G-C`, with a [`starts_side`] mark before that
+/// block.
+pub fn is_side(label: Label) -> bool {
+    label.resolve().as_str().starts_with("dg-side-")
+}
+
+/// The label of the mark before the block that the next box stands beside.
+pub fn starts_side(label: Label) -> bool {
+    label.resolve().as_str() == "dg-side-start"
 }
 
 /// The label of a mark before what has to start below the picture.

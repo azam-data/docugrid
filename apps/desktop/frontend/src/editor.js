@@ -15,6 +15,7 @@ import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
 import { atFrameEdge, canvasPlugin } from './canvasdoc.js';
+import { addSidebar, atSidebarEdge, belowSidebar, leaveSidebar, removeSidebar, setSidebar, sidebarAt, sidebarPlugin } from './sidebardoc.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
@@ -498,6 +499,12 @@ function currentBlock(state) {
   return { node: $from.node(2), pos: $from.before(2) };
 }
 
+/** The sidebar that block `id` is in (`sidebardoc.js`), or null. */
+function sidebarOf(id) {
+  const at = blockPosById(id);
+  return at < 0 ? null : sidebarAt(view.state.doc, at);
+}
+
 function setBlockAttrs(attrs) {
   const b = currentBlock(view.state);
   if (!b) return;
@@ -597,6 +604,7 @@ function splitListItem(state, dispatch) {
  * too; after a heading comes a plain one. */
 const enter = chainCommands(
   splitListItem,
+  leaveSidebar,
   splitBlockAs((node, atEnd) => (atEnd && node.type === schema.nodes.paragraph && node.attrs.format ? { type: node.type, attrs: { format: node.attrs.format } } : null)),
 );
 
@@ -638,7 +646,7 @@ function insertBlockAfterNow(node) {
   const { state } = view;
   const b = currentBlock(state);
   let pos;
-  if (b) pos = b.pos + b.node.nodeSize;
+  if (b) pos = node.isTextblock ? b.pos + b.node.nodeSize : belowSidebar(state.doc, b.pos);
   else pos = state.doc.firstChild.nodeSize - 1;
   const tr = state.tr.insert(pos, node);
   // Keep a paragraph after an embed so typing can continue.
@@ -873,6 +881,43 @@ export const editorCommands = {
     const kind = node && { table_ref: 'table', image: 'image', chart_ref: 'chart' }[node.type.name];
     return kind ? { kind, block: node.attrs.id } : null;
   },
+  /** The block with this editor's cursor. */
+  caretBlock: () => currentBlock(view.state)?.node.attrs.id ?? null,
+  /** Sidebars, pull quotes and key figures (Phase 14), each by a block in
+   * it. */
+  sidebar: {
+    /** The box block `id` is in, as in `sidebarmodel.js`, or null. */
+    of: (id) => sidebarOf(id)?.box ?? null,
+    /** Puts a new box after the block with the cursor; a quote takes the
+     * selected words. */
+    insert: (kind, color) => insertRunner(() => {
+      const { state } = view;
+      const b = currentBlock(state);
+      if (!b) return;
+      if (state.doc.resolve(b.pos).parent.attrs.canvas) toast('On a free-layout page, draw a text frame instead (Frame › Text).');
+      else if (b.node.attrs.sidebar) toast('Put the cursor in the paragraph that the box should stand beside.');
+      else {
+        const { from, to } = state.selection;
+        const words = kind === 'quote' && b.node.isTextblock ? state.doc.textBetween(from, to, ' ').trim() : '';
+        view.dispatch(addSidebar(state, b.pos, kind, color, words).scrollIntoView());
+        view.focus();
+      }
+    }, 'block'),
+    /** Changes how the box looks. */
+    change: (id, change, label) => {
+      const now = sidebarOf(id);
+      if (now) view.dispatch(setSidebar(view.state, now, { ...now.box, ...change }, label));
+    },
+    /** Makes its text ordinary paragraphs. */
+    release: (id) => {
+      const now = sidebarOf(id);
+      if (now) view.dispatch(setSidebar(view.state, now, null, 'Sidebar into the text'));
+    },
+    remove: (id) => {
+      const now = sidebarOf(id);
+      if (now) view.dispatch(removeSidebar(view.state, now));
+    },
+  },
   /** The name of the Calc table, or the id of the chart, that a block shows. */
   sourceOf: (id) => {
     const at = blockPosById(id);
@@ -1027,7 +1072,7 @@ export const pageText = {
         return true;
       }
     }
-    if (atFrameEdge(view.state, back)) return true;
+    if (atFrameEdge(view.state, back) || atSidebarEdge(view.state, back)) return true;
     const key = back ? 'Backspace' : 'Delete';
     return runInText(chainCommands(passGone(back ? -1 : 1), baseKeymap[key])) || removeMadeBeside(back);
   },
@@ -1739,8 +1784,8 @@ function plugins() {
         }),
       ),
       Enter: afterWord(enter),
-      Backspace: chainCommands((state) => atFrameEdge(state, true), passGone(-1)),
-      Delete: chainCommands((state) => atFrameEdge(state, false), passGone(1)),
+      Backspace: chainCommands((state) => atFrameEdge(state, true) || atSidebarEdge(state, true), passGone(-1)),
+      Delete: chainCommands((state) => atFrameEdge(state, false) || atSidebarEdge(state, false), passGone(1)),
       // Phase WP: a tab in a paragraph goes to its next tab stop.
       // At the start of a list item, it moves the item in, as in Word.
       Tab: (state, dispatch) => {
@@ -1754,6 +1799,7 @@ function plugins() {
     keymap(baseKeymap),
     idPlugin,
     canvasPlugin({ waits: emptyLines.is, refuse: toast }),
+    sidebarPlugin,
     columnsPlugin,
     pagesPlugin,
     findPlugin,

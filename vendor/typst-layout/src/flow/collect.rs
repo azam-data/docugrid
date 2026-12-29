@@ -25,8 +25,8 @@ use typst_utils::{LazyHash, Numeric, Protected, SliceExt};
 
 use super::FlowMode;
 use super::beside::{
-    AnyList, Beside, Wrap, ends_wrap, flows_around, layout_multi_beside,
-    layout_single_beside, lines_beside, wrap_label,
+    AnyList, Beside, Wrap, ends_wrap, flows_around, is_side, layout_multi_beside,
+    layout_single_beside, lines_beside, starts_side, wrap_label,
 };
 use crate::inline::ParSituation;
 use crate::modifiers::layout_and_modify;
@@ -56,6 +56,7 @@ pub fn collect<'a>(
         par_situation: ParSituation::First,
         wrap: beside.map(|b| Wrap::new(b, true)),
         list: None,
+        side: None,
     }
     .run(mode)
 }
@@ -74,6 +75,8 @@ struct Collector<'a, 'x, 'y> {
     wrap: Option<Wrap>,
     /// DocuGrid patch: the list whose block comes next.
     list: Option<AnyList>,
+    /// DocuGrid patch: the child that already stands beside the block above it.
+    side: Option<usize>,
 }
 
 impl<'a> Collector<'a, '_, '_> {
@@ -87,9 +90,17 @@ impl<'a> Collector<'a, '_, '_> {
 
     /// Perform collection for block-level children.
     fn run_block(mut self) -> SourceResult<Vec<Child<'a>>> {
-        for &(child, styles) in self.children {
+        for (i, &(child, styles)) in self.children.iter().enumerate() {
+            if self.side == Some(i) {
+                continue;
+            }
             if let Some(elem) = child.to_packed::<TagElem>() {
                 self.tag(&elem.tag);
+                if let Tag::Start(elem, _) = &elem.tag
+                    && elem.label().is_some_and(starts_side)
+                {
+                    self.side_ahead(i + 1)?;
+                }
             } else if let Some(elem) = child.to_packed::<VElem>() {
                 self.v(elem, styles);
             } else if let Some(elem) = child.to_packed::<ParElem>() {
@@ -97,7 +108,14 @@ impl<'a> Collector<'a, '_, '_> {
             } else if let Some(elem) = child.to_packed::<BlockElem>() {
                 self.block(elem, styles)?;
             } else if let Some(elem) = child.to_packed::<PlaceElem>() {
-                self.place(elem, styles)?;
+                // DocuGrid patch: a box too tall to stand beside the text is
+                // set among it, and goes on from page to page.
+                if !self.place(elem, styles)?
+                    && let Some(block) = elem.body.to_packed::<BlockElem>()
+                {
+                    self.end_wrap();
+                    self.block(block, styles)?;
+                }
             } else if child.is::<FlushElem>() {
                 self.output.push(Child::Flush);
             } else if let Some(elem) = child.to_packed::<ColbreakElem>() {
@@ -137,6 +155,23 @@ impl<'a> Collector<'a, '_, '_> {
             }
         }
         self.output.push(Child::Tag(tag));
+    }
+
+    /// DocuGrid patch: sets the next box among the children from `from` on here,
+    /// so that the block before it goes around it. Its tags stay where it is
+    /// written, and it is read there (`PlacedChild::layout`).
+    fn side_ahead(&mut self, from: usize) -> SourceResult<()> {
+        let children = self.children;
+        let found = children[from..].iter().enumerate().find_map(|(i, &(child, styles))| {
+            let elem = child.to_packed::<PlaceElem>()?;
+            elem.label().is_some_and(is_side).then_some((from + i, elem, styles))
+        });
+        if let Some((i, elem, styles)) = found
+            && self.place(elem, styles)?
+        {
+            self.side = Some(i);
+        }
+        Ok(())
     }
 
     /// DocuGrid patch: goes on below the picture.
@@ -513,12 +548,13 @@ impl<'a> Collector<'a, '_, '_> {
         Ok(fragment.into_iter().map(|frame| frame.height()).sum())
     }
 
-    /// Collects a placed element into a [`PlacedChild`].
+    /// Collects a placed element into a [`PlacedChild`]. DocuGrid patch: not a
+    /// box ([`is_side`]) that is taller than the page; returns whether it did.
     fn place(
         &mut self,
         elem: &'a Packed<PlaceElem>,
         styles: StyleChain<'a>,
-    ) -> SourceResult<()> {
+    ) -> SourceResult<bool> {
         let alignment = elem.alignment.get(styles);
         let align_x = alignment.map_or(FixedAlignment::Center, |align| {
             align.x().unwrap_or_default().resolve(styles)
@@ -571,10 +607,13 @@ impl<'a> Collector<'a, '_, '_> {
             && self.base.x.is_finite()
             && let Some((gap, clearance)) = elem.label().and_then(wrap_label)
         {
+            let size = placed.layout(self.engine, self.base)?.size();
+            if elem.label().is_some_and(is_side) && !self.base.y.fits(size.y) {
+                return Ok(false);
+            }
             self.end_wrap();
             // As far below what is above it as a block would be.
             self.rel(styles.resolve(ParElem::spacing).into(), 4);
-            let size = placed.layout(self.engine, self.base)?.size();
             placed.need = size.y.min(self.base.y);
             let beside = Beside {
                 left: align_x == FixedAlignment::Start,
@@ -586,7 +625,7 @@ impl<'a> Collector<'a, '_, '_> {
         }
         self.output.push(Child::Placed(self.boxed(placed)));
 
-        Ok(())
+        Ok(true)
     }
 
     /// Wraps a value in a bump-allocated box to reduce its footprint in the
@@ -917,7 +956,8 @@ impl PlacedChild<'_> {
                 )
             })?;
 
-            if self.float {
+            // DocuGrid patch: a box is read where it is written too.
+            if self.float || self.elem.label().is_some_and(is_side) {
                 frame.set_parent(FrameParent::new(
                     self.elem.location().unwrap(),
                     Inherit::Yes,

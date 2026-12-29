@@ -356,6 +356,7 @@ Besides `content`, a block may have:
 | `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for letter shapes and PDF readers (spelling goes by the letters used) |
 | `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
 | `format` | an object, see below | a paragraph's, heading's or list's spacing, indents, tab stops and page flow |
+| `sidebar` | an object, see below | a paragraph, heading or list: the box beside the text that it is in |
 
 `format` holds only what differs from the report's own spacing:
 
@@ -374,6 +375,24 @@ Besides `content`, a block may have:
 | `border` | an object | Lines round it: `top`, `bottom`, `start`, `end` (`true` for each edge with a line), `style` (`"solid"`, `"dashed"`, `"dotted"`, `"double"`), `width_tenths_pt` 2 to 60, `color`, `padding_tenths_mm` 0 to 100. An empty paragraph with only `bottom` is a divider line. |
 | `shading` | `#RRGGBB` | The colour behind it. |
 | `no_line_numbers`, `no_hyphenation` | `true` | Leaves its lines out of the line numbers; never breaks its words. |
+
+`sidebar` puts text in a box beside the text: a sidebar, a pull quote or a key
+figure. Blocks one after another with the same `sidebar` are one box. It stands
+beside the block above it, level with its top, and is read after it; the text
+goes around it. With less than 35 mm of the text's width left beside it, in
+columns or on a free-layout page, it stands among the text instead.
+
+```json
+{ "sidebar": { "side": "right", "width": 600, "text": "quote", "line": { "color": "#1F4E79", "width": 5 }, "inset": 20 },
+  "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Liquidity stayed well above the limit." } ] } }
+```
+
+| Key | Allowed | What it is |
+|---|---|---|
+| `side` | `"right"` (the usual), `"left"` | The side of the text it stands at. |
+| `width` | 250 to 1500, needed | Its width in tenths of a mm. |
+| `text` | `"normal"` (the usual), `"quote"`, `"key_figure"` | `"quote"`: larger, slanted, in the colour of headings. `"key_figure"`: the first paragraph very large (the figure), the next ones as usual (what it is). |
+| `fill`, `line`, `inset` | as for a free-layout frame | Its background, outline and the space inside. A quote or key figure has its line above and below only. |
 
 The kinds of `content`:
 

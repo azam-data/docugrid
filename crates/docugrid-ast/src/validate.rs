@@ -308,6 +308,7 @@ fn check_items(
 fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstError> {
     let mut count = 0usize;
     check_format(&format!("{at}.format"), block)?;
+    crate::sidebar::check_sidebar(at, block)?;
     check_block_track(ctx, at, block)?;
     match &block.content {
         BlockContent::Paragraph { inlines, .. } => {

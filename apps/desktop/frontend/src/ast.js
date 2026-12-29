@@ -2,6 +2,7 @@
 import { toAst } from './sparklinemodel.js';
 import { cleanLook } from './listlook.js';
 import { cleanFormat } from './paragraphmodel.js';
+import { cleanSidebar } from './sidebarmodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
 
@@ -82,7 +83,7 @@ function itemsToNodes(items) {
 
 export function blockToNode(b) {
   const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null, span: typeof b.span === 'boolean' ? b.span : null, track: b.track ?? null };
-  const text = { ...base, format: cleanFormat(b.format) };
+  const text = { ...base, format: cleanFormat(b.format), sidebar: cleanSidebar(b.sidebar) };
   const c = b.content;
   switch (c.type) {
     case 'paragraph':
@@ -265,6 +266,7 @@ export function nodeToBlock(node) {
   if (a.lang) block.lang = a.lang;
   if (typeof a.span === 'boolean') block.span = a.span;
   if (a.format) block.format = a.format;
+  if (a.sidebar) block.sidebar = a.sidebar;
   if (a.track) block.track = a.track;
   switch (node.type.name) {
     case 'paragraph':

@@ -2,7 +2,7 @@
 
 This directory is the unmodified `typst-layout` 0.15.1 crate from crates.io
 (Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with the
-five changes below; each place is marked "DocuGrid patch". It is wired in through `[patch.crates-io]`
+six changes below; each place is marked "DocuGrid patch". It is wired in through `[patch.crates-io]`
 in the workspace `Cargo.toml`.
 
 ## Problem
@@ -129,3 +129,17 @@ passed, `G` tenths of a mm from it and to `C` tenths of a mm below it (Phase
   one with a large first letter.
 - `layout_fragment_impl` and `layout_par_impl` take two of their arguments as
   one, since comemo hashes twelve at most.
+
+## Sixth change: a box beside the block above it
+
+`#metadata(none) <dg-side-start>`, then a block, then `#place(right,
+block(..)[..]) <dg-side-G-C>` sets the box beside that block, from its top, as
+the fifth change does with what follows a picture, but it is read (tags,
+counters, footnote numbers) where it is written: after the block (Phase 14).
+
+- `flow/collect.rs`: `side_ahead` collects the box at the mark; its frame has
+  the place element as its parent, as a floating one has (`PlacedChild::layout`;
+  the PDF's side of it is in `typst-pdf`).
+- Without the mark it stands beside what follows, as a picture does.
+- A box taller than the page isn't placed: its body is set as a block where it is
+  written, and goes on from page to page.

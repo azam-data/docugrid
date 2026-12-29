@@ -2451,6 +2451,8 @@ export const pagesBlock = {
     const cell = cellOf(live.focus);
     return cell ? { kind: 'table', block: cell.block, cell } : canvas.figure();
   },
+  /** The block with the caret, or null. */
+  caret: () => (live.final || live.figure ? null : (live.focus?.block ?? null)),
   /** Whether the pages, and with them the caret, are still following a change. */
   moving: () => live.busy || live.again || live.placing || Boolean(live.cellTarget),
   /** Makes the change called `name` (`cellChanges` in `pagemath.js`) at the

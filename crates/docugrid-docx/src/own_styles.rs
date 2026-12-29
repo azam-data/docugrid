@@ -196,6 +196,7 @@ impl Writer<'_> {
             dir: Direction::Auto,
             lang: None,
             span: None,
+            sidebar: None,
             format: style.format.clone(),
             track: BlockTrack::NONE,
             content: BlockContent::Paragraph {

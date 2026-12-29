@@ -33,6 +33,7 @@ mod model;
 mod ownlook;
 mod review;
 mod settings;
+mod sidebar;
 mod style;
 mod track;
 mod validate;
@@ -65,6 +66,7 @@ pub use model::{
 pub use ownlook::{DocumentLook, StyleChange, TextPart, TypeChange};
 pub use review::{ReviewChange, ReviewPlace};
 pub use settings::{SETTINGS_TABLE, Setting, SettingValue, date_parts, setting};
+pub use sidebar::{Sidebar, SidebarRun, SidebarSide, SidebarText};
 pub use style::{
     FormatPart, MAX_STYLES, OwnStyle, StyleId, StyleKind, Styles, styled_blocks, validate_styles,
 };

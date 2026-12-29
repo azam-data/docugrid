@@ -17,7 +17,9 @@ const THICKEST = 50;
 
 // ---------------------------------------------------------------- colours
 
-function pickColor(anchor, title, current, noneLabel, pick) {
+/** The colour panel at `anchor`; the report has the keyboard again once
+ * `pick(color)` has run. */
+export function pickColor(anchor, title, current, noneLabel, pick) {
   const pop = $('popover-color');
   fill(
     pop,

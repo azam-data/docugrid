@@ -10,7 +10,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, BlockTrack, FormatChange, ListLook, ParagraphFormat, StyleId, Track};
+use crate::{AstError, BlockTrack, FormatChange, ListLook, ParagraphFormat, Sidebar, StyleId, Track};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -523,6 +523,10 @@ pub struct Block {
     /// heading or a list.
     #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
     pub format: ParagraphFormat,
+    /// The box beside the text it is in, with the blocks next to it that say
+    /// the same (Phase 14); only a paragraph, a heading or a list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<Sidebar>,
     /// Who put it in, took it out or changed how it looks, when changes
     /// were tracked (Phase TC).
     #[serde(default, skip_serializing_if = "BlockTrack::is_none")]
@@ -605,7 +609,7 @@ impl Block {
     /// across the columns.
     #[must_use]
     pub fn spans_columns(&self) -> bool {
-        if matches!(self.content, BlockContent::ColumnBreak) {
+        if matches!(self.content, BlockContent::ColumnBreak) || self.sidebar.is_some() {
             return false;
         }
         self.must_span() || self.span.unwrap_or_else(|| self.spans_by_default())

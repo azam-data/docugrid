@@ -18,7 +18,7 @@ use docugrid_ast::{
     Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle,
     Placement, Section, Sparkline, index_items, index_mark_at, styled_blocks,
 };
-use docugrid_ast::{Canvas, FrameContent, Shape, TENTHS_PER_MM};
+use docugrid_ast::{Canvas, FrameContent, Shape, SidebarText, TENTHS_PER_MM};
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
 use typst::utils::hash128;
@@ -43,6 +43,7 @@ mod characters;
 mod lists;
 mod notes;
 mod page_look;
+mod sidebars;
 mod spacing;
 mod tables;
 
@@ -619,6 +620,8 @@ struct Ctx<'a> {
     list_starts: BTreeMap<&'a str, u32>,
     /// Whether the text being written may stand beside a picture above it.
     wrapping: bool,
+    /// How the box being written sets its text, and its first block.
+    sidebar: Option<(SidebarText, usize)>,
     /// The block being written was taken out (a tracked change): it is
     /// shown, but not numbered or listed.
     gone: bool,
@@ -716,6 +719,7 @@ fn compile_with<'a>(
             .collect(),
         change_authors: input.document.change_authors(),
         wrapping: false,
+        sidebar: None,
         gone: false,
     };
     // The pages show a missing reference where it is (see `inlines`), so
@@ -1565,7 +1569,8 @@ impl Ctx<'_> {
             } else if self.col_breaks {
                 out.push_str("#colbreak()\n\n");
             }
-            if !cut_ok || at == 0 {
+            // Not in a box, which goes with the block above it.
+            if !cut_ok || at == 0 || blocks[at].sidebar.is_some() {
                 continue;
             }
             let cut = match &blocks[at].content {
@@ -1615,9 +1620,29 @@ impl Ctx<'_> {
                 i += 1;
                 continue;
             }
+            if let (Some(run), Some(s)) =
+                (self.sidebar_at(blocks, &range, i), &blocks[i].sidebar)
+            {
+                let (mut out, placed) = self.sidebar(blocks, &run, s, mp)?;
+                if !(placed && run.beside) {
+                    if i > range.start {
+                        out.insert_str(0, &self.gap(blocks, i, false));
+                    }
+                    if self.wrapping && !placed {
+                        out.insert_str(0, WRAP_END);
+                    }
+                    self.wrapping = placed;
+                }
+                items.push((out, false, i));
+                i = run.blocks.end;
+                continue;
+            }
             let mut j = i + 1;
             let mut out = String::new();
             let wrap = self.wraps(&blocks[i], mp);
+            // The box below it stands beside it.
+            let beside = self.sidebar_beside(blocks, &range, i);
+            self.wrapping |= beside;
             // Consecutive half-width charts sit side by side.
             if self.half_chart(&blocks[i], mp) {
                 while j < range.end && self.half_chart(&blocks[j], mp) {
@@ -1652,6 +1677,10 @@ impl Ctx<'_> {
             }
             if let Some((side, width)) = wrap {
                 out = wrapped(&out, side, width);
+            }
+            out = self.sidebar_text(i, out);
+            if beside {
+                out.insert_str(0, sidebars::SIDE_START);
             }
             if i > range.start {
                 out.insert_str(0, &self.gap(blocks, i, false));

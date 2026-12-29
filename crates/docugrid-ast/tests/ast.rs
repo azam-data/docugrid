@@ -14,6 +14,7 @@ fn para(id: &str, text: &str) -> Block {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Paragraph {
@@ -32,6 +33,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: Some(Lang::En),
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Heading {
@@ -45,6 +47,7 @@ fn sample() -> Document {
         dir: Direction::Ltr,
         lang: Some(Lang::Bn),
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Paragraph {
@@ -82,6 +85,7 @@ fn sample() -> Document {
         dir: Direction::Rtl,
         lang: Some(Lang::Ar),
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Paragraph {
@@ -101,6 +105,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::List {
@@ -125,6 +130,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Equation {
@@ -136,6 +142,7 @@ fn sample() -> Document {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::PageBreak,
@@ -1036,6 +1043,7 @@ fn a_comment_stays_with_its_words_when_paragraphs_are_joined() {
         dir: Direction::Auto,
         lang: None,
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Paragraph {

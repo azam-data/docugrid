@@ -13,6 +13,7 @@ import { editorMode, focusDocument, pagesBlock } from './pageedit.js';
 import { cellChanges, PLACES } from './pagemath.js';
 import { dialog } from './calc.js';
 import { frames } from './canvasedit.js';
+import { showSidebar, sidebarHere } from './sidebartab.js';
 
 /** How long the selection rests before the tabs follow it, so typing and
  * dragging never wait for them. */
@@ -265,8 +266,10 @@ async function follow() {
     if (now.kind === 'image' && document.activeElement !== $('picture-width')) showWidth(width);
     $('picture-own-width').disabled = width === null;
   }
+  const sidebar = sidebarHere();
+  showSidebar(sidebar?.box);
   // A picture alone in a frame has the Frame tab beside its own.
-  emit('context-tab', [now?.kind, frames.now() && 'frame'].filter(Boolean));
+  emit('context-tab', [now?.kind, sidebar && 'sidebar', frames.now() && 'frame'].filter(Boolean));
 }
 
 function initWidth() {

@@ -436,6 +436,7 @@ mod tests {
                     dir: crate::Direction::Auto,
                     lang: None,
                     span: None,
+                    sidebar: None,
                     format: Default::default(),
                     track: Default::default(),
                     content: BlockContent::Paragraph {

@@ -292,6 +292,7 @@ fn plain_block(id: docugrid_ast::BlockId, content: BlockContent) -> Block {
         dir: docugrid_ast::Direction::Auto,
         lang: None,
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content,

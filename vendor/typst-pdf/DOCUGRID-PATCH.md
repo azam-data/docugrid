@@ -1,7 +1,7 @@
 # DocuGrid patch to `typst-pdf` 0.15.1
 
 This directory is the `typst-pdf` 0.15.1 crate from crates.io (Apache-2.0,
-<https://github.com/typst/typst>, licence in `LICENSE`) with one change. It is
+<https://github.com/typst/typst>, licence in `LICENSE`) with two changes. It is
 wired in through `[patch.crates-io]` in the workspace `Cargo.toml`.
 
 ## Problem
@@ -21,3 +21,10 @@ of a chapter starts with a level 2 or 3 heading, so its export failed with
   `heading_start` instead of "no heading yet".
 
 With the default 0 the output is unchanged.
+
+## Second change: boxes beside the text
+
+`typst-layout` sets `#place(..) <dg-side-G-C>` higher up than where it is
+written (its patch, "Sixth change") and gives its frame the place element as its
+parent. `src/tags/tree/build.rs` lets such a place hold it, as it does for one
+that floats, so that the tags have it where it is written.

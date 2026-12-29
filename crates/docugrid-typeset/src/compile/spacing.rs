@@ -66,7 +66,7 @@ impl Ctx<'_> {
     pub(super) fn gap(&self, blocks: &[Block], at: usize, top: bool) -> String {
         let block = &blocks[at];
         let typo = &self.input.theme.typography;
-        let above = at.checked_sub(1).map(|i| &blocks[i]);
+        let above = self.above(blocks, at).map(|i| &blocks[i]);
         // Not in page columns, where a block can't break the page (its
         // markup is inside the run's container).
         let break_before = block.format.page_break_before && !self.col_breaks;

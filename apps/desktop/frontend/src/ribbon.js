@@ -33,6 +33,7 @@ import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
 import { blockTabs } from './blocktabs.js';
 import { frameTab, freePageMenu } from './frametab.js';
+import { sidebarInserts, sidebarTab } from './sidebartab.js';
 import { SEARCHED } from './equationmodel.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -194,6 +195,7 @@ const PANELS = {
             },
           ],
         },
+        { name: 'Beside the text', pri: 2, items: sidebarInserts },
         {
           name: 'Media',
           pri: 1,
@@ -396,6 +398,7 @@ const PANELS = {
       },
     ]),
     ...blockTabs,
+    sidebarTab,
     frameTab,
   ],
 

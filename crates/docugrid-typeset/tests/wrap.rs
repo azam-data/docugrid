@@ -357,19 +357,12 @@ fn it_keeps_to_one_page() {
     );
 }
 
-#[test]
-fn the_tagged_pdf_reads_the_picture_then_the_text() {
+/// The texts of the PDF/UA of one section of `blocks`, in the order they are
+/// read in.
+fn read_aloud(blocks: impl FnOnce(&str) -> Value) -> Vec<String> {
     let (store, names) = report::assets();
-    let items: Vec<Value> = (0..9)
-        .map(|n| json!({"inlines": [{"type": "text", "text": format!("Item {n} {WORDS}")}]}))
-        .collect();
     let v = json!({"schema_version": 1, "title": "Test", "sections": [
-    {"id": "s", "master_page": "report-body", "blocks": [
-        para("before", "Before it."),
-        picture("pic", &names[0], "right"),
-        block("list", json!({"type": "list", "ordered": false, "items": items})),
-        para("after", "After it."),
-    ]}]});
+        {"id": "s", "master_page": "report-body", "blocks": blocks(&names[0])}]});
     let document = Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
     let (theme, charts) = (theme(), report::charts());
     let pdf = docugrid_typeset::render_document(
@@ -399,16 +392,176 @@ fn the_tagged_pdf_reads_the_picture_then_the_text() {
         },
     )
     .expect("renders as PDF/UA");
-    let text: Vec<String> = extract_tagged_text(&pdf.pdf)
+    extract_tagged_text(&pdf.pdf)
         .expect("read back")
         .iter()
         .map(|b| b.text.trim().to_owned())
-        .collect();
-    let at = |needle: &str| {
+        .collect()
+}
+
+/// Checks that `text` has `needles` one after the other.
+fn in_order(text: &[String], needles: &[&str]) {
+    let at = |needle: &&str| {
         text.iter()
-            .position(|t| t.contains(needle))
+            .position(|t| t.contains(*needle))
             .unwrap_or_else(|| panic!("{needle:?} not tagged: {text:?}"))
     };
-    assert!(at("Before it.") < at("The logo") && at("The logo") < at("Item 0"));
-    assert!(at("Item 0") < at("Item 8") && at("Item 8") < at("After it."));
+    let places: Vec<usize> = needles.iter().map(at).collect();
+    assert!(places.is_sorted(), "{needles:?}: {places:?} in {text:?}");
+}
+
+#[test]
+fn the_tagged_pdf_reads_the_picture_then_the_text() {
+    let items: Vec<Value> = (0..9)
+        .map(|n| json!({"inlines": [{"type": "text", "text": format!("Item {n} {WORDS}")}]}))
+        .collect();
+    let text = read_aloud(|asset| {
+        json!([
+            para("before", "Before it."),
+            picture("pic", asset, "right"),
+            block(
+                "list",
+                json!({"type": "list", "ordered": false, "items": items})
+            ),
+            para("after", "After it."),
+        ])
+    });
+    in_order(
+        &text,
+        &["Before it.", "The logo", "Item 0", "Item 8", "After it."],
+    );
+}
+
+/// A paragraph in a box 60 mm wide with room inside of 4 mm; `more` is added
+/// to its look.
+fn boxed(id: &str, text: &str, more: Value) -> Value {
+    let mut v = para(id, text);
+    v["sidebar"] = json!({"width": 600, "inset": 40});
+    for (key, value) in more.as_object().unwrap() {
+        v["sidebar"][key] = value.clone();
+    }
+    v
+}
+
+#[test]
+fn a_sidebar_stands_beside_the_paragraph_above_it() {
+    lay(
+        |_| {
+            json!([
+                para("before", "Before it."),
+                para("p1", &WORDS.repeat(2)),
+                boxed("s1", "In the box.", json!({"fill": "#EEF3F8"})),
+                boxed("s2", &WORDS.repeat(2), json!({"fill": "#EEF3F8"})),
+                para("p2", &WORDS.repeat(10)),
+                block("pb", json!({"type": "page_break"})),
+                {"id": "top", "format": {"space_before_pt": 30}, "content": {"type": "paragraph",
+                    "inlines": [{"type": "text", "text": WORDS}]}},
+                boxed("s3", "At the left.", json!({"side": "left"})),
+                block("h", json!({"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Funding"}]})),
+            ])
+        },
+        |laid| {
+            let (first, second) = (laid.lines("s1"), laid.lines("s2"));
+            near(first[0].left, 134.0, 0.5);
+            assert!(second.len() > 3 && second.iter().all(|l| l.right <= 186.5));
+            assert!(second[0].top > first[0].bottom);
+            // Level with the paragraph above it, whose lines stop beside it.
+            let p1 = laid.lines("p1");
+            near(first[0].top - p1[0].top, 4.0, 0.5);
+            assert!(p1.iter().all(|l| l.right < 130.0 - GAP + 0.1), "{p1:?}");
+            assert!(p1[0].top - laid.text("before").bottom < 6.0);
+            let foot = second.last().unwrap().bottom + 4.0;
+            let (beside, below): (Vec<At>, Vec<At>) =
+                laid.lines("p2").into_iter().partition(|l| l.top < foot);
+            assert!(beside.iter().all(|l| l.right < 130.0) && below[1].right > 170.0);
+            // Its space above holds at the top of the page, for both.
+            let (top, s3) = (laid.lines("top"), laid.lines("s3"));
+            assert_eq!((top[0].page, s3[0].page), (1, 1));
+            near(s3[0].top - top[0].top, 4.0, 0.5);
+            near(s3[0].left, 24.0, 0.5);
+            near(top[0].left, 85.0, 0.5);
+        },
+    );
+}
+
+#[test]
+fn a_box_without_room_or_text_beside_it_stands_in_the_text() {
+    lay(
+        |asset| {
+            json!([
+                para("p1", "Above it."),
+                boxed("wide", "In a wide box.", json!({"width": 1400})),
+                para("p2", "Below it."),
+                picture("pic", asset, "center"),
+                // Below a picture it stands beside the text below it.
+                boxed("q", "Quoted words.", json!({"text": "quote", "line": {"color": "#123456", "width": 5}})),
+                para("p3", &WORDS.repeat(2)),
+                para("p4", "Tall."),
+                boxed("tall", &WORDS.repeat(60), json!({})),
+                para("p5", "Last."),
+            ])
+        },
+        |laid| {
+            let wide = laid.text("wide");
+            assert!(wide.top > laid.text("p1").bottom && wide.bottom < laid.text("p2").top);
+            near(wide.left, 54.0, 0.5);
+            let q = laid.lines("q")[0];
+            assert!(q.top > laid.placed("pic").bottom);
+            assert!(q.bottom - q.top > 1.2 * (wide.bottom - wide.top), "larger");
+            assert!(laid.lines("p3")[0].right < 130.0 && laid.lines("p3")[0].top < q.bottom);
+            // One taller than a page goes on over the next ones.
+            let tall = laid.lines("tall");
+            assert!(tall[0].top > laid.text("p4").bottom || tall[0].page > laid.text("p4").page);
+            assert!(tall.last().unwrap().page > tall[0].page);
+            assert!(tall.iter().all(|l| l.bottom < 297.0));
+            let last = laid.text("p5");
+            assert_eq!(last.page, tall.last().unwrap().page);
+            assert!(last.top > tall.last().unwrap().bottom);
+        },
+    );
+}
+
+#[test]
+fn a_box_is_read_after_the_paragraph_it_stands_beside() {
+    let heading = |id: &str, level: u8, text: &str| {
+        block(
+            id,
+            json!({"type": "heading", "level": level, "inlines": [{"type": "text", "text": text}]}),
+        )
+    };
+    let text = read_aloud(|_| {
+        json!([
+            heading("h1", 1, "Chapter"),
+            // Goes on on the next page.
+            para("fill", &WORDS.repeat(38)),
+            para("p1", &format!("Beside starts. {} Beside ends.", WORDS.repeat(9))),
+            boxed("s1", "The box starts.", json!({})),
+            boxed("s2", "The box ends.", json!({})),
+            para("p2", "After the box."),
+            boxed("k1", "42%", json!({"text": "key_figure"})),
+            boxed("k2", "of deposits", json!({"text": "key_figure"})),
+            heading("h2", 2, "Next"),
+            boxed("n", "Beside a heading.", json!({"side": "left"})),
+            para("p3", &WORDS.repeat(3)),
+        ])
+    });
+    in_order(
+        &text,
+        &[
+            "Chapter",
+            "Beside starts.",
+            "The box starts.",
+            "The box ends.",
+            "After the box.",
+            "42%",
+            "of deposits",
+            "Next",
+            "Beside a heading.",
+        ],
+    );
+    assert!(
+        text.iter()
+            .any(|t| t.contains("Beside starts.") && t.contains("Beside ends.")),
+        "one paragraph: {text:?}"
+    );
 }

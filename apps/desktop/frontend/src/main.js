@@ -34,6 +34,7 @@ import { initRibbon, fit as fitRibbon } from './ribbon.js';
 import { initBlockTabs } from './blocktabs.js';
 import { initCanvas } from './canvasedit.js';
 import { initFrameTab } from './frametab.js';
+import { initSidebarTab } from './sidebartab.js';
 import { initFrameLists } from './framelists.js';
 import { fontGroups } from './fontlist.js';
 import { initHelp } from './help.js';
@@ -652,6 +653,7 @@ async function start() {
   initBlockTabs();
   initCanvas();
   initFrameTab();
+  initSidebarTab();
   initFrameLists();
   initThumbs();
   initDocuments();

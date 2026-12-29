@@ -709,6 +709,10 @@ select:focus, input:focus { border-color: var(--accent); }
 .doc-p.style-h3 { font-size: 14px; font-weight: 700; color: #374151; }
 .doc-p.style-callout { background: #EFF6FF; border-left: 3px solid #1D4ED8; padding: 8px 12px; border-radius: 0 4px 4px 0; }
 .doc-p.style-quote { border-left: 3px solid #9CA3AF; padding-left: 12px; font-style: italic; color: #4B5563; }
+/* A block in a box beside the text (Phase 14); the pages show the box itself. */
+.pm-editor > .doc-section > [data-sidebar] { margin-left: 45%; border-left: 3px solid #93C5FD; padding-left: 10px; background: #F8FAFC; }
+.pm-editor > .doc-section > [data-sidebar-text="quote"] { font-size: 1.25em; font-style: italic; }
+.pm-editor > .doc-section > :not([data-sidebar]) + [data-sidebar-text="key_figure"] { font-size: 1.8em; font-weight: 700; }
 .doc-h2 { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 5px; }
 
 /* Inline Data Pills & Sparklines */

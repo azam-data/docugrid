@@ -632,6 +632,7 @@ mod tests {
                         dir: crate::Direction::default(),
                         lang: None,
                         span: None,
+                        sidebar: None,
                         format: Default::default(),
                         track: Default::default(),
                         content,

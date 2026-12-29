@@ -29,6 +29,7 @@ mod looks;
 mod omml;
 mod own_styles;
 mod page_look;
+mod sidebars;
 mod tables;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,6 +106,8 @@ const NS: &str = concat!(
     r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" "#,
     r#"xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" "#,
     r#"xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" "#,
+    r#"xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" "#,
+    r#"xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" "#,
     r#"xmlns:v="urn:schemas-microsoft-com:vml" "#,
     r#"xmlns:o="urn:schemas-microsoft-com:office:office""#
 );
@@ -363,6 +366,10 @@ struct Writer<'a> {
     whole: Whole,
     /// The tables, figures and equations numbered so far.
     numbered: (u32, u32, u32),
+    /// Whether a box beside the text is being written, and how its words are
+    /// set when that is large.
+    in_sidebar: bool,
+    large: Option<sidebars::LargeText>,
     /// The comments of the documents written so far.
     said: Vec<Comment>,
     /// Whether they have tracked changes, and Word goes on tracking.
@@ -417,6 +424,8 @@ impl<'a> Writer<'a> {
             place: None,
             whole,
             numbered: (0, 0, 0),
+            in_sidebar: false,
+            large: None,
             said: Vec::new(),
             has_changes: false,
             tracking: false,
@@ -520,6 +529,8 @@ impl<'a> Writer<'a> {
 
     /// What goes in a run's `w:rPr`.
     fn run_props(&self, text: &str, marks: &Marks, lang: Option<Lang>) -> String {
+        let large = self.large.as_ref().map(|l| l.under(marks));
+        let marks = large.as_ref().unwrap_or(marks);
         let words = own_styles::Words::of(marks, &self.paragraph, &self.input.theme.styles);
         let marks = &words.direct;
         let mut p = String::new();
@@ -732,6 +743,15 @@ impl<'a> Writer<'a> {
                 Inline::Footnote {
                     inlines, endnote, ..
                 } => {
+                    if self.in_sidebar {
+                        // Word has no notes in text boxes.
+                        self.warn("a note in a sidebar is in brackets: Word has none in a text box");
+                        let inner = self.inlines(inlines, lang);
+                        let edge = |t| self.text_run(t, &Marks::default(), lang);
+                        let note = format!("{}{inner}{}", edge(" ("), edge(")"));
+                        s.push_str(&self.changes.runs(track, note));
+                        continue;
+                    }
                     // Word has no comments in notes.
                     let comments = std::mem::take(&mut self.comments);
                     // Nor the look of the paragraph that the note is on.
@@ -1936,7 +1956,11 @@ impl<'a> Writer<'a> {
                 };
                 self.contents(list, None, None, &mut body);
             }
-            for block in &section.blocks {
+            let mut in_box = 0..0;
+            for (at, block) in section.blocks.iter().enumerate() {
+                if in_box.contains(&at) {
+                    continue;
+                }
                 if let Some(c) = section.columns {
                     let want = if block.spans_columns() { 1 } else { c.count };
                     if want != self.part_cols {
@@ -1945,6 +1969,11 @@ impl<'a> Writer<'a> {
                     }
                 }
                 self.part_empty = false;
+                let all = 0..section.blocks.len();
+                if let Some(end) = self.sidebar(&section.blocks, &all, at, &mut body)? {
+                    in_box = at..end;
+                    continue;
+                }
                 let start = body.len();
                 if block.content.is_text() || block.track.is_none() {
                     self.block(block, &mut body)?;
