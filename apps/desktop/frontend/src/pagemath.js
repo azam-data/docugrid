@@ -415,6 +415,26 @@ export const PLACES = [
   ['right', 'Right'],
 ];
 
+/** The widest picture that keeps its width when its text is made to wrap, and
+ * the width a wider one gets, in percent of the column. */
+const WRAP_WIDEST = 60;
+const WRAP_WIDTH = 50;
+
+/** A picture's or chart's settings (`{ width, place, wrap }`) after `change`.
+ * Text goes around it at the left or right only, and not when it is as wide
+ * as the column: wrapping moves it there, and moving it back ends it. `shown`
+ * is how wide a picture of its own width is now, in percent. */
+export function figureAfter(kind, now, change, shown = 100) {
+  const next = { ...now, ...change };
+  if (change.wrap) {
+    if (next.place === 'center') next.place = 'right';
+    if (kind === 'chart') next.width = 'half';
+    else if ((next.width ?? shown) > WRAP_WIDEST) next.width = WRAP_WIDTH;
+  }
+  if (next.place === 'center' || (kind === 'chart' && next.width !== 'half')) next.wrap = false;
+  return next;
+}
+
 /** The left and right edges of a figure `width` wide while it is resized:
  * the edge it stands at, or its middle, stays (`from`: its box before). */
 export function resizedEdges(from, place, width) {

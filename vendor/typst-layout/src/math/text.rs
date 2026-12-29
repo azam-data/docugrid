@@ -35,6 +35,7 @@ pub fn layout_text(
         styles,
         Size::splat(Abs::inf()),
         false,
+        None,
     )?
     .into_frame();
     ctx.push(FrameFragment::new(props, styles, frame).with_text_like(true));

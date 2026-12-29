@@ -451,6 +451,11 @@ impl<'a, 'b> Distributor<'a, 'b, '_, '_, '_> {
             self.regions.size.y -= weak_spacing;
         } else {
             let frame = placed.layout(self.composer.engine, self.regions.base())?;
+            // DocuGrid patch: a picture with text beside it goes to the next
+            // page when it doesn't fit, though it takes no room itself.
+            if !self.regions.size.y.fits(placed.need) && self.regions.may_progress() {
+                return Err(Stop::Finish(false));
+            }
             self.composer
                 .footnotes(&self.regions, &frame, Abs::zero(), true, true)?;
             self.flush_tags();

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::{LazyCell, RefCell};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::Hash;
@@ -16,13 +17,17 @@ use typst_library::layout::{
     Fr, Fragment, Frame, FrameParent, Inherit, PagebreakElem, PlaceElem, PlacementScope,
     Ratio, Region, Regions, Rel, Size, Sizing, Spacing, VElem,
 };
-use typst_library::model::ParElem;
+use typst_library::model::{EnumElem, ListElem, ParElem};
 use typst_library::routines::Pair;
 use typst_library::text::TextElem;
 use typst_library::{Library, World};
-use typst_utils::{LazyHash, Protected, SliceExt};
+use typst_utils::{LazyHash, Numeric, Protected, SliceExt};
 
-use super::{FlowMode, layout_multi_block, layout_single_block};
+use super::FlowMode;
+use super::beside::{
+    AnyList, Beside, Wrap, ends_wrap, flows_around, layout_multi_beside,
+    layout_single_beside, lines_beside, wrap_label,
+};
 use crate::inline::ParSituation;
 use crate::modifiers::layout_and_modify;
 
@@ -38,6 +43,7 @@ pub fn collect<'a>(
     base: Size,
     expand: bool,
     mode: FlowMode,
+    beside: Option<Beside>,
 ) -> SourceResult<Vec<Child<'a>>> {
     Collector {
         engine,
@@ -48,6 +54,8 @@ pub fn collect<'a>(
         expand,
         output: Vec::with_capacity(children.len()),
         par_situation: ParSituation::First,
+        wrap: beside.map(|b| Wrap::new(b, true)),
+        list: None,
     }
     .run(mode)
 }
@@ -62,6 +70,10 @@ struct Collector<'a, 'x, 'y> {
     locator: SplitLocator<'a>,
     output: Vec<Child<'a>>,
     par_situation: ParSituation,
+    /// DocuGrid patch: the picture the next children stand beside.
+    wrap: Option<Wrap>,
+    /// DocuGrid patch: the list whose block comes next.
+    list: Option<AnyList>,
 }
 
 impl<'a> Collector<'a, '_, '_> {
@@ -77,13 +89,13 @@ impl<'a> Collector<'a, '_, '_> {
     fn run_block(mut self) -> SourceResult<Vec<Child<'a>>> {
         for &(child, styles) in self.children {
             if let Some(elem) = child.to_packed::<TagElem>() {
-                self.output.push(Child::Tag(&elem.tag));
+                self.tag(&elem.tag);
             } else if let Some(elem) = child.to_packed::<VElem>() {
                 self.v(elem, styles);
             } else if let Some(elem) = child.to_packed::<ParElem>() {
                 self.par(elem, styles)?;
             } else if let Some(elem) = child.to_packed::<BlockElem>() {
-                self.block(elem, styles);
+                self.block(elem, styles)?;
             } else if let Some(elem) = child.to_packed::<PlaceElem>() {
                 self.place(elem, styles)?;
             } else if child.is::<FlushElem>() {
@@ -105,7 +117,48 @@ impl<'a> Collector<'a, '_, '_> {
             }
         }
 
+        if self.wrap.as_ref().is_some_and(|w| !w.outer) {
+            self.end_wrap();
+        }
+
         Ok(self.output)
+    }
+
+    /// DocuGrid patch: collects a tag, and notes what it says about text
+    /// beside a picture.
+    fn tag(&mut self, tag: &'a Tag) {
+        if let Tag::Start(elem, _) = tag {
+            if let Some(list) = elem.to_packed::<ListElem>() {
+                self.list = Some(AnyList::List(list.clone()));
+            } else if let Some(list) = elem.to_packed::<EnumElem>() {
+                self.list = Some(AnyList::Enum(list.clone()));
+            } else if elem.label().is_some_and(ends_wrap) {
+                self.end_wrap();
+            }
+        }
+        self.output.push(Child::Tag(tag));
+    }
+
+    /// DocuGrid patch: goes on below the picture.
+    fn end_wrap(&mut self) {
+        let Some(wrap) = self.wrap.take() else { return };
+        if wrap.beside.height > Abs::zero() {
+            self.output.push(Child::Rel(wrap.to_foot().into(), 0));
+            // Weak spacing after it stays, as below any block.
+            self.output.push(Child::Line(self.boxed(LineChild {
+                frame: Frame::soft(Size::zero()),
+                align: Axes::splat(FixedAlignment::Start),
+                need: Abs::zero(),
+            })));
+        }
+    }
+
+    /// Collects relative spacing.
+    fn rel(&mut self, amount: Rel<Abs>, weakness: u8) {
+        if let Some(wrap) = &mut self.wrap {
+            wrap.space(amount.relative_to(self.base.y), weakness);
+        }
+        self.output.push(Child::Rel(amount, weakness));
     }
 
     /// Perform collection for inline-level children.
@@ -117,24 +170,42 @@ impl<'a> Collector<'a, '_, '_> {
         // Compute the shared styles.
         let styles = StyleChain::trunk_from_pairs(inner).unwrap_or_default();
 
+        let leading = styles.resolve(ParElem::leading);
+
         // Layout the lines.
-        let lines = crate::inline::layout_inline(
-            self.engine,
-            inner,
-            &mut self.locator,
-            styles,
-            self.base,
-            self.expand,
-        )?
-        .into_frames();
+        let (lines, beside) = if let Some(wrap) = &self.wrap {
+            let locator = self.locator.next(&());
+            lines_beside(Some(wrap.beside), leading, |beside| {
+                crate::inline::layout_inline(
+                    self.engine,
+                    inner,
+                    &mut locator.relayout().split(),
+                    styles,
+                    self.base,
+                    self.expand,
+                    beside,
+                )
+                .map(Fragment::into_frames)
+            })?
+        } else {
+            let lines = crate::inline::layout_inline(
+                self.engine,
+                inner,
+                &mut self.locator,
+                styles,
+                self.base,
+                self.expand,
+                None,
+            )?;
+            (lines.into_frames(), 0)
+        };
 
         for (c, _) in &self.children[..start] {
             let elem = c.to_packed::<TagElem>().unwrap();
             self.output.push(Child::Tag(&elem.tag));
         }
 
-        let leading = styles.resolve(ParElem::leading);
-        self.lines(lines, leading, styles, 0);
+        self.lines(lines, leading, styles, 0, beside);
 
         for (c, _) in &self.children[end..] {
             let elem = c.to_packed::<TagElem>().unwrap();
@@ -146,12 +217,23 @@ impl<'a> Collector<'a, '_, '_> {
 
     /// Collect vertical spacing into a relative or fractional child.
     fn v(&mut self, elem: &'a Packed<VElem>, styles: StyleChain<'a>) {
-        self.output.push(match elem.amount {
+        self.spacing(match elem.amount {
             Spacing::Rel(rel) => {
                 Child::Rel(rel.resolve(styles), elem.weak.get(styles) as u8)
             }
             Spacing::Fr(fr) => Child::Fr(fr, elem.weak.get(styles) as u8),
         });
+    }
+
+    /// Collects relative or fractional spacing.
+    fn spacing(&mut self, child: Child<'a>) {
+        match child {
+            Child::Rel(amount, weakness) => self.rel(amount, weakness),
+            _ => {
+                self.end_wrap();
+                self.output.push(child);
+            }
+        }
     }
 
     /// Collect a paragraph into [`LineChild`]ren. This already performs line
@@ -161,39 +243,45 @@ impl<'a> Collector<'a, '_, '_> {
         elem: &'a Packed<ParElem>,
         styles: StyleChain<'a>,
     ) -> SourceResult<()> {
-        let lines = crate::inline::layout_par(
-            elem,
-            self.engine,
-            self.locator.next(&elem.span()),
-            styles,
-            self.base,
-            self.expand,
-            self.par_situation,
-        )?
-        .into_frames();
-
+        let locator = self.locator.next(&elem.span());
         let spacing = elem.spacing.resolve(styles);
         let leading = elem.leading.resolve(styles);
 
-        self.output.push(Child::Rel(spacing.into(), 4));
+        self.rel(spacing.into(), 4);
+
+        let beside = self.wrap.as_ref().map(|w| w.beside);
+        let (lines, beside) = lines_beside(beside, leading, |beside| {
+            crate::inline::layout_par(
+                elem,
+                self.engine,
+                locator.relayout(),
+                styles,
+                self.base,
+                self.expand,
+                self.par_situation,
+                beside,
+            )
+            .map(Fragment::into_frames)
+        })?;
 
         // DocuGrid patch: the lines beside a large first letter stay with it.
         let drop = elem.label().and_then(crate::inline::drop_cap_lines);
-        self.lines(lines, leading, styles, drop.unwrap_or(0));
+        self.lines(lines, leading, styles, drop.unwrap_or(0), beside);
 
-        self.output.push(Child::Rel(spacing.into(), 4));
+        self.rel(spacing.into(), 4);
         self.par_situation = ParSituation::Consecutive;
 
         Ok(())
     }
 
-    /// Collect laid-out lines.
+    /// Collect laid-out lines. The first `beside` are beside a picture.
     fn lines(
         &mut self,
         lines: Vec<Frame>,
         leading: Abs,
         styles: StyleChain<'a>,
         together: usize,
+        beside: usize,
     ) {
         let align = styles.resolve(AlignElem::alignment);
         let costs = styles.get(TextElem::costs);
@@ -223,14 +311,17 @@ impl<'a> Collector<'a, '_, '_> {
 
         for (i, frame) in lines.into_iter().enumerate() {
             if i > 0 {
-                self.output.push(Child::Rel(leading.into(), 5));
+                self.rel(leading.into(), 5);
             }
 
             // To prevent widows and orphans, we require enough space for
             // - all lines if it's just three
             // - the first two lines if we're at the first line
             // - the last two lines if we're at the second to last line
-            let need = if prevent_all && i == 0 {
+            // - only their own beside a picture, or they would leave it
+            let need = if i < beside {
+                frame.height()
+            } else if prevent_all && i == 0 {
                 front_1 + leading + front_2 + leading + back_1
             } else if prevent_orphans && i == 0 {
                 front_1 + leading + front_2
@@ -241,6 +332,9 @@ impl<'a> Collector<'a, '_, '_> {
             };
             let need = if i == 0 { need.max(together) } else { need };
 
+            if let Some(wrap) = &mut self.wrap {
+                wrap.frame(frame.height());
+            }
             self.output
                 .push(Child::Line(self.boxed(LineChild { frame, align, need })));
         }
@@ -248,7 +342,11 @@ impl<'a> Collector<'a, '_, '_> {
 
     /// Collect a block into a [`SingleChild`] or [`MultiChild`] depending on
     /// whether it is breakable.
-    fn block(&mut self, elem: &'a Packed<BlockElem>, styles: StyleChain<'a>) {
+    fn block(
+        &mut self,
+        elem: &'a Packed<BlockElem>,
+        styles: StyleChain<'a>,
+    ) -> SourceResult<()> {
         let locator = self.locator.next(&elem.span());
         let align = styles.resolve(AlignElem::alignment);
         let alone = self.children.len() == 1;
@@ -266,7 +364,21 @@ impl<'a> Collector<'a, '_, '_> {
             Smart::Custom(Spacing::Fr(fr)) => Child::Fr(fr, 2),
         };
 
-        self.output.push(spacing(elem.above.get(styles)));
+        self.spacing(spacing(elem.above.get(styles)));
+
+        if fr.is_some() {
+            self.end_wrap();
+        }
+        if self.wrap.is_some() && self.beside(elem, styles, &locator)? {
+            self.spacing(spacing(elem.below.get(styles)));
+            self.par_situation = ParSituation::Other;
+            return Ok(());
+        }
+        if self.wrap.is_some() {
+            // The space above it counts from the picture's foot.
+            self.end_wrap();
+            self.spacing(spacing(elem.above.get(styles)));
+        }
 
         if !breakable || fr.is_some() {
             self.output.push(Child::Single(self.boxed(SingleChild {
@@ -274,7 +386,8 @@ impl<'a> Collector<'a, '_, '_> {
                 sticky,
                 alone,
                 fr,
-                elem,
+                beside: None,
+                elem: Cow::Borrowed(elem),
                 styles,
                 locator,
                 cell: CachedCell::new(),
@@ -284,15 +397,120 @@ impl<'a> Collector<'a, '_, '_> {
                 align,
                 sticky,
                 alone,
-                elem,
+                beside: None,
+                elem: Cow::Borrowed(elem),
                 styles,
                 locator,
                 cell: CachedCell::new(),
             })));
         };
 
-        self.output.push(spacing(elem.below.get(styles)));
+        self.spacing(spacing(elem.below.get(styles)));
         self.par_situation = ParSituation::Other;
+        Ok(())
+    }
+
+    /// DocuGrid patch: sets a block beside the picture. A block whose text
+    /// goes around it by itself always can, another when it is no taller than
+    /// what is left of the picture; the items of a list, as far as they start
+    /// beside it. Returns whether it did.
+    fn beside(
+        &mut self,
+        elem: &'a Packed<BlockElem>,
+        styles: StyleChain<'a>,
+        locator: &Locator<'a>,
+    ) -> SourceResult<bool> {
+        let list = self.list.take();
+        let Some(beside) = self.wrap.as_ref().map(|w| w.beside) else {
+            return Ok(false);
+        };
+        if beside.height <= Abs::zero() {
+            // Past it.
+            self.wrap = None;
+            return Ok(false);
+        }
+        let around = flows_around(elem, styles);
+        let whole = self.multi(Cow::Borrowed(elem), styles, locator, Some(beside));
+        let height = self.height(&whole)?;
+        if around || height <= beside.height {
+            self.push_beside(whole, height);
+            return Ok(true);
+        }
+        let Some(list) = list else { return Ok(false) };
+        let gutter = list.gutter(styles);
+        for at in 1..list.len() {
+            let head =
+                self.multi(Cow::Owned(list.head(at)), styles, locator, Some(beside));
+            let height = self.height(&head)?;
+            if height + gutter < beside.height {
+                continue;
+            }
+            self.push_beside(head, height);
+            self.rel(gutter.into(), 3);
+            self.wrap = None;
+            let tail = Cow::Owned(list.tail(at, styles));
+            let locator = self.locator.next(&());
+            let tail = self.multi(tail, styles, &locator, None);
+            self.output.push(Child::Multi(self.boxed(tail)));
+            return Ok(true);
+        }
+        self.push_beside(whole, height);
+        Ok(true)
+    }
+
+    /// Collects a block beside the picture, whose height is known.
+    fn push_beside(&mut self, block: MultiChild<'a>, height: Abs) {
+        if let Some(wrap) = &mut self.wrap {
+            wrap.frame(height);
+        }
+        let breakable = block.elem.breakable.get(block.styles);
+        self.output.push(if breakable {
+            Child::Multi(self.boxed(block))
+        } else {
+            let MultiChild { align, sticky, alone, beside, elem, styles, locator, .. } =
+                block;
+            Child::Single(self.boxed(SingleChild {
+                align,
+                sticky,
+                alone,
+                fr: None,
+                beside,
+                elem,
+                styles,
+                locator,
+                cell: CachedCell::new(),
+            }))
+        });
+    }
+
+    /// A breakable block.
+    fn multi(
+        &self,
+        elem: Cow<'a, Packed<BlockElem>>,
+        styles: StyleChain<'a>,
+        locator: &Locator<'a>,
+        beside: Option<Beside>,
+    ) -> MultiChild<'a> {
+        MultiChild {
+            align: styles.resolve(AlignElem::alignment),
+            sticky: elem.sticky.get(styles),
+            alone: self.children.len() == 1,
+            beside,
+            elem,
+            styles,
+            locator: locator.relayout(),
+            cell: CachedCell::new(),
+        }
+    }
+
+    /// How tall a block is where no page ends.
+    fn height(&mut self, block: &MultiChild<'a>) -> SourceResult<Abs> {
+        let region = Region::new(
+            Size::new(self.base.x, Abs::inf()),
+            Axes::new(self.expand, false),
+        );
+        let fragment = block.layout_full(self.engine, region.into())?;
+        Ok(fragment.into_iter().map(|frame| frame.height()).sum())
     }
 
     /// Collects a placed element into a [`PlacedChild`].
@@ -333,19 +551,38 @@ impl<'a> Collector<'a, '_, '_> {
         let locator = self.locator.next(&elem.span());
         let clearance = elem.clearance.resolve(styles);
         let delta = Axes::new(elem.dx.get(styles), elem.dy.get(styles)).resolve(styles);
-        self.output.push(Child::Placed(self.boxed(PlacedChild {
+        let mut placed = PlacedChild {
             align_x,
             align_y,
             scope,
             float,
             clearance,
             delta,
+            need: Abs::zero(),
             elem,
             styles,
             locator,
             alignment,
             cell: CachedCell::new(),
-        })));
+        };
+
+        // DocuGrid patch: what follows is set beside it.
+        if !float
+            && self.base.x.is_finite()
+            && let Some((gap, clearance)) = elem.label().and_then(wrap_label)
+        {
+            self.end_wrap();
+            let size = placed.layout(self.engine, self.base)?.size();
+            placed.need = size.y.min(self.base.y);
+            let beside = Beside {
+                left: align_x == FixedAlignment::Start,
+                width: size.x + gap,
+                height: placed.need + clearance,
+                clearance,
+            };
+            self.wrap = Some(Wrap::new(beside, false));
+        }
+        self.output.push(Child::Placed(self.boxed(placed)));
 
         Ok(())
     }
@@ -397,7 +634,9 @@ pub struct SingleChild<'a> {
     pub sticky: bool,
     pub alone: bool,
     pub fr: Option<Fr>,
-    elem: &'a Packed<BlockElem>,
+    /// DocuGrid patch: a picture beside its top.
+    beside: Option<Beside>,
+    elem: Cow<'a, Packed<BlockElem>>,
     styles: StyleChain<'a>,
     locator: Locator<'a>,
     cell: CachedCell<SourceResult<Frame>>,
@@ -416,10 +655,11 @@ impl SingleChild<'_> {
                 engine.traced,
                 TrackedMut::reborrow_mut(&mut engine.sink),
                 engine.route.track(),
-                self.elem,
+                &self.elem,
                 self.locator.track(),
                 self.styles,
                 region,
+                self.beside,
             )
         })
     }
@@ -439,6 +679,7 @@ fn layout_single_impl(
     locator: Tracked<Locator>,
     styles: StyleChain,
     region: Region,
+    beside: Option<Beside>,
 ) -> SourceResult<Frame> {
     let introspector = Protected::from_raw(introspector);
     let link = LocatorLink::new(locator);
@@ -453,7 +694,7 @@ fn layout_single_impl(
     };
 
     layout_and_modify(styles, |styles| {
-        layout_single_block(elem, &mut engine, locator, styles, region)
+        layout_single_beside(elem, &mut engine, locator, styles, region, beside)
     })
 }
 
@@ -463,7 +704,9 @@ pub struct MultiChild<'a> {
     pub align: Axes<FixedAlignment>,
     pub sticky: bool,
     alone: bool,
-    elem: &'a Packed<BlockElem>,
+    /// DocuGrid patch: a picture beside its top.
+    beside: Option<Beside>,
+    elem: Cow<'a, Packed<BlockElem>>,
     styles: StyleChain<'a>,
     locator: Locator<'a>,
     cell: CachedCell<SourceResult<Fragment>>,
@@ -516,10 +759,11 @@ impl<'a> MultiChild<'a> {
                 engine.traced,
                 TrackedMut::reborrow_mut(&mut engine.sink),
                 engine.route.track(),
-                self.elem,
+                &self.elem,
                 self.locator.track(),
                 self.styles,
                 regions,
+                self.beside,
             )
         })
     }
@@ -539,6 +783,7 @@ fn layout_multi_impl(
     locator: Tracked<Locator>,
     styles: StyleChain,
     regions: Regions,
+    beside: Option<Beside>,
 ) -> SourceResult<Fragment> {
     let introspector = Protected::from_raw(introspector);
     let link = LocatorLink::new(locator);
@@ -553,7 +798,7 @@ fn layout_multi_impl(
     };
 
     layout_and_modify(styles, |styles| {
-        layout_multi_block(elem, &mut engine, locator, styles, regions)
+        layout_multi_beside(elem, &mut engine, locator, styles, regions, beside)
     })
 }
 
@@ -643,6 +888,8 @@ pub struct PlacedChild<'a> {
     pub float: bool,
     pub clearance: Abs,
     pub delta: Axes<Rel<Abs>>,
+    /// DocuGrid patch: the height the page must have left for it.
+    pub need: Abs,
     elem: &'a Packed<PlaceElem>,
     styles: StyleChain<'a>,
     locator: Locator<'a>,

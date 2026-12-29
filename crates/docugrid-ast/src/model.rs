@@ -723,6 +723,28 @@ pub fn image_width_mm(width: Option<u8>, natural_mm: Option<f64>, text_mm: f64) 
     shown.max(5.0)
 }
 
+/// The room between a picture or chart and the text beside it, in mm.
+pub const WRAP_GAP_MM: f64 = 5.0;
+
+/// How narrow the text beside a picture or chart may be, in mm. With less
+/// room it goes on below.
+pub const WRAP_TEXT_MM: f64 = 30.0;
+
+impl BlockContent {
+    /// Where a picture or chart `width_mm` wide stands when the paragraphs,
+    /// headings and lists after it go around it, in a column `text_mm` wide:
+    /// left or right. `None` when they start below it: it doesn't wrap, is in
+    /// the middle, or leaves too little room.
+    #[must_use]
+    pub fn wrap_side(&self, width_mm: f64, text_mm: f64) -> Option<Placement> {
+        let (Self::Image { place, wrap, .. } | Self::Chart { place, wrap, .. }) = self else {
+            return None;
+        };
+        let room = text_mm - width_mm - WRAP_GAP_MM >= WRAP_TEXT_MM;
+        (*wrap && *place != Placement::Center && room).then_some(*place)
+    }
+}
+
 /// Non-destructive crop, in thousandths of the image size from each edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -778,6 +800,10 @@ pub enum BlockContent {
         width: ChartWidth,
         #[serde(default, skip_serializing_if = "is_centered")]
         place: Placement,
+        /// The text after it goes around it (Phase 14), see
+        /// [`BlockContent::wrap_side`].
+        #[serde(default, skip_serializing_if = "is_false")]
+        wrap: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
@@ -797,6 +823,10 @@ pub enum BlockContent {
         width: Option<u8>,
         #[serde(default, skip_serializing_if = "is_centered")]
         place: Placement,
+        /// The text after it goes around it (Phase 14), see
+        /// [`BlockContent::wrap_side`].
+        #[serde(default, skip_serializing_if = "is_false")]
+        wrap: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },

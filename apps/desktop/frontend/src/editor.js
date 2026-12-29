@@ -32,7 +32,7 @@ import { contentsView, crossRefView, noteView, openContents, openCrossRef, openN
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { columnWidthPt, firstLetterLength, PLACES } from './pagemath.js';
+import { columnWidthPt, figureAfter, firstLetterLength, PLACES } from './pagemath.js';
 import { markLabel } from './steplabel.js';
 
 let view = null;
@@ -833,25 +833,28 @@ export const editorCommands = {
     }
     return next;
   },
-  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
-   * (a picture's percent of the column or null, a chart's preset; 'left',
-   * 'center' or 'right'); null for any other block. With `change` (a new
-   * `width` or `place`), sets it first as one undo step (Phase 10 part 4:
-   * the frame round it on the pages). */
-  figure: (id, change = {}) => {
+  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place,
+   * wrap, canWrap }` (a picture's percent of the column or null, a chart's
+   * preset; 'left', 'center' or 'right'; whether text goes around it, and
+   * whether it could where it is); null for any other block. With `change` (a
+   * new `width`, `place` or `wrap`, see `figureAfter`), sets it first as one
+   * undo step (Phase 10 part 4: the frame round it on the pages). */
+  figure: (id, change = {}, shown = undefined) => {
     const at = blockPosById(id);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node) return null;
     const kind = node.type === schema.nodes.image ? 'image' : node.type === schema.nodes.chart_ref ? 'chart' : null;
     if (!kind) return null;
-    const next = { width: node.attrs.width, place: node.attrs.place, ...change };
-    if (next.width !== node.attrs.width || next.place !== node.attrs.place) {
+    const { width, place, wrap } = node.attrs;
+    const next = figureAfter(kind, { width, place, wrap }, change, shown);
+    if (next.width !== width || next.place !== place || next.wrap !== wrap) {
       const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next });
       const what = kind === 'image' ? 'picture' : 'chart';
-      tr.setMeta('label', next.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
+      tr.setMeta('label', next.wrap !== wrap ? 'Wrap text' : next.place !== place ? `Place ${what}` : `Resize ${what}`);
       view.dispatch(tr);
     }
-    return { kind, ...next };
+    const { canvas, columns } = view.state.doc.resolve(at).parent.attrs;
+    return { kind, ...next, canWrap: !canvas && !(columns && columns.count > 1) };
   },
   /** A picture's alt text, set first to `text` when given. */
   altText: (id, text = null) => {

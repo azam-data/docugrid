@@ -80,6 +80,7 @@ fn package() -> Package {
             crop: None,
             width: None,
             place: docugrid_ast::Placement::default(),
+            wrap: false,
             caption: vec![],
         },
     });

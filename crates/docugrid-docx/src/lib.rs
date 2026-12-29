@@ -1007,7 +1007,7 @@ impl<'a> Writer<'a> {
         caption: &[Inline],
         seq: &str,
         before: bool,
-        place: Option<Placement>,
+        props: &str,
     ) -> String {
         let label = self
             .targets
@@ -1019,11 +1019,8 @@ impl<'a> Writer<'a> {
         let body = self.inlines(caption, block.lang);
         let keep = if before { "<w:keepNext/>" } else { "" };
         let from = if self.restarts(seq) { " \\r 1" } else { "" };
-        let jc = place.map_or_else(String::new, |p| {
-            format!("<w:jc w:val=\"{}\"/>", placement(p))
-        });
         format!(
-            "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}{jc}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq}{from} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
+            "<w:p><w:pPr><w:pStyle w:val=\"Caption\"/>{keep}{props}</w:pPr>{bs}<w:r><w:t xml:space=\"preserve\">{} </w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> SEQ {seq}{from} \\* ARABIC </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>{}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>{be}{}{body}</w:p>",
             esc(supplement),
             esc(number),
             if caption.is_empty() {
@@ -1031,6 +1028,42 @@ impl<'a> Writer<'a> {
             } else {
                 "<w:r><w:t xml:space=\"preserve\">: </w:t></w:r>"
             }
+        )
+    }
+
+    /// A picture or chart with its caption below it. When the text after it
+    /// goes around it, both stand in one of Word's frames.
+    fn figure(&mut self, block: &Block, drawing: &str, width_mm: f64, caption: &[Inline]) -> String {
+        let one_column = self.part_cols <= 1;
+        let side = block
+            .content
+            .wrap_side(width_mm, self.text_width_mm)
+            .filter(|_| one_column);
+        let place = match &block.content {
+            BlockContent::Image { place, .. } | BlockContent::Chart { place, .. } => *place,
+            _ => Placement::Center,
+        };
+        let (frame, jc) = match side {
+            Some(side) => (
+                format!(
+                    "<w:framePr w:w=\"{}\" w:hSpace=\"{}\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"margin\" w:xAlign=\"{}\" w:y=\"1\"/>",
+                    twips(width_mm),
+                    twips(docugrid_ast::WRAP_GAP_MM),
+                    placement(side)
+                ),
+                placement(Placement::Center),
+            ),
+            None => (String::new(), placement(place)),
+        };
+        let cap = self.caption(
+            block,
+            caption,
+            "Figure",
+            false,
+            &format!("{frame}<w:jc w:val=\"{jc}\"/>"),
+        );
+        format!(
+            "<w:p><w:pPr><w:keepNext/>{frame}<w:jc w:val=\"{jc}\"/></w:pPr>{drawing}</w:p>{cap}"
         )
     }
 
@@ -1096,7 +1129,7 @@ impl<'a> Writer<'a> {
         &mut self,
         block: &Block,
         chart: &str,
-        (width, place): (ChartWidth, Placement),
+        width: ChartWidth,
         caption: &[Inline],
     ) -> Result<String, DocxError> {
         let Some(spec) = self.input.charts.charts.get(chart) else {
@@ -1132,11 +1165,7 @@ impl<'a> Writer<'a> {
                 .unwrap_or_else(|| format!("Chart {chart}"));
         }
         let drawing = self.picture_xml(&pic, width_mm, &alt);
-        let cap = self.caption(block, caption, "Figure", false, Some(place));
-        let jc = placement(place);
-        Ok(format!(
-            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"{jc}\"/></w:pPr>{drawing}</w:p>{cap}"
-        ))
+        Ok(self.figure(block, &drawing, width_mm, caption))
     }
 
     /// A picture of the report, ready to be shown `width_mm` wide.
@@ -1182,8 +1211,7 @@ impl<'a> Writer<'a> {
         block: &Block,
         asset: &str,
         alt: &str,
-        crop: Option<&docugrid_ast::Crop>,
-        (width, place): (Option<u8>, Placement),
+        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
         caption: &[Inline],
     ) -> Result<String, DocxError> {
         let Some(bytes) = self.input.assets.get(asset) else {
@@ -1208,11 +1236,7 @@ impl<'a> Writer<'a> {
             alt = "Image".into();
         }
         let drawing = self.picture_xml(&pic, width_mm, &alt);
-        let cap = self.caption(block, caption, "Figure", false, Some(place));
-        let jc = placement(place);
-        Ok(format!(
-            "<w:p><w:pPr><w:keepNext/><w:jc w:val=\"{jc}\"/></w:pPr>{drawing}</w:p>{cap}"
-        ))
+        Ok(self.figure(block, &drawing, width_mm, caption))
     }
 
     fn table(
@@ -1245,7 +1269,7 @@ impl<'a> Writer<'a> {
             self.part_cols = 1;
             self.part_new_page = true;
             self.text_width_mm = mp.landscape_text_width_mm();
-            let cap = self.caption(block, caption, "Table", true, None);
+            let cap = self.caption(block, caption, "Table", true, "");
             let t = self.table_xml(&data, lines, block.lang);
             out.push_str(&cap);
             out.push_str(&t);
@@ -1257,7 +1281,7 @@ impl<'a> Writer<'a> {
             self.part_new_page = true;
             return out;
         }
-        let cap = self.caption(block, caption, "Table", true, None);
+        let cap = self.caption(block, caption, "Table", true, "");
         let t = self.table_xml(&data, lines, block.lang);
         // A table must be followed by a paragraph before the next table.
         format!("{cap}{t}<w:p><w:pPr><w:pStyle w:val=\"AfterTable\"/></w:pPr></w:p>")
@@ -1352,10 +1376,10 @@ impl<'a> Writer<'a> {
             BlockContent::Chart {
                 chart,
                 width,
-                place,
                 caption,
+                ..
             } => {
-                let c = self.chart(block, chart, (*width, *place), caption)?;
+                let c = self.chart(block, chart, *width, caption)?;
                 out.push_str(&c);
             }
             BlockContent::Equation { latex } => {
@@ -1368,10 +1392,10 @@ impl<'a> Writer<'a> {
                 crop,
                 caption,
                 width,
-                place,
+                ..
             } => {
-                let shape = (*width, *place);
-                let i = self.image(block, asset.as_str(), alt, crop.as_ref(), shape, caption)?;
+                let shape = (crop.as_ref(), *width);
+                let i = self.image(block, asset.as_str(), alt, shape, caption)?;
                 out.push_str(&i);
             }
             BlockContent::PageBreak => {

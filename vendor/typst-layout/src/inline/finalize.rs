@@ -17,14 +17,17 @@ pub fn finalize(
     // Determine the resulting width: Full width of the region if we should
     // expand or there's fractional spacing, fit-to-width otherwise.
     let width = if !region.x.is_finite()
-        || (!expand && lines.iter().all(|line| line.fr().is_zero()))
+        // DocuGrid patch: lines beside a picture have their place in the region.
+        || (!expand
+            && p.beside.is_none()
+            && lines.iter().all(|line| line.fr().is_zero()))
     {
         region.x.min(
             p.config.hanging_indent
                 + lines
                     .iter()
                     .enumerate()
-                    .map(|(i, line)| line.width + p.drop_indent(i))
+                    .map(|(i, line)| line.width + p.narrower(i))
                     .max()
                     .unwrap_or_default(),
         )

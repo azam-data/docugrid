@@ -794,6 +794,7 @@ mod tests {
                 chart: "c".into(),
                 width: crate::ChartWidth::default(),
                 place: crate::Placement::default(),
+                wrap: false,
                 caption: vec![Inline::text("Total")],
             },
         ]);

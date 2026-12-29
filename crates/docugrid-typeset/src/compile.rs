@@ -449,6 +449,23 @@ fn placed(figure: String, place: Placement) -> String {
     format!("#[#show figure: set align({side})\n{figure}]")
 }
 
+/// Before a block that starts below the picture the text above it goes around
+/// (see `vendor/typst-layout`, `flow/beside.rs`).
+const WRAP_END: &str = "#metadata(none) <dg-wrap-end>\n";
+
+/// How far below its foot a picture keeps text narrow, in tenths of a mm.
+const WRAP_BELOW: u8 = 30;
+
+/// A figure `width_mm` wide at one side, with the text after it beside it.
+fn wrapped(figure: &str, side: Placement, width_mm: f64) -> String {
+    format!(
+        "#place({}, block(width: {}mm)[\n{figure}]) <dg-wrap-{:.0}-{WRAP_BELOW}>\n\n",
+        if side == Placement::Left { "left" } else { "right" },
+        num(width_mm),
+        docugrid_ast::WRAP_GAP_MM * TENTHS_PER_MM,
+    )
+}
+
 /// The paper of `#set page`: a name Typst knows, or a width and height.
 fn paper_args(paper: Paper) -> String {
     match paper.typst() {
@@ -596,6 +613,8 @@ struct Ctx<'a> {
     list_end: String,
     /// The first numbers of the lists that don't start at 1.
     list_starts: BTreeMap<&'a str, u32>,
+    /// Whether the text being written may stand beside a picture above it.
+    wrapping: bool,
     /// The block being written was taken out (a tracked change): it is
     /// shown, but not numbered or listed.
     gone: bool,
@@ -692,6 +711,7 @@ fn compile_with<'a>(
             .map(|(id, n)| (id.as_str(), n))
             .collect(),
         change_authors: input.document.change_authors(),
+        wrapping: false,
         gone: false,
     };
     // The pages show a missing reference where it is (see `inlines`), so
@@ -1580,6 +1600,7 @@ impl Ctx<'_> {
         mp: &MasterPage,
     ) -> Result<Vec<(String, bool, usize)>, CompileError> {
         let mut items: Vec<(String, bool, usize)> = Vec::new();
+        self.wrapping = false;
         let mut i = range.start;
         while i < range.end {
             if matches!(blocks[i].content, BlockContent::ColumnBreak) {
@@ -1592,9 +1613,10 @@ impl Ctx<'_> {
             }
             let mut j = i + 1;
             let mut out = String::new();
+            let wrap = self.wraps(&blocks[i], mp);
             // Consecutive half-width charts sit side by side.
-            if Self::half_chart(&blocks[i]) {
-                while j < range.end && Self::half_chart(&blocks[j]) {
+            if self.half_chart(&blocks[i], mp) {
+                while j < range.end && self.half_chart(&blocks[j], mp) {
                     j += 1;
                 }
                 let mut cells = Vec::new();
@@ -1624,23 +1646,55 @@ impl Ctx<'_> {
                 let body = out.trim_end_matches('\n');
                 out = format!("{start}{body}\n{end}\n");
             }
+            if let Some((side, width)) = wrap {
+                out = wrapped(&out, side, width);
+            }
             if i > range.start {
                 out.insert_str(0, &self.gap(blocks, i, false));
             }
+            if self.wrapping && !blocks[i].content.is_text() {
+                out.insert_str(0, WRAP_END);
+                self.wrapping = false;
+            }
+            self.wrapping |= wrap.is_some();
             items.push((out, false, i));
             i = j;
         }
         Ok(items)
     }
 
-    fn half_chart(block: &Block) -> bool {
-        matches!(
+    /// Whether `block` is a half-width chart that stands beside its like.
+    fn half_chart(&self, block: &Block, mp: &MasterPage) -> bool {
+        let half = matches!(
             block.content,
             BlockContent::Chart {
                 width: ChartWidth::Half,
                 ..
             }
-        )
+        );
+        half && self.wraps(block, mp).is_none()
+    }
+
+    /// The side a picture or chart with text beside it stands at, and its
+    /// width in mm; `None` for what has none. Text goes around nothing in
+    /// columns or in a frame.
+    fn wraps(&self, block: &Block, mp: &MasterPage) -> Option<(Placement, f64)> {
+        if self.col_breaks || self.in_frame {
+            return None;
+        }
+        let width = match &block.content {
+            BlockContent::Image { asset, width, .. } => {
+                let bytes = self.input.assets.get(asset.as_str())?;
+                self.image_width(bytes, *width, mp)
+            }
+            BlockContent::Chart {
+                width: ChartWidth::Half,
+                ..
+            } => self.text_mm / 2.0,
+            _ => return None,
+        };
+        let side = block.content.wrap_side(width, self.text_mm)?;
+        Some((side, width))
     }
 
     fn anchor(&self, id: &BlockId) -> String {
@@ -1790,6 +1844,11 @@ impl Ctx<'_> {
                 lines,
                 caption,
             } => self.table(table, (*layout, *lines), caption, block, mp)?,
+            BlockContent::Chart { .. } | BlockContent::Image { .. }
+                if self.wraps(block, mp).is_some() =>
+            {
+                self.figure(block, mp)?
+            }
             BlockContent::Chart { width, place, .. } => {
                 let fig = self.chart_figure(block, mp, "100%")?;
                 if *width == ChartWidth::AutoLandscape
@@ -1801,18 +1860,7 @@ impl Ctx<'_> {
                     placed(fig, *place)
                 }
             }
-            BlockContent::Image {
-                asset,
-                alt,
-                crop,
-                caption,
-                width,
-                place,
-            } => {
-                let shape = (crop.as_ref(), *width);
-                let fig = self.image(asset.as_str(), alt, shape, caption, block, mp)?;
-                placed(fig, *place)
-            }
+            BlockContent::Image { place, .. } => placed(self.figure(block, mp)?, *place),
         };
         self.style_text = None;
         let anchor = if matches!(
@@ -2217,6 +2265,24 @@ impl Ctx<'_> {
         }
     }
 
+    /// A picture, or a chart as wide as its place, with its caption.
+    fn figure(&mut self, block: &Block, mp: &MasterPage) -> Result<String, CompileError> {
+        match &block.content {
+            BlockContent::Image {
+                asset,
+                alt,
+                crop,
+                caption,
+                width,
+                ..
+            } => {
+                let shape = (crop.as_ref(), *width);
+                self.image(asset.as_str(), alt, shape, caption, block, mp)
+            }
+            _ => self.chart_figure(block, mp, "100%"),
+        }
+    }
+
     fn chart_figure(
         &mut self,
         block: &Block,
@@ -2322,6 +2388,16 @@ impl Ctx<'_> {
         Ok(path)
     }
 
+    /// The width a picture is shown at, in mm.
+    fn image_width(&self, bytes: &[u8], width: Option<u8>, mp: &MasterPage) -> f64 {
+        let text_width = if self.in_frame {
+            self.column_mm
+        } else {
+            mp.text_width_mm() / f64::from(mp.columns.max(1))
+        };
+        docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width)
+    }
+
     fn image(
         &mut self,
         asset: &str,
@@ -2336,12 +2412,7 @@ impl Ctx<'_> {
             self.broken.insert(format!("image {asset}"));
             return Ok(String::new());
         };
-        let text_width = if self.in_frame {
-            self.column_mm
-        } else {
-            mp.text_width_mm() / f64::from(mp.columns.max(1))
-        };
-        let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
+        let shown = self.image_width(bytes, width, mp);
         let path = self.picture_file(asset, bytes, shown, crop)?;
         let mut alt = alt.trim().to_string();
         if alt.is_empty() {

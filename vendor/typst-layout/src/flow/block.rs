@@ -12,6 +12,8 @@ use typst_library::layout::{
 use typst_library::visualize::Stroke;
 use typst_utils::Numeric;
 
+use super::beside::Beside;
+use super::layout_fragment_beside;
 use crate::shapes::{clip_rect, fill_and_stroke};
 
 /// Lay this out as an unbreakable block.
@@ -22,6 +24,7 @@ pub fn layout_single_block(
     locator: Locator,
     styles: StyleChain,
     region: Region,
+    beside: Option<Beside>,
 ) -> SourceResult<Frame> {
     // Fetch sizing properties.
     let width = elem.width.get(styles);
@@ -40,7 +43,11 @@ pub fn layout_single_block(
 
         // If we have content as our body, just layout it.
         Some(BlockBody::Content(body)) => {
-            crate::layout_frame(engine, body, locator.relayout(), styles, pod)?
+            // DocuGrid patch: beside a picture.
+            let beside = beside.map(|b| within(b, &inset, region.size));
+            let locator = locator.relayout();
+            layout_fragment_beside(engine, body, locator, styles, pod.into(), beside)?
+                .into_frame()
         }
 
         // If we have a child that wants to layout with just access to the
@@ -110,6 +117,7 @@ pub fn layout_multi_block(
     locator: Locator,
     styles: StyleChain,
     regions: Regions,
+    beside: Option<Beside>,
 ) -> SourceResult<Fragment> {
     // Fetch sizing properties.
     let width = elem.width.get(styles);
@@ -143,8 +151,16 @@ pub fn layout_multi_block(
 
         // If we have content as our body, just layout it.
         Some(BlockBody::Content(body)) => {
-            let mut fragment =
-                crate::layout_fragment(engine, body, locator.relayout(), styles, pod)?;
+            // DocuGrid patch: beside a picture.
+            let beside = beside.map(|b| within(b, &inset, regions.base()));
+            let mut fragment = layout_fragment_beside(
+                engine,
+                body,
+                locator.relayout(),
+                styles,
+                pod,
+                beside,
+            )?;
 
             // If the body is automatically sized and produced more than one
             // fragment, ensure that the width was consistent across all
@@ -162,7 +178,8 @@ pub fn layout_multi_block(
                     expand: Axes::new(true, pod.expand.y),
                     ..pod
                 };
-                fragment = crate::layout_fragment(engine, body, locator, styles, pod)?;
+                fragment =
+                    layout_fragment_beside(engine, body, locator, styles, pod, beside)?;
             }
 
             fragment
@@ -249,6 +266,16 @@ pub fn layout_multi_block(
     }
 
     Ok(fragment)
+}
+
+/// DocuGrid patch: the picture beside a block as seen from inside the block.
+fn within(b: Beside, inset: &Sides<Rel<Abs>>, size: Size) -> Beside {
+    let side = if b.left { inset.left } else { inset.right };
+    Beside {
+        width: (b.width - side.relative_to(size.x)).max(Abs::zero()),
+        height: b.height - inset.top.relative_to(size.y),
+        ..b
+    }
 }
 
 /// Builds the pod region for an unbreakable sized container.

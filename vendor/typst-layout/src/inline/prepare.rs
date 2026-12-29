@@ -30,6 +30,8 @@ pub struct Preparation<'a> {
     /// DocuGrid patch: a large first letter: how many lines stand beside it
     /// and its width.
     pub drop: Option<(usize, Abs)>,
+    /// DocuGrid patch: a picture the first lines stand beside.
+    pub beside: Option<LinesBeside>,
 }
 
 impl<'a> Preparation<'a> {
@@ -49,6 +51,20 @@ impl<'a> Preparation<'a> {
             Some((lines, width)) if (1..lines).contains(&index) => width,
             _ => Abs::zero(),
         }
+    }
+
+    /// DocuGrid patch: the room a picture takes at the left or right of line
+    /// `index`.
+    pub fn beside_width(&self, index: usize) -> Abs {
+        match self.beside {
+            Some(b) if index < b.count => b.width,
+            _ => Abs::zero(),
+        }
+    }
+
+    /// DocuGrid patch: how much narrower line `index` is than the paragraph.
+    pub fn narrower(&self, index: usize) -> Abs {
+        self.drop_indent(index) + self.beside_width(index)
     }
 
     /// Get the item that contains the given `text_offset`.
@@ -139,6 +155,7 @@ pub fn prepare<'a>(
         indices,
         spans,
         drop: None,
+        beside: None,
     })
 }
 

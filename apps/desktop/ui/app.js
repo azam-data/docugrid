@@ -13614,11 +13614,11 @@
         parseDOM: [{ tag: "ul.sublist", priority: 60 }]
       },
       table_ref: atom("table", { table: { default: "" }, layout: { default: "fit_margin" }, lines: { default: "all" }, caption: { default: [] } }, "embed-table-ref"),
-      chart_ref: atom("chart", { chart: { default: "" }, width: { default: "full_margin" }, place: { default: "center" }, caption: { default: [] } }, "embed-chart-ref"),
+      chart_ref: atom("chart", { chart: { default: "" }, width: { default: "full_margin" }, place: { default: "center" }, wrap: { default: false }, caption: { default: [] } }, "embed-chart-ref"),
       equation: atom("equation", { latex: { default: "" } }, "math-block"),
       image: atom(
         "image",
-        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, width: { default: null }, place: { default: "center" }, caption: { default: [] } },
+        { asset: { default: "" }, alt: { default: "" }, crop: { default: null }, width: { default: null }, place: { default: "center" }, wrap: { default: false }, caption: { default: [] } },
         "embed-image",
         (a) => typeof a.asset === "string" && ASSET_RE.test(a.asset)
       ),
@@ -14052,11 +14052,11 @@
       case "table":
         return schema.nodes.table_ref.create({ ...base2, table: c.table, layout: c.layout || "fit_margin", lines: c.lines || "all", caption: c.caption || [] });
       case "chart":
-        return schema.nodes.chart_ref.create({ ...base2, chart: c.chart, width: c.width || "full_margin", place: c.place || "center", caption: c.caption || [] });
+        return schema.nodes.chart_ref.create({ ...base2, chart: c.chart, width: c.width || "full_margin", place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
       case "equation":
         return schema.nodes.equation.create({ ...base2, latex: c.latex });
       case "image":
-        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || "center", caption: c.caption || [] });
+        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
       case "page_break":
         return schema.nodes.page_break.create(base2);
       case "column_break":
@@ -14228,6 +14228,7 @@
       case "chart_ref":
         block3.content = { type: "chart", chart: a.chart, width: a.width };
         if (a.place !== "center") block3.content.place = a.place;
+        if (a.wrap) block3.content.wrap = true;
         if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "equation":
@@ -14238,6 +14239,7 @@
         if (a.crop) block3.content.crop = a.crop;
         if (a.width) block3.content.width = a.width;
         if (a.place !== "center") block3.content.place = a.place;
+        if (a.wrap) block3.content.wrap = true;
         if (a.caption && a.caption.length) block3.content.caption = a.caption;
         break;
       case "page_break":
@@ -19594,6 +19596,18 @@
     ["center", "Centre"],
     ["right", "Right"]
   ];
+  var WRAP_WIDEST = 60;
+  var WRAP_WIDTH = 50;
+  function figureAfter(kind, now, change3, shown3 = 100) {
+    const next2 = { ...now, ...change3 };
+    if (change3.wrap) {
+      if (next2.place === "center") next2.place = "right";
+      if (kind === "chart") next2.width = "half";
+      else if ((next2.width ?? shown3) > WRAP_WIDEST) next2.width = WRAP_WIDTH;
+    }
+    if (next2.place === "center" || kind === "chart" && next2.width !== "half") next2.wrap = false;
+    return next2;
+  }
   function resizedEdges(from, place4, width) {
     if (place4 === "left") return { left: from.left, right: from.left + width };
     if (place4 === "right") return { left: from.right - width, right: from.right };
@@ -20386,25 +20400,28 @@
       }
       return next2;
     },
-    /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
-     * (a picture's percent of the column or null, a chart's preset; 'left',
-     * 'center' or 'right'); null for any other block. With `change` (a new
-     * `width` or `place`), sets it first as one undo step (Phase 10 part 4:
-     * the frame round it on the pages). */
-    figure: (id, change3 = {}) => {
+    /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place,
+     * wrap, canWrap }` (a picture's percent of the column or null, a chart's
+     * preset; 'left', 'center' or 'right'; whether text goes around it, and
+     * whether it could where it is); null for any other block. With `change` (a
+     * new `width`, `place` or `wrap`, see `figureAfter`), sets it first as one
+     * undo step (Phase 10 part 4: the frame round it on the pages). */
+    figure: (id, change3 = {}, shown3 = void 0) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node) return null;
       const kind = node.type === schema.nodes.image ? "image" : node.type === schema.nodes.chart_ref ? "chart" : null;
       if (!kind) return null;
-      const next2 = { width: node.attrs.width, place: node.attrs.place, ...change3 };
-      if (next2.width !== node.attrs.width || next2.place !== node.attrs.place) {
+      const { width, place: place4, wrap: wrap2 } = node.attrs;
+      const next2 = figureAfter(kind, { width, place: place4, wrap: wrap2 }, change3, shown3);
+      if (next2.width !== width || next2.place !== place4 || next2.wrap !== wrap2) {
         const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next2 });
         const what = kind === "image" ? "picture" : "chart";
-        tr.setMeta("label", next2.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
+        tr.setMeta("label", next2.wrap !== wrap2 ? "Wrap text" : next2.place !== place4 ? `Place ${what}` : `Resize ${what}`);
         view.dispatch(tr);
       }
-      return { kind, ...next2 };
+      const { canvas: canvas2, columns } = view.state.doc.resolve(at).parent.attrs;
+      return { kind, ...next2, canWrap: !canvas2 && !(columns && columns.count > 1) };
     },
     /** A picture's alt text, set first to `text` when given. */
     altText: (id, text2 = null) => {
@@ -28214,12 +28231,14 @@
   };
   var pagesBlock = {
     /** The table the caret is in (`cell`: its cell), or the picture or chart
-     * selected: `{ kind: 'table' | 'image' | 'chart', block, cell }`, or null. */
+     * selected (`shown`: its width in percent of the column): `{ kind: 'table'
+     * | 'image' | 'chart', block, cell, shown }`, or null. */
     selected() {
       if (live.final) return null;
       if (live.figure) {
         const info = editorCommands.figure(live.figure.block);
-        return info && { kind: info.kind, block: live.figure.block };
+        const { block: block3, left, right } = live.figure;
+        return info && { kind: info.kind, block: block3, shown: widthPercent(right - left, figureColumn(block3)) };
       }
       const cell = cellOf(live.focus);
       return cell ? { kind: "table", block: cell.block, cell } : canvas.figure();
@@ -46789,6 +46808,14 @@
   var setFigure = (change3) => withBlock((block3) => changeReport2(() => {
     editorCommands.figure(block3, change3);
   }));
+  var toggleWrap = () => {
+    const now = selected();
+    if (!now) return;
+    const { wrap: wrap2 } = editorCommands.figure(now.block);
+    changeReport2(() => {
+      editorCommands.figure(now.block, { wrap: !wrap2 }, now.shown);
+    });
+  };
   var setLook = (change3) => withBlock((block3) => {
     if (onPages()) pagesBlock.tableLook(change3);
     else editorCommands.tableLook(block3, change3);
@@ -46831,10 +46858,11 @@
     { name: "unmerge", label: "Unmerge", icon: "⊞", tip: "Make this merged cell single cells again" }
   ].map((b) => ({ ...b, id: `table-${b.name}`, run: () => pagesBlock.changeCell(b.name) }));
   var choices = (id, key3, values, faces, set2) => values.map(([value2, tip2]) => ({ id: `${id}-${key3}-${value2}`, label: faces[value2][0], icon: faces[value2][1], tip: tip2, run: set2({ [key3]: value2 }) }));
+  var WRAP_TIP = "The text after it goes around it, down to its foot. A table, picture, chart or equation starts below it.";
   var placeGroup = (id, what) => ({
     name: "Place",
     pri: 2,
-    items: choices(id, "place", PLACES.map(([value2, name]) => [value2, `${what} at the ${name.toLowerCase()} of the column`]), { left: ["Left", "⇤"], center: ["Centre", "↔"], right: ["Right", "⇥"] }, setFigure)
+    items: [...choices(id, "place", PLACES.map(([value2, name]) => [value2, `${what} at the ${name.toLowerCase()} of the column`]), { left: ["Left", "⇤"], center: ["Centre", "↔"], right: ["Right", "⇥"] }, setFigure), { id: `${id}-wrap`, label: "Wrap text", icon: "▤", also: "around beside square", tip: WRAP_TIP, run: toggleWrap }]
   });
   var CHART_WIDTHS = [
     ["full_margin", "As wide as the column"],
@@ -46924,6 +46952,13 @@
       }
     }
   }
+  function showWrap(id, { wrap: wrap2, canWrap }) {
+    const el = $(`${id}-wrap`);
+    el.classList.toggle("btn-active", wrap2);
+    el.setAttribute("aria-pressed", String(wrap2));
+    el.disabled = !canWrap;
+    el.title = canWrap ? WRAP_TIP : "Text goes around pictures only on ordinary pages with one column";
+  }
   function allowCell(cell, info) {
     const can = info ? cellChanges(cell, info) : [];
     const why = !cell ? "Click a cell on the pages first (View › Pages)" : info && info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there` : null;
@@ -46950,8 +46985,11 @@
       allowCell(cell, info && info.kind === "live_cell" ? info : null);
       press2("table", editorCommands.tableLook(now.block));
     } else if (now) {
-      const { place: place4, width } = editorCommands.figure(now.block);
-      press2(now.kind === "chart" ? "chart" : "picture", { place: place4, width });
+      const figure = editorCommands.figure(now.block);
+      const { place: place4, width } = figure;
+      const tab = now.kind === "chart" ? "chart" : "picture";
+      press2(tab, { place: place4, width });
+      showWrap(tab, figure);
       if (now.kind === "image" && document.activeElement !== $("picture-width")) showWidth(width);
       $("picture-own-width").disabled = width === null;
     }

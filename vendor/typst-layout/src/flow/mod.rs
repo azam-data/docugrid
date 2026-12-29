@@ -1,5 +1,6 @@
 //! Layout of content into a [`Frame`] or [`Fragment`].
 
+mod beside;
 mod block;
 mod collect;
 mod compose;
@@ -31,7 +32,7 @@ use typst_library::text::TextElem;
 use typst_library::{Library, World};
 use typst_utils::{LazyHash, NonZeroExt, Numeric, Protected};
 
-use self::block::{layout_multi_block, layout_single_block};
+use self::beside::Beside;
 use self::collect::{
     Child, LineChild, MultiChild, MultiSpill, PlacedChild, SingleChild, collect,
 };
@@ -60,6 +61,18 @@ pub fn layout_fragment(
     styles: StyleChain,
     regions: Regions,
 ) -> SourceResult<Fragment> {
+    layout_fragment_beside(engine, content, locator, styles, regions, None)
+}
+
+/// DocuGrid patch: as [`layout_fragment`], with a picture beside its top.
+fn layout_fragment_beside(
+    engine: &mut Engine,
+    content: &Content,
+    locator: Locator,
+    styles: StyleChain,
+    regions: Regions,
+    beside: Option<Beside>,
+) -> SourceResult<Fragment> {
     layout_fragment_impl(
         engine.world,
         engine.library,
@@ -71,8 +84,8 @@ pub fn layout_fragment(
         locator.track(),
         styles,
         regions,
-        NonZeroUsize::ONE,
-        Rel::zero(),
+        (NonZeroUsize::ONE, Rel::zero()),
+        beside,
     )
 }
 
@@ -99,8 +112,8 @@ pub fn layout_columns(
         locator.track(),
         styles,
         regions,
-        elem.count.get(styles),
-        elem.gutter.resolve(styles),
+        (elem.count.get(styles), elem.gutter.resolve(styles)),
+        None,
     )
 }
 
@@ -118,9 +131,11 @@ fn layout_fragment_impl(
     locator: Tracked<Locator>,
     styles: StyleChain,
     regions: Regions,
-    columns: NonZeroUsize,
-    column_gutter: Rel<Abs>,
+    // DocuGrid patch: one argument, as comemo takes no more than twelve.
+    cols: (NonZeroUsize, Rel<Abs>),
+    beside: Option<Beside>,
 ) -> SourceResult<Fragment> {
+    let (columns, column_gutter) = cols;
     if !regions.size.x.is_finite() && regions.expand.x {
         bail!(content.span(), "cannot expand into infinite width");
     }
@@ -162,6 +177,7 @@ fn layout_fragment_impl(
         columns,
         column_gutter,
         kind.into(),
+        beside,
     )
 }
 
@@ -197,6 +213,7 @@ pub fn layout_flow<'a>(
     columns: NonZeroUsize,
     column_gutter: Rel<Abs>,
     mode: FlowMode,
+    beside: Option<Beside>,
 ) -> SourceResult<Fragment> {
     // Prepare configuration that is shared across the whole flow.
     let config = configuration(shared, regions, columns, column_gutter, mode);
@@ -212,6 +229,7 @@ pub fn layout_flow<'a>(
         Size::new(config.columns.width, regions.full),
         regions.expand.x,
         mode,
+        beside,
     )?;
 
     let mut work = Work::new(&children);

@@ -200,11 +200,12 @@ impl Ctx<'_> {
         } else {
             (i.start, i.end)
         };
-        format!(
-            "#pad(left: {}mm, right: {}mm)[{inner}]",
-            num(left),
-            num(right)
-        )
+        let sides = format!("left: {}mm, right: {}mm", num(left), num(right));
+        if self.wrapping {
+            // The same room, but its text can go around a picture.
+            return format!("#block(width: 100%, inset: ({sides}))[{inner}]");
+        }
+        format!("#pad({sides})[{inner}]")
     }
 
     /// A paragraph's text with its tab stops (see [`TAB_FN`]): the stops for

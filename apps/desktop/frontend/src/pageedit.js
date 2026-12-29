@@ -2439,12 +2439,14 @@ export const pagesText = {
  * pages (`blocktabs.js`). */
 export const pagesBlock = {
   /** The table the caret is in (`cell`: its cell), or the picture or chart
-   * selected: `{ kind: 'table' | 'image' | 'chart', block, cell }`, or null. */
+   * selected (`shown`: its width in percent of the column): `{ kind: 'table'
+   * | 'image' | 'chart', block, cell, shown }`, or null. */
   selected() {
     if (live.final) return null;
     if (live.figure) {
       const info = editorCommands.figure(live.figure.block);
-      return info && { kind: info.kind, block: live.figure.block };
+      const { block, left, right } = live.figure;
+      return info && { kind: info.kind, block, shown: widthPercent(right - left, figureColumn(block)) };
     }
     const cell = cellOf(live.focus);
     return cell ? { kind: 'table', block: cell.block, cell } : canvas.figure();

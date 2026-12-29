@@ -176,6 +176,43 @@ fn sparklines_are_pictures_in_the_line() {
     assert_eq!(svgs, 1, "one file for both");
 }
 
+/// Text goes around a picture in one of Word's frames, with its caption; in
+/// columns, or beside one too wide, it doesn't.
+#[test]
+fn text_wraps_around_a_picture_in_word() {
+    let (store, names) = assets();
+    let picture = |id: &str, width: u8| {
+        serde_json::json!({"id": id, "content": {"type": "image", "asset": names[0], "alt": "Logo",
+            "width": width, "place": "right", "wrap": true, "caption": [{"type": "text", "text": id}]}})
+    };
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [picture("small", 40), picture("wide", 95)]},
+        {"id": "s2", "master_page": "report-body", "columns": {"count": 2, "gap_mm": 8},
+         "blocks": [picture("column", 40)]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let parts = unzip(&out.bytes);
+    let xml = String::from_utf8(parts["word/document.xml"].clone()).unwrap();
+    let frames: Vec<&str> = xml
+        .split("<w:framePr ")
+        .skip(1)
+        .map(|f| &f[..f.find("/>").unwrap()])
+        .collect();
+    assert_eq!(frames.len(), 2, "the picture and its caption: {frames:?}");
+    assert_eq!(frames[0], frames[1], "in one frame");
+    assert!(frames[0].contains("w:wrap=\"around\"") && frames[0].contains("w:xAlign=\"right\""));
+}
+
 #[test]
 fn first_and_even_pages_a_date_a_logo_and_a_picture_at_the_left() {
     use docugrid_typeset::theme::{DateStyle, Running, RunningPair, RunningPart};

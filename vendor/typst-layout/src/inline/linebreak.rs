@@ -155,7 +155,7 @@ pub fn linebreak<'a>(
     width: Abs,
 ) -> Vec<Line<'a>> {
     // DocuGrid patch: only first-fit knows which line it is at.
-    if p.drop.is_some() {
+    if p.drop.is_some() || p.beside.is_some() {
         return linebreak_simple(engine, p, width);
     }
     match p.config.linebreaks {
@@ -184,7 +184,7 @@ fn linebreak_simple<'a>(
         // If the line doesn't fit anymore, we push the last fitting attempt
         // into the stack and rebuild the line from the attempt's end. The
         // resulting line cannot be broken up further.
-        if !(width - p.drop_indent(lines.len())).fits(attempt.width)
+        if !(width - p.narrower(lines.len())).fits(attempt.width)
             && let Some((last_attempt, last_end)) = last.take()
         {
             lines.push(last_attempt);
@@ -196,7 +196,7 @@ fn linebreak_simple<'a>(
         // to "\n") or if the line doesn't fit horizontally already since then
         // no shorter line will be possible.
         if breakpoint == Breakpoint::Mandatory
-            || !(width - p.drop_indent(lines.len())).fits(attempt.width)
+            || !(width - p.narrower(lines.len())).fits(attempt.width)
         {
             lines.push(attempt);
             start = end;

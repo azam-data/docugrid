@@ -49,6 +49,7 @@ pub fn layout_par(
     region: Size,
     expand: bool,
     situation: ParSituation,
+    beside: Option<LinesBeside>,
 ) -> SourceResult<Fragment> {
     layout_par_impl(
         elem,
@@ -62,7 +63,7 @@ pub fn layout_par(
         styles,
         region,
         expand,
-        situation,
+        (situation, beside),
     )
 }
 
@@ -81,8 +82,10 @@ fn layout_par_impl(
     styles: StyleChain,
     region: Size,
     expand: bool,
-    situation: ParSituation,
+    // DocuGrid patch: one argument, as comemo takes no more than twelve.
+    place: (ParSituation, Option<LinesBeside>),
 ) -> SourceResult<Fragment> {
+    let (situation, beside) = place;
     let introspector = Protected::from_raw(introspector);
     let link = LocatorLink::new(locator);
     let mut locator = Locator::link(&link).split();
@@ -115,6 +118,7 @@ fn layout_par_impl(
         Some(situation),
         // DocuGrid patch: see `drop_cap_lines`.
         elem.label().and_then(drop_cap_lines),
+        beside,
         &ConfigBase {
             justify: elem.justify.get(styles),
             linebreaks: elem.linebreaks.get(styles),
@@ -132,6 +136,7 @@ pub fn layout_inline<'a>(
     shared: StyleChain<'a>,
     region: Size,
     expand: bool,
+    beside: Option<LinesBeside>,
 ) -> SourceResult<Fragment> {
     layout_inline_impl(
         engine,
@@ -142,6 +147,7 @@ pub fn layout_inline<'a>(
         expand,
         None,
         None,
+        beside,
         &ConfigBase {
             justify: shared.get(ParElem::justify),
             linebreaks: shared.get(ParElem::linebreaks),
@@ -162,6 +168,7 @@ fn layout_inline_impl<'a>(
     expand: bool,
     par: Option<ParSituation>,
     drop_lines: Option<usize>,
+    beside: Option<LinesBeside>,
     base: &ConfigBase,
 ) -> SourceResult<Fragment> {
     // Prepare configuration that is shared across the whole inline layout.
@@ -174,12 +181,22 @@ fn layout_inline_impl<'a>(
     // proceed to line breaking.
     let mut p = prepare(engine, &config, &text, segments, spans)?;
     p.drop = drop_lines.and_then(|lines| p.drop_cap(lines));
+    p.beside = beside;
 
     // Break the text into lines.
     let lines = linebreak(engine, &p, region.x - config.hanging_indent);
 
     // Turn the selected lines into frames.
     finalize(engine, &p, &lines, region, expand, locator)
+}
+
+/// DocuGrid patch: the first `count` lines stand beside a picture at the left
+/// or right (`flow/beside.rs`), which takes `width` of the room they have.
+#[derive(Debug, Copy, Clone, PartialEq, Hash)]
+pub struct LinesBeside {
+    pub count: usize,
+    pub left: bool,
+    pub width: Abs,
 }
 
 /// DocuGrid patch: how many lines a paragraph's large first letter takes: the

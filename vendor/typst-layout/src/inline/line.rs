@@ -494,8 +494,11 @@ pub fn commit(
     locator: &mut SplitLocator<'_>,
 ) -> SourceResult<Frame> {
     let indent = p.config.hanging_indent + p.drop_indent(index);
-    let mut remaining = width - line.width - indent;
-    let mut offset = Abs::zero();
+    // DocuGrid patch: a picture beside the line takes room at one side,
+    // whichever way the text runs.
+    let beside = p.beside_width(index);
+    let mut remaining = width - line.width - indent - beside;
+    let mut offset = if p.beside.is_some_and(|b| b.left) { beside } else { Abs::zero() };
 
     // We always build the line from left to right. In an LTR paragraph, we must
     // thus add the hanging indent to the offset. In an RTL paragraph, the
