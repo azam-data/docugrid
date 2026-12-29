@@ -17,7 +17,7 @@ small session after the last one; add nothing large (the download is 82.7 of
    click the next frame, or draw a new one), Unlink, the chain shown on the
    pages and in the Frames list, the caret and the arrow keys from frame to
    frame, which frame's text is cut off (only the last of a chain's can be), Fit
-   height for it.
+   height for it. (Done.)
 3. **15-3:** free-layout pages in the Word copy: each frame placed where it is
    on the page (text boxes, linked ones as Word's own linked text boxes, shapes
    and pictures), in reading order.
@@ -43,18 +43,13 @@ small session after the last one; add nothing large (the download is 82.7 of
   N. All parts have the head's `#place(..) <dg-chain:ID>` as their parent, so a
   paragraph cut between frames is one paragraph in the tags.
 - **Width:** the text is set as wide as the narrowest frame of the chain
-  (`text_width`), as Typst sets a paragraph in one width. Heights may differ. A
-  wider frame has room left at its right. **The screen should keep linked frames
-  equally wide** (15-2): give the next one the width, and resize them together.
+  (`text_width`), as Typst sets a paragraph in one width. Heights may differ. The
+  screen keeps linked frames equally wide; an agent's may differ, and a wider
+  one then has room left at its right.
 - **Agents:** `add_frame` with `continues: <frame>`, and `link_frames {from, to}`, which
   puts the blocks of `to` after those of `from`'s chain. `delete_frame` and
   `delete_frame_page` keep text that has another frame. There is no unlink command:
   delete the later frame.
-- **Screen so far:** a file with links opens and is drawn right; `headOf`,
-  `withoutFrame`, `clashes`, `fitBlocks`, `removeFrame` and `removePage` know them, and a
-  click in a linked frame puts the caret in its text. `cutOff`, `fit`, `kindOf` and the
-  lists don't yet: a head is said to be cut off when its text ends lower on another
-  page, and a linked frame is listed as an empty text frame.
 - `Canvas::head` walks all frames for each frame; fine for the hundreds a page has.
 
 **Checked on the cloud machine:** the unit tests of `canvas.rs`, `canvasmodel.js` and
@@ -76,3 +71,50 @@ speed test (typing in a chain lays the whole text of the chain out again).
   what is left of a frame goes to the next.
 - Text links forwards only: to the same page or a later one of its section.
 
+
+## Linked frames on the screen (session 2)
+
+- **Sums** (`canvasmodel.js`): `chainOf` (the frames a text runs through, `{ page,
+  frame }`), `nearestInChain`, `evenChain` (same width and inset).
+- **Changes** (`canvasdoc.js`): `linkFrames` (from any frame of a chain it goes on after
+  the last; the blocks of the frame linked to come after the text, an empty line
+  goes), `addLinked` (a new frame), `unlinkFrame` (all the text stays before the cut;
+  the frame after it gets an empty paragraph), `linkProblem` (why not, in words).
+  `changeFrame` keeps a chain equally wide. A frame of a chain is always `kindOf`
+  'text'.
+- **Link button:** a tool, `'link'`, beside the ones that draw (`ui.tool`, `ui.link` in
+  `canvasedit.js`); a click links, a drag makes a new frame. `edit` there refuses
+  a new width while another frame of the chain is locked.
+- **Which part a frame shows:** all frames of a chain name the same blocks, so
+  `live_caret` and `live_blocks` take an `area` (`LiveArea`: the frame's box; the last
+  one's has no bottom). `textOf(section, frame)` gives the page editor `{ blocks,
+  tries(point) }`, where to look for a caret; `beside` and `press` answer with it now,
+  not with a list of blocks. In a frame that the text doesn't reach, the caret goes
+  to the text's end.
+- **Up and Down** (`onward`, asked by `moveCaret`): from a frame's last line to the next
+  frame of the chain, at the same distance from its left edge. Left and Right needed
+  nothing.
+- **Cut off and Fit height:** only for the frame that shows the end of its text
+  (`showsEnd`).
+- **Shown:** numbers and a dashed line for the chain in use (`chainMarks`); "2 of 3" in
+  Layers, one row with its pages ("p. 1–2") in Reading order.
+
+CHECKED
+
+### Known limits (session 2)
+
+- A frame is linked after the last one of a chain only: to put one in between, unlink
+  and link again.
+- Only the page in use shows the chain's marks; those on other pages show when a
+  frame there is in use.
+- Two frames of one chain above each other, the last one on top: text without room
+  in the last one runs over the other's place, and the cut-off warning may then be
+  wrong.
+- With changes tracked, linking and unlinking themselves are not tracked.
+- Page Up and Page Down go by the page, not by the chain.
+
+### For session 4
+
+- The guide's free-layout page says nothing of Link and Unlink yet.
+- Speed: typing in a chain lays the whole chain out again. Not measured in session 2;
+  run the speed test at the phase's end.

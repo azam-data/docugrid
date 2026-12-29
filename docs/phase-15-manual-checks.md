@@ -5,7 +5,7 @@ Run these on the Windows build. The list grows with each session.
 ## Linked frames, made by an agent (session 1)
 
 These use `dgd`, beside DocuGrid in its folder, and the sample in
-`docs/samples/phase-15-linked.jsonl`. The buttons for this come in session 2.
+`docs/samples/phase-15-linked.jsonl`.
 
 1. Make a folder such as `C:\dgtest`, copy the sample into it, open a command
    prompt there and run
@@ -26,3 +26,28 @@ These use `dgd`, beside DocuGrid in its folder, and the sample in
    from the left frame to page 2. Undo brings it back.
 6. An older report, and one with a free-layout page made before this phase, opens,
    edits, saves and exports as before.
+
+## Linked frames on the screen (session 2)
+
+7. **Insert › Free-layout page**, draw two text frames side by side and type more in the
+   first than it holds. **⚠** and a warning say that not all of it fits. Click in the
+   first frame, press **Frame › Link**, then click the second: the text goes on there and
+   the warning goes. The second is now as wide as the first.
+8. While one of them is in use, the pages show "1 of 2", "2 of 2" and a dashed line from
+   one to the other. **Layers** shows the same numbers, and **Reading order** one row.
+9. Press Down on the last line of the first frame: the caret goes to the first line of
+   the second. Up goes back, and so do Left and Right at the ends.
+10. Click in the empty part at the foot of the second frame: the caret stays in that
+    frame. Drag from the first to the second: the text of both is selected.
+11. Add a page, press **Link** in the second frame and drag a new frame on that page: the
+    text goes on there when it is long enough. The Reading order row says "p. 1–2".
+12. Make one of the three wider, or change its inset: the others follow, their
+    heights stay. Lock one of them and try again: a message says why not.
+13. Type until the third frame is full: only then the warning comes back. **Fit
+    height** makes the third as tall as its text; in the first two it is grey.
+14. Press **Link**, then click a frame that is in the chain already, a picture, or a
+    frame on an earlier page: a message says why not. Escape stops linking.
+15. **Unlink** in the third frame: it is empty, and the text ends in the second. Undo
+    brings it back. **Unlink** in the first: the text ends there.
+16. Type in the first frame of a full chain: is it as quick as in an ordinary frame?
+17. Save, close and open the report, and export it as PDF: both look as on the screen.
