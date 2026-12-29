@@ -366,9 +366,17 @@ fn it_keeps_to_one_page() {
     );
 }
 
+/// Writes the PDF to the folder `DOCUGRID_PDF_OUT`, if it is set: CI has
+/// veraPDF check it.
+fn keep(name: &str, pdf: &[u8]) {
+    if let Ok(dir) = std::env::var("DOCUGRID_PDF_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join(format!("{name}.pdf")), pdf).unwrap();
+    }
+}
+
 /// The texts of the PDF/UA of one section of `blocks`, in the order they are
 /// read in.
-fn read_aloud(blocks: impl FnOnce(&str) -> Value) -> Vec<String> {
+fn read_aloud(name: &str, blocks: impl FnOnce(&str) -> Value) -> Vec<String> {
     let (store, names) = report::assets();
     let v = json!({"schema_version": 1, "title": "Test", "sections": [
         {"id": "s", "master_page": "report-body", "blocks": blocks(&names[0])}]});
@@ -401,6 +409,7 @@ fn read_aloud(blocks: impl FnOnce(&str) -> Value) -> Vec<String> {
         },
     )
     .expect("renders as PDF/UA");
+    keep(name, &pdf.pdf);
     extract_tagged_text(&pdf.pdf)
         .expect("read back")
         .iter()
@@ -424,7 +433,7 @@ fn the_tagged_pdf_reads_the_picture_then_the_text() {
     let items: Vec<Value> = (0..9)
         .map(|n| json!({"inlines": [{"type": "text", "text": format!("Item {n} {WORDS}")}]}))
         .collect();
-    let text = read_aloud(|asset| {
+    let text = read_aloud("wrap-picture", |asset| {
         json!([
             para("before", "Before it."),
             picture("pic", asset, "right"),
@@ -542,7 +551,7 @@ fn a_box_is_read_after_the_paragraph_it_stands_beside() {
             json!({"type": "heading", "level": level, "inlines": [{"type": "text", "text": text}]}),
         )
     };
-    let text = read_aloud(|_| {
+    let text = read_aloud("wrap-sidebar", |_| {
         json!([
             heading("h1", 1, "Chapter"),
             // Goes on on the next page.

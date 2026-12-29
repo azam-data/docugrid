@@ -91,6 +91,14 @@ fn a_canvas_section_has_its_own_pages() {
     assert_eq!(preview.page_count, 3);
 }
 
+/// Writes the PDF to the folder `DOCUGRID_PDF_OUT`, if it is set: CI has
+/// veraPDF check it.
+fn keep(name: &str, pdf: &[u8]) {
+    if let Ok(dir) = std::env::var("DOCUGRID_PDF_OUT") {
+        std::fs::write(std::path::Path::new(&dir).join(format!("{name}.pdf")), pdf).unwrap();
+    }
+}
+
 #[test]
 fn the_tagged_pdf_reads_frames_in_reading_order() {
     let document = cover();
@@ -115,6 +123,7 @@ fn the_tagged_pdf_reads_frames_in_reading_order() {
         )
     })
     .expect("renders as PDF/UA");
+    keep("canvas-cover", &pdf.pdf);
     let blocks = extract_tagged_text(&pdf.pdf).expect("read back");
     let text: Vec<&str> = blocks.iter().map(|b| b.text.trim()).collect();
     let at = |needle: &str| {
