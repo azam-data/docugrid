@@ -12,6 +12,12 @@
 //!   with nothing more to do. Shapes have no blocks: they are decoration, left
 //!   out of what is read aloud.
 //!
+//! Text may run on from one frame to the next (Phase 15): the first frame of
+//! such a chain names all the blocks, and each later one only the frame it
+//! goes on from ([`FrameContent::Linked`]). Where the text breaks is up to the
+//! layout, so it is not in the file. A chain is read as a whole, in the place
+//! of its first frame.
+//!
 //! The same [`Frame`] geometry is meant to place boxes beside the text on
 //! ordinary pages later in the phase (sidebars, pull quotes).
 
@@ -140,6 +146,9 @@ pub enum FrameContent {
     /// Blocks of the section, standing together in its list: text, a
     /// picture, a chart, a table or an equation.
     Blocks { blocks: Vec<BlockId> },
+    /// The text of the frame `from` that didn't fit there. `from` holds
+    /// blocks or is linked itself, and stands on this page or an earlier one.
+    Linked { from: FrameId },
     /// A drawn shape, filled with the frame's fill and outlined with its
     /// line. Decoration: not read aloud.
     Shape { shape: Shape },
@@ -163,12 +172,13 @@ impl Frame {
     /// Most frames on one page.
     pub const MAX_PER_PAGE: usize = 500;
 
-    /// The blocks it shows; none for a shape.
+    /// The blocks it names; none for a shape, or a frame that goes on with
+    /// another's text.
     #[must_use]
     pub fn blocks(&self) -> &[BlockId] {
         match &self.content {
             FrameContent::Blocks { blocks } => blocks,
-            FrameContent::Shape { .. } => &[],
+            FrameContent::Shape { .. } | FrameContent::Linked { .. } => &[],
         }
     }
 
@@ -176,6 +186,22 @@ impl Frame {
     #[must_use]
     pub fn is_shape(&self) -> bool {
         matches!(self.content, FrameContent::Shape { .. })
+    }
+
+    /// The frame whose text it goes on with.
+    #[must_use]
+    pub fn linked_from(&self) -> Option<&FrameId> {
+        match &self.content {
+            FrameContent::Linked { from } => Some(from),
+            _ => None,
+        }
+    }
+
+    /// Width and height inside its inset, in tenths of a millimetre.
+    #[must_use]
+    pub fn inner(&self) -> (i32, i32) {
+        let inset = 2 * i32::from(self.inset);
+        ((self.rect.w - inset).max(10), (self.rect.h - inset).max(10))
     }
 }
 
@@ -191,8 +217,76 @@ impl Canvas {
             .flat_map(|(p, page)| page.frames.iter().map(move |f| (p, f)))
     }
 
+    /// The frame `id`, with its page.
+    #[must_use]
+    pub fn frame(&self, id: &FrameId) -> Option<(usize, &Frame)> {
+        self.frames().find(|(_, f)| &f.id == id)
+    }
+
+    /// The frame that goes on with the text of `id`.
+    #[must_use]
+    pub fn next(&self, id: &FrameId) -> Option<(usize, &Frame)> {
+        self.frames().find(|(_, f)| f.linked_from() == Some(id))
+    }
+
+    /// The frames that the text beginning in `head` runs through, `head`
+    /// first, with their pages: one for a frame without links.
+    #[must_use]
+    pub fn chain<'a>(&'a self, head: &'a Frame) -> Vec<(usize, &'a Frame)> {
+        let mut out: Vec<(usize, &Frame)> = self.frame(&head.id).into_iter().collect();
+        while let Some(next) = out.last().and_then(|(_, f)| self.next(&f.id)) {
+            // A checked canvas has no rings.
+            if out.iter().any(|(_, f)| f.id == next.1.id) {
+                break;
+            }
+            out.push(next);
+        }
+        out
+    }
+
+    /// The frame that names the blocks `frame` shows, and how many links
+    /// `frame` is after it.
+    #[must_use]
+    pub fn head<'a>(&'a self, frame: &'a Frame) -> (&'a Frame, usize) {
+        let (mut head, mut links) = (frame, 0);
+        while let Some((_, before)) = head.linked_from().and_then(|id| self.frame(id)) {
+            // A checked canvas has no rings.
+            if links == self.frames().count() {
+                break;
+            }
+            head = before;
+            links += 1;
+        }
+        (head, links)
+    }
+
+    /// The frames without `id`, and the blocks that go with it: none while
+    /// its text has another frame to run through, which takes its place.
+    #[must_use]
+    pub fn without_frame(&self, id: &FrameId) -> (Self, Vec<BlockId>) {
+        let mut out = self.clone();
+        let Some(gone) = self.frame(id).map(|(_, f)| f.content.clone()) else {
+            return (out, Vec::new());
+        };
+        for page in &mut out.pages {
+            page.frames.retain(|f| &f.id != id);
+        }
+        let mut frames = out.pages.iter_mut().flat_map(|p| &mut p.frames);
+        match frames.find(|f| f.linked_from() == Some(id)) {
+            Some(next) => {
+                next.content = gone;
+                (out, Vec::new())
+            }
+            None => match gone {
+                FrameContent::Blocks { blocks } => (out, blocks),
+                _ => (out, Vec::new()),
+            },
+        }
+    }
+
     /// The frames with only the blocks that are `kept`: a frame whose blocks
-    /// are all gone goes too, and so its place in the layers.
+    /// are all gone goes too, with those its text ran on to, and so do their
+    /// places in the layers.
     #[must_use]
     pub fn keeping(&self, kept: impl Fn(&BlockId) -> bool) -> Self {
         let mut out = self.clone();
@@ -202,13 +296,23 @@ impl Canvas {
                     blocks.retain(&kept);
                     !blocks.is_empty()
                 }
-                FrameContent::Shape { .. } => true,
+                FrameContent::Shape { .. } | FrameContent::Linked { .. } => true,
             });
         }
-        out
+        // Each round takes the next frame of the chains that went.
+        loop {
+            let there: HashSet<FrameId> = out.frames().map(|(_, f)| f.id.clone()).collect();
+            for page in &mut out.pages {
+                page.frames
+                    .retain(|f| f.linked_from().is_none_or(|from| there.contains(from)));
+            }
+            if out.frames().count() == there.len() {
+                return out;
+            }
+        }
     }
 
-    /// The frame that shows `block`, with its page.
+    /// The frame that names `block`, with its page: the first of its chain.
     #[must_use]
     pub fn frame_of(&self, block: &BlockId) -> Option<(usize, &Frame)> {
         self.frames().find(|(_, f)| f.blocks().contains(block))
@@ -349,6 +453,47 @@ pub(crate) fn check_canvas(
             "every block of a free-layout section is in a frame",
         ));
     }
+    check_links(&at, canvas)
+}
+
+/// Checks that the links between frames make chains: each starts at a frame
+/// with blocks, doesn't fork, and runs from page to page forwards.
+fn check_links(at: &str, canvas: &Canvas) -> Result<(), AstError> {
+    let known: HashMap<&FrameId, (usize, &Frame)> =
+        canvas.frames().map(|(p, f)| (&f.id, (p, f))).collect();
+    let mut next: HashMap<&FrameId, &FrameId> = HashMap::new();
+    let mut heads = Vec::new();
+    let mut linked = 0;
+    for (page, f) in canvas.frames() {
+        let Some(from) = f.linked_from() else {
+            if !f.is_shape() {
+                heads.push(&f.id);
+            }
+            continue;
+        };
+        linked += 1;
+        let refuse = |reason| Err(invalid(format!("{at}: frame {}", f.id), reason));
+        match known.get(from) {
+            None => return refuse("it goes on from a frame that is not in its section"),
+            Some((_, before)) if before.is_shape() => {
+                return refuse("it goes on from a shape, which has no text");
+            }
+            Some((earlier, _)) if *earlier > page => {
+                return refuse("text runs on to a frame on the same page or a later one");
+            }
+            Some(_) => {}
+        }
+        if next.insert(from, &f.id).is_some() {
+            return refuse("a frame's text runs on to one other frame only");
+        }
+    }
+    let reached: usize = heads
+        .into_iter()
+        .map(|head| std::iter::successors(next.get(head), |id| next.get(*id)).count())
+        .sum();
+    if reached != linked {
+        return Err(invalid(at, "linked frames go round in a ring"));
+    }
     Ok(())
 }
 
@@ -389,7 +534,8 @@ fn check_rect(at: &str, r: &Rect) -> Result<(), AstError> {
 /// the order its content is written, and drawn in that order too, so the
 /// two orders have to be reconciled:
 ///
-/// * frames that hold blocks are written in reading order, always;
+/// * frames that hold blocks are written in reading order, always, and those
+///   of a chain one after another;
 /// * a shape goes where it is drawn over the frames below it that it
 ///   overlaps and under those above it, when it can.
 ///
@@ -403,17 +549,28 @@ pub struct DrawPlan {
     pub clashes: Vec<(FrameId, FrameId)>,
 }
 
-impl CanvasPage {
+impl Canvas {
     /// See [`DrawPlan`]. `reading` gives a block's place in the section's
     /// list.
     #[must_use]
-    pub fn draw_plan(&self, reading: impl Fn(&BlockId) -> usize) -> DrawPlan {
+    pub fn draw_plan(&self, page: usize, reading: impl Fn(&BlockId) -> usize) -> DrawPlan {
+        self.pages[page].draw_plan(|frame| {
+            let (head, links) = self.head(frame);
+            (head.blocks().first().map_or(usize::MAX, &reading), links)
+        })
+    }
+}
+
+impl CanvasPage {
+    /// `reading` gives a frame's place among all that is read: its chain's,
+    /// and its own in the chain.
+    fn draw_plan(&self, reading: impl Fn(&Frame) -> (usize, usize)) -> DrawPlan {
         let frames = &self.frames;
         // Frames holding blocks, in reading order (layer index).
         let mut content: Vec<usize> = (0..frames.len())
             .filter(|&i| !frames[i].is_shape())
             .collect();
-        content.sort_by_key(|&i| frames[i].blocks().first().map_or(usize::MAX, &reading));
+        content.sort_by_key(|&i| reading(&frames[i]));
         let mut clashes = Vec::new();
         for (a, &i) in content.iter().enumerate() {
             for &j in &content[a + 1..] {
@@ -501,6 +658,90 @@ mod tests {
             .collect()
     }
 
+    fn plan_of(page: &CanvasPage) -> DrawPlan {
+        let pages = vec![page.clone()];
+        Canvas { pages }.draw_plan(0, reading)
+    }
+
+    fn linked(id: &str, from: &str) -> Frame {
+        let from = FrameId::new(from).unwrap();
+        Frame {
+            content: FrameContent::Linked { from },
+            ..frame(id, 0, 0, 100, 100, &[])
+        }
+    }
+
+    fn canvas(pages: &[&[Frame]]) -> Canvas {
+        let page = |frames: &&[Frame]| CanvasPage {
+            frames: frames.to_vec(),
+        };
+        Canvas {
+            pages: pages.iter().map(page).collect(),
+        }
+    }
+
+    fn names(canvas: &Canvas) -> Vec<&str> {
+        canvas.frames().map(|(_, f)| f.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_chain_is_drawn_in_its_order_at_its_first_frames_place() {
+        let page = CanvasPage {
+            frames: vec![
+                linked("a3", "a2"),
+                frame("b", 0, 0, 100, 100, &["b2"]),
+                linked("a2", "a1"),
+                frame("a1", 0, 0, 100, 100, &["b1"]),
+            ],
+        };
+        assert_eq!(ids(&page, &plan_of(&page)), ["a1", "a2", "a3", "b"]);
+        let canvas = canvas(&[&page.frames]);
+        let chain = canvas.chain(&page.frames[3]);
+        let chain: Vec<&str> = chain.iter().map(|(_, f)| f.id.as_str()).collect();
+        assert_eq!(chain, ["a1", "a2", "a3"]);
+    }
+
+    #[test]
+    fn links_make_chains_only() {
+        let a = || frame("a", 0, 0, 100, 100, &["b1"]);
+        let shape = || frame("s", 0, 0, 100, 100, &[]);
+        let check = |pages: &[&[Frame]]| check_links("canvas", &canvas(pages));
+        assert!(check(&[&[linked("b", "a"), a()], &[linked("c", "b")]]).is_ok());
+        for (pages, says) in [
+            (vec![vec![a(), linked("b", "none")]], "not in its section"),
+            (vec![vec![shape(), linked("b", "s")]], "shape"),
+            (vec![vec![linked("b", "a")], vec![a()]], "later one"),
+            (
+                vec![vec![a(), linked("b", "a"), linked("c", "a")]],
+                "one other",
+            ),
+            (vec![vec![a(), linked("b", "c"), linked("c", "b")]], "ring"),
+        ] {
+            let pages: Vec<&[Frame]> = pages.iter().map(Vec::as_slice).collect();
+            let err = check(&pages).unwrap_err().to_string();
+            assert!(err.contains(says), "{err}");
+        }
+    }
+
+    #[test]
+    fn text_stays_while_its_chain_has_a_frame() {
+        let c = canvas(&[
+            &[frame("a", 0, 0, 100, 100, &["b1"]), linked("b", "a")],
+            &[linked("c", "b")],
+        ]);
+        let id = |s: &str| FrameId::new(s).unwrap();
+        // A frame in the middle: the next one goes on from the one before.
+        let (left, gone) = c.without_frame(&id("b"));
+        assert_eq!((names(&left), gone.len()), (vec!["a", "c"], 0));
+        assert_eq!(left.pages[1].frames[0].linked_from(), Some(&id("a")));
+        // The first one: the next one holds the blocks.
+        let (left, gone) = c.without_frame(&id("a"));
+        assert_eq!((names(&left), gone.len()), (vec!["b", "c"], 0));
+        assert_eq!(left.pages[0].frames[0].blocks().len(), 1);
+        // With the text, all its frames go.
+        assert!(names(&c.keeping(|_| false)).is_empty());
+    }
+
     #[test]
     fn content_frames_are_written_in_reading_order() {
         let page = CanvasPage {
@@ -509,7 +750,7 @@ mod tests {
                 frame("early", 500, 0, 100, 100, &["b1"]),
             ],
         };
-        let plan = page.draw_plan(reading);
+        let plan = plan_of(&page);
         assert_eq!(ids(&page, &plan), ["early", "late"]);
         assert!(plan.clashes.is_empty(), "they don't overlap");
     }
@@ -524,7 +765,7 @@ mod tests {
                 frame("photo", 0, 600, 2100, 1000, &["b2"]),
             ],
         };
-        let plan = page.draw_plan(reading);
+        let plan = plan_of(&page);
         assert_eq!(ids(&page, &plan), ["band", "title", "badge", "photo"]);
         assert!(plan.clashes.is_empty());
     }
@@ -538,7 +779,7 @@ mod tests {
                 frame("caption", 0, 900, 1000, 200, &["b1"]),
             ],
         };
-        let plan = page.draw_plan(reading);
+        let plan = plan_of(&page);
         assert_eq!(ids(&page, &plan), ["caption", "photo"]);
         assert_eq!(plan.clashes.len(), 1);
         assert_eq!(plan.clashes[0].0.as_str(), "caption");
@@ -554,7 +795,7 @@ mod tests {
                 frame("b", 0, 0, 500, 500, &["b1"]),
             ],
         };
-        let plan = page.draw_plan(reading);
+        let plan = plan_of(&page);
         assert_eq!(ids(&page, &plan), ["shape", "b", "a"]);
         assert!(!plan.clashes.is_empty());
     }

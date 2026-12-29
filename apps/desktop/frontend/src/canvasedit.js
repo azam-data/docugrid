@@ -11,7 +11,7 @@ import { editorCommands, editorView, emptyLines, sectionHere, setFrameInserter }
 import { editorMode, focusDocument, pagesCanvas, pagesFinal, pagesView, setCanvasHost } from './pageedit.js';
 import { isTypingKey } from './pagemath.js';
 import { addFrame, addPage, addSection, blocksOf, canvasSection, canvasSections, changeFrame, frameOfBlock, kindOf, moveReading, removeFrame, removePage, setLayers } from './canvasdoc.js';
-import { drawnRect, frameAt, moveLayer, nudge, snapMove, snapResize, usualRect } from './canvasmodel.js';
+import { drawnRect, frameAt, headOf, moveLayer, nudge, snapMove, snapResize, usualRect } from './canvasmodel.js';
 import { trackingBy } from './tracking.js';
 import { schema } from './schema.js';
 import { lengthText } from './unitsmodel.js';
@@ -222,7 +222,7 @@ function press(e, point) {
   // Text, cells and equations take the click themselves.
   if (part === 'inside' && ['text', 'table', 'equation'].includes(kind)) {
     if (ui.frame !== frame.id) use(at, frame.id);
-    return frame.content.blocks;
+    return headOf(at.section.canvas, frame).head.content.blocks;
   }
   use(at, frame.id);
   if (!frame.locked) ui.drag = { kind: 'move', from, start: frame.rect, rect: frame.rect, x: e.clientX, y: e.clientY, on: false };

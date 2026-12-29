@@ -90,7 +90,28 @@ fn start_of(section: &Section, canvas: &Canvas, page: usize, id: &FrameId) -> Re
         .ok_or_else(|| format!("Frame {id} is not on that page."))?;
     run_of(section, frame)
         .map(|(start, _)| start)
-        .ok_or_else(|| format!("Frame {id} is a shape, which is not read."))
+        .ok_or_else(|| no_blocks(canvas, frame))
+}
+
+/// Why `frame`, which names no blocks, can't be asked for them.
+fn no_blocks(canvas: &Canvas, frame: &Frame) -> String {
+    let id = &frame.id;
+    if frame.is_shape() {
+        return format!("Frame {id} is a shape, which holds no blocks and is not read.");
+    }
+    let head = &canvas.head(frame).0.id;
+    format!("Frame {id} goes on with the text of {head}. Name {head} instead.")
+}
+
+/// Refuses a link from a frame that has one already.
+fn check_free_end(canvas: &Canvas, from: &FrameId) -> Result<()> {
+    match canvas.next(from) {
+        Some((_, next)) => Err(format!(
+            "The text of {from} runs on to {} already. Name the last frame it runs through.",
+            next.id
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The page called `page`, from 1; the one after the last is made.
@@ -183,6 +204,9 @@ fn check_untracked(doc: &Document, removes_text: bool) -> Result<()> {
 
 /// The first words of a frame's text, or what else it shows.
 fn shows(section: &Section, frame: &Frame) -> String {
+    if let Some(from) = frame.linked_from() {
+        return format!("the text of {from}, going on");
+    }
     let kind = |b: &Block| -> String {
         let inlines = match &b.content {
             BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. } => {
@@ -252,7 +276,7 @@ impl<H: Host> Session<H> {
                     frame: f.clone(),
                 }
             }));
-            clashes.extend(p.draw_plan(place).clashes);
+            clashes.extend(canvas.draw_plan(page, place).clashes);
         }
         FrameSectionView {
             section: section.id.clone(),
@@ -304,12 +328,20 @@ impl<H: Host> Session<H> {
         let (section, canvas) = free_layout(doc, &new.section)?;
         let mut canvas = canvas.clone();
         let page = page_index(&mut canvas, new.page)?;
-        let content = match (new.blocks.is_empty(), new.shape) {
-            (false, None) => FrameContent::Blocks {
+        let content = match (new.blocks.is_empty(), new.shape, new.continues) {
+            (false, None, None) => FrameContent::Blocks {
                 blocks: new.blocks.iter().map(|b| b.id.clone()).collect(),
             },
-            (true, Some(shape)) => FrameContent::Shape { shape },
-            _ => return Err("A frame shows either blocks or a shape.".into()),
+            (true, Some(shape), None) => FrameContent::Shape { shape },
+            (true, None, Some(from)) => {
+                check_free_end(&canvas, &from)?;
+                FrameContent::Linked { from }
+            }
+            _ => {
+                return Err(
+                    "A frame shows either blocks or a shape, or continues another's text.".into(),
+                );
+            }
         };
         let at = match &new.read_before {
             Some(other) => start_of(section, &canvas, page, other)?,
@@ -373,13 +405,13 @@ impl<H: Host> Session<H> {
         let mut commands = match (run, to) {
             (Some(run), Some(to)) => move_run(section, run, to),
             (None, Some(_)) if change.read_before.is_some() => {
-                return Err("A shape is not read, so it has no place in the reading order.".into());
+                return Err(no_blocks(&canvas, frame));
             }
             _ => Vec::new(),
         };
         if let Some(blocks) = change.blocks {
             let Some(run) = run else {
-                return Err("That frame is a shape: it holds no blocks.".into());
+                return Err(no_blocks(&canvas, frame));
             };
             if !commands.is_empty() {
                 return Err("Move the frame first, then change its blocks.".into());
@@ -410,7 +442,47 @@ impl<H: Host> Session<H> {
         self.edit_step("Change frame", commands)
     }
 
-    /// Takes a frame out with what it shows.
+    /// Lets the text that ends in `from` run on to `to`, whose own blocks are
+    /// read after it from then on.
+    pub(super) fn link_frames(&mut self, from: &FrameId, to: &FrameId) -> Result<Response> {
+        let doc = self.doc.document();
+        let place = Place::of(doc, to)?;
+        let (section, frame) = (place.section, place.frame());
+        let mut canvas = place.canvas.clone();
+        let Some((_, before)) = place.canvas.frame(from) else {
+            return Err(format!("Frame {from} is not in the section of {to}."));
+        };
+        let head = place.canvas.head(before).0;
+        let (Some((start, end)), Some((_, at))) = (run_of(section, frame), run_of(section, head))
+        else {
+            let without = if head.is_shape() { head } else { frame };
+            return Err(no_blocks(&canvas, without));
+        };
+        if head.id == *to {
+            return Err("A frame's text can't run on to itself.".into());
+        }
+        check_free_end(&canvas, from)?;
+        let mut blocks = head.blocks().to_vec();
+        blocks.extend_from_slice(frame.blocks());
+        for f in canvas.pages.iter_mut().flat_map(|p| &mut p.frames) {
+            if f.id == *to {
+                f.content = FrameContent::Linked { from: from.clone() };
+            } else if f.id == head.id {
+                f.content = FrameContent::Blocks {
+                    blocks: blocks.clone(),
+                };
+            }
+        }
+        let mut commands = move_run(section, (start, end), at);
+        commands.push(Command::SetCanvas {
+            section: section.id.clone(),
+            canvas: Some(canvas),
+        });
+        self.edit_step("Link frames", commands)
+    }
+
+    /// Takes a frame out with what it shows; text that runs through other
+    /// frames too stays in those.
     pub(super) fn delete_frame(&mut self, id: &FrameId) -> Result<Response> {
         let doc = self.doc.document();
         let place = Place::of(doc, id)?;
@@ -418,10 +490,9 @@ impl<H: Host> Session<H> {
         if frame.locked {
             return Err("That frame is locked. Unlock it with change_frame first.".into());
         }
-        check_untracked(doc, !frame.is_shape())?;
-        let mut canvas = place.canvas.clone();
-        canvas.pages[place.page].frames.remove(place.layer);
-        let mut commands = removals(frame.blocks());
+        let (canvas, gone) = place.canvas.without_frame(id);
+        check_untracked(doc, !gone.is_empty())?;
+        let mut commands = removals(&gone);
         commands.push(Command::SetCanvas {
             section: place.section.id.clone(),
             canvas: Some(canvas),
@@ -443,11 +514,13 @@ impl<H: Host> Session<H> {
                 "A frame on that page is locked. Unlock it with change_frame first.".into(),
             );
         }
-        let blocks: Vec<BlockId> = gone
-            .frames
-            .iter()
-            .flat_map(|f| f.blocks().to_vec())
-            .collect();
+        let mut left = canvas.clone();
+        let mut blocks: Vec<BlockId> = Vec::new();
+        for frame in &gone.frames {
+            let (without, lost) = left.without_frame(&frame.id);
+            left = without;
+            blocks.extend(lost);
+        }
         check_untracked(doc, !blocks.is_empty())?;
         let commands = if canvas.pages.len() == 1 {
             if doc.sections.len() == 1 {
@@ -457,7 +530,6 @@ impl<H: Host> Session<H> {
                 section: section.id.clone(),
             }]
         } else {
-            let mut left = canvas.clone();
             left.pages.remove(page - 1);
             let mut commands = removals(&blocks);
             commands.push(Command::SetCanvas {

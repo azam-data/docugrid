@@ -284,6 +284,85 @@ fn block_ids(a: &mut Agent, at: usize) -> Vec<String> {
         .collect()
 }
 
+/// Text that runs from frame to frame (Phase 15).
+#[test]
+fn frames_are_linked_and_unlinked() {
+    let d = dirs();
+    let mut a = agent(&d);
+    run(&mut a, &json!({"cmd": "new_document"}));
+    add_paragraph(&mut a, "The report itself.");
+    change(
+        &mut a,
+        &json!({"cmd": "add_free_layout", "id": "flyer", "before": true}),
+    );
+    let rect = json!({"x": 200, "y": 300, "w": 800, "h": 400});
+    let frame = |id: &str, page: u8, key: &str, value: Value| {
+        let mut f = json!({"id": id, "section": "flyer", "page": page, "rect": rect});
+        f[key] = value;
+        json!({"cmd": "add_frame", "frame": f})
+    };
+    change(
+        &mut a,
+        &frame("a", 1, "blocks", json!([text("t1", "First")])),
+    );
+    change(
+        &mut a,
+        &frame("other", 1, "blocks", json!([text("t2", "Aside")])),
+    );
+    change(
+        &mut a,
+        &frame("b", 1, "blocks", json!([text("t3", "Second")])),
+    );
+    change(&mut a, &frame("band", 1, "shape", json!("rectangle")));
+    change(&mut a, &frame("c", 2, "continues", json!("b")));
+
+    let link = |from: &str, to: &str| json!({"cmd": "link_frames", "from": from, "to": to});
+    change(&mut a, &link("a", "b"));
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t3", "t2"]);
+    let frames = |a: &mut Session| {
+        let list = run(a, &json!({"cmd": "frames"}));
+        list["sections"][0]["frames"].clone()
+    };
+    let list = frames(&mut a);
+    assert_eq!(list[0]["frame"]["content"]["blocks"], json!(["t1", "t3"]));
+    assert_eq!(
+        list[2]["frame"]["content"],
+        json!({"type": "linked", "from": "a"})
+    );
+    assert_eq!(list[2]["read"], Value::Null);
+
+    refused(&mut a, &link("a", "other"), "runs on to b already");
+    refused(&mut a, &link("c", "a"), "itself");
+    refused(&mut a, &link("c", "band"), "is a shape");
+    refused(&mut a, &link("c", "other"), "later one");
+    let blocks = json!({"blocks": [text("t9", "x")]});
+    refused(
+        &mut a,
+        &json!({"cmd": "change_frame", "frame": "c", "change": blocks}),
+        "Name a instead",
+    );
+    refused(
+        &mut a,
+        &json!({"cmd": "change_frame", "frame": "a", "change": {"page": 2}}),
+        "later one",
+    );
+
+    // The text stays as long as it has a frame.
+    change(&mut a, &json!({"cmd": "delete_frame", "frame": "a"}));
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t3", "t2"]);
+    change(
+        &mut a,
+        &json!({"cmd": "delete_frame_page", "section": "flyer", "page": 1}),
+    );
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t3"]);
+    assert_eq!(
+        frames(&mut a)[0]["frame"]["content"]["blocks"],
+        json!(["t1", "t3"])
+    );
+    change(&mut a, &json!({"cmd": "delete_frame", "frame": "c"}));
+    assert!(block_ids(&mut a, 0).is_empty());
+}
+
 #[test]
 fn frames_are_drawn_moved_filled_and_taken_out() {
     let d = dirs();

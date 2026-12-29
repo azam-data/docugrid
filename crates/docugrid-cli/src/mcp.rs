@@ -225,7 +225,8 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          Free-layout pages, for a cover or a brochure: add_free_layout {id, before} adds a section with an empty \
          page, add_frame {frame: {id, section, page, rect {x, y, w, h}, blocks or shape \
          rectangle|rounded_rectangle|ellipse|line, look {fill, line, inset}}} puts a box on it, in tenths of a mm \
-         from the paper's top left corner; change_frame, delete_frame and delete_frame_page change them, and frames \
+         from the paper's top left corner; continues: <frame> in place of blocks lets that frame's text run on \
+         to the new one, and link_frames {from, to} does so with two that are there; change_frame, delete_frame and delete_frame_page change them, and frames \
          lists them with the paper's size, the layers and the reading order. A block on such a page belongs to a \
          frame, so there add and remove blocks with change_frame's blocks, not with edit's insert_block; \
          replace_block works as elsewhere. \

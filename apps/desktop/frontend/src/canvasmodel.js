@@ -183,6 +183,34 @@ export function overlaps(a, b) {
 // ---------------------------------------------------------- frames and their blocks
 
 const holdsBlocks = (frame) => frame.content.type === 'blocks';
+const isShape = (frame) => frame.content.type === 'shape';
+
+/** The frame that names the blocks `frame` shows (itself, unless its text
+ * comes from another: `linked`), and how many links it is after it. */
+export function headOf(canvas, frame) {
+  const all = new Map(canvas.pages.flatMap((p) => p.frames).map((f) => [f.id, f]));
+  let head = frame;
+  let links = 0;
+  while (head.content.type === 'linked' && all.has(head.content.from) && links < all.size) {
+    head = all.get(head.content.from);
+    links += 1;
+  }
+  return { head, links };
+}
+
+/** The frames without `id`. The frame its text ran on to takes its place, as
+ * `without_frame` in canvas.rs. */
+export function withoutFrame(canvas, id) {
+  const gone = canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+  const next = (f) => (f.content.type === 'linked' && f.content.from === id ? { ...f, content: gone.content } : f);
+  return { ...canvas, pages: canvas.pages.map((p) => ({ ...p, frames: p.frames.filter((f) => f.id !== id).map(next) })) };
+}
+
+/** `pages` without the linked frames whose text is gone. */
+function dropEmptyChains(pages) {
+  const canvas = { pages };
+  return pages.map((p) => ({ ...p, frames: p.frames.filter((f) => headOf(canvas, f).head.content.type !== 'linked') }));
+}
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
@@ -218,7 +246,7 @@ export function fitBlocks(canvas, ids, { waits = () => false, spare }) {
     runs.get(to).push(id);
   }
   let changed = false;
-  const pages = canvas.pages.map((page) => {
+  let pages = canvas.pages.map((page) => {
     const frames = [];
     for (const f of page.frames) {
       const blocks = holdsBlocks(f) ? runs.get(f.id) : null;
@@ -231,6 +259,7 @@ export function fitBlocks(canvas, ids, { waits = () => false, spare }) {
     }
     return { ...page, frames };
   });
+  if (changed) pages = dropEmptyChains(pages);
   if (loose.length) {
     changed = true;
     pages[0].frames.push(spare(loose));
@@ -241,12 +270,13 @@ export function fitBlocks(canvas, ids, { waits = () => false, spare }) {
 /** The pairs of `frames` (one page's) whose layers and reading order
  * disagree where they overlap, `{ under, over }`: the frame read first is
  * drawn under the other, whatever the layers say. As `draw_plan` in
- * canvas.rs. */
-export function clashes(frames, blockIds) {
+ * canvas.rs. `canvas`: where linked frames find the one they go on from. */
+export function clashes(frames, blockIds, canvas = { pages: [{ frames }] }) {
   const at = new Map(blockIds.map((id, i) => [id, i]));
-  const read = (f) => at.get(f.content.blocks[0]) ?? Infinity;
+  const place = new Map(frames.map((f) => [f, headOf(canvas, f)]));
+  const read = (f) => at.get(place.get(f).head.content.blocks?.[0]) ?? Infinity;
   const layer = new Map(frames.map((f, i) => [f, i]));
-  const content = frames.filter(holdsBlocks).sort((a, b) => read(a) - read(b));
+  const content = frames.filter((f) => !isShape(f)).sort((a, b) => read(a) - read(b) || place.get(a).links - place.get(b).links);
   const out = [];
   content.forEach((a, i) => {
     for (const b of content.slice(i + 1)) if (layer.get(a) > layer.get(b) && overlaps(a.rect, b.rect)) out.push({ under: a.id, over: b.id });
@@ -254,7 +284,7 @@ export function clashes(frames, blockIds) {
   // A shape is written between two frames: over those below it, under those
   // above it.
   const slots = [];
-  for (const s of frames.filter((f) => !holdsBlocks(f))) {
+  for (const s of frames.filter(isShape)) {
     let lo = 0;
     let hi = content.length;
     content.forEach((c, k) => {

@@ -245,3 +245,128 @@ fn a_picture_fills_its_frame() {
         .join()
         .unwrap();
 }
+
+/// A text of ten paragraphs and a list that runs through three frames: two
+/// side by side and one on the next page, with other frames around them.
+fn linked() -> Document {
+    let words = "Liquidity stayed well above the limit in every month of the year. ";
+    let mut blocks = vec![heading("h", "The year in short")];
+    blocks.extend((0..10).map(|i| {
+        para(
+            &format!("p{i}"),
+            &format!("[{i}a] {}[{i}z]", words.repeat(4)),
+        )
+    }));
+    let item = |i: usize| json!({"level": 0, "inlines": [{"type": "text", "text": format!("[item{i}] {words}")}]});
+    blocks.push(json!({"id": "list", "content": {"type": "list", "ordered": false, "items": (0..6).map(item).collect::<Vec<_>>()}}));
+    let names: Vec<Value> = blocks.iter().map(|b| b["id"].clone()).collect();
+    blocks.push(para("aside", "Read after the text."));
+    blocks.push(para("last", "Read last."));
+    let on = |id: &str, from: &str, x: i32, w: i32, h: i32| {
+        json!({"id": id, "rect": {"x": x, "y": 300, "w": w, "h": h}, "inset": 30,
+               "line": {"color": "#1F4E79", "width": 5}, "content": {"type": "linked", "from": from}})
+    };
+    let holds = |id: &str, y: i32, blocks: Value| {
+        json!({"id": id, "rect": {"x": 200, "y": y, "w": 800, "h": 900},
+               "content": {"type": "blocks", "blocks": blocks}})
+    };
+    doc(json!([
+        {"id": "flyer", "master_page": "report-body", "blocks": blocks,
+         "canvas": {"pages": [
+            {"frames": [
+                on("two", "one", 1100, 800, 1100),
+                holds("beside", 1800, json!(["aside"])),
+                holds("one", 300, json!(names))
+            ]},
+            {"frames": [
+                holds("end", 1800, json!(["last"])),
+                on("three", "two", 200, 1700, 1400)
+            ]}
+         ]}},
+        {"id": "body", "master_page": "report-body", "blocks": [para("p", "The report begins here.")]}
+    ]))
+}
+
+/// Every word of a linked text is in the PDF once, in reading order, and a
+/// paragraph cut between two frames is one paragraph.
+#[test]
+fn text_runs_from_frame_to_frame() {
+    let document = linked();
+    let map = with(&document, |i| page_map(i, LONG)).expect("page map");
+    let page = |id: &str| map.blocks.iter().find(|b| b.id == id).unwrap().page;
+    assert_eq!(page("list"), page("h") + 1, "it ends on the next page");
+    let options = docugrid_typeset::DocumentOptions {
+        pdf: docugrid_typeset::RenderOptions {
+            conformance: docugrid_typeset::Conformance::PdfA2aAndUa1,
+            created: docugrid_typeset::PdfDate {
+                year: 2026,
+                month: 12,
+                day: 29,
+                hour: 0,
+                minute: 0,
+                second: 0,
+            },
+        },
+        timeout: LONG,
+        layers: docugrid_typeset::LayerOptions::default(),
+    };
+    let pdf = with(&document, |i| {
+        docugrid_typeset::render_document(i, &options)
+    })
+    .expect("renders as PDF/UA");
+    keep("canvas-linked", &pdf.pdf);
+    let tagged = extract_tagged_text(&pdf.pdf).expect("read back");
+    for i in 0..10 {
+        let whole = tagged
+            .iter()
+            .filter(|b| b.text.contains(&format!("[{i}a]")) && b.text.contains(&format!("[{i}z]")))
+            .count();
+        assert_eq!(whole, 1, "paragraph {i}: {tagged:?}");
+    }
+    let all: String = tagged.iter().map(|b| b.text.as_str()).collect();
+    let mut wanted = vec!["The year in short".to_string()];
+    wanted.extend((0..10).map(|i| format!("[{i}a]")));
+    wanted.extend((0..6).map(|i| format!("[item{i}]")));
+    wanted.extend(
+        [
+            "Read after the text.",
+            "Read last.",
+            "The report begins here.",
+        ]
+        .map(String::from),
+    );
+    let mut from = 0;
+    for w in &wanted {
+        assert_eq!(all.matches(w.as_str()).count(), 1, "{w}");
+        let at = all.find(w.as_str()).unwrap();
+        assert!(at >= from, "{w} is read too early");
+        from = at;
+    }
+}
+
+/// On the screen: the caret finds the text in the later frames too.
+#[test]
+fn a_click_in_a_linked_frame_finds_its_text() {
+    std::thread::Builder::new()
+        .stack_size(docugrid_typeset::job::STACK_SIZE)
+        .spawn(|| {
+            let document = linked();
+            let live = with(&document, |i| prepare_live(i, &mut FigureCache::new())).unwrap();
+            let markup = live.prepared.markup.clone();
+            let mut layout = LiveLayout::new(live.prepared);
+            layout.update(&markup, live.text).unwrap();
+            let pt = |mm: f64| mm * 72.0 / 25.4;
+            let block = |page, x, y| {
+                let hit = layout.caret_at(page, pt(x), pt(y)).unwrap();
+                hit.caret.place.block.to_string()
+            };
+            let number = |id: String| id[1..].parse::<u32>().unwrap();
+            assert_eq!(block(0, 60.0, 32.0), "h");
+            let (end, start) = (number(block(0, 60.0, 115.0)), number(block(0, 150.0, 36.0)));
+            assert!(start == end || start == end + 1, "{end} then {start}");
+            assert!(number(block(1, 60.0, 36.0)) > start);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

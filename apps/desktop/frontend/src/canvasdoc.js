@@ -9,7 +9,7 @@
 // own.
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { randomHex } from './dom.js';
-import { fitBlocks, moveInReading, newFrame, readingOrder } from './canvasmodel.js';
+import { fitBlocks, moveInReading, newFrame, readingOrder, withoutFrame } from './canvasmodel.js';
 import { newBlockId, newSectionId } from './ast.js';
 import { schema } from './schema.js';
 
@@ -145,8 +145,12 @@ export function removePage(state, section, page, line) {
     if (doc.childCount === 1) return null;
     return tr.delete(section.pos, section.pos + section.node.nodeSize).setMeta('label', 'Delete free-layout page');
   }
-  const gone = section.canvas.pages[page].frames.flatMap((f) => blocksOf(section, f));
-  setCanvas(tr, section, { ...section.canvas, pages: section.canvas.pages.filter((_, i) => i !== page) }, 'Delete free-layout page');
+  const { frames } = section.canvas.pages[page];
+  const canvas = frames.reduce((c, f) => withoutFrame(c, f.id), section.canvas);
+  // Text that runs on to another page stays there.
+  const kept = new Set(readingOrder(canvas, section.ids).flatMap((o) => o.frame.content.blocks));
+  const gone = frames.flatMap((f) => blocksOf(section, f)).filter(({ node }) => !kept.has(node.attrs.id));
+  setCanvas(tr, section, { ...canvas, pages: canvas.pages.filter((_, i) => i !== page) }, 'Delete free-layout page');
   return takeOut(tr, section, gone, line);
 }
 
@@ -217,7 +221,9 @@ export function removeFrame(state, section, id, line) {
   if (page < 0) return null;
   const { frames } = section.canvas.pages[page];
   const frame = frames.find((f) => f.id === id);
-  if (frame.content.type === 'shape') return setCanvas(state.tr, section, setFrames(section.canvas, page, frames.filter((f) => f !== frame)), 'Delete frame');
+  // Text that runs through other frames too stays in those.
+  const runsOn = section.canvas.pages.some((p) => p.frames.some((f) => f.content.type === 'linked' && f.content.from === id));
+  if (frame.content.type !== 'blocks' || runsOn) return setCanvas(state.tr, section, withoutFrame(section.canvas, id), 'Delete frame');
   return takeOut(state.tr, section, blocksOf(section, frame), line).setMeta('label', 'Delete frame');
 }
 

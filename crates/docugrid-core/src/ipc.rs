@@ -485,7 +485,8 @@ pub enum Request {
     },
     /// Put a frame on a free-layout page (Phase 14): a box with text, a
     /// picture, a chart, a table or an equation, or a drawn shape. What
-    /// doesn't fit its height is cut off, so look at it with `preview`.
+    /// doesn't fit its height is cut off, or runs on to the frame that
+    /// `continues` it, so look at it with `preview`.
     AddFrame { frame: Box<NewFrame> },
     /// Move, resize or restyle a frame, change its layer, its place in the
     /// reading order or what it holds (Phase 14). What is left out stays.
@@ -493,7 +494,16 @@ pub enum Request {
         frame: FrameId,
         change: Box<FrameChange>,
     },
-    /// Take a frame out with what it shows (Phase 14).
+    /// Let the text of one frame run on to another (Phase 15). What `to` holds
+    /// is read after it. For a new, empty frame use `add_frame`'s `continues`.
+    LinkFrames {
+        /// A frame with blocks, or the last of the frames its text runs through.
+        from: FrameId,
+        /// On the same page or a later one.
+        to: FrameId,
+    },
+    /// Take a frame out with what it shows (Phase 14). Text that runs through
+    /// other frames too stays in those.
     DeleteFrame { frame: FrameId },
     /// Take a free-layout page out with all that is on it; its section goes
     /// with its last page (Phase 14).
@@ -1582,6 +1592,10 @@ pub struct NewFrame {
     /// Decoration, which is not read aloud.
     #[serde(default)]
     pub shape: Option<Shape>,
+    /// In place of blocks or a shape: the frame whose text runs on to this one
+    /// where it doesn't fit, on this page or an earlier one.
+    #[serde(default)]
+    pub continues: Option<FrameId>,
     #[serde(default)]
     pub look: FrameStyle,
     /// Without it, in front of all others.
@@ -1672,7 +1686,8 @@ pub struct FrameSectionView {
 pub struct FrameView {
     /// From 1.
     pub page: usize,
-    /// When it is read on its page, from 1; nothing for a shape.
+    /// When it is read on its page, from 1; nothing for a shape, or for a
+    /// frame that goes on with another's text.
     pub read: Option<usize>,
     /// Its first words, or what kind of block it shows.
     pub shows: String,

@@ -28,3 +28,6 @@ With the default 0 the output is unchanged.
 written (its patch, "Sixth change") and gives its frame the place element as its
 parent. `src/tags/tree/build.rs` lets such a place hold it, as it does for one
 that floats, so that the tags have it where it is written.
+
+The same holds for `#place(..) <dg-chain:ID>`, the first of the frames that a text
+runs through (`typst-layout`'s seventh change, Phase 15).

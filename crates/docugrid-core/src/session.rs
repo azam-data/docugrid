@@ -871,6 +871,7 @@ impl<H: Host> Session<H> {
             } => reply(self.add_free_layout(id, title, section.as_ref(), before)?),
             Request::AddFrame { frame } => reply(self.add_frame(*frame)?),
             Request::ChangeFrame { frame, change } => reply(self.change_frame(&frame, *change)?),
+            Request::LinkFrames { from, to } => reply(self.link_frames(&from, &to)?),
             Request::DeleteFrame { frame } => reply(self.delete_frame(&frame)?),
             Request::DeleteFramePage { section, page } => {
                 reply(self.delete_frame_page(&section, page)?)

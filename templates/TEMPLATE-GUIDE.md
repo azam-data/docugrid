@@ -333,11 +333,18 @@ list.
 | `pages` | 1 to 100 pages, each with its `frames`, from the back to the front (a later frame is drawn over an earlier one) |
 | `id` | the frame's name: letters, digits, `_` or `-`, each once in the document |
 | `rect` | where the frame stands and its size, in **tenths of a millimetre** from the paper's top left corner: `x`, `y`, `w` (width) and `h` (height); `w` and `h` 20 to 20000 (one may be 0 for a line) |
-| `content` | `{"type": "blocks", "blocks": [ids]}`: text, a picture, a chart, a table or an equation; or `{"type": "shape", "shape": …}`: `rectangle`, `rounded_rectangle`, `ellipse` or `line` (from the top left corner to the bottom right one). Shapes are decoration and are not read aloud |
+| `content` | `{"type": "blocks", "blocks": [ids]}`: text, a picture, a chart, a table or an equation; or `{"type": "shape", "shape": …}`: `rectangle`, `rounded_rectangle`, `ellipse` or `line` (from the top left corner to the bottom right one). Shapes are decoration and are not read aloud. Or `{"type": "linked", "from": "title-frame"}`: the text that didn't fit in that frame, see below |
 | `fill` | the background colour, `#RRGGBB` |
 | `line` | the outline: `{"color": "#RRGGBB", "width": 5}`, the width in tenths of a millimetre (1 to 50) |
 | `inset` | the space inside the outline, in tenths of a millimetre (0 to 200) |
 | `locked` | `true`: it can't be moved on the screen until it is unlocked |
+
+**Linked frames.** Text that doesn't fit its frame is cut off, unless another
+frame goes on with it: that one has `"content": {"type": "linked", "from": …}`
+with the id of the frame before it, which holds blocks or is linked itself. So
+only the first frame of such a chain names blocks, all of them, and a frame has
+one frame after it at most, on the same page or a later one. The text is set as
+wide as the narrowest of them, so make them equally wide.
 
 A free-layout section has no `columns`, and can't hold a contents list, an
 index, a reference list or breaks.

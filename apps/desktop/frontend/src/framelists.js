@@ -92,7 +92,7 @@ function draw() {
   $('frame-lists').classList.toggle('btn-active', open);
   $('frame-lists').setAttribute('aria-pressed', String(open));
   if (!open) return;
-  const found = clashes(now.frames, now.section.ids);
+  const found = clashes(now.frames, now.section.ids, now.section.canvas);
   const clashing = new Set(found.flatMap(({ under, over }) => [under, over]));
   const notes = warnings(now, found);
   // The keyboard stays on the button it was on (the rows are made again).

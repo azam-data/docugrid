@@ -5,6 +5,7 @@ mod block;
 mod collect;
 mod compose;
 mod distribute;
+mod linked;
 
 pub(crate) use self::block::unbreakable_pod;
 
