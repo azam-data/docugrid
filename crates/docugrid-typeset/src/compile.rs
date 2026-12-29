@@ -546,6 +546,9 @@ struct Ctx<'a> {
     /// The width of the section's text, and of one of its columns, in mm.
     text_mm: f64,
     column_mm: f64,
+    /// Whether what is written stands in a frame of a free-layout page: its
+    /// width is `column_mm`, and nothing turns to a landscape page.
+    in_frame: bool,
     chart_files: BTreeMap<String, String>,
     figures: Vec<(Layer, String)>,
     /// Write the page-map marks (see [`compile_marked`]).
@@ -655,6 +658,7 @@ fn compile_with<'a>(
         col_breaks: false,
         text_mm: 0.0,
         column_mm: 0.0,
+        in_frame: false,
         chart_files: BTreeMap::new(),
         figures: Vec::new(),
         marks,
@@ -1430,6 +1434,7 @@ impl Ctx<'_> {
         let at = |b: &BlockId| position.get(b.as_str()).copied().unwrap_or(usize::MAX);
         self.col_breaks = false;
         self.cut_ok = false;
+        self.in_frame = true;
         for (pi, page) in canvas.pages.iter().enumerate() {
             if pi > 0 {
                 out.push_str("#pagebreak()\n");
@@ -1512,6 +1517,7 @@ impl Ctx<'_> {
                 );
             }
         }
+        self.in_frame = false;
         Ok(())
     }
 
@@ -1786,7 +1792,10 @@ impl Ctx<'_> {
             } => self.table(table, (*layout, *lines), caption, block, mp)?,
             BlockContent::Chart { width, place, .. } => {
                 let fig = self.chart_figure(block, mp, "100%")?;
-                if *width == ChartWidth::AutoLandscape && mp.orientation == Orientation::Portrait {
+                if *width == ChartWidth::AutoLandscape
+                    && mp.orientation == Orientation::Portrait
+                    && !self.in_frame
+                {
                     format!("#page(flipped: true)[{fig}]")
                 } else {
                     placed(fig, *place)
@@ -2327,7 +2336,11 @@ impl Ctx<'_> {
             self.broken.insert(format!("image {asset}"));
             return Ok(String::new());
         };
-        let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
+        let text_width = if self.in_frame {
+            self.column_mm
+        } else {
+            mp.text_width_mm() / f64::from(mp.columns.max(1))
+        };
         let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
         let path = self.picture_file(asset, bytes, shown, crop)?;
         let mut alt = alt.trim().to_string();

@@ -46561,7 +46561,8 @@
     if (!frame2 || frame2.content.type !== "blocks") return true;
     const bottom = lowest(now.section, frame2, await pagesCanvas.boxes(frame2.content.blocks));
     if (bottom === null) return false;
-    const height = Math.max(Math.ceil(bottom - frame2.rect.y) + 10, 20);
+    const room = ["image", "chart"].includes(kindOf(now.section, frame2)) ? 0 : 10;
+    const height = Math.max(Math.ceil(bottom - frame2.rect.y) + room, 20);
     if (Math.abs(height - frame2.rect.h) > 5) setRect(id, { ...frame2.rect, h: height }, "Fit frame to content", step2);
     return true;
   }

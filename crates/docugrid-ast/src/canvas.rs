@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::AstError;
+use crate::command::Command;
 use crate::model::{Block, BlockContent, BlockId, Color, FrameId, Section};
 
 /// Lengths on a canvas are whole tenths of a millimetre, so a file compares
@@ -190,6 +191,23 @@ impl Canvas {
             .flat_map(|(p, page)| page.frames.iter().map(move |f| (p, f)))
     }
 
+    /// The frames with only the blocks that are `kept`: a frame whose blocks
+    /// are all gone goes too, and so its place in the layers.
+    #[must_use]
+    pub fn keeping(&self, kept: impl Fn(&BlockId) -> bool) -> Self {
+        let mut out = self.clone();
+        for page in &mut out.pages {
+            page.frames.retain_mut(|f| match &mut f.content {
+                FrameContent::Blocks { blocks } => {
+                    blocks.retain(&kept);
+                    !blocks.is_empty()
+                }
+                FrameContent::Shape { .. } => true,
+            });
+        }
+        out
+    }
+
     /// The frame that shows `block`, with its page.
     #[must_use]
     pub fn frame_of(&self, block: &BlockId) -> Option<(usize, &Frame)> {
@@ -211,6 +229,28 @@ pub fn fits_in_frame(block: &Block) -> bool {
             | BlockContent::Equation { .. }
             | BlockContent::Image { .. }
     )
+}
+
+impl crate::Document {
+    /// The commands that take `gone` out of the frames that show them, to go
+    /// with those that remove the blocks: none on ordinary pages.
+    #[must_use]
+    pub fn frames_without(&self, gone: &[BlockId]) -> Vec<Command> {
+        let mut out = Vec::new();
+        for section in &self.sections {
+            let Some(canvas) = &section.canvas else {
+                continue;
+            };
+            let left = canvas.keeping(|b| !gone.contains(b));
+            if left != *canvas {
+                out.push(Command::SetCanvas {
+                    section: section.id.clone(),
+                    canvas: Some(left),
+                });
+            }
+        }
+        out
+    }
 }
 
 fn invalid(at: impl Into<String>, reason: &'static str) -> AstError {

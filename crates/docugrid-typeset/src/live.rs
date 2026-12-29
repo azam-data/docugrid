@@ -691,7 +691,13 @@ impl LiveLayout {
     /// a frame of a free-layout page stays in that frame (Phase 14). With no
     /// blocks, all the page's text counts.
     #[must_use]
-    pub fn caret_in(&self, page: usize, x: f64, y: f64, blocks: &[docugrid_ast::BlockId]) -> Option<CaretHit> {
+    pub fn caret_in(
+        &self,
+        page: usize,
+        x: f64,
+        y: f64,
+        blocks: &[docugrid_ast::BlockId],
+    ) -> Option<CaretHit> {
         let runs = self.runs();
         let (run, offset, distance, glyph) = self.nearest(page, x, y, |span| {
             let run = runs.run(span, page)?;

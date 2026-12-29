@@ -518,3 +518,43 @@ fn list_items_are_put_back() {
     assert_eq!(said(&doc), ["b: one|-two-(three) four"]);
     assert_eq!(listed(&doc), ["out:b:0:3 Rana two¶"]);
 }
+
+/// A deleted block of a free-layout page leaves its frame when the change is
+/// accepted, and an emptied frame goes (Phase 14).
+#[test]
+fn settled_blocks_leave_their_frames() {
+    let gone = json!({"deleted": {"author": "Rana", "at": "2026-12-29T10:00:00+06:00"}});
+    let para = |id: &str, track: Option<&Value>| {
+        let mut b = json!({"id": id, "content": {"type": "paragraph", "inlines": [{"type": "text", "text": id}]}});
+        if let Some(t) = track {
+            b["track"] = t.clone();
+            b["content"]["inlines"][0]["marks"] = json!({"track": t});
+        }
+        b
+    };
+    let frame = |id: &str, blocks: Value| json!({"id": id, "rect": {"x": 0, "y": 0, "w": 500, "h": 500}, "content": {"type": "blocks", "blocks": blocks}});
+    let v = json!({"schema_version": 1, "title": "T", "sections": [
+        {"id": "c", "master_page": "report-body",
+         "canvas": {"pages": [{"frames": [frame("f", json!(["a"])), frame("g", json!(["b", "c"]))]}]},
+         "blocks": [para("a", Some(&gone)), para("b", None), para("c", Some(&gone))]}
+    ]});
+    let doc = Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
+    let frames = |d: &Document| -> Vec<String> {
+        let canvas = d.sections[0].canvas.as_ref().unwrap();
+        canvas
+            .frames()
+            .map(|(_, f)| format!("{}:{}", f.id, f.blocks().len()))
+            .collect()
+    };
+    assert_eq!(frames(&doc.accepted()), ["g:1"]);
+    let (commands, count) = doc.settle_changes(true, None);
+    assert!(count > 0);
+    let mut done = doc.clone();
+    let tx = Transaction {
+        label: "Accept".into(),
+        commands,
+        coalesce: None,
+    };
+    History::default().apply(&mut done, tx).expect("accepted");
+    assert_eq!(frames(&done), ["g:1"]);
+}

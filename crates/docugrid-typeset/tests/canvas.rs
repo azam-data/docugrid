@@ -191,3 +191,48 @@ fn a_click_in_a_frame_stays_in_it() {
         .join()
         .unwrap();
 }
+
+/// A picture's width is a part of its frame, not of the page's text; the
+/// chart and table settings that turn a page stay in the frame.
+#[test]
+fn a_picture_fills_its_frame() {
+    std::thread::Builder::new()
+        .stack_size(docugrid_typeset::job::STACK_SIZE)
+        .spawn(|| {
+            let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="200" height="100" fill="#1F4E79"/></svg>"##;
+            let mut store = AssetStore::new();
+            let picture = docugrid_media::import(svg, &docugrid_media::ImportOptions::default());
+            let asset = store.insert(picture.expect("a picture"));
+            let document = doc(json!([
+                {"id": "c", "master_page": "report-body",
+                 "canvas": {"pages": [{"frames": [
+                    {"id": "f", "rect": {"x": 1200, "y": 2000, "w": 600, "h": 300},
+                     "content": {"type": "blocks", "blocks": ["pic"]}}
+                 ]}]},
+                 "blocks": [{"id": "pic", "content": {"type": "image", "asset": asset, "alt": "Logo", "width": 100}}]}
+            ]));
+            let theme = Theme::default();
+            let live = prepare_live(
+                Input {
+                    document: &document,
+                    theme: &theme,
+                    data: &NoData,
+                    charts: &ChartSet::default(),
+                    assets: &store,
+                    preset: ExportPreset::Digital,
+                    fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+                },
+                &mut FigureCache::new(),
+            )
+            .unwrap();
+            let markup = live.prepared.markup.clone();
+            let mut layout = LiveLayout::new(live.prepared);
+            layout.update(&markup, live.text).unwrap();
+            let mm = |pt: f64| (pt * 25.4 / 72.0).round();
+            let at = &layout.figures(0)[0];
+            assert_eq!([mm(at.left), mm(at.top), mm(at.right), mm(at.bottom)], [120.0, 200.0, 180.0, 230.0]);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

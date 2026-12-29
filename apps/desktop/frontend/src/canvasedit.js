@@ -382,7 +382,9 @@ async function fit(id, step = null) {
   if (!frame || frame.content.type !== 'blocks') return true;
   const bottom = lowest(now.section, frame, await pagesCanvas.boxes(frame.content.blocks));
   if (bottom === null) return false;
-  const height = Math.max(Math.ceil(bottom - frame.rect.y) + 10, 20);
+  // A little room under the last line's letters.
+  const room = ['image', 'chart'].includes(kindOf(now.section, frame)) ? 0 : 10;
+  const height = Math.max(Math.ceil(bottom - frame.rect.y) + room, 20);
   if (Math.abs(height - frame.rect.h) > 5) setRect(id, { ...frame.rect, h: height }, 'Fit frame to content', step);
   return true;
 }
