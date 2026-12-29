@@ -36,7 +36,7 @@ linked frames, canvas export to Word and cover templates are Phase 15).
 3. **14-3:** text wrap on ordinary pages: a picture or chart placed left or
    right (WP-1, `Placement`) has the paragraphs that follow flow beside it,
    in the PDF, the page view and the Word copy (Word's square wrap); a
-   "Wrap text" switch on the Picture and Chart tabs; where the wrap ends.
+   "Wrap text" switch on the Picture and Chart tabs; where the wrap ends. (Done.)
 4. **14-4:** sidebars and pull quotes: a box beside the text (left or
    right, a width, the frame's fill, line and inset reused), holding
    paragraphs, or a quote or key figure in large type; read after the
@@ -172,3 +172,56 @@ run:** a real browser or Windows, so nobody has looked at it yet.
   reading order, as ordinary text (Phase 15 places them).
 - A free-layout page with the Print shop preset's bleed: frames are placed
   from the trim corner; not yet looked at in a print shop PDF.
+
+## Text around pictures (session 3)
+
+- **Model:** `wrap: bool` on `Image` and `Chart` (left out when false).
+  `BlockContent::wrap_side(width_mm, text_mm)` says whether and where it wraps:
+  placed left or right, and at least 30 mm for text beside a 5 mm gap. The PDF
+  and the Word copy both ask it. A chart must be `half`. Not in columns, not in
+  a frame (`Ctx::wraps`).
+- **The layout is Typst's, patched** (`vendor/typst-layout`,
+  `flow/beside.rs`; `DOCUGRID-PATCH.md`, "Fifth change"). The compiler writes
+  `#place(right, block(width: ..)[figure]) <dg-wrap-50-30>` and, before the
+  next block that isn't text, `#metadata(none) <dg-wrap-end>`. Paragraphs,
+  headings and lists need nothing. So **session 4's sidebars can use the same
+  label**: whatever stands in the `#place` is gone round.
+- **Where it ends:** at the foot of the caption and 3 mm; sooner at a table,
+  picture, chart, equation, contents list, index, reference list, page break or
+  the section's end, which start below it. Headings go beside it, as in Word.
+- **While `Ctx::wrapping`,** an indent is written as a block's inset, not
+  `#pad`: only a plain block (`flows_around`) lets the picture through to the
+  lines inside it. Anything else (shaded, bordered, callout, quote) is set
+  narrower whole when it fits above the foot, else it starts below. Use plain
+  blocks for new text wrappers.
+- **Word:** the picture and its caption are paragraphs with the same
+  `w:framePr` (`Writer::figure`), which Word shows as one frame with square
+  wrap; they stay in reading order.
+- **Screen:** `figureAfter` (`pagemath.js`, unit tested) has the rules of the
+  switch: it moves a centred figure to the right, halves a wide one, and
+  Centre or a full-width chart ends it. `editorCommands.figure` answers `wrap`
+  and `canWrap`. Agents set `wrap` with `replace_block`, like `place`.
+- **A chart in a free-layout frame** too low for it is made smaller
+  (`fit: "contain"`); it was cut off at top and bottom.
+
+**Checked on the cloud machine:** `tests/wrap.rs` (geometry left, right, Arabic,
+lists, what starts below, page ends, the PDF/UA order), the Word test, the usual
+packages' tests (the five that need the data engine fail only), `npm test`,
+`npm run check`, clippy on ast, typeset and docx, a sample report looked at as a
+PDF and as a Word file in LibreOffice, and in jsdom with the real app core
+(`wrap.mjs` in this session's `.task-notes`). **Not run:** Windows, real Word,
+veraPDF, e2e, and the speed test: pages with no wrapped picture are laid out as
+before; typing beside one lays its paragraph out two or three times, which
+session 6's speed test should measure.
+
+### Known limits (session 3)
+
+- A list item, or a quote, shaded or bordered paragraph, is narrow or full
+  width as a whole; one that doesn't fit beside the picture leaves room empty.
+- Beside a picture a justified paragraph breaks its lines first-fit.
+- Tab stops in a paragraph beside a picture at the left count from the text
+  beside it, so on the lines below its foot they stand further in.
+- A footnote in the text beside a picture at a page's foot can push lines to
+  the next page, where they stay narrow.
+- Up from a full line can land in the caption when that is the nearest line.
+- In Word a table or equation may stand beside the picture if there is room.

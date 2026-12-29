@@ -1033,7 +1033,13 @@ impl<'a> Writer<'a> {
 
     /// A picture or chart with its caption below it. When the text after it
     /// goes around it, both stand in one of Word's frames.
-    fn figure(&mut self, block: &Block, drawing: &str, width_mm: f64, caption: &[Inline]) -> String {
+    fn figure(
+        &mut self,
+        block: &Block,
+        drawing: &str,
+        width_mm: f64,
+        caption: &[Inline],
+    ) -> String {
         let one_column = self.part_cols <= 1;
         let side = block
             .content

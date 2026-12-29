@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 #[path = "support/report.rs"]
-#[allow(dead_code)]
 mod report;
 
 use std::time::Duration;
@@ -31,7 +30,10 @@ fn block(id: &str, content: Value) -> Value {
 }
 
 fn para(id: &str, text: &str) -> Value {
-    block(id, json!({"type": "paragraph", "inlines": [{"type": "text", "text": text}]}))
+    block(
+        id,
+        json!({"type": "paragraph", "inlines": [{"type": "text", "text": text}]}),
+    )
 }
 
 /// A picture half as wide as the text (85 mm) and half as high as that.
@@ -120,7 +122,10 @@ impl Laid {
 }
 
 /// Lays out one section of `blocks`, made with a picture's name.
-fn lay(blocks: impl FnOnce(&str) -> Value + Send + 'static, check: impl FnOnce(Laid) + Send + 'static) {
+fn lay(
+    blocks: impl FnOnce(&str) -> Value + Send + 'static,
+    check: impl FnOnce(Laid) + Send + 'static,
+) {
     std::thread::Builder::new()
         .stack_size(docugrid_typeset::job::STACK_SIZE)
         .spawn(move || {
@@ -194,7 +199,10 @@ fn text_goes_around_a_picture_at_the_right() {
             let (beside, below) = split(&laid, "p2", pic);
             assert!(beside.len() > 2 && below.len() > 2, "{beside:?} {below:?}");
             // Below it the lines are as wide as the page's text again.
-            assert!(below[..below.len() - 1].iter().all(|l| l.right > 170.0), "{below:?}");
+            assert!(
+                below[..below.len() - 1].iter().all(|l| l.right > 170.0),
+                "{below:?}"
+            );
             assert!(below[0].top > pic.bottom + 1.0, "room below it");
             assert!(below.iter().all(|l| (l.left - 20.0).abs() < 0.5));
             assert!(laid.lines("p3")[0].right > 170.0);
@@ -239,11 +247,14 @@ fn a_list_goes_on_below_with_its_numbers() {
     lay(
         |asset| {
             let items: Vec<Value> = (0..14)
-                .map(|n| json!({"inlines": [{"type": "text", "text": format!("Item {n}. {}", WORDS.repeat(1))}]}))
+                .map(|n| json!({"inlines": [{"type": "text", "text": format!("Item {n}. {WORDS}")}]}))
                 .collect();
             json!([
                 picture("pic", asset, "right"),
-                block("list", json!({"type": "list", "ordered": true, "items": items})),
+                block(
+                    "list",
+                    json!({"type": "list", "ordered": true, "items": items})
+                ),
                 para("after", "After it."),
             ])
         },
@@ -297,10 +308,16 @@ fn what_is_not_text_starts_below_it() {
         |laid| {
             let (one, two) = (laid.placed("one"), laid.placed("two"));
             assert!(laid.text("p1").bottom < one.bottom);
-            assert!(two.top > one.bottom + 2.0 && two.top < one.bottom + 8.0, "{one:?} {two:?}");
+            assert!(
+                two.top > one.bottom + 2.0 && two.top < one.bottom + 8.0,
+                "{one:?} {two:?}"
+            );
             assert!(laid.text("p2").left > two.right);
             let eq = laid.figure("eq");
-            assert!(eq.top > two.bottom && eq.top < two.bottom + 10.0, "{eq:?} {two:?}");
+            assert!(
+                eq.top > two.bottom && eq.top < two.bottom + 10.0,
+                "{eq:?} {two:?}"
+            );
             let chart = laid.figure("ch");
             near(chart.right - chart.left, 85.0, 0.1);
             assert!(laid.text("p3").right < chart.left - GAP);
@@ -318,7 +335,10 @@ fn it_keeps_to_one_page() {
         |asset| {
             json!([
                 para("fill", &WORDS.repeat(44)),
-                block("h", json!({"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Next"}]})),
+                block(
+                    "h",
+                    json!({"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Next"}]})
+                ),
                 picture("pic", asset, "right"),
                 para("p", &WORDS.repeat(5)),
                 picture("wide", asset, "center"),
@@ -344,12 +364,12 @@ fn the_tagged_pdf_reads_the_picture_then_the_text() {
         .map(|n| json!({"inlines": [{"type": "text", "text": format!("Item {n} {WORDS}")}]}))
         .collect();
     let v = json!({"schema_version": 1, "title": "Test", "sections": [
-        {"id": "s", "master_page": "report-body", "blocks": [
-            para("before", "Before it."),
-            picture("pic", &names[0], "right"),
-            block("list", json!({"type": "list", "ordered": false, "items": items})),
-            para("after", "After it."),
-        ]}]});
+    {"id": "s", "master_page": "report-body", "blocks": [
+        para("before", "Before it."),
+        picture("pic", &names[0], "right"),
+        block("list", json!({"type": "list", "ordered": false, "items": items})),
+        para("after", "After it."),
+    ]}]});
     let document = Document::from_json(&serde_json::to_vec(&v).unwrap()).unwrap();
     let (theme, charts) = (theme(), report::charts());
     let pdf = docugrid_typeset::render_document(

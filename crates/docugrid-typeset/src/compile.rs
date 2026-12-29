@@ -460,7 +460,11 @@ const WRAP_BELOW: u8 = 30;
 fn wrapped(figure: &str, side: Placement, width_mm: f64) -> String {
     format!(
         "#place({}, block(width: {}mm)[\n{figure}]) <dg-wrap-{:.0}-{WRAP_BELOW}>\n\n",
-        if side == Placement::Left { "left" } else { "right" },
+        if side == Placement::Left {
+            "left"
+        } else {
+            "right"
+        },
         num(width_mm),
         docugrid_ast::WRAP_GAP_MM * TENTHS_PER_MM,
     )
@@ -2342,7 +2346,11 @@ impl Ctx<'_> {
             lit(&path),
             lit(&alt),
             // In a frame too low for it a chart is smaller, not cut off.
-            if self.in_frame { ", fit: \"contain\"" } else { "" },
+            if self.in_frame {
+                ", fit: \"contain\""
+            } else {
+                ""
+            },
             block.id
         ))
     }

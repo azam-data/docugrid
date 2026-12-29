@@ -58,9 +58,9 @@ pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
     Comment, CommentId, CommentReply, ContentsList, Crop, Direction, Document, DocumentDetails,
     DropCap, EndnotePlace, FrameId, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle,
-    Placement, WRAP_GAP_MM, WRAP_TEXT_MM, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns,
+    Placement, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns,
     SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines,
-    endnote_number, image_width_mm,
+    WRAP_GAP_MM, WRAP_TEXT_MM, endnote_number, image_width_mm,
 };
 pub use ownlook::{DocumentLook, StyleChange, TextPart, TypeChange};
 pub use review::{ReviewChange, ReviewPlace};
