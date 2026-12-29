@@ -30,13 +30,9 @@ linked frames, canvas export to Word and cover templates are Phase 15).
 1. **14-1:** the free-layout model: frames, layers, reading order, checks,
    the PDF (PDF/UA) of a free-layout section; snapping, layer and reading
    order sums for the screen. (Done.)
-2. **14-2:** the free-layout screen: a new free-layout section (Insert ›
-   Free-layout page) and pages; frames for text, pictures, charts and shapes
-   drawn, moved and resized with snapping and guides (`canvasmodel.js`), Alt
-   to move freely; typing in a text frame (Enter and Backspace that add or
-   take away blocks also change the frame: see "Editing" below); a Layers
-   list and a Reading order list in one side pane, with the clash warnings;
-   lock, fill, line, inset on a Frame tab; the page view shows the pages.
+2. **14-2:** the free-layout screen: new free-layout sections and pages,
+   frames drawn, moved, resized and typed in, the Layers and Reading order
+   lists, the Frame tab. (Done.)
 3. **14-3:** text wrap on ordinary pages: a picture or chart placed left or
    right (WP-1, `Placement`) has the paragraphs that follow flow beside it,
    in the PDF, the page view and the Word copy (Word's square wrap); a
@@ -95,7 +91,7 @@ linked frames, canvas export to Word and cover templates are Phase 15).
   still a page. The next section starts a new page, as always.
 - **The editor** (`ast.js`, `schema.js`): the section node has a `canvas`
   attribute, kept as it is; `diff` sends `set_canvas` after the block
-  commands when it has changed. Nothing on the screen sets it yet.
+  commands when it has changed.
 - **Sums for the screen** (`canvasmodel.js`, unit tested): `snapMove`
   (left, middle or right edge to the page's edges and middle, the margins
   and the other frames, within 2 mm; else a 5 mm grid; `free` for Alt),
@@ -117,16 +113,62 @@ and exported; its picture looked right). `templates/TEMPLATE-GUIDE.md` has a
 free-layout section, as its test wants every key of the format named.
 **Not run:** veraPDF on a free-layout PDF, the Windows app.
 
+## The free-layout screen (session 2)
+
+- **Four files:** `canvasmodel.js` (sums, unit tested), `canvasdoc.js` (the
+  editor's document: each change as a transaction, and the plugin; unit
+  tested with Rust's rule), `canvasedit.js` (mouse, keys and what is drawn
+  over the page), `frametab.js` and `framelists.js` (the Frame tab, the
+  lists). The tab and the lists only use `frames` from `canvasedit.js`.
+- **Editing:** `canvasPlugin` puts the frames right after every change to the
+  document (`fitBlocks`): a new block goes in the frame of the block before
+  it, a frame whose blocks are gone goes too. So **a change that adds or
+  takes out blocks needs nothing for the frames**; to delete a frame, delete
+  its blocks. It also refuses blocks that belong to flowing pages. Backspace
+  and Delete at a frame's edge do nothing (`atFrameEdge`).
+- **An empty page:** a section needs a block in the editor, so one with none
+  gets `emptyLines.make()`, a line that is in no frame and never sent to Rust.
+- **The page editor asks `canvasedit.js`** through one object
+  (`setCanvasHost`): what a press or key does, which page is free-layout, the
+  blocks a click stays in. `pagesCanvas` is the way back.
+- **A frame in use, or its text:** `ui.typing` says which. With no caret in
+  text (`holds`) typed keys go nowhere, and undo leaves the frame in use.
+- **Inserts:** a table, chart, picture or equation goes through
+  `setFrameInserter` and gets a frame of its own, made as tall as its content
+  once laid out, in the same undo step (`coalesce`, a transaction's meta).
+- **Rust:** `live_layout` also answers `sections` (the page each starts on);
+  `live_caret` takes `blocks`, to stay in a frame. In a frame a picture's
+  width is a part of the frame's, and nothing turns to landscape
+  (`in_frame`). Commands made in Rust that remove blocks must add
+  `Document::frames_without(gone)`: accepting changes and deleting a chart do.
+- **For session 5:** the frame of a picture (`kindOf` is `image`) has the
+  Picture tab beside its own; crop handles must go before `press` moves the
+  frame. Its width stays 100%: resize the frame.
+
+**Checked on the cloud machine:** `npm test`, `npm run check`, the ast,
+typeset, core, docx, cli tests (the six known failures only), and in jsdom
+with the real app core: `frames.mjs` and `frames2.mjs` in the project folder's
+`.task-notes` for this session's thread (draw, type, move, resize, layers,
+order, lock, fit, picture, equation, pages, undo, tracked delete). **Not
+run:** a real browser or Windows, so nobody has looked at it yet.
+
+### Known limits (session 2)
+
+- One frame at a time is selected; frames are not copied, or dragged to
+  another page.
+- The Down arrow at the end of a frame goes to the next line on the page,
+  which may be another frame's. Ctrl+A selects the whole report.
+- A line runs from the top left to the bottom right only.
+- With changes tracked, moving, resizing and shapes are not tracked, and a
+  page with text can't be deleted whole.
+- The room Fit height leaves for a caption is one line (6 mm).
+- `insert_saved_text` (agents only) into a free-layout section is refused:
+  session 6.
+
 ### Known limits (session 1)
 
-- Nothing on the screen makes a free-layout section yet (session 2); an agent
-  can, with `edit` and `set_canvas` or `insert_section`.
-- Typing Enter in a free-layout section's text, in today's editor, is refused
-  (the new block is in no frame) until session 2 adds it to the frame.
 - Text that doesn't fit its frame is cut off at the frame's edge.
 - The Word copy shows a free-layout section's blocks one after another, in
   reading order, as ordinary text (Phase 15 places them).
 - A free-layout page with the Print shop preset's bleed: frames are placed
   from the trim corner; not yet looked at in a print shop PDF.
-- A free-layout section with only shapes and no blocks can't be shown by
-  today's editor (its section needs a block).
