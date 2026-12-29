@@ -319,7 +319,7 @@ fn frames_are_linked_and_unlinked() {
     let link = |from: &str, to: &str| json!({"cmd": "link_frames", "from": from, "to": to});
     change(&mut a, &link("a", "b"));
     assert_eq!(block_ids(&mut a, 0), ["t1", "t3", "t2"]);
-    let frames = |a: &mut Session| {
+    let frames = |a: &mut Agent| {
         let list = run(a, &json!({"cmd": "frames"}));
         list["sections"][0]["frames"].clone()
     };

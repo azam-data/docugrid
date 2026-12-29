@@ -257,7 +257,8 @@ fn linked() -> Document {
             &format!("[{i}a] {}[{i}z]", words.repeat(4)),
         )
     }));
-    let item = |i: usize| json!({"level": 0, "inlines": [{"type": "text", "text": format!("[item{i}] {words}")}]});
+    let item =
+        |i: usize| json!({"inlines": [{"type": "text", "text": format!("[item{i}] {words}")}]});
     blocks.push(json!({"id": "list", "content": {"type": "list", "ordered": false, "items": (0..6).map(item).collect::<Vec<_>>()}}));
     let names: Vec<Value> = blocks.iter().map(|b| b["id"].clone()).collect();
     blocks.push(para("aside", "Read after the text."));
@@ -362,8 +363,8 @@ fn a_click_in_a_linked_frame_finds_its_text() {
             };
             let number = |id: String| id[1..].parse::<u32>().unwrap();
             assert_eq!(block(0, 60.0, 32.0), "h");
-            let (end, start) = (number(block(0, 60.0, 115.0)), number(block(0, 150.0, 36.0)));
-            assert!(start == end || start == end + 1, "{end} then {start}");
+            let (end, start) = (number(block(0, 60.0, 100.0)), number(block(0, 150.0, 36.0)));
+            assert_eq!(start, end + 1);
             assert!(number(block(1, 60.0, 36.0)) > start);
         })
         .unwrap()

@@ -184,3 +184,20 @@ test('with changes tracked, a frame taken out stays with its text struck out', (
   state = state.apply(tracked(add.tr, state, who));
   assert.match(frames(state)[0], new RegExp(`${add.frame}:${add.block}$`));
 });
+
+test('text that runs through several frames stays while one of them does', () => {
+  const on = (id, from) => ({ ...F(id, []), content: { type: 'linked', from } });
+  const canvas = { pages: [{ frames: [F('f', ['a']), on('f2', 'f'), F('g', ['b'])] }, { frames: [on('f3', 'f2')] }] };
+  const start = open({ id: 'c', canvas, blocks: [P('a', 'Long'), P('b', 'Aside')] });
+  const s = (state) => canvasSection(state.doc, 'c');
+  const names = (state) => s(state).canvas.pages.map((q) => q.frames.map((f) => f.id));
+  let state = start.apply(removeFrame(start, s(start), 'f2', line()));
+  assert.deepEqual(names(state), [['f', 'g'], ['f3']]);
+  assert.equal(s(state).canvas.pages[1].frames[0].content.from, 'f');
+  state = state.apply(removeFrame(state, s(state), 'f', line()));
+  assert.equal(state.doc.textContent, 'LongAside');
+  assert.deepEqual(s(state).canvas.pages[1].frames[0].content, { type: 'blocks', blocks: ['a'] });
+  state = start.apply(removePage(start, s(start), 0, line()));
+  assert.equal(state.doc.textContent, 'Long');
+  assert.deepEqual(names(state), [['f3']]);
+});

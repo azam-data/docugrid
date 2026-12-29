@@ -16948,6 +16948,26 @@
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   }
   var holdsBlocks2 = (frame2) => frame2.content.type === "blocks";
+  var isShape = (frame2) => frame2.content.type === "shape";
+  function headOf(canvas2, frame2) {
+    const all2 = new Map(canvas2.pages.flatMap((p) => p.frames).map((f) => [f.id, f]));
+    let head2 = frame2;
+    let links = 0;
+    while (head2.content.type === "linked" && all2.has(head2.content.from) && links < all2.size) {
+      head2 = all2.get(head2.content.from);
+      links += 1;
+    }
+    return { head: head2, links };
+  }
+  function withoutFrame(canvas2, id) {
+    const gone = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+    const next2 = (f) => f.content.type === "linked" && f.content.from === id ? { ...f, content: gone.content } : f;
+    return { ...canvas2, pages: canvas2.pages.map((p) => ({ ...p, frames: p.frames.filter((f) => f.id !== id).map(next2) })) };
+  }
+  function dropEmptyChains(pages2) {
+    const canvas2 = { pages: pages2 };
+    return pages2.map((p) => ({ ...p, frames: p.frames.filter((f) => headOf(canvas2, f).head.content.type !== "linked") }));
+  }
   var sameList = (a, b) => a.length === b.length && a.every((x, i2) => x === b[i2]);
   function fitBlocks(canvas2, ids, { waits = () => false, spare }) {
     const owner = /* @__PURE__ */ new Map();
@@ -16971,7 +16991,7 @@
       runs.get(to).push(id);
     }
     let changed2 = false;
-    const pages2 = canvas2.pages.map((page3) => {
+    let pages2 = canvas2.pages.map((page3) => {
       const frames2 = [];
       for (const f of page3.frames) {
         const blocks = holdsBlocks2(f) ? runs.get(f.id) : null;
@@ -16984,23 +17004,25 @@
       }
       return { ...page3, frames: frames2 };
     });
+    if (changed2) pages2 = dropEmptyChains(pages2);
     if (loose.length) {
       changed2 = true;
       pages2[0].frames.push(spare(loose));
     }
     return changed2 ? { ...canvas2, pages: pages2 } : canvas2;
   }
-  function clashes(frames2, blockIds2) {
+  function clashes(frames2, blockIds2, canvas2 = { pages: [{ frames: frames2 }] }) {
     const at = new Map(blockIds2.map((id, i2) => [id, i2]));
-    const read = (f) => at.get(f.content.blocks[0]) ?? Infinity;
+    const place4 = new Map(frames2.map((f) => [f, headOf(canvas2, f)]));
+    const read = (f) => at.get(place4.get(f).head.content.blocks?.[0]) ?? Infinity;
     const layer2 = new Map(frames2.map((f, i2) => [f, i2]));
-    const content = frames2.filter(holdsBlocks2).sort((a, b) => read(a) - read(b));
+    const content = frames2.filter((f) => !isShape(f)).sort((a, b) => read(a) - read(b) || place4.get(a).links - place4.get(b).links);
     const out = [];
     content.forEach((a, i2) => {
       for (const b of content.slice(i2 + 1)) if (layer2.get(a) > layer2.get(b) && overlaps(a.rect, b.rect)) out.push({ under: a.id, over: b.id });
     });
     const slots = [];
-    for (const s of frames2.filter((f) => !holdsBlocks2(f))) {
+    for (const s of frames2.filter(isShape)) {
       let lo = 0;
       let hi = content.length;
       content.forEach((c, k) => {
@@ -17192,8 +17214,11 @@
       if (doc4.childCount === 1) return null;
       return tr.delete(section.pos, section.pos + section.node.nodeSize).setMeta("label", "Delete free-layout page");
     }
-    const gone = section.canvas.pages[page3].frames.flatMap((f) => blocksOf(section, f));
-    setCanvas(tr, section, { ...section.canvas, pages: section.canvas.pages.filter((_, i2) => i2 !== page3) }, "Delete free-layout page");
+    const { frames: frames2 } = section.canvas.pages[page3];
+    const canvas2 = frames2.reduce((c, f) => withoutFrame(c, f.id), section.canvas);
+    const kept2 = new Set(readingOrder(canvas2, section.ids).flatMap((o) => o.frame.content.blocks));
+    const gone = frames2.flatMap((f) => blocksOf(section, f)).filter(({ node }) => !kept2.has(node.attrs.id));
+    setCanvas(tr, section, { ...canvas2, pages: canvas2.pages.filter((_, i2) => i2 !== page3) }, "Delete free-layout page");
     return takeOut2(tr, section, gone, line);
   }
   function takeOut2(tr, section, gone, line) {
@@ -17243,7 +17268,8 @@
     if (page3 < 0) return null;
     const { frames: frames2 } = section.canvas.pages[page3];
     const frame2 = frames2.find((f) => f.id === id);
-    if (frame2.content.type === "shape") return setCanvas(state.tr, section, setFrames(section.canvas, page3, frames2.filter((f) => f !== frame2)), "Delete frame");
+    const runsOn = section.canvas.pages.some((p) => p.frames.some((f) => f.content.type === "linked" && f.content.from === id));
+    if (frame2.content.type !== "blocks" || runsOn) return setCanvas(state.tr, section, withoutFrame(section.canvas, id), "Delete frame");
     return takeOut2(state.tr, section, blocksOf(section, frame2), line).setMeta("label", "Delete frame");
   }
   function moveReading(state, section, id, delta) {
@@ -47908,7 +47934,7 @@
     const kind = kindOf(at.section, frame2);
     if (part === "inside" && ["text", "table", "equation"].includes(kind)) {
       if (ui.frame !== frame2.id) use(at, frame2.id);
-      return frame2.content.blocks;
+      return headOf(at.section.canvas, frame2).head.content.blocks;
     }
     use(at, frame2.id);
     if (!frame2.locked) ui.drag = { kind: "move", from, start: frame2.rect, rect: frame2.rect, x: e.clientX, y: e.clientY, on: false };
@@ -48323,7 +48349,7 @@
     $("frame-lists").classList.toggle("btn-active", open3);
     $("frame-lists").setAttribute("aria-pressed", String(open3));
     if (!open3) return;
-    const found2 = clashes(now.frames, now.section.ids);
+    const found2 = clashes(now.frames, now.section.ids, now.section.canvas);
     const clashing = new Set(found2.flatMap(({ under: under2, over }) => [under2, over]));
     const notes = warnings(now, found2);
     const { activeElement: on_ } = document;
