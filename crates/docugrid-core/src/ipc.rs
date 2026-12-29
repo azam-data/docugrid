@@ -707,13 +707,16 @@ pub enum Request {
     LiveSvgs { pages: Vec<usize> },
     /// The page editor: where a click at (`x`, `y`) points from the top
     /// left of `page` (0-based) puts the caret. With `blocks`, by the text of
-    /// those alone: a click in a frame stays in the frame (Phase 14).
+    /// those alone: a click in a frame stays in the frame (Phase 14); with
+    /// an `area`, what is in it: one of several linked frames (Phase 15).
     LiveCaret {
         page: usize,
         x: f64,
         y: f64,
         #[serde(default)]
         blocks: Vec<docugrid_ast::BlockId>,
+        #[serde(default)]
+        area: Option<docugrid_typeset::LiveArea>,
     },
     /// The page editor: the boxes to shade between two places that
     /// `live_caret` gave.
@@ -742,8 +745,12 @@ pub enum Request {
     /// The page editor (Phase TC): where these blocks are on the pages, for
     /// the comments on a whole block. Answers `live_figures`, a box for each
     /// that is laid out: its picture, chart or equation, else its text on
-    /// the first page it is on.
-    LiveBlocks { blocks: Vec<docugrid_ast::BlockId> },
+    /// the first page it is on. With an `area`, what of them is in it.
+    LiveBlocks {
+        blocks: Vec<docugrid_ast::BlockId>,
+        #[serde(default)]
+        area: Option<docugrid_typeset::LiveArea>,
+    },
     /// The page editor (Phase 11): what does not print on these pages
     /// (0-based): spaces, the ends of paragraphs and lines, breaks.
     LiveHidden { pages: Vec<usize> },

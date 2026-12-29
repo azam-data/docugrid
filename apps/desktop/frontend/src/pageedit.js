@@ -239,8 +239,8 @@ const live = {
 
 /** Phase 14: what happens on free-layout pages is `canvasedit.js`'s. */
 let canvas = {
-  /** The mouse went down at `point`: true when that was all, or the blocks
-   * the caret is to stay in, or null on an ordinary page. */
+  /** The mouse went down at `point`: true when that was all, or the text
+   * the caret is to stay in (as `beside`), or null on an ordinary page. */
   press: () => null,
   /** A key; true when it was for a frame. */
   key: () => false,
@@ -249,8 +249,14 @@ let canvas = {
   holds: () => false,
   /** The section (`attrs`) whose free-layout page `page` is, or null. */
   section: () => null,
-  /** The blocks in the same frame as `block`, or null in ordinary text. */
+  /** The text in the same frame as `block`, `{ blocks, tries(point) }`: its
+   * blocks, and the places to look for a caret near `point`, best first.
+   * Null in ordinary text. */
   beside: () => null,
+  /** Up or Down (`step`) went from caret `from` to `to`, `goal` across:
+   * where it goes instead in linked frames, `{ point, within, goal }`, or
+   * null. */
+  onward: () => null,
   /** The width (points) for what is in the frame of `block`, or null. */
   width: () => null,
   /** The picture or chart that is all the frame in use holds, `{ kind,
@@ -635,13 +641,17 @@ function pointAt(clientX, clientY) {
   return { page, ...toPoints(rects[page], [w, ht], clientX, clientY) };
 }
 
-/** The caret for a click at `point`; with `blocks`, in the text of those
- * alone. */
-async function caretAt(point, blocks = null) {
-  const r = await call('live_caret', blocks ? { ...point, blocks } : point);
-  // A layout that was stopped (too slow) is gone: lay the pages out again.
-  if (r.kind === 'error') relayout();
-  return r.kind === 'live_caret' ? r.caret : null;
+/** The caret for a click at `point`; with `within` (`canvas.beside`'s), in
+ * that text alone. */
+async function caretAt(point, within = null) {
+  for (const at of within ? within.tries(point) : [point]) {
+    const r = await call('live_caret', within ? { ...at, blocks: within.blocks } : at);
+    // A layout that was stopped (too slow) is gone: lay the pages out again.
+    if (r.kind === 'error') relayout();
+    if (r.kind !== 'live_caret') return null;
+    if (r.caret) return r.caret;
+  }
+  return null;
 }
 
 async function select() {
@@ -1042,10 +1052,17 @@ async function moveCaret(step, extend) {
   const r = await call('live_move', args);
   if (r.kind === 'error') relayout();
   if (r.kind !== 'live_caret' || !r.caret || live.focus !== from) return;
+  let to = r.caret;
+  const onward = canvas.onward(step, from, to, live.goal);
+  if (onward) {
+    to = (await caretAt(onward.point, onward.within)) || to;
+    if (live.focus !== from) return;
+    live.goal = onward.goal;
+  }
   if (!vertical) live.goal = null;
-  if (!extend || !live.anchor) live.anchor = r.caret;
-  live.focus = r.caret;
-  drawCaret(r.caret.at);
+  if (!extend || !live.anchor) live.anchor = to;
+  live.focus = to;
+  drawCaret(to.at);
   // Page Up and Page Down keep the caret at the same height on screen.
   const after = caretScreenTop();
   if ((step === 'page_up' || step === 'page_down') && before !== null && after !== null) {
@@ -2516,13 +2533,16 @@ export const pagesCanvas = {
   start: (id) => (live.sections.find((s) => s.id === id)?.page ?? 0) - 1,
   /** The block with the caret, or null with no caret on the pages. */
   caretBlock: () => (live.focus ? live.focus.block : null),
+  /** Where it is drawn, `{ page, x, top, bottom }` (points), or null. */
+  caretBox: () => live.focus?.at || null,
   /** The section (`attrs`) with the caret, or null. */
   caretSection: () => (live.focus ? sectionOfBlock(live.focus.block) : null),
   /** Where `blocks` are on the pages: the box (points) of each one's
-   * picture, chart or equation, else of its text. */
-  async boxes(blocks) {
+   * picture, chart or equation, else of its text; with an `area` (Rust's
+   * `LiveArea`), of what is in it. */
+  async boxes(blocks, area = null) {
     await settled();
-    const r = await call('live_blocks', { blocks });
+    const r = await call('live_blocks', area ? { blocks, area } : { blocks });
     return r.kind === 'live_figures' ? r.figures : [];
   },
   /** Lets go of the caret and of a selected picture. */
@@ -2546,10 +2566,11 @@ export const pagesCanvas = {
       focusPages();
     });
   },
-  /** Puts the caret in the text of `blocks` nearest to `point`. */
-  async caret(point, blocks) {
+  /** Puts the caret in the text `within` (`canvas.beside`'s) nearest to
+   * `point`. */
+  async caret(point, within) {
     await caughtUp();
-    const hit = await caretAt(point, blocks);
+    const hit = await caretAt(point, within);
     if (!hit) return false;
     clearCaret();
     live.caption = null;

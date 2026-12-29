@@ -456,6 +456,7 @@ fn measure_worker(exe: &Path, chapters: usize, keys: usize) -> Result<Report, St
                         x,
                         y,
                         blocks: Vec::new(),
+                        area: None,
                     },
                 )?
                 else {

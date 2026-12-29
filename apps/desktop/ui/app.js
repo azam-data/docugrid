@@ -15951,8 +15951,8 @@
   async function setCellFromPages(sheet2, row3, col2, input2) {
     return change("calc_set_cell", { sheet: sheet2, row: row3, col: col2, input: input2 });
   }
-  async function tableEditFromPages(table3, edit, row3, col2) {
-    return change("calc_table_edit", { table: table3, edit, row: row3, col: col2 });
+  async function tableEditFromPages(table3, edit2, row3, col2) {
+    return change("calc_table_edit", { table: table3, edit: edit2, row: row3, col: col2 });
   }
   async function mergeFromPages(sheet2, range, how) {
     return change("calc_merge", { sheet: sheet2, range, change: how });
@@ -16959,6 +16959,35 @@
     }
     return { head: head2, links };
   }
+  function chainOf(canvas2, frame2) {
+    const after = /* @__PURE__ */ new Map();
+    const at = /* @__PURE__ */ new Map();
+    canvas2.pages.forEach((p, page3) => {
+      for (const f of p.frames) {
+        at.set(f.id, { page: page3, frame: f });
+        if (f.content.type === "linked") after.set(f.content.from, f.id);
+      }
+    });
+    const chain = [];
+    for (let id = headOf(canvas2, frame2).head.id; at.has(id) && chain.length < at.size; id = after.get(id)) chain.push(at.get(id));
+    return chain;
+  }
+  function nearestInChain(chain, page3, p) {
+    let best = -1;
+    let least = Infinity;
+    chain.forEach(({ page: on2, frame: { rect } }, i2) => {
+      if (on2 !== page3) return;
+      const far = Math.hypot(Math.max(rect.x - p.x, 0, p.x - rect.x - rect.w), Math.max(rect.y - p.y, 0, p.y - rect.y - rect.h));
+      if (far < least) [best, least] = [i2, far];
+    });
+    return best;
+  }
+  function evenChain(canvas2, id) {
+    const lead = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+    const mine = new Set(chainOf(canvas2, lead).map(({ frame: frame2 }) => frame2.id));
+    const even = ({ inset, ...f }) => ({ ...f, rect: { ...f.rect, w: lead.rect.w }, ...lead.inset ? { inset: lead.inset } : {} });
+    return { ...canvas2, pages: canvas2.pages.map((p) => ({ ...p, frames: p.frames.map((f) => f.id !== id && mine.has(f.id) ? even(f) : f) })) };
+  }
   function withoutFrame(canvas2, id) {
     const gone = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === id);
     const next2 = (f) => f.content.type === "linked" && f.content.from === id ? { ...f, content: gone.content } : f;
@@ -17152,6 +17181,7 @@
   }
   function kindOf(section, frame2) {
     if (frame2.content.type === "shape") return frame2.content.shape;
+    if (chainOf(section.canvas, frame2).length > 1) return "text";
     const [first, ...rest] = blocksOf(section, frame2);
     const alone = rest.length === 0 && first && { image: "image", chart_ref: "chart", table_ref: "table", equation: "equation" }[first.node.type.name];
     return alone || "text";
@@ -17248,19 +17278,79 @@
   }
   function changeFrame(state, section, id, change3, label2) {
     let changed2 = false;
+    let widened = false;
     const pages2 = section.canvas.pages.map((p) => ({
       ...p,
       frames: p.frames.map((f) => {
         if (f.id !== id) return f;
         const next2 = tidy2(change3(f));
         changed2 = JSON.stringify(next2) !== JSON.stringify(tidy2(f));
+        widened = isWider(f, next2);
         return next2;
       })
     }));
-    return changed2 ? setCanvas(state.tr, section, { ...section.canvas, pages: pages2 }, label2) : null;
+    if (!changed2) return null;
+    const canvas2 = { ...section.canvas, pages: pages2 };
+    return setCanvas(state.tr, section, widened ? evenChain(canvas2, id) : canvas2, label2);
   }
+  var isWider = (frame2, next2) => frame2.rect.w !== next2.rect.w || (frame2.inset || 0) !== (next2.inset || 0);
   function tidy2({ id, rect, locked, fill: fill2, line, inset, content }) {
     return { id, rect, ...locked ? { locked } : {}, ...fill2 ? { fill: fill2 } : {}, ...line ? { line } : {}, ...inset ? { inset } : {}, content };
+  }
+  function setOrder(tr, { ids, node, pos }, order) {
+    const blocks = new Map(ids.map((b, i2) => [b, node.child(i2)]));
+    return tr.replaceWith(pos + 1, pos + node.nodeSize - 1, order.map((b) => blocks.get(b)));
+  }
+  var withContents = (canvas2, contents) => ({
+    ...canvas2,
+    pages: canvas2.pages.map((p) => ({ ...p, frames: p.frames.map((f) => contents.has(f.id) ? { ...f, content: contents.get(f.id) } : f) }))
+  });
+  function linkProblem(section, chain, page3, frame2 = null) {
+    if (chain.some((c) => c.frame.id === frame2?.id)) return "The text runs through that frame already.";
+    if (frame2?.content.type === "linked") return "That frame shows text that comes from another frame. Unlink it first.";
+    if (frame2 && kindOf(section, frame2) !== "text") return "Text can only go on in a text frame.";
+    if (frame2?.locked) return "That frame is locked. Unlock it on the Frame tab first.";
+    if (page3 < chain.at(-1).page) return "Text goes on in a frame on the same page or a later one, not on a page before it.";
+    return null;
+  }
+  function linkFrames(state, section, from, to) {
+    const { canvas: canvas2 } = section;
+    const all2 = canvas2.pages.flatMap((p) => p.frames);
+    const [source, target] = [from, to].map((id) => all2.find((f) => f.id === id));
+    const { head: head2 } = headOf(canvas2, source);
+    const last = chainOf(canvas2, source).at(-1).frame;
+    const named2 = (frame2) => {
+      const own = blocksOf(section, frame2);
+      const blank = own.length === 1 && own[0].node.type === schema.nodes.paragraph && own[0].node.content.size === 0;
+      return { ids: own.map(({ node }) => node.attrs.id), blank };
+    };
+    const [mine, theirs] = [named2(head2), named2(target)];
+    const blocks = [...mine.blank && !theirs.blank ? [] : mine.ids, ...theirs.blank ? [] : theirs.ids];
+    const moved2 = /* @__PURE__ */ new Set([...mine.ids, ...theirs.ids]);
+    const order = section.ids.flatMap((id) => id === mine.ids[0] ? blocks : moved2.has(id) ? [] : [id]);
+    const next2 = withContents(canvas2, /* @__PURE__ */ new Map([[head2.id, { type: "blocks", blocks }], [to, { type: "linked", from: last.id }]]));
+    const tr = setCanvas(state.tr, section, evenChain(next2, last.id), "Link frames");
+    return order.length === section.ids.length && order.every((id, i2) => id === section.ids[i2]) ? tr : setOrder(tr, section, order);
+  }
+  function addLinked(state, section, page3, from, rect) {
+    const { canvas: canvas2 } = section;
+    const source = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === from);
+    const last = chainOf(canvas2, source).at(-1).frame;
+    const id = newFrameId();
+    const frame2 = { id, rect, content: { type: "linked", from: last.id } };
+    const next2 = setFrames(canvas2, page3, [...canvas2.pages[page3].frames, frame2]);
+    return { tr: setCanvas(state.tr, section, evenChain(next2, last.id), "Add linked frame"), frame: id };
+  }
+  function unlinkFrame(state, section, id) {
+    const { canvas: canvas2 } = section;
+    const frame2 = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+    const chain = chainOf(canvas2, frame2);
+    if (chain.length === 1) return null;
+    const cut2 = chain[Math.max(chain.findIndex((c) => c.frame.id === id), 1)].frame;
+    const block3 = newBlockId();
+    const last = blocksOf(section, chain[0].frame).at(-1);
+    const tr = setCanvas(state.tr, section, withContents(canvas2, /* @__PURE__ */ new Map([[cut2.id, { type: "blocks", blocks: [block3] }]])), "Unlink frame");
+    return tr.insert(last.pos + last.node.nodeSize, schema.nodes.paragraph.create({ id: block3 }));
   }
   var setLayers = (state, section, page3, frames2) => setCanvas(state.tr, section, setFrames(section.canvas, page3, frames2), "Change layers");
   function removeFrame(state, section, id, line) {
@@ -17273,11 +17363,8 @@
     return takeOut2(state.tr, section, blocksOf(section, frame2), line).setMeta("label", "Delete frame");
   }
   function moveReading(state, section, id, delta) {
-    const { ids, node, pos } = section;
-    const order = moveInReading(section.canvas, ids, id, delta);
-    if (order === ids) return null;
-    const blocks = new Map(ids.map((b, i2) => [b, node.child(i2)]));
-    return state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, order.map((b) => blocks.get(b))).setMeta("label", "Change reading order");
+    const order = moveInReading(section.canvas, section.ids, id, delta);
+    return order === section.ids ? null : setOrder(state.tr, section, order).setMeta("label", "Change reading order");
   }
 
   // src/sidebardoc.js
@@ -18401,7 +18488,7 @@
   var pictures = /* @__PURE__ */ new Map();
   var timer = 0;
   var latest = 0;
-  function sparklineView(attrs, edit) {
+  function sparklineView(attrs, edit2) {
     const spark = toAst(attrs);
     const el = h("span", { class: "inline-sparkline", title: `Sparkline of ${attrs.reference} (click to edit)` });
     const v = { spark, key: JSON.stringify(spark), el };
@@ -18410,7 +18497,7 @@
     else drawSoon2();
     el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: el, ignoreMutation: () => true, destroy: () => views.delete(v) };
   }
@@ -18721,13 +18808,13 @@
     list3.addEventListener("change", pick2);
     pick2();
   }
-  function noteView(node, edit) {
+  function noteView(node, edit2) {
     const { endnote, inlines } = node.attrs;
     const name = endnote ? "Endnote" : "Footnote";
     const el = h("sup", { class: "footnote-mark", title: `${name}: ${noteText(inlines)}` }, endnote ? "‡" : "†");
     el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: el };
   }
@@ -18748,18 +18835,18 @@
   }
   on("state", refreshSoon2);
   on("document-loaded", refreshSoon2);
-  function crossRefView(node, blocks, edit) {
+  function crossRefView(node, blocks, edit2) {
     const v = { target: node.attrs.target, el: h("span", { class: "cross-ref" }, "…") };
     blocksNow = blocks;
     refs.add(v);
     refreshSoon2();
     v.el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: v.el, ignoreMutation: () => true, destroy: () => refs.delete(v) };
   }
-  function contentsView(node, edit) {
+  function contentsView(node, edit2) {
     const { attrs } = node;
     const label2 = LISTS.find(([list3]) => list3 === attrs.list)[1];
     const dom = h(
@@ -18771,7 +18858,7 @@
     );
     dom.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom, ignoreMutation: () => true };
   }
@@ -18862,18 +18949,18 @@
     const entries = v.all ? known.list_all : known.list;
     fill(v.el, entries.length ? entries.map((e) => h("p", { class: "ref-entry" }, e)) : h("p", { class: "muted" }, "No sources are cited yet."));
   }
-  function citationView(attrs, edit) {
+  function citationView(attrs, edit2) {
     const v = { attrs, el: h("span", { class: "citation" }) };
     cites.add(v);
     paintCite(v);
     refreshSoon3();
     v.el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: v.el, ignoreMutation: () => true, destroy: () => cites.delete(v) };
   }
-  function bibliographyView(node, edit) {
+  function bibliographyView(node, edit2) {
     const body = h("div", { class: "ref-list" });
     const dom = h("div", { class: "doc-block embed bibliography", "data-id": node.attrs.id, title: "Reference list (click to change)" }, h("div", { class: "embed-label" }, "References"), body);
     const v = { all: node.attrs.all, el: body };
@@ -18882,7 +18969,7 @@
     refreshSoon3();
     dom.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom, ignoreMutation: () => true, destroy: () => lists.delete(v) };
   }
@@ -19660,12 +19747,12 @@
   function addsRow(cell, key3, shift2, size) {
     return key3 === "Tab" && !shift2 && !cellStep(cell, key3, shift2, size);
   }
-  function editFrom(cell, edit, { merges }) {
+  function editFrom(cell, edit2, { merges }) {
     const span = spanOf(cell, merges);
     return {
       ...cell,
-      row: edit === "row_below" ? span.row + span.rows - 1 : cell.row,
-      col: edit === "column_right" ? span.col + span.cols - 1 : cell.col
+      row: edit2 === "row_below" ? span.row + span.rows - 1 : cell.row,
+      col: edit2 === "column_right" ? span.col + span.cols - 1 : cell.col
     };
   }
   function cellMerges(cell, { rows: rows2, columns, merges }) {
@@ -19677,9 +19764,9 @@
     return can;
   }
   var cellMenuMerges = (cell, info) => Object.values(cellMerges(cell, info));
-  function cellAfterEdit(cell, edit, { rows: rows2, columns }) {
+  function cellAfterEdit(cell, edit2, { rows: rows2, columns }) {
     const { row: row3, col: col2 } = cell;
-    switch (edit) {
+    switch (edit2) {
       case "row_above":
         return { row: Math.max(1, row3), col: col2 };
       case "row_below":
@@ -20194,12 +20281,12 @@
         )
       );
       width.addEventListener("change", () => setAttr(getPos, { width: width.value }));
-      const edit = h("button", { class: "btn-subtle", type: "button", onclick: () => emit("edit-chart", node.attrs.chart) }, "Edit chart");
+      const edit2 = h("button", { class: "btn-subtle", type: "button", onclick: () => emit("edit-chart", node.attrs.chart) }, "Edit chart");
       const img = h("img", { class: `chart-img at-${node.attrs.place}`, alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
       const dom = h(
         "div",
         { class: "doc-block embed-frame", "data-id": node.attrs.id },
-        h("div", { class: "embed-toolbar" }, h("strong", null, "Chart"), h("span", { class: "spacer" }), place4, width, edit),
+        h("div", { class: "embed-toolbar" }, h("strong", null, "Chart"), h("span", { class: "spacer" }), place4, width, edit2),
         img,
         captionInput(node, getPos, "Chart caption")
       );
@@ -21789,12 +21876,12 @@
     insertInline(schema.nodes.data_pill.create({ reference }));
     schedulePills(0);
   }
-  async function openValuePicker(edit = null) {
+  async function openValuePicker(edit2 = null) {
     const pop = $("popover-value");
     const input2 = $("val-ref");
     const result = $("val-result");
     const list3 = $("val-picker-list");
-    input2.value = edit ? edit.reference : "";
+    input2.value = edit2 ? edit2.reference : "";
     result.textContent = "Type a reference such as Capital[Total] or Summary!C2, or pick a column.";
     placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
     input2.focus();
@@ -21829,9 +21916,9 @@
       show(pop, false);
       if (!ref) return;
       store.pills.delete(ref);
-      const node = edit ? view.state.doc.nodeAt(edit.pos) : null;
-      if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit.pos, null, { reference: ref }));
-      else if (!edit) insertLiveValue(ref);
+      const node = edit2 ? view.state.doc.nodeAt(edit2.pos) : null;
+      if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit2.pos, null, { reference: ref }));
+      else if (!edit2) insertLiveValue(ref);
       schedulePills(0);
     };
     $("val-insert").onclick = insert2;
@@ -21839,7 +21926,7 @@
       if (e.key === "Enter") insert2();
       if (e.key === "Escape") {
         show(pop, false);
-        if (!edit) insertInline(schema.text("="));
+        if (!edit2) insertInline(schema.text("="));
       }
     };
     hideOnOutsideClick(pop);
@@ -24314,13 +24401,13 @@
     const p = currentPipeline();
     return p && p.pivot ? p : null;
   }
-  async function pivotBuilder(edit = null) {
+  async function pivotBuilder(edit2 = null) {
     if (!data.view || !data.view.pipelines.length) {
       toast("Add a source first, then build a pivot table from it.");
       return;
     }
-    const editing = edit ? data.view.pipelines.find((p) => p.id === edit && p.pivot) : null;
-    if (edit && !editing) {
+    const editing = edit2 ? data.view.pipelines.find((p) => p.id === edit2 && p.pivot) : null;
+    if (edit2 && !editing) {
       toast("This view was not made with the pivot table builder, so its steps are edited in Applied Steps.", "error");
       return;
     }
@@ -26678,8 +26765,8 @@
     within: null
   };
   var canvas = {
-    /** The mouse went down at `point`: true when that was all, or the blocks
-     * the caret is to stay in, or null on an ordinary page. */
+    /** The mouse went down at `point`: true when that was all, or the text
+     * the caret is to stay in (as `beside`), or null on an ordinary page. */
     press: () => null,
     /** A key; true when it was for a frame. */
     key: () => false,
@@ -26688,8 +26775,14 @@
     holds: () => false,
     /** The section (`attrs`) whose free-layout page `page` is, or null. */
     section: () => null,
-    /** The blocks in the same frame as `block`, or null in ordinary text. */
+    /** The text in the same frame as `block`, `{ blocks, tries(point) }`: its
+     * blocks, and the places to look for a caret near `point`, best first.
+     * Null in ordinary text. */
     beside: () => null,
+    /** Up or Down (`step`) went from caret `from` to `to`, `goal` across:
+     * where it goes instead in linked frames, `{ point, within, goal }`, or
+     * null. */
+    onward: () => null,
     /** The width (points) for what is in the frame of `block`, or null. */
     width: () => null,
     /** The picture or chart that is all the frame in use holds, `{ kind,
@@ -26989,10 +27082,14 @@
     const { w, h: ht } = live.pages[page3];
     return { page: page3, ...toPoints(rects[page3], [w, ht], clientX, clientY) };
   }
-  async function caretAt(point, blocks = null) {
-    const r = await call("live_caret", blocks ? { ...point, blocks } : point);
-    if (r.kind === "error") relayout();
-    return r.kind === "live_caret" ? r.caret : null;
+  async function caretAt(point, within5 = null) {
+    for (const at of within5 ? within5.tries(point) : [point]) {
+      const r = await call("live_caret", within5 ? { ...at, blocks: within5.blocks } : at);
+      if (r.kind === "error") relayout();
+      if (r.kind !== "live_caret") return null;
+      if (r.caret) return r.caret;
+    }
+    return null;
   }
   async function select() {
     if (!live.anchor || !live.focus) return;
@@ -27325,10 +27422,17 @@
     const r = await call("live_move", args);
     if (r.kind === "error") relayout();
     if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
+    let to = r.caret;
+    const onward2 = canvas.onward(step2, from, to, live.goal);
+    if (onward2) {
+      to = await caretAt(onward2.point, onward2.within) || to;
+      if (live.focus !== from) return;
+      live.goal = onward2.goal;
+    }
     if (!vertical2) live.goal = null;
-    if (!extend || !live.anchor) live.anchor = r.caret;
-    live.focus = r.caret;
-    drawCaret(r.caret.at);
+    if (!extend || !live.anchor) live.anchor = to;
+    live.focus = to;
+    drawCaret(to.at);
     const after = caretScreenTop();
     if ((step2 === "page_up" || step2 === "page_down") && before !== null && after !== null) {
       $("page-editor").scrollTop += after - before;
@@ -27443,7 +27547,7 @@
     );
     if (live.mode === "pages") focusPages();
   }
-  async function editOnPage(edit, key3, there = null) {
+  async function editOnPage(edit2, key3, there = null) {
     if (live.mode !== "pages") return void 0;
     if (canvas.holds()) {
       toast("Click in a text frame first, or draw one with Frame › Text.");
@@ -27454,7 +27558,7 @@
       if (there) there();
     };
     if (!live.follow && !await editorTakesCaret()) return handOver();
-    if (!edit(live.caption)) return handOver();
+    if (!edit2(live.caption)) return handOver();
     clearSideUndo();
     live.follow = true;
     live.goal = null;
@@ -27703,16 +27807,16 @@
     live.cellTarget = target;
     relayout();
   }
-  async function tableEdit(cell, info, edit, target = null) {
+  async function tableEdit(cell, info, edit2, target = null) {
     if (info.source) {
       toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
       return;
     }
-    const from = editFrom(cell, edit, info);
-    const r = await tableEditFromPages(info.table, edit, from.row, from.col);
+    const from = editFrom(cell, edit2, info);
+    const r = await tableEditFromPages(info.table, edit2, from.row, from.col);
     if (!r) return;
     sideChange("cell");
-    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit, info) };
+    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit2, info) };
     relayout();
   }
   async function mergeCells(cell, info, how, area) {
@@ -28521,13 +28625,16 @@
     start: (id) => (live.sections.find((s) => s.id === id)?.page ?? 0) - 1,
     /** The block with the caret, or null with no caret on the pages. */
     caretBlock: () => live.focus ? live.focus.block : null,
+    /** Where it is drawn, `{ page, x, top, bottom }` (points), or null. */
+    caretBox: () => live.focus?.at || null,
     /** The section (`attrs`) with the caret, or null. */
     caretSection: () => live.focus ? sectionOfBlock(live.focus.block) : null,
     /** Where `blocks` are on the pages: the box (points) of each one's
-     * picture, chart or equation, else of its text. */
-    async boxes(blocks) {
+     * picture, chart or equation, else of its text; with an `area` (Rust's
+     * `LiveArea`), of what is in it. */
+    async boxes(blocks, area = null) {
       await settled();
-      const r = await call("live_blocks", { blocks });
+      const r = await call("live_blocks", area ? { blocks, area } : { blocks });
       return r.kind === "live_figures" ? r.figures : [];
     },
     /** Lets go of the caret and of a selected picture. */
@@ -28539,10 +28646,10 @@
     change: changeReport,
     /** Runs `edit` on the report after the keys before it; the caret then goes
      * where it left the classic editor's cursor. */
-    write(edit) {
+    write(edit2) {
       live.keys = live.keys.then(async () => {
         await caughtUp();
-        if (edit() === false) return;
+        if (edit2() === false) return;
         clearSideUndo();
         live.caption = null;
         live.follow = true;
@@ -28551,10 +28658,11 @@
         focusPages();
       });
     },
-    /** Puts the caret in the text of `blocks` nearest to `point`. */
-    async caret(point, blocks) {
+    /** Puts the caret in the text `within` (`canvas.beside`'s) nearest to
+     * `point`. */
+    async caret(point, within5) {
       await caughtUp();
-      const hit = await caretAt(point, blocks);
+      const hit = await caretAt(point, within5);
       if (!hit) return false;
       clearCaret();
       live.caption = null;
@@ -47783,8 +47891,10 @@
     /** The frame in use there, and whether the caret is in its text. */
     frame: null,
     typing: false,
-    /** What the next drag draws (`KINDS`), or null. */
+    /** What the next drag draws (`KINDS`), or 'link': the next frame clicked
+     * or drawn goes on with the text of `link` (`{ section, frame }`, ids). */
     tool: null,
+    link: null,
     /** The rectangle drawn for a picture or chart that is still being
      * chosen. */
     room: null,
@@ -47829,6 +47939,50 @@
     const box3 = pagesCanvas.pages()[index].el.getBoundingClientRect();
     return { x: fromPx(e.clientX - box3.left), y: fromPx(e.clientY - box3.top) };
   }
+  function areaOf(section, chain, i2) {
+    const { page: page3, frame: frame2 } = chain[i2];
+    const { x, y, w, h: height } = frame2.rect;
+    return { page: pagesCanvas.start(section.id) + page3, left: pt(x), right: pt(x + w), top: pt(y), bottom: i2 < chain.length - 1 ? pt(y + height) : null };
+  }
+  var placeIn = (section, chain, { page: page3, x, y }) => nearestInChain(chain, page3 - pagesCanvas.start(section.id), { x: x * TENTHS, y: y * TENTHS });
+  function textOf2(section, frame2) {
+    const { blocks } = headOf(section.canvas, frame2).head.content;
+    const chain = chainOf(section.canvas, frame2);
+    if (chain.length === 1) return { blocks, tries: (point) => [point] };
+    const tries = (point) => {
+      const i2 = placeIn(section, chain, point);
+      if (i2 < 0) return [point];
+      const area = areaOf(section, chain, i2);
+      const before = chain.slice(0, i2).map(({ frame: { rect } }, k) => {
+        const earlier = areaOf(section, chain, k);
+        return { page: earlier.page, x: earlier.right, y: pt(rect.y + rect.h), area: earlier };
+      });
+      return [{ ...point, area }, ...before.reverse()];
+    };
+    return { blocks, tries };
+  }
+  function linkedAt(caret) {
+    const found2 = caret?.at && frameOfBlock(doc3(), caret.block);
+    const chain = found2 ? chainOf(found2.section.canvas, found2.frame) : [];
+    if (chain.length < 2) return null;
+    const { page: page3, x, top, bottom } = caret.at;
+    const i2 = placeIn(found2.section, chain, { page: page3, x, y: (top + bottom) / 2 });
+    return i2 < 0 ? null : { section: found2.section, chain, i: i2 };
+  }
+  function onward(step2, from, to, goal) {
+    if (step2 !== "down" && step2 !== "up") return null;
+    const here2 = linkedAt(from);
+    if (!here2) return null;
+    const { section, chain, i: i2 } = here2;
+    const there = linkedAt(to);
+    if (there && there.i === i2 && there.chain[0].frame.id === chain[0].frame.id) return null;
+    const next2 = i2 + (step2 === "down" ? 1 : -1);
+    if (!chain[next2]) return null;
+    const { rect } = chain[next2].frame;
+    const x = (goal ?? from.at.x) + pt(rect.x - chain[i2].frame.rect.x);
+    const y = pt(step2 === "down" ? rect.y : rect.y + rect.h);
+    return { point: { page: pagesCanvas.start(section.id) + chain[next2].page, x, y }, within: textOf2(section, chain[next2].frame), goal: x };
+  }
   function changed() {
     draw5();
     emit("frame-changed");
@@ -47845,7 +47999,7 @@
     const { state } = editorView();
     if (state.selection.$from.depth && state.selection.$from.node(1) === section.node && !id) return;
     const frame2 = id && section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
-    const pos = (frame2 && blocksOf(section, frame2)[0]?.pos) ?? section.pos + 1;
+    const pos = (frame2 && blocksOf(section, headOf(section.canvas, frame2).head)[0]?.pos) ?? section.pos + 1;
     editorView().dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(pos))));
   }
   function followCaret() {
@@ -47855,7 +48009,9 @@
       if (ui.at) use(null);
       return;
     }
-    const { section, page: page3, frame: frame2 } = found2;
+    const { section } = found2;
+    const linked = linkedAt({ block: block3, at: pagesCanvas.caretBox() });
+    const { page: page3, frame: frame2 } = linked ? linked.chain[linked.i] : found2;
     if (ui.typing && ui.frame === frame2.id && ui.at?.page === page3 && ui.at.section === section.id) return;
     use({ section, page: page3 }, frame2.id, true);
   }
@@ -47894,7 +48050,23 @@
     const drawn3 = drag?.on && drag.kind === "draw" ? h("div", { class: "frame-box in-use", style: place2(drag.rect) }) : null;
     const guides = drag?.on && drag.guides || [];
     const lines = guides.map((g) => h("div", { class: `frame-guide ${g.axis === "x" ? "down" : "across"}`, style: { [g.axis === "x" ? "left" : "top"]: `${px(g.at)}px` } }));
-    page3.el.append(h("div", { class: "frame-layer" }, outlines, drawn3, lines, drag?.on ? sizeNote(drag) : null));
+    page3.el.append(h("div", { class: "frame-layer" }, outlines, chainMarks(now), drawn3, lines, drag?.on ? sizeNote(drag) : null));
+  }
+  function chainMarks({ section, page: page3, frames: onPage, frame: frame2 }) {
+    const shown3 = ui.tool === "link" && ui.link.section === section.id ? section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === ui.link.frame) : frame2;
+    const chain = shown3 ? chainOf(section.canvas, shown3) : [];
+    if (chain.length < 2) return null;
+    return chain.flatMap((at, i2) => {
+      if (at.page !== page3 || !onPage.includes(at.frame)) return [];
+      const { x, y, w, h: height } = at.frame.rect;
+      const [before, next2] = [chain[i2 - 1], chain[i2 + 1]];
+      const ways = [before && before.page !== page3 && `from page ${before.page + 1}`, next2 && next2.page !== page3 && `on to page ${next2.page + 1}`].filter(Boolean);
+      const mark5 = h("div", { class: "frame-link-mark", style: { left: `${px(x)}px`, top: `${px(y)}px` } }, [`${i2 + 1} of ${chain.length}`, ...ways].join(", "));
+      if (!next2 || next2.page !== page3) return [mark5];
+      const [dx, dy] = [next2.frame.rect.x - x - w, next2.frame.rect.y - y - height];
+      const line = { left: `${px(x + w)}px`, top: `${px(y + height)}px`, width: `${px(Math.hypot(dx, dy))}px`, transform: `rotate(${Math.atan2(dy, dx)}rad)` };
+      return [mark5, h("div", { class: "frame-link-line", style: line })];
+    });
   }
   function sizeNote({ kind, rect }) {
     const [a, b, sign2] = kind === "move" ? [rect.x, rect.y, ", "] : [rect.w, rect.h, " × "];
@@ -47913,9 +48085,10 @@
       return null;
     }
     const from = { x: point.x * TENTHS, y: point.y * TENTHS };
+    const hit = frameAt(at.section.canvas.pages[at.page].frames, from, fromPx(EDGE));
     if (ui.tool) {
       use(at);
-      ui.drag = { kind: "draw", tool: ui.tool, from, x: e.clientX, y: e.clientY, on: false };
+      ui.drag = { kind: "draw", tool: ui.tool, from, hit: hit?.frame, x: e.clientX, y: e.clientY, on: false };
       return true;
     }
     const handle = e.target.closest?.(".frame-handle");
@@ -47925,7 +48098,6 @@
       ui.drag = { kind: "resize", handle: handle.dataset.handle, from, start: rect, rect, x: e.clientX, y: e.clientY, on: false };
       return true;
     }
-    const hit = frameAt(at.section.canvas.pages[at.page].frames, from, fromPx(EDGE));
     if (!hit) {
       use(at);
       return true;
@@ -47934,7 +48106,7 @@
     const kind = kindOf(at.section, frame2);
     if (part === "inside" && ["text", "table", "equation"].includes(kind)) {
       if (ui.frame !== frame2.id) use(at, frame2.id);
-      return headOf(at.section.canvas, frame2).head.content.blocks;
+      return textOf2(at.section, frame2);
     }
     use(at, frame2.id);
     if (!frame2.locked) ui.drag = { kind: "move", from, start: frame2.rect, rect: frame2.rect, x: e.clientX, y: e.clientY, on: false };
@@ -47976,7 +48148,8 @@
     ui.drag = null;
     if (drag.kind === "draw") {
       setTool(null);
-      drawn2(drag.tool, drag.on ? drag.rect : null, drag.from);
+      if (drag.tool === "link") linkTo(drag);
+      else drawn2(drag.tool, drag.on ? drag.rect : null, drag.from);
     } else if (drag.on) setRect(ui.frame, drag.rect, drag.kind === "move" ? "Move frame" : "Resize frame");
     draw5();
   }
@@ -48004,10 +48177,46 @@
     check();
     return true;
   }
-  var setRect = (id, rect, label2, step2 = null) => alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, rect }), label2), step2);
+  function edit(id, set3, label2, step2 = null) {
+    alter((state, section) => {
+      const frame2 = section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+      if (frame2 && isWider(frame2, set3(frame2)) && chainOf(section.canvas, frame2).some((c) => c.frame !== frame2 && c.frame.locked)) {
+        toast("Linked frames are equally wide, and one of them is locked. Unlock it first.");
+        return null;
+      }
+      return changeFrame(state, section, id, set3, label2);
+    }, step2);
+  }
+  var setRect = (id, rect, label2, step2 = null) => edit(id, (f) => ({ ...f, rect }), label2, step2);
+  function linkTo({ on: on2, rect, from, hit }) {
+    const now = current5();
+    const { link } = ui;
+    const source = now?.section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === link.frame);
+    if (!source || now.section.id !== link.section) {
+      toast("Text can only go on in a frame of the same run of free-layout pages.");
+      return;
+    }
+    const chain = chainOf(now.section.canvas, source);
+    const target = !on2 && hit?.content.type !== "shape" ? hit : null;
+    const problem = linkProblem(now.section, chain, now.page, target);
+    if (problem) {
+      toast(problem);
+      return;
+    }
+    alter((state, section) => {
+      if (target) {
+        ui.frame = target.id;
+        return linkFrames(state, section, source.id, target.id);
+      }
+      const { w, h: height } = chain.at(-1).frame.rect;
+      const { tr, frame: frame2 } = addLinked(state, section, now.page, source.id, rect && on2 ? rect : { x: Math.round(from.x), y: Math.round(from.y), w, h: height });
+      ui.frame = frame2;
+      return tr;
+    });
+  }
   function put3(kind, rect, node = null) {
     const typing = kind === "text";
-    const edit = () => make((state, section, now) => {
+    const edit2 = () => make((state, section, now) => {
       const { tr, frame: frame2, block: block3 } = addFrame(state, section, now.page, kind, rect, node, emptyLines.is);
       ui.frame = frame2;
       ui.typing = typing;
@@ -48021,8 +48230,8 @@
       });
       return tr;
     });
-    if (typing) pagesCanvas.write(edit);
-    else pagesCanvas.change(edit);
+    if (typing) pagesCanvas.write(edit2);
+    else pagesCanvas.change(edit2);
   }
   function drawn2(kind, rect, at) {
     const now = current5();
@@ -48053,17 +48262,20 @@
     put3(kind, rect, kind === "image" ? node.type.create({ ...node.attrs, width: 100 }) : node);
     return true;
   }
-  function lowest(section, frame2, boxes) {
-    const mine = boxes.filter((b) => frame2.content.blocks.includes(b.block));
+  async function lowest(section, frame2) {
+    const { head: head2 } = headOf(section.canvas, frame2);
+    const chain = chainOf(section.canvas, frame2);
+    const mine = await pagesCanvas.boxes(head2.content.blocks, chain.length > 1 ? areaOf(section, chain, chain.length - 1) : null);
     if (!mine.length) return null;
-    const captioned = blocksOf(section, frame2).at(-1)?.node.attrs.caption?.length;
+    const captioned = blocksOf(section, head2).at(-1)?.node.attrs.caption?.length;
     return Math.max(...mine.map((b) => b.bottom)) * TENTHS + (captioned ? CAPTION : 0) + (frame2.inset || 0);
   }
+  var showsEnd = (section, frame2) => frame2.content.type !== "shape" && chainOf(section.canvas, frame2).at(-1).frame === frame2;
   async function fit(id, step2 = null) {
     const now = current5();
     const frame2 = now?.frames.find((f) => f.id === id);
-    if (!frame2 || frame2.content.type !== "blocks") return true;
-    const bottom = lowest(now.section, frame2, await pagesCanvas.boxes(frame2.content.blocks));
+    if (!frame2 || !showsEnd(now.section, frame2)) return true;
+    const bottom = await lowest(now.section, frame2);
     if (bottom === null) return false;
     const room = ["image", "chart"].includes(kindOf(now.section, frame2)) ? 0 : 10;
     const height = Math.max(Math.ceil(bottom - frame2.rect.y) + room, 20);
@@ -48074,7 +48286,7 @@
     const { frame: frame2, index } = now;
     if (kindOf(now.section, frame2) !== "text") return;
     const { x, y, w, h: height } = frame2.rect;
-    pagesCanvas.caret({ page: index, x: pt(x + w), y: pt(y + height) }, frame2.content.blocks);
+    pagesCanvas.caret({ page: index, x: pt(x + w), y: pt(y + height) }, textOf2(now.section, frame2));
   }
   function remove2() {
     const now = current5();
@@ -48187,11 +48399,14 @@
     if (now?.frame) run2(now.frame, now);
   };
   var frames = {
-    /** `{ section, page, frames, frame, kind, typing }` of the free-layout
-     * page in use (`kind` of the frame in use), or null. */
+    /** `{ section, page, frames, frame, kind, linked, ends, typing }` of the
+     * free-layout page in use, or null. Of the frame in use: its `kind`,
+     * whether it shares its text with others, and shows the end of it. */
     now() {
       const now = editorMode() === "pages" && !pagesFinal.on() && current5();
-      return now ? { ...now, kind: now.frame && kindOf(now.section, now.frame), typing: ui.typing } : null;
+      if (!now) return null;
+      const { section, frame: frame2 } = now;
+      return { ...now, kind: frame2 && kindOf(section, frame2), linked: Boolean(frame2) && chainOf(section.canvas, frame2).length > 1, ends: Boolean(frame2) && showsEnd(section, frame2), typing: ui.typing };
     },
     /** Takes frame `id` into use, on its page of the section. */
     select(id) {
@@ -48206,7 +48421,7 @@
     },
     /** Changes the frame in use: `set(frame)` gives the new one. */
     change(set3, label2) {
-      withFrame(({ id }) => alter((state, section) => changeFrame(state, section, id, set3, label2)));
+      withFrame(({ id }) => edit(id, set3, label2));
     },
     /** 'front', 'forward', 'backward' or 'back', of the frame in use or `id`. */
     layer(where, id = ui.frame) {
@@ -48222,15 +48437,27 @@
       alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, locked: !f.locked }), "Lock frame"));
     },
     remove: remove2,
-    fit: () => withFrame(({ id }) => fit(id)),
+    async fit() {
+      const now = current5();
+      if (now?.frame && !await fit(now.frame.id)) toast("Nothing reaches this frame, so there is nothing to fit it to.");
+    },
+    /** The next frame clicked, or drawn, goes on with the text of this one. */
+    link() {
+      withFrame(({ id }, { section }) => {
+        ui.link = { section: section.id, frame: id };
+        setTool("link");
+        draw5();
+        toast("Click the text frame where the text goes on, or drag a new one. Escape stops.");
+      });
+    },
+    unlink: () => withFrame(({ id }) => alter((state, section) => unlinkFrame(state, section, id))),
     /** The frames of the page in use whose content is cut off at the bottom,
      * by id. */
     async cutOff() {
       const now = current5();
-      const shown3 = now ? now.frames.filter((f) => f.content.type === "blocks") : [];
-      if (!shown3.length) return /* @__PURE__ */ new Set();
-      const boxes = await pagesCanvas.boxes(shown3.flatMap((f) => f.content.blocks));
-      const low = shown3.map((f) => lowest(now.section, f, boxes));
+      if (!now || now.index < 0) return /* @__PURE__ */ new Set();
+      const shown3 = now.frames.filter((f) => showsEnd(now.section, f));
+      const low = await Promise.all(shown3.map((f) => lowest(now.section, f)));
       return new Set(shown3.filter((f, i2) => low[i2] !== null && low[i2] - (f.inset || 0) > f.rect.y + f.rect.h + 3).map((f) => f.id));
     },
     /** Starts drawing `kind`, or stops with null. */
@@ -48245,10 +48472,14 @@
       key: key2,
       holds: () => Boolean(current5()) && !ui.typing,
       section: (page3) => pageAt(page3)?.section.node.attrs || null,
-      beside: (block3) => frameOfBlock(doc3(), block3)?.frame.content.blocks || null,
+      beside(block3) {
+        const found2 = frameOfBlock(doc3(), block3);
+        return found2 && textOf2(found2.section, found2.frame);
+      },
+      onward,
       width(block3) {
-        const frame2 = frameOfBlock(doc3(), block3)?.frame;
-        return frame2 ? pt(frame2.rect.w - 2 * (frame2.inset || 0)) : null;
+        const found2 = frameOfBlock(doc3(), block3);
+        return found2 && pt(Math.min(...chainOf(found2.section.canvas, found2.frame).map(({ frame: f }) => f.rect.w - 2 * (f.inset || 0))));
       },
       figure() {
         const now = !ui.typing && current5();
@@ -48290,20 +48521,30 @@
   };
   function nameOf(section, f) {
     const kind = kindOf(section, f);
-    const words2 = f.content.type === "blocks" ? shortText(blocksOf(section, f).map(({ node }) => node.attrs.alt || liveText(node)).join(" ").trim(), 28) : "";
+    const { head: head2 } = headOf(section.canvas, f);
+    const words2 = head2.content.type === "blocks" ? shortText(blocksOf(section, head2).map(({ node }) => node.attrs.alt || liveText(node)).join(" ").trim(), 28) : "";
     return words2 || (kind === "text" ? "Empty text frame" : KINDS[kind].label);
+  }
+  function partOf(section, f) {
+    const chain = chainOf(section.canvas, f);
+    return chain.length > 1 ? `${chain.findIndex((c) => c.frame === f) + 1} of ${chain.length}` : null;
+  }
+  function pagesOf(section, f) {
+    const chain = chainOf(section.canvas, f);
+    const [first, last] = [chain[0].page + 1, chain.at(-1).page + 1];
+    return first === last ? `p. ${first}` : `p. ${first}–${last}`;
   }
   function mover(label2, title, run2, off) {
     const b = h("button", { type: "button", class: "btn-subtle btn-xs", "aria-label": title, title, disabled: off, onclick: run2 }, label2);
     b.addEventListener("mousedown", (e) => e.preventDefault());
     return b;
   }
-  function row2(now, f, { up, down, upTip, downTip, extra = null, marks = [] }) {
+  function row2(now, f, { up, down, upTip, downTip, part = null, extra = null, marks = [] }) {
     const name = nameOf(now.section, f);
     return h(
       "li",
       { class: `frame-row${f === now.frame ? " in-use" : ""}`, "data-frame": f.id },
-      h("button", { type: "button", class: "frame-name", "aria-current": f === now.frame ? "true" : null, onclick: () => frames.select(f.id) }, h("span", { class: "frame-icon", "aria-hidden": "true" }, ICONS[kindOf(now.section, f)]), h("span", { class: "frame-words" }, name), marks.map((m) => h("span", { class: "frame-mark", title: m, "aria-label": m }, "⚠"))),
+      h("button", { type: "button", class: "frame-name", "aria-current": f === now.frame ? "true" : null, onclick: () => frames.select(f.id) }, h("span", { class: "frame-icon", "aria-hidden": "true" }, ICONS[kindOf(now.section, f)]), h("span", { class: "frame-words" }, name), part && h("span", { class: "muted frame-page", title: "Its place among the linked frames that share this text" }, part), marks.map((m) => h("span", { class: "frame-mark", title: m, "aria-label": m }, "⚠"))),
       extra,
       mover("▲", `${name}: ${upTip}`, up, !up),
       mover("▼", `${name}: ${downTip}`, down, !down)
@@ -48314,6 +48555,7 @@
     return front.map(
       (f, i2) => row2(now, f, {
         up: i2 > 0 && (() => frames.layer("forward", f.id)),
+        part: partOf(now.section, f),
         down: i2 < front.length - 1 && (() => frames.layer("backward", f.id)),
         upTip: "one layer forward",
         downTip: "one layer back",
@@ -48327,19 +48569,19 @@
     const order = readingOrder(canvas2, ids);
     const pages2 = canvas2.pages.length > 1;
     return order.map(
-      ({ frame: f, page: page3 }, i2) => row2(now, f, {
+      ({ frame: f }, i2) => row2(now, f, {
         up: i2 > 0 && (() => frames.reading(-1, f.id)),
         down: i2 < order.length - 1 && (() => frames.reading(1, f.id)),
         upTip: "read earlier",
         downTip: "read later",
-        extra: pages2 ? h("span", { class: "muted frame-page" }, `p. ${page3 + 1}`) : null
+        extra: pages2 ? h("span", { class: "muted frame-page" }, pagesOf(now.section, f)) : null
       })
     );
   }
   function warnings(now, found2) {
     const name = (id) => `“${nameOf(now.section, now.frames.find((f) => f.id === id))}”`;
     const out = found2.map(({ under: under2, over }) => `${name(under2)} is drawn under ${name(over)}, whatever the layers say, because text is drawn in its reading order. Move one of them in the layers or the reading order until both agree, or apart on the page.`);
-    for (const f of now.frames) if (lists2.cut.has(f.id)) out.push(`Not all of ${name(f.id)} fits in its frame: what is below the frame’s edge is cut off. Make it larger, or press Frame › Fit height.`);
+    for (const f of now.frames) if (lists2.cut.has(f.id)) out.push(`Not all of ${name(f.id)} fits in its frame: what is below the frame’s edge is cut off. Make it larger, press Frame › Fit height, or let the text go on in another frame with Frame › Link.`);
     return out;
   }
   function draw6() {
@@ -48443,6 +48685,14 @@
       { name: "Place and size", pri: 4, rows: [["frame-x-box", "frame-w-box"], ["frame-y-box", "frame-h-box"]] },
       { name: "Look", pri: 5, rows: [["frame-fill", "frame-line"], ["frame-line-width-box", "frame-inset-box"]] },
       {
+        name: "Linked text",
+        pri: 4,
+        items: [
+          { id: "frame-link", label: "Link", icon: "🔗", also: "chain thread text flow continue next frame", tip: "Let the text go on in another frame: press, then click that frame or drag a new one", run: () => frames.tool() === "link" ? frames.setTool(null) : frames.link() },
+          { id: "frame-unlink", label: "Unlink", icon: "⛓", also: "break chain thread text flow", tip: "End the text before this frame (or after it, for the first one). All of the text stays in the frames before", run: frames.unlink }
+        ]
+      },
+      {
         name: "Layers",
         pri: 3,
         items: [
@@ -48509,7 +48759,9 @@
       const up = where === "front" || where === "forward";
       $(`frame-layer-${where}`).disabled = !frame2 || i2 === (up ? now.frames.length - 1 : 0);
     }
-    $("frame-fit").disabled = !frame2 || frame2.content.type === "shape" || Boolean(frame2.locked);
+    $("frame-fit").disabled = !now?.ends || Boolean(frame2.locked);
+    $("frame-link").disabled = now?.kind !== "text";
+    $("frame-unlink").disabled = !now?.linked;
     $("frame-lock").disabled = !frame2;
     $("frame-lock").classList.toggle("btn-active", Boolean(frame2?.locked));
     $("frame-lock").setAttribute("aria-pressed", String(Boolean(frame2?.locked)));
@@ -48557,8 +48809,7 @@
       $(id).addEventListener("click", run2);
     }
     on("frame-tool", (kind) => {
-      for (const name of Object.keys(KINDS)) {
-        const b = $(`frame-draw-${name}`);
+      for (const [name, b] of [...Object.keys(KINDS).map((k) => [k, $(`frame-draw-${k}`)]), ["link", $("frame-link")]]) {
         if (!b) continue;
         b.classList.toggle("btn-active", name === kind);
         b.setAttribute("aria-pressed", String(name === kind));

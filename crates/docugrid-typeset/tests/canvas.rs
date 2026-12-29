@@ -8,8 +8,8 @@ use docugrid_ast::Document;
 use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::{
-    ExportPreset, FigureCache, Input, LiveLayout, NoData, Theme, extract_tagged_text, page_map,
-    prepare_live, render_preview,
+    ExportPreset, FigureCache, Input, LiveArea, LiveLayout, NoData, Theme, extract_tagged_text,
+    page_map, prepare_live, render_preview,
 };
 use serde_json::{Value, json};
 
@@ -190,9 +190,11 @@ fn a_click_in_a_frame_stays_in_it() {
             let (x, y) = (90.0 * 72.0 / 25.4, 143.0 * 72.0 / 25.4);
             let block = |hit: docugrid_typeset::CaretHit| hit.caret.place.block.to_string();
             assert_eq!(block(layout.caret_at(page, x, y).unwrap()), "right");
-            let inside = layout.caret_in(page, x, y, &[id("left")]).unwrap();
+            let inside = layout.caret_in(page, x, y, &[id("left")], None).unwrap();
             assert_eq!(block(inside), "left");
-            let empty = layout.caret_in(page, x, 700.0, &[id("empty")]).unwrap();
+            let empty = layout
+                .caret_in(page, x, 700.0, &[id("empty")], None)
+                .unwrap();
             assert_eq!(empty.pos.offset, 0);
             assert!(layout.caret_box(empty.pos).is_some(), "drawn");
         })
@@ -366,6 +368,30 @@ fn a_click_in_a_linked_frame_finds_its_text() {
             let (end, start) = (number(block(0, 60.0, 100.0)), number(block(0, 150.0, 36.0)));
             assert_eq!(start, end + 1);
             assert!(number(block(1, 60.0, 36.0)) > start);
+            // What one frame shows of the text: a click at the foot of the
+            // right frame stays there, and each frame has its own box.
+            let area = |page, left: f64, width: f64, top: f64, height: f64| LiveArea {
+                page,
+                left: pt(left),
+                right: pt(left + width),
+                top: pt(top),
+                bottom: Some(pt(top + height)),
+            };
+            let ids: Vec<_> = document.sections[0].blocks[..12]
+                .iter()
+                .map(|b| b.id.clone())
+                .collect();
+            let right = area(0, 110.0, 80.0, 30.0, 110.0);
+            let hit = layout
+                .caret_in(0, pt(112.0), pt(32.0), &ids, Some(right))
+                .unwrap();
+            assert!(hit.at.unwrap().x >= right.left);
+            let below = |area| {
+                let boxes = layout.block_boxes_in(&ids, Some(area));
+                boxes.iter().map(|b| b.bottom).fold(0.0, f64::max)
+            };
+            assert!(below(right) <= pt(140.0) && below(right) > pt(120.0));
+            assert_eq!(below(area(0, 20.0, 80.0, 125.0, 50.0)), 0.0);
         })
         .unwrap()
         .join()

@@ -9,7 +9,7 @@
 // own.
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { randomHex } from './dom.js';
-import { fitBlocks, moveInReading, newFrame, readingOrder, withoutFrame } from './canvasmodel.js';
+import { chainOf, evenChain, fitBlocks, headOf, moveInReading, newFrame, readingOrder, withoutFrame } from './canvasmodel.js';
 import { newBlockId, newSectionId } from './ast.js';
 import { schema } from './schema.js';
 
@@ -46,7 +46,8 @@ export function frameOfBlock(doc, id) {
   return null;
 }
 
-/** The blocks of `frame` in `section`, in order: `{ node, pos }`. */
+/** The blocks that `frame` names in `section`, in order: `{ node, pos }`. A
+ * linked frame names none; its text is that of the first of its chain. */
 export function blocksOf(section, frame) {
   const out = [];
   if (frame.content.type !== 'blocks') return out;
@@ -60,6 +61,7 @@ export function blocksOf(section, frame) {
  * 'image', 'chart', 'table' or 'equation' when that is all, else 'text'. */
 export function kindOf(section, frame) {
   if (frame.content.type === 'shape') return frame.content.shape;
+  if (chainOf(section.canvas, frame).length > 1) return 'text';
   const [first, ...rest] = blocksOf(section, frame);
   const alone = rest.length === 0 && first && { image: 'image', chart_ref: 'chart', table_ref: 'table', equation: 'equation' }[first.node.type.name];
   return alone || 'text';
@@ -191,24 +193,106 @@ export function addFrame(state, section, page, kind, rect, node, waits) {
 }
 
 /** Changes frame `id` of `section`: `change(frame)` gives the new one. Null
- * when it is as before. */
+ * when it is as before. The frames it is linked with stay as wide as it. */
 export function changeFrame(state, section, id, change, label) {
   let changed = false;
+  let widened = false;
   const pages = section.canvas.pages.map((p) => ({
     ...p,
     frames: p.frames.map((f) => {
       if (f.id !== id) return f;
       const next = tidy(change(f));
       changed = JSON.stringify(next) !== JSON.stringify(tidy(f));
+      widened = isWider(f, next);
       return next;
     }),
   }));
-  return changed ? setCanvas(state.tr, section, { ...section.canvas, pages }, label) : null;
+  if (!changed) return null;
+  const canvas = { ...section.canvas, pages };
+  return setCanvas(state.tr, section, widened ? evenChain(canvas, id) : canvas, label);
 }
+
+/** Whether the text of `next` has another width than that of `frame`. */
+export const isWider = (frame, next) => frame.rect.w !== next.rect.w || (frame.inset || 0) !== (next.inset || 0);
 
 /** A frame as Rust writes it: what is not set is left out. */
 function tidy({ id, rect, locked, fill, line, inset, content }) {
   return { id, rect, ...(locked ? { locked } : {}), ...(fill ? { fill } : {}), ...(line ? { line } : {}), ...(inset ? { inset } : {}), content };
+}
+
+/** The section's blocks in the order `order` (ids), as a step of `tr`; those
+ * not named go. */
+function setOrder(tr, { ids, node, pos }, order) {
+  const blocks = new Map(ids.map((b, i) => [b, node.child(i)]));
+  return tr.replaceWith(pos + 1, pos + node.nodeSize - 1, order.map((b) => blocks.get(b)));
+}
+
+/** `canvas` with what the frames of `contents` (ids) show replaced. */
+const withContents = (canvas, contents) => ({
+  ...canvas,
+  pages: canvas.pages.map((p) => ({ ...p, frames: p.frames.map((f) => (contents.has(f.id) ? { ...f, content: contents.get(f.id) } : f)) })),
+});
+
+/** Why the text of `chain` (`chainOf`) can't run on to page `page`, or to
+ * `frame` there; null when it can. As `check_links` in canvas.rs, and what
+ * would surprise. */
+export function linkProblem(section, chain, page, frame = null) {
+  if (chain.some((c) => c.frame.id === frame?.id)) return 'The text runs through that frame already.';
+  if (frame?.content.type === 'linked') return 'That frame shows text that comes from another frame. Unlink it first.';
+  if (frame && kindOf(section, frame) !== 'text') return 'Text can only go on in a text frame.';
+  if (frame?.locked) return 'That frame is locked. Unlock it on the Frame tab first.';
+  if (page < chain.at(-1).page) return 'Text goes on in a frame on the same page or a later one, not on a page before it.';
+  return null;
+}
+
+/** Lets the text that frame `from` is in run on, after the last frame it has,
+ * to frame `to`. What `to` held comes after it; an empty line on either side
+ * goes. */
+export function linkFrames(state, section, from, to) {
+  const { canvas } = section;
+  const all = canvas.pages.flatMap((p) => p.frames);
+  const [source, target] = [from, to].map((id) => all.find((f) => f.id === id));
+  const { head } = headOf(canvas, source);
+  const last = chainOf(canvas, source).at(-1).frame;
+  const named = (frame) => {
+    const own = blocksOf(section, frame);
+    const blank = own.length === 1 && own[0].node.type === schema.nodes.paragraph && own[0].node.content.size === 0;
+    return { ids: own.map(({ node }) => node.attrs.id), blank };
+  };
+  const [mine, theirs] = [named(head), named(target)];
+  const blocks = [...(mine.blank && !theirs.blank ? [] : mine.ids), ...(theirs.blank ? [] : theirs.ids)];
+  const moved = new Set([...mine.ids, ...theirs.ids]);
+  const order = section.ids.flatMap((id) => (id === mine.ids[0] ? blocks : moved.has(id) ? [] : [id]));
+  const next = withContents(canvas, new Map([[head.id, { type: 'blocks', blocks }], [to, { type: 'linked', from: last.id }]]));
+  const tr = setCanvas(state.tr, section, evenChain(next, last.id), 'Link frames');
+  return order.length === section.ids.length && order.every((id, i) => id === section.ids[i]) ? tr : setOrder(tr, section, order);
+}
+
+/** A new frame on page `page` that the text of frame `from` runs on to, at
+ * `rect` but as wide as the others: `{ tr, frame }`. */
+export function addLinked(state, section, page, from, rect) {
+  const { canvas } = section;
+  const source = canvas.pages.flatMap((p) => p.frames).find((f) => f.id === from);
+  const last = chainOf(canvas, source).at(-1).frame;
+  const id = newFrameId();
+  const frame = { id, rect, content: { type: 'linked', from: last.id } };
+  const next = setFrames(canvas, page, [...canvas.pages[page].frames, frame]);
+  return { tr: setCanvas(state.tr, section, evenChain(next, last.id), 'Add linked frame'), frame: id };
+}
+
+/** Ends the text of a chain before frame `id`, or after it when it is the
+ * first: all the text stays in the frames before, and those after go on
+ * with an empty line of their own. Null when it is not linked. */
+export function unlinkFrame(state, section, id) {
+  const { canvas } = section;
+  const frame = canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+  const chain = chainOf(canvas, frame);
+  if (chain.length === 1) return null;
+  const cut = chain[Math.max(chain.findIndex((c) => c.frame.id === id), 1)].frame;
+  const block = newBlockId();
+  const last = blocksOf(section, chain[0].frame).at(-1);
+  const tr = setCanvas(state.tr, section, withContents(canvas, new Map([[cut.id, { type: 'blocks', blocks: [block] }]])), 'Unlink frame');
+  return tr.insert(last.pos + last.node.nodeSize, schema.nodes.paragraph.create({ id: block }));
 }
 
 /** Puts `frames` in place of those of page `page` (their layers). */
@@ -229,9 +313,6 @@ export function removeFrame(state, section, id, line) {
 
 /** Moves frame `id` `delta` places in the reading order; null when it can't. */
 export function moveReading(state, section, id, delta) {
-  const { ids, node, pos } = section;
-  const order = moveInReading(section.canvas, ids, id, delta);
-  if (order === ids) return null;
-  const blocks = new Map(ids.map((b, i) => [b, node.child(i)]));
-  return state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, order.map((b) => blocks.get(b))).setMeta('label', 'Change reading order');
+  const order = moveInReading(section.canvas, section.ids, id, delta);
+  return order === section.ids ? null : setOrder(state.tr, section, order).setMeta('label', 'Change reading order');
 }

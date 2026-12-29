@@ -6,7 +6,7 @@ import { $, h, fill, show } from './dom.js';
 import { on } from './store.js';
 import { frames } from './canvasedit.js';
 import { blocksOf, kindOf } from './canvasdoc.js';
-import { clashes, KINDS, readingOrder } from './canvasmodel.js';
+import { chainOf, clashes, headOf, KINDS, readingOrder } from './canvasmodel.js';
 import { shortText } from './outlinemodel.js';
 import { liveText } from './trackmodel.js';
 
@@ -22,11 +22,26 @@ const lists = {
   cut: new Set(),
 };
 
-/** What frame `f` is called: its first words, or what it shows. */
+/** What frame `f` is called: its first words (of linked frames, those of the
+ * first), or what it shows. */
 function nameOf(section, f) {
   const kind = kindOf(section, f);
-  const words = f.content.type === 'blocks' ? shortText(blocksOf(section, f).map(({ node }) => node.attrs.alt || liveText(node)).join(' ').trim(), 28) : '';
+  const { head } = headOf(section.canvas, f);
+  const words = head.content.type === 'blocks' ? shortText(blocksOf(section, head).map(({ node }) => node.attrs.alt || liveText(node)).join(' ').trim(), 28) : '';
   return words || (kind === 'text' ? 'Empty text frame' : KINDS[kind].label);
+}
+
+/** Which of its linked frames `f` is, or null. */
+function partOf(section, f) {
+  const chain = chainOf(section.canvas, f);
+  return chain.length > 1 ? `${chain.findIndex((c) => c.frame === f) + 1} of ${chain.length}` : null;
+}
+
+/** The pages that the text of `f` is on, for a section with several. */
+function pagesOf(section, f) {
+  const chain = chainOf(section.canvas, f);
+  const [first, last] = [chain[0].page + 1, chain.at(-1).page + 1];
+  return first === last ? `p. ${first}` : `p. ${first}–${last}`;
 }
 
 function mover(label, title, run, off) {
@@ -36,12 +51,12 @@ function mover(label, title, run, off) {
 }
 
 /** One frame's row; `up` and `down` move it, or are null at the ends. */
-function row(now, f, { up, down, upTip, downTip, extra = null, marks = [] }) {
+function row(now, f, { up, down, upTip, downTip, part = null, extra = null, marks = [] }) {
   const name = nameOf(now.section, f);
   return h(
     'li',
     { class: `frame-row${f === now.frame ? ' in-use' : ''}`, 'data-frame': f.id },
-    h('button', { type: 'button', class: 'frame-name', 'aria-current': f === now.frame ? 'true' : null, onclick: () => frames.select(f.id) }, h('span', { class: 'frame-icon', 'aria-hidden': 'true' }, ICONS[kindOf(now.section, f)]), h('span', { class: 'frame-words' }, name), marks.map((m) => h('span', { class: 'frame-mark', title: m, 'aria-label': m }, '⚠'))),
+    h('button', { type: 'button', class: 'frame-name', 'aria-current': f === now.frame ? 'true' : null, onclick: () => frames.select(f.id) }, h('span', { class: 'frame-icon', 'aria-hidden': 'true' }, ICONS[kindOf(now.section, f)]), h('span', { class: 'frame-words' }, name), part && h('span', { class: 'muted frame-page', title: 'Its place among the linked frames that share this text' }, part), marks.map((m) => h('span', { class: 'frame-mark', title: m, 'aria-label': m }, '⚠'))),
     extra,
     mover('▲', `${name}: ${upTip}`, up, !up),
     mover('▼', `${name}: ${downTip}`, down, !down),
@@ -53,6 +68,7 @@ function layerRows(now, clashing) {
   return front.map((f, i) =>
     row(now, f, {
       up: i > 0 && (() => frames.layer('forward', f.id)),
+      part: partOf(now.section, f),
       down: i < front.length - 1 && (() => frames.layer('backward', f.id)),
       upTip: 'one layer forward',
       downTip: 'one layer back',
@@ -66,13 +82,13 @@ function readingRows(now) {
   const { canvas, ids } = now.section;
   const order = readingOrder(canvas, ids);
   const pages = canvas.pages.length > 1;
-  return order.map(({ frame: f, page }, i) =>
+  return order.map(({ frame: f }, i) =>
     row(now, f, {
       up: i > 0 && (() => frames.reading(-1, f.id)),
       down: i < order.length - 1 && (() => frames.reading(1, f.id)),
       upTip: 'read earlier',
       downTip: 'read later',
-      extra: pages ? h('span', { class: 'muted frame-page' }, `p. ${page + 1}`) : null,
+      extra: pages ? h('span', { class: 'muted frame-page' }, pagesOf(now.section, f)) : null,
     }),
   );
 }
@@ -81,7 +97,7 @@ function readingRows(now) {
 function warnings(now, found) {
   const name = (id) => `“${nameOf(now.section, now.frames.find((f) => f.id === id))}”`;
   const out = found.map(({ under, over }) => `${name(under)} is drawn under ${name(over)}, whatever the layers say, because text is drawn in its reading order. Move one of them in the layers or the reading order until both agree, or apart on the page.`);
-  for (const f of now.frames) if (lists.cut.has(f.id)) out.push(`Not all of ${name(f.id)} fits in its frame: what is below the frame’s edge is cut off. Make it larger, or press Frame › Fit height.`);
+  for (const f of now.frames) if (lists.cut.has(f.id)) out.push(`Not all of ${name(f.id)} fits in its frame: what is below the frame’s edge is cut off. Make it larger, press Frame › Fit height, or let the text go on in another frame with Frame › Link.`);
   return out;
 }
 

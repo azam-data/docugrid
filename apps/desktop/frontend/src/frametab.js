@@ -89,6 +89,14 @@ export const frameTab = {
     { name: 'Place and size', pri: 4, rows: [['frame-x-box', 'frame-w-box'], ['frame-y-box', 'frame-h-box']] },
     { name: 'Look', pri: 5, rows: [['frame-fill', 'frame-line'], ['frame-line-width-box', 'frame-inset-box']] },
     {
+      name: 'Linked text',
+      pri: 4,
+      items: [
+        { id: 'frame-link', label: 'Link', icon: '🔗', also: 'chain thread text flow continue next frame', tip: 'Let the text go on in another frame: press, then click that frame or drag a new one', run: () => (frames.tool() === 'link' ? frames.setTool(null) : frames.link()) },
+        { id: 'frame-unlink', label: 'Unlink', icon: '⛓', also: 'break chain thread text flow', tip: 'End the text before this frame (or after it, for the first one). All of the text stays in the frames before', run: frames.unlink },
+      ],
+    },
+    {
       name: 'Layers',
       pri: 3,
       items: [
@@ -161,7 +169,10 @@ function showFields() {
     const up = where === 'front' || where === 'forward';
     $(`frame-layer-${where}`).disabled = !frame || i === (up ? now.frames.length - 1 : 0);
   }
-  $('frame-fit').disabled = !frame || frame.content.type === 'shape' || Boolean(frame.locked);
+  // Of linked frames, only the last one's text can end below its foot.
+  $('frame-fit').disabled = !now?.ends || Boolean(frame.locked);
+  $('frame-link').disabled = now?.kind !== 'text';
+  $('frame-unlink').disabled = !now?.linked;
   $('frame-lock').disabled = !frame;
   $('frame-lock').classList.toggle('btn-active', Boolean(frame?.locked));
   $('frame-lock').setAttribute('aria-pressed', String(Boolean(frame?.locked)));
@@ -214,8 +225,7 @@ export function initFrameTab() {
     $(id).addEventListener('click', run);
   }
   on('frame-tool', (kind) => {
-    for (const name of Object.keys(KINDS)) {
-      const b = $(`frame-draw-${name}`);
+    for (const [name, b] of [...Object.keys(KINDS).map((k) => [k, $(`frame-draw-${k}`)]), ['link', $('frame-link')]]) {
       if (!b) continue;
       b.classList.toggle('btn-active', name === kind);
       b.setAttribute('aria-pressed', String(name === kind));

@@ -166,6 +166,7 @@ fn pages_caret_and_selection_come_back_through_the_calls() {
                 x: 300.0,
                 y: 100.0,
                 blocks: Vec::new(),
+                area: None,
             },
             TIMEOUT,
         )
@@ -186,6 +187,7 @@ fn pages_caret_and_selection_come_back_through_the_calls() {
                 x: 0.0,
                 y: 0.0,
                 blocks: Vec::new(),
+                area: None,
             },
             TIMEOUT,
         )
@@ -286,6 +288,7 @@ fn calls_and_replies_travel_as_json() {
         x: 10.5,
         y: 20.0,
         blocks: Vec::new(),
+        area: None,
     };
     let back: LiveCall = serde_json::from_str(&serde_json::to_string(&call).unwrap()).unwrap();
     assert_eq!(back, call);
@@ -393,6 +396,7 @@ fn empty_lines_take_a_line_and_hold_the_caret() {
                 x: at.x + 40.0,
                 y: f64::midpoint(at.top, at.bottom),
                 blocks: Vec::new(),
+                area: None,
             },
             TIMEOUT,
         )

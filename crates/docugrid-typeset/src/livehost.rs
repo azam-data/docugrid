@@ -22,8 +22,8 @@ use typst::utils::hash128;
 use crate::TypesetError;
 use crate::job::{Prepared, STACK_SIZE};
 use crate::live::{
-    CaretBox, CaretMove, ChangesAt, ChangesCall, FigureBox, HiddenCall, HiddenMark, LiveLayout,
-    MarkBox, SelectionBox,
+    CaretBox, CaretMove, ChangesAt, ChangesCall, FigureBox, HiddenCall, HiddenMark, LiveArea,
+    LiveLayout, MarkBox, SelectionBox,
 };
 use crate::textmap::{Caret, TextMap, TextPos};
 
@@ -55,12 +55,13 @@ pub enum LiveCall {
     /// These pages (0-based) as SVG images.
     Svgs(Vec<usize>),
     /// Where a click at (`x`, `y`) points from the top left of `page` puts
-    /// the caret; with `blocks`, by their text alone.
+    /// the caret; with `blocks` (and `area`), by their text (in it) alone.
     Caret {
         page: usize,
         x: f64,
         y: f64,
         blocks: Vec<docugrid_ast::BlockId>,
+        area: Option<LiveArea>,
     },
     /// The boxes to shade between two places.
     Select { from: TextPos, to: TextPos },
@@ -81,8 +82,9 @@ pub enum LiveCall {
     /// The pictures and charts on these pages (0-based) (Phase 10 part 4:
     /// selecting them on the pages).
     Figures(Vec<usize>),
-    /// Where these blocks are (Phase TC: a comment on a whole block).
-    BlockBoxes(Vec<docugrid_ast::BlockId>),
+    /// Where these blocks are (Phase TC: a comment on a whole block), or
+    /// what of them is in an area.
+    BlockBoxes(Vec<docugrid_ast::BlockId>, Option<LiveArea>),
     /// The boxes of these numbered stretches of the document's text, from
     /// one place to another (Phase 11: what a search found).
     Marks(Vec<(usize, Caret, Caret)>),
@@ -275,8 +277,14 @@ impl LiveHost {
                     .map(|p| layout.page_svg(p).unwrap_or_default())
                     .collect(),
             ),
-            LiveCall::Caret { page, x, y, blocks } => {
-                let hit = layout.caret_in(page, x, y, &blocks);
+            LiveCall::Caret {
+                page,
+                x,
+                y,
+                blocks,
+                area,
+            } => {
+                let hit = layout.caret_in(page, x, y, &blocks, area);
                 LiveReply::Caret(hit.map(|hit| LiveCaret {
                     pos: hit.pos,
                     caret: hit.caret,
@@ -297,7 +305,9 @@ impl LiveHost {
                 })
             })),
             LiveCall::Text { from, to } => LiveReply::Text(layout.text_between(from, to)),
-            LiveCall::BlockBoxes(blocks) => LiveReply::Figures(layout.block_boxes(&blocks)),
+            LiveCall::BlockBoxes(blocks, area) => {
+                LiveReply::Figures(layout.block_boxes_in(&blocks, area))
+            }
             LiveCall::Figures(pages) => {
                 LiveReply::Figures(pages.into_iter().flat_map(|p| layout.figures(p)).collect())
             }

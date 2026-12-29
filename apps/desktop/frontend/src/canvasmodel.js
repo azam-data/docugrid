@@ -198,6 +198,44 @@ export function headOf(canvas, frame) {
   return { head, links };
 }
 
+/** The frames that the text of `frame` runs through, first to last, each
+ * `{ page, frame }`: only itself when it is not linked. */
+export function chainOf(canvas, frame) {
+  const after = new Map();
+  const at = new Map();
+  canvas.pages.forEach((p, page) => {
+    for (const f of p.frames) {
+      at.set(f.id, { page, frame: f });
+      if (f.content.type === 'linked') after.set(f.content.from, f.id);
+    }
+  });
+  const chain = [];
+  for (let id = headOf(canvas, frame).head.id; at.has(id) && chain.length < at.size; id = after.get(id)) chain.push(at.get(id));
+  return chain;
+}
+
+/** The place in `chain` of the frame nearest to point `p` of page `page`,
+ * or -1 when none of them is on it. */
+export function nearestInChain(chain, page, p) {
+  let best = -1;
+  let least = Infinity;
+  chain.forEach(({ page: on, frame: { rect } }, i) => {
+    if (on !== page) return;
+    const far = Math.hypot(Math.max(rect.x - p.x, 0, p.x - rect.x - rect.w), Math.max(rect.y - p.y, 0, p.y - rect.y - rect.h));
+    if (far < least) [best, least] = [i, far];
+  });
+  return best;
+}
+
+/** `canvas` with the frames that share the text of frame `id` as wide as it,
+ * with the same space round the text: their text is set in one width. */
+export function evenChain(canvas, id) {
+  const lead = canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+  const mine = new Set(chainOf(canvas, lead).map(({ frame }) => frame.id));
+  const even = ({ inset, ...f }) => ({ ...f, rect: { ...f.rect, w: lead.rect.w }, ...(lead.inset ? { inset: lead.inset } : {}) });
+  return { ...canvas, pages: canvas.pages.map((p) => ({ ...p, frames: p.frames.map((f) => (f.id !== id && mine.has(f.id) ? even(f) : f)) })) };
+}
+
 /** The frames without `id`. The frame its text ran on to takes its place, as
  * `without_frame` in canvas.rs. */
 export function withoutFrame(canvas, id) {
