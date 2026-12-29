@@ -59,8 +59,8 @@ import { initPageEditor, editorMode, setEditorMode, focusDocument } from './page
 // ---------------------------------------------------------------- workspaces
 
 const VIEWS = ['document', 'calc', 'charts', 'data', 'publish'];
-// Calc and the Charts panel step through Calc's undo steps (charts follow
-// Calc tables, and their renames and deletes are undone there).
+// Undo takes back the last change to the file, whatever it was. In Calc and
+// the Charts panel it is the last one to Calc or a chart.
 const calcHistory = () => store.workspace === 'calc' || store.workspace === 'charts';
 
 export function showWorkspace(name) {
@@ -98,7 +98,6 @@ function renderState(s) {
   lock.classList.toggle('encrypted', s.protected);
   $('lock-label').textContent = s.protected ? (s.keyfile ? 'Protected + keyfile' : 'Protected') : 'Not protected';
 
-  // In Calc the buttons step through Calc's own changes.
   const inCalc = calcHistory();
   const undoLabel = inCalc ? s.calc_undo_label : s.undo_label;
   const redoLabel = inCalc ? s.calc_redo_label : s.redo_label;
@@ -189,16 +188,18 @@ async function handleDocumentAnswer(r) {
 
 async function newDocument() {
   await settled();
-  if (store.state && store.state.dirty && !(await confirmDiscard('Start a new report? Unsaved changes in this one will be lost.'))) return;
-  handleDocumentAnswer(await callInOrder('new_document'));
+  const discard = !!store.state?.dirty;
+  if (discard && !(await confirmDiscard('Start a new report? Unsaved changes in this one will be lost.'))) return;
+  handleDocumentAnswer(await callInOrder('new_document', { discard_unsaved: discard }));
 }
 
 /** Opens a report chosen in the dialog, or by `cmd` the one with `id` on
  * the recent list or among the recovery copies. */
 async function openDocument(cmd = 'open_document', id = null) {
   await settled();
-  if (store.state && store.state.dirty && !(await confirmDiscard('Open another report? Unsaved changes in this one will be lost.'))) return;
-  handleDocumentAnswer(await callInOrder(cmd, id ? { id } : {}));
+  const discard = !!store.state?.dirty;
+  if (discard && !(await confirmDiscard('Open another report? Unsaved changes in this one will be lost.'))) return;
+  handleDocumentAnswer(await callInOrder(cmd, { ...(id && { id }), discard_unsaved: discard }));
 }
 
 on('open-recent', (id) => openDocument('open_recent', id));
@@ -242,8 +243,9 @@ function shellCommands() {
 
 async function fromTemplate() {
   await settled();
-  if (store.state && store.state.dirty && !(await confirmDiscard('Start a new report from a template? Unsaved changes in this one will be lost.'))) return;
-  openTemplates();
+  const discard = !!store.state?.dirty;
+  if (discard && !(await confirmDiscard('Start a new report from a template? Unsaved changes in this one will be lost.'))) return;
+  openTemplates(null, undefined, discard);
 }
 
 async function unlock() {
@@ -545,7 +547,7 @@ function shortcuts(e) {
     e.preventDefault();
     if (store.workspace !== 'document') showWorkspace('document');
     togglePreview(true);
-  } else if ((k === 'z' || k === 'y') && store.workspace === 'document' && !e.target.closest('.pm-editor, #page-editor, input, textarea')) {
+  } else if ((k === 'z' || k === 'y') && !calcHistory() && !e.target.closest('.pm-editor, #page-editor, input, textarea')) {
     e.preventDefault();
     if (k === 'y' || e.shiftKey) redo();
     else undo();

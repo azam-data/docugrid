@@ -75,7 +75,7 @@ import {
   TABLE_LINES,
 } from './editor.js';
 import { pasted, preparePaste, readClip, setPasteRunner, takeMode } from './pasting.js';
-import { setCellFromPages, tableEditFromPages, mergeFromPages, calcUndo, calcRedo, dialog } from './calc.js';
+import { setCellFromPages, tableEditFromPages, mergeFromPages, dialog } from './calc.js';
 import {
   PX_PER_PT,
   toPoints,
@@ -183,9 +183,8 @@ const live = {
   placeToken: 0,
   placing: false,
   /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
-   * the cell the caret goes to once the pages show a cell's new value,
-   * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
-   * the report's own undo. */
+   * and the cell the caret goes to once the pages show a cell's new
+   * value. */
   cellBox: null,
   cellTarget: null,
   /** The place of a click, while the app core still looks it up. */
@@ -198,12 +197,6 @@ const live = {
    * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
    * the place under it. */
   carry: null,
-  /** Table cells changed on the pages, outside the report's own undo:
-   * a 'cell' for each, newest last. Ctrl+Z (and Ctrl+Y) have Calc take
-   * these back before the report's own undo; a later report edit clears
-   * them. */
-  sideUndo: [],
-  sideRedo: [],
   /** The header or footer box open on a page (Phase 10 part 3). */
   running: null,
   /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
@@ -869,7 +862,6 @@ async function dropOnPage(hit, copy) {
     return;
   }
   if (!dropAt(at, copy)) return;
-  clearSideUndo();
   live.follow = true;
   live.goal = null;
   drawShade([]);
@@ -1009,7 +1001,6 @@ function pasteRunner(command) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
     if (!(await command())) return;
-    clearSideUndo();
     live.caption = null;
     live.follow = true;
     live.goal = null;
@@ -1236,8 +1227,6 @@ async function editOnPage(edit, key, there = null) {
   };
   if (!live.follow && !(await editorTakesCaret())) return handOver();
   if (!edit(live.caption)) return handOver();
-  // The report changed after any cell: Ctrl+Z undoes the report first.
-  clearSideUndo();
   live.follow = true;
   live.goal = null;
   drawShade([]);
@@ -1254,31 +1243,17 @@ async function cutSelection() {
   await editOnPage((caption) => (caption ? captionEdit(caption, 'back') : pageText.remove(true)), '');
 }
 
-/** A change outside the report's undo (`sideUndo`). */
-function sideChange(side) {
-  live.sideUndo.push(side);
-  live.sideRedo = [];
-}
-
-/** The report changed: Ctrl+Z undoes the report first from now on. */
-function clearSideUndo() {
-  live.sideUndo = [];
-  live.sideRedo = [];
-}
-
-/** Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z (`again`): the report's undo and
- * redo, as in the classic editor; the caret goes where the change was. */
+/** Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z (`again`): the last change to the
+ * file, as in the classic editor; the caret goes where text was changed. */
 async function undoOnPage(again) {
-  // A table cell changed on the pages is Calc's change: Calc undoes it.
-  const from = again ? live.sideRedo : live.sideUndo;
-  const to = again ? live.sideUndo : live.sideRedo;
-  if (from.length > 0) {
-    to.push(from.pop());
-    return again ? calcRedo() : calcUndo();
-  }
   await caughtUp();
   const done = again ? await redo(true) : await undo(true);
   if (!done || live.mode !== 'pages') return;
+  if (done === 'aside') {
+    // A table cell, the look or data: the caret stays.
+    relayout();
+    return;
+  }
   live.caption = null;
   // A frame that was moved or drawn stays in use, with no caret.
   live.follow = !canvas.holds();
@@ -1550,7 +1525,6 @@ async function commitCell(open, value, target) {
     if (target) await placeCell(open.cell);
     return;
   }
-  sideChange('cell');
   live.cellTarget = target;
   relayout();
 }
@@ -1568,7 +1542,6 @@ async function tableEdit(cell, info, edit, target = null) {
   const from = editFrom(cell, edit, info);
   const r = await tableEditFromPages(info.table, edit, from.row, from.col);
   if (!r) return;
-  sideChange('cell');
   live.cellTarget = { block: cell.block, ...(target || cellAfterEdit(from, edit, info)) };
   relayout();
 }
@@ -1579,7 +1552,6 @@ async function mergeCells(cell, info, how, area) {
   const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
   const r = await mergeFromPages(info.sheet, range, how);
   if (!r) return;
-  sideChange('cell');
   live.cellTarget = { block: cell.block, row: area.row, col: area.col };
   relayout();
 }
@@ -1706,8 +1678,6 @@ function setTableLook(cell, change) {
     const was = editorCommands.tableLook(cell.block);
     if (!was || Object.entries(change).every(([key, value]) => was[key] === value)) return;
     editorCommands.tableLook(cell.block, change);
-    // The report changed after any cell: Ctrl+Z undoes the report first.
-    clearSideUndo();
     live.cellTarget = cell;
     relayout();
   });
@@ -1740,7 +1710,6 @@ function insertAtCaret(command, kind) {
       if (!editorCommands.goToBlock(live.focus.block)) return;
     }
     command();
-    clearSideUndo();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -1785,7 +1754,6 @@ function onDoubleClick(e) {
 async function editItemAt(point, rect) {
   const eq = equationAt(await figuresOn(point.page), point, figureColumn);
   if (eq) {
-    clearSideUndo();
     return openEquation(eq.block, rect);
   }
   const focus = live.focus;
@@ -1797,7 +1765,6 @@ async function editItemAt(point, rect) {
   // Which side of the caret the click was on, in points (the editor reads
   // it the other way round in right-to-left text).
   if (!openItemAtCursor(point.x - focus.at.x)) return false;
-  clearSideUndo();
   return true;
 }
 
@@ -2137,7 +2104,6 @@ function changeReport(change) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
     if ((await change()) === false) return;
-    clearSideUndo();
     relayout();
   });
 }
@@ -2374,7 +2340,6 @@ export const pagesFind = {
   },
   /** The report's text was replaced: the pages follow at once. */
   changed() {
-    clearSideUndo();
     if (live.mode !== 'pages') return;
     live.follow = false;
     window.clearTimeout(live.timer);
@@ -2558,7 +2523,6 @@ export const pagesCanvas = {
     live.keys = live.keys.then(async () => {
       await caughtUp();
       if (edit() === false) return;
-      clearSideUndo();
       live.caption = null;
       live.follow = true;
       live.goal = null;
@@ -2889,9 +2853,7 @@ export function initPageEditor() {
     window.clearTimeout(live.timer);
     relayout();
   });
-  // A page, header or font changed: a step of the report's own undo.
   on('theme-changed', () => {
-    clearSideUndo();
     if (live.mode === 'pages') relayout();
   });
   setEditorMode('pages');

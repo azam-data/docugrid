@@ -821,3 +821,7 @@ pub(super) fn loses(follow: Follow<'_>) -> bool {
 /// A block that followed deleted rows or columns: as it is after that, and
 /// as it was.
 pub(super) type LostBlock = (Block, Block);
+
+#[cfg(test)]
+#[path = "timeline_tests.rs"]
+mod tests;

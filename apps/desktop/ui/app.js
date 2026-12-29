@@ -20109,18 +20109,33 @@
   async function redo(atChange = false) {
     return undoOrRedo("redo", atChange);
   }
+  var PART_EVENTS = {
+    calc: ["calc-changed", "document"],
+    data: ["data-changed"],
+    look: ["theme-changed"],
+    documents: ["documents-changed"]
+  };
   async function undoOrRedo(kind, atChange) {
-    const calcStep = store.state && store.state.calc_undo_label;
     const corrected = kind === "undo" && lastCorrection?.after === view.state.doc ? lastCorrection.caret : null;
+    const open3 = store.state?.document;
     const resp = await callInOrder(kind);
-    if (resp.kind === "document") {
-      setState(resp.state);
-      setDocument(resp.document, corrected ?? (atChange ? "change" : true));
-      if (resp.state.calc_undo_label !== calcStep) emit("calc-changed", "document");
-      return true;
-    }
     if (resp.kind === "error") toast(resp.message, "error");
-    return false;
+    if (resp.kind !== "document") return false;
+    const step2 = resp.undone;
+    if (!step2) {
+      setState(resp.state);
+      return false;
+    }
+    const inText2 = step2.changed.includes("text");
+    if (resp.state.document !== open3) {
+      emit("undo-opened", resp);
+    } else {
+      setState(resp.state);
+      if (inText2) setDocument(resp.document, corrected ?? (atChange ? "change" : true));
+    }
+    for (const part of step2.changed) if (PART_EVENTS[part]) emit(...PART_EVENTS[part]);
+    if (!inText2) toast(`${kind === "undo" ? "Undone" : "Redone"}: ${step2.label}`);
+    return inText2 ? "text" : "aside";
   }
   function schedulePills(delay = 400) {
     window.clearTimeout(pillTimer);
@@ -26711,9 +26726,8 @@
     placeToken: 0,
     placing: false,
     /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
-     * the cell the caret goes to once the pages show a cell's new value,
-     * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
-     * the report's own undo. */
+     * and the cell the caret goes to once the pages show a cell's new
+     * value. */
     cellBox: null,
     cellTarget: null,
     /** The place of a click, while the app core still looks it up. */
@@ -26726,12 +26740,6 @@
      * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
      * the place under it. */
     carry: null,
-    /** Table cells changed on the pages, outside the report's own undo:
-     * a 'cell' for each, newest last. Ctrl+Z (and Ctrl+Y) have Calc take
-     * these back before the report's own undo; a later report edit clears
-     * them. */
-    sideUndo: [],
-    sideRedo: [],
     /** The header or footer box open on a page (Phase 10 part 3). */
     running: null,
     /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
@@ -27275,7 +27283,6 @@
       return;
     }
     if (!dropAt(at, copy2)) return;
-    clearSideUndo();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -27391,7 +27398,6 @@
     live.keys = live.keys.then(async () => {
       await caughtUp();
       if (!await command()) return;
-      clearSideUndo();
       live.caption = null;
       live.follow = true;
       live.goal = null;
@@ -27559,7 +27565,6 @@
     };
     if (!live.follow && !await editorTakesCaret()) return handOver();
     if (!edit2(live.caption)) return handOver();
-    clearSideUndo();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -27573,24 +27578,14 @@
     if (!await copySelection()) return;
     await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
   }
-  function sideChange(side) {
-    live.sideUndo.push(side);
-    live.sideRedo = [];
-  }
-  function clearSideUndo() {
-    live.sideUndo = [];
-    live.sideRedo = [];
-  }
   async function undoOnPage(again) {
-    const from = again ? live.sideRedo : live.sideUndo;
-    const to = again ? live.sideUndo : live.sideRedo;
-    if (from.length > 0) {
-      to.push(from.pop());
-      return again ? calcRedo() : calcUndo();
-    }
     await caughtUp();
     const done2 = again ? await redo(true) : await undo(true);
     if (!done2 || live.mode !== "pages") return;
+    if (done2 === "aside") {
+      relayout();
+      return;
+    }
     live.caption = null;
     live.follow = !canvas.holds();
     live.goal = null;
@@ -27803,7 +27798,6 @@
       if (target) await placeCell(open3.cell);
       return;
     }
-    sideChange("cell");
     live.cellTarget = target;
     relayout();
   }
@@ -27815,7 +27809,6 @@
     const from = editFrom(cell, edit2, info);
     const r = await tableEditFromPages(info.table, edit2, from.row, from.col);
     if (!r) return;
-    sideChange("cell");
     live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit2, info) };
     relayout();
   }
@@ -27823,7 +27816,6 @@
     const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
     const r = await mergeFromPages(info.sheet, range, how);
     if (!r) return;
-    sideChange("cell");
     live.cellTarget = { block: cell.block, row: area.row, col: area.col };
     relayout();
   }
@@ -27938,7 +27930,6 @@
       const was = editorCommands.tableLook(cell.block);
       if (!was || Object.entries(change3).every(([key3, value2]) => was[key3] === value2)) return;
       editorCommands.tableLook(cell.block, change3);
-      clearSideUndo();
       live.cellTarget = cell;
       relayout();
     });
@@ -27962,7 +27953,6 @@
         if (!editorCommands.goToBlock(live.focus.block)) return;
       }
       command();
-      clearSideUndo();
       live.follow = true;
       live.goal = null;
       drawShade([]);
@@ -27996,7 +27986,6 @@
   async function editItemAt(point, rect) {
     const eq = equationAt(await figuresOn(point.page), point, figureColumn);
     if (eq) {
-      clearSideUndo();
       return openEquation(eq.block, rect);
     }
     const focus = live.focus;
@@ -28006,7 +27995,6 @@
       return false;
     }
     if (!openItemAtCursor(point.x - focus.at.x)) return false;
-    clearSideUndo();
     return true;
   }
   function sectionOfBlock(id) {
@@ -28288,7 +28276,6 @@
     live.keys = live.keys.then(async () => {
       await caughtUp();
       if (await change3() === false) return;
-      clearSideUndo();
       relayout();
     });
   }
@@ -28482,7 +28469,6 @@
     },
     /** The report's text was replaced: the pages follow at once. */
     changed() {
-      clearSideUndo();
       if (live.mode !== "pages") return;
       live.follow = false;
       window.clearTimeout(live.timer);
@@ -28650,7 +28636,6 @@
       live.keys = live.keys.then(async () => {
         await caughtUp();
         if (edit2() === false) return;
-        clearSideUndo();
         live.caption = null;
         live.follow = true;
         live.goal = null;
@@ -28929,7 +28914,6 @@
       relayout();
     });
     on("theme-changed", () => {
-      clearSideUndo();
       if (live.mode === "pages") relayout();
     });
     setEditorMode("pages");
@@ -53163,8 +53147,9 @@ ${command.tip}`;
       }
     }
   }
-  function openTemplates(group2 = null, made = showReport) {
+  function openTemplates(group2 = null, made = showReport, discard = false) {
     picker2.group = group2;
+    picker2.discard = discard;
     picker2.made = made;
     return showList();
   }
@@ -53232,7 +53217,7 @@ ${command.tip}`;
       if (v) values[input2.dataset.field] = v;
     }
     $("tpl-make").disabled = true;
-    const r = await callInOrder("template_create", picker2.group === null ? { values } : { values, add_to: picker2.group });
+    const r = await callInOrder("template_create", picker2.group === null ? { values, discard_unsaved: picker2.discard } : { values, add_to: picker2.group });
     $("tpl-make").disabled = false;
     if (r.kind === "template_problems") $("tpl-error").textContent = r.problems.join(" ");
     else if (r.kind === "error") $("tpl-error").textContent = r.message;
@@ -53687,6 +53672,10 @@ Click to open. Drag to move. Right-click for more.`,
     });
     $("btn-documents").addEventListener("click", () => showDocuments(!panel.open));
     $("documents-close").addEventListener("click", () => showDocuments(false));
+    on("undo-opened", openAnswer);
+    on("documents-changed", () => {
+      if (panel.open) reload();
+    });
     $("btn-document-new").addEventListener("click", (e) => newMenu(e.currentTarget));
     $("documents-restore").addEventListener("click", () => change2("restore_deleted"));
     $("document-list").addEventListener("keydown", onKey5);
@@ -53946,13 +53935,15 @@ Click to open. Drag to move. Right-click for more.`,
   }
   async function newDocument2() {
     await settled();
-    if (store.state && store.state.dirty && !await confirmDiscard("Start a new report? Unsaved changes in this one will be lost.")) return;
-    handleDocumentAnswer(await callInOrder("new_document"));
+    const discard = !!store.state?.dirty;
+    if (discard && !await confirmDiscard("Start a new report? Unsaved changes in this one will be lost.")) return;
+    handleDocumentAnswer(await callInOrder("new_document", { discard_unsaved: discard }));
   }
   async function openDocument2(cmd = "open_document", id = null) {
     await settled();
-    if (store.state && store.state.dirty && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
-    handleDocumentAnswer(await callInOrder(cmd, id ? { id } : {}));
+    const discard = !!store.state?.dirty;
+    if (discard && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
+    handleDocumentAnswer(await callInOrder(cmd, { ...id && { id }, discard_unsaved: discard }));
   }
   on("open-recent", (id) => openDocument2("open_recent", id));
   on("open-recovered", (id) => openDocument2("recover", id));
@@ -53986,8 +53977,9 @@ Click to open. Drag to move. Right-click for more.`,
   }
   async function fromTemplate() {
     await settled();
-    if (store.state && store.state.dirty && !await confirmDiscard("Start a new report from a template? Unsaved changes in this one will be lost.")) return;
-    openTemplates();
+    const discard = !!store.state?.dirty;
+    if (discard && !await confirmDiscard("Start a new report from a template? Unsaved changes in this one will be lost.")) return;
+    openTemplates(null, void 0, discard);
   }
   async function unlock() {
     const btn = $("unlock-ok");
@@ -54251,7 +54243,7 @@ Click to open. Drag to move. Right-click for more.`,
       e.preventDefault();
       if (store.workspace !== "document") showWorkspace("document");
       togglePreview(true);
-    } else if ((k === "z" || k === "y") && store.workspace === "document" && !e.target.closest(".pm-editor, #page-editor, input, textarea")) {
+    } else if ((k === "z" || k === "y") && !calcHistory() && !e.target.closest(".pm-editor, #page-editor, input, textarea")) {
       e.preventDefault();
       if (k === "y" || e.shiftKey) redo();
       else undo();

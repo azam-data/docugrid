@@ -534,4 +534,4 @@ impl<H: Host> Session<H> {
 
 #[cfg(test)]
 #[path = "settings_ops_tests.rs"]
-mod tests;
+pub(super) mod tests;

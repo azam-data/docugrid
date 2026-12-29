@@ -21,7 +21,7 @@ const SALES: [(&str, &str, i64); 4] = [
     ("Q5", "Dhaka", 50),
 ];
 
-struct OneFile(PathBuf);
+pub(crate) struct OneFile(PathBuf);
 
 impl Host for OneFile {
     fn pick_open(&mut self, _: FileKind) -> Option<PathBuf> {
@@ -39,9 +39,9 @@ impl Host for OneFile {
 }
 
 #[derive(Default)]
-struct Engine {
+pub(crate) struct Engine {
     runs: AtomicUsize,
-    broken: AtomicBool,
+    pub(crate) broken: AtomicBool,
 }
 
 impl Engine {
@@ -81,9 +81,9 @@ impl Engine {
 }
 
 /// A session, its data engine and the ids of what is in it.
-struct Bench {
-    s: Session<OneFile>,
-    engine: Arc<Engine>,
+pub(crate) struct Bench {
+    pub(crate) s: Session<OneFile>,
+    pub(crate) engine: Arc<Engine>,
     dir: tempfile::TempDir,
 }
 
@@ -108,7 +108,7 @@ impl Bench {
     /// A document whose period is Q3, with the view `Now` of that period's
     /// sales in the Calc table `Sales` and a chart of them, and a Calc cell
     /// with their total.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let engine = Arc::new(Engine::default());
         let s = session(dir.path().join("Reports.dgd"), &engine);
@@ -129,11 +129,11 @@ impl Bench {
         b
     }
 
-    fn call(&mut self, request: Json) -> Json {
+    pub(crate) fn call(&mut self, request: Json) -> Json {
         serde_json::from_str(&self.s.call(&request.to_string())).unwrap()
     }
 
-    fn ok(&mut self, request: Json) -> Json {
+    pub(crate) fn ok(&mut self, request: Json) -> Json {
         let answer = self.call(request);
         assert_ne!(answer["kind"], "error", "{answer}");
         answer
@@ -143,15 +143,15 @@ impl Bench {
         self.s.doc.queries.pipelines[i].id.to_string()
     }
 
-    fn source(&self) -> String {
+    pub(crate) fn source(&self) -> String {
         self.view_at(0)
     }
 
-    fn view(&self) -> String {
+    pub(crate) fn view(&self) -> String {
         self.view_at(1)
     }
 
-    fn set(&mut self, name: &str, value: &str) -> Json {
+    pub(crate) fn set(&mut self, name: &str, value: &str) -> Json {
         self.ok(
             json!({"cmd":"set_document_setting","name":name,"value":{"type":"text","value":value}}),
         )
