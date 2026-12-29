@@ -176,6 +176,167 @@ fn sparklines_are_pictures_in_the_line() {
     assert_eq!(svgs, 1, "one file for both");
 }
 
+/// Text goes around a picture in one of Word's frames, with its caption; in
+/// columns, or beside one too wide, it doesn't.
+#[test]
+fn text_wraps_around_a_picture_in_word() {
+    let (store, names) = assets();
+    let picture = |id: &str, width: u8| {
+        serde_json::json!({"id": id, "content": {"type": "image", "asset": names[0], "alt": "Logo",
+            "width": width, "place": "right", "wrap": true, "caption": [{"type": "text", "text": id}]}})
+    };
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [picture("small", 40), picture("wide", 95)]},
+        {"id": "s2", "master_page": "report-body", "columns": {"count": 2, "gap_mm": 8},
+         "blocks": [picture("column", 40)]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let parts = unzip(&out.bytes);
+    let xml = String::from_utf8(parts["word/document.xml"].clone()).unwrap();
+    let frames: Vec<&str> = xml
+        .split("<w:framePr ")
+        .skip(1)
+        .map(|f| &f[..f.find("/>").unwrap()])
+        .collect();
+    assert_eq!(frames.len(), 2, "the picture and its caption: {frames:?}");
+    assert_eq!(frames[0], frames[1], "in one frame");
+    assert!(frames[0].contains("w:wrap=\"around\"") && frames[0].contains("w:xAlign=\"right\""));
+}
+
+/// A picture turned by a quarter goes to Word turned, and the rest of its
+/// turn, its border and the room they take are Word's own.
+#[test]
+fn turned_and_bordered_pictures_in_word() {
+    let (store, names) = assets();
+    let picture = |id: &str, rotate: u16, border: serde_json::Value| {
+        let mut v = serde_json::json!({"id": id, "content": {"type": "image", "asset": names[0],
+            "alt": "Logo", "width": 50, "rotate": rotate}});
+        if !border.is_null() {
+            v["content"]["border"] = border;
+        }
+        v
+    };
+    let line = serde_json::json!({"color": "#123456", "width": 10});
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            picture("quarter", 90, serde_json::Value::Null), picture("askew", 100, line)]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let out = export(Input {
+        document: &document,
+        theme: &Theme::default(),
+        data: &fixture(),
+        charts: &charts(),
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    let parts = unzip(&out.bytes);
+    let xml = String::from_utf8(parts["word/document.xml"].clone()).unwrap();
+    let drawings: Vec<&str> = xml.split("<wp:inline").skip(1).collect();
+    let number = |xml: &str, key: &str| -> f64 {
+        let rest = &xml[xml.find(key).unwrap() + key.len()..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let [quarter, askew] = drawings[..] else {
+        panic!("{}", drawings.len())
+    };
+    // Twice as high as wide.
+    let ratio = number(quarter, " cy=\"") / number(quarter, " cx=\"");
+    assert!((ratio - 2.0).abs() < 0.05, "{ratio}");
+    assert!(!quarter.contains(" rot=") && !quarter.contains("effectExtent"));
+    assert!(askew.contains("<a:xfrm rot=\"600000\">") && askew.contains("<a:ln w=\"36000\">"));
+    assert!(askew.contains("<a:srgbClr val=\"123456\"/>"));
+    assert!(number(askew, "effectExtent l=\"") > 36_000.0);
+}
+
+/// Sidebars, pull quotes and key figures are text boxes, anchored in the
+/// paragraph they stand beside.
+#[test]
+fn sidebars_are_words_text_boxes() {
+    let para = |id: &str, sidebar: serde_json::Value, inlines: serde_json::Value| {
+        let mut v =
+            serde_json::json!({"id": id, "content": {"type": "paragraph", "inlines": inlines}});
+        if !sidebar.is_null() {
+            v["sidebar"] = sidebar;
+        }
+        v
+    };
+    let text = |t: &str| serde_json::json!([{"type": "text", "text": t}]);
+    let none = serde_json::Value::Null;
+    let sidebar = serde_json::json!({"width": 600, "fill": "#EEF3F8", "inset": 40});
+    let figure = serde_json::json!({"side": "left", "width": 500, "text": "key_figure", "line": {"color": "#123456", "width": 5}});
+    let note = serde_json::json!([
+        {"type": "text", "text": "In the box"},
+        {"type": "footnote", "inlines": [{"type": "text", "text": "as noted"}]}
+    ]);
+    let doc = serde_json::json!({"schema_version": 1, "title": "Test", "sections": [
+        {"id": "s1", "master_page": "report-body", "blocks": [
+            para("p1", none.clone(), text("Beside it.")),
+            para("b1", sidebar.clone(), text("First.")),
+            para("b2", sidebar.clone(), note),
+            para("p2", none.clone(), text("After it.")),
+            para("k1", figure.clone(), text("42%")),
+            para("k2", figure, text("of deposits")),
+        ]},
+        {"id": "s2", "master_page": "report-body", "columns": {"count": 2, "gap_mm": 8},
+         "blocks": [para("c1", none, text("Column.")), para("c2", sidebar, text("In a column."))]}
+    ]});
+    let document = docugrid_ast::Document::from_json(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let theme = Theme::default();
+    let out = export(Input {
+        document: &document,
+        theme: &theme,
+        data: &fixture(),
+        charts: &charts(),
+        assets: &assets().0,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    })
+    .expect("export");
+    if let Ok(dir) = std::env::var("DOCX_OUT") {
+        std::fs::write(format!("{dir}/sidebars.docx"), &out.bytes).unwrap();
+    }
+    let xml = String::from_utf8(unzip(&out.bytes)["word/document.xml"].clone()).unwrap();
+    let boxes: Vec<&str> = xml
+        .split("<wp:anchor ")
+        .skip(1)
+        .map(|b| &b[..b.find("</wp:anchor>").unwrap()])
+        .collect();
+    assert_eq!(boxes.len(), 3);
+
+    // In the paragraph beside it, after its text.
+    let (beside, first) = (xml.find("Beside it.").unwrap(), xml.find("First.").unwrap());
+    assert!(beside < first && !xml[beside..first].contains("</w:p>"));
+    assert!(first < xml.find("After it.").unwrap());
+    assert!(boxes[0].contains("<wp:align>right</wp:align>") && boxes[0].contains("<wp:wrapSquare"));
+    assert!(boxes[0].contains("<a:srgbClr val=\"EEF3F8\"/>") && boxes[0].contains("In the box"));
+    // Word has no notes in a text box.
+    assert!(boxes[0].contains("as noted") && !boxes[0].contains("footnoteReference"));
+    assert!(out.warnings.iter().any(|w| w.contains("sidebar")));
+
+    // The figure is large and bold, what it is as usual; lines above and below.
+    let size = (theme.typography.body_size_pt * 2.4 * 2.0).round();
+    let (figure, what) = boxes[1].split_once("42%").unwrap();
+    assert!(figure.contains(&format!("<w:sz w:val=\"{size}\"/>")) && figure.contains("<w:b/>"));
+    assert!(!what.contains("<w:sz ") && what.contains("of deposits"));
+    assert!(figure.contains("<w:top ") && what.contains("<w:bottom "));
+    assert!(boxes[1].contains("<wp:align>left</wp:align>"));
+
+    assert!(boxes[2].contains("<wp:wrapTopAndBottom/>") && boxes[2].contains("In a column."));
+}
+
 #[test]
 fn first_and_even_pages_a_date_a_logo_and_a_picture_at_the_left() {
     use docugrid_typeset::theme::{DateStyle, Running, RunningPair, RunningPart};

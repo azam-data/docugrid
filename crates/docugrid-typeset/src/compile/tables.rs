@@ -39,6 +39,7 @@ impl Ctx<'_> {
         }
         let landscape = layout == TableLayout::AutoLandscape
             && mp.orientation == Orientation::Portrait
+            && !self.in_frame
             && needs_landscape(
                 &data,
                 mp.text_width_mm(),

@@ -230,7 +230,37 @@ const live = {
   /** Counts the layouts shown, so pictures asked for by the thumbnails
    * give way to typing. */
   layouts: 0,
+  /** Phase 14: the page (1-based) each section starts on, `{ id, page }`,
+   * and the blocks of the frame clicked in, which a click and the
+   * selection dragged from it stay in (null: the whole page). */
+  sections: [],
+  within: null,
 };
+
+/** Phase 14: what happens on free-layout pages is `canvasedit.js`'s. */
+let canvas = {
+  /** The mouse went down at `point`: true when that was all, or the blocks
+   * the caret is to stay in, or null on an ordinary page. */
+  press: () => null,
+  /** A key; true when it was for a frame. */
+  key: () => false,
+  /** Whether a frame, or an empty free-layout page, is in use with no caret
+   * in text. */
+  holds: () => false,
+  /** The section (`attrs`) whose free-layout page `page` is, or null. */
+  section: () => null,
+  /** The blocks in the same frame as `block`, or null in ordinary text. */
+  beside: () => null,
+  /** The width (points) for what is in the frame of `block`, or null. */
+  width: () => null,
+  /** The picture or chart that is all the frame in use holds, `{ kind,
+   * block }`, or null. */
+  figure: () => null,
+};
+
+export function setCanvasHost(host) {
+  canvas = host;
+}
 
 /** CSS pixels per point at the pages' zoom. */
 function scale() {
@@ -325,6 +355,7 @@ async function relayout() {
   live.busy = false;
   if (live.mode === 'pages') {
     if (r.kind === 'live_pages') {
+      live.sections = r.sections;
       setPages(r.sizes, r.changed);
       show($('live-warning'), r.warnings.length > 0);
       $('live-warning').textContent = r.warnings.join(' ');
@@ -354,6 +385,7 @@ async function recheck() {
   if (r.kind === 'live_checking') {
     if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
   } else if (r.kind === 'live_pages' && (r.changed.length || r.sizes.length !== live.pages.length)) {
+    live.sections = r.sections;
     setPages(r.sizes, r.changed);
   }
 }
@@ -422,6 +454,7 @@ function setPages(sizes, changed) {
   if (live.figure && (changed.length || sizes.length !== before)) refreshFigure();
   if (live.found.places.length && !live.again) markFound();
   emit('page-count', sizes.length);
+  emit('pages-laid');
   fetchPictures();
 }
 
@@ -515,8 +548,8 @@ async function placeAgain() {
   live.focus = focus;
   const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
   const [newFocus, newAnchor] = await Promise.all([
-    caretAt(spot(focus.at)),
-    same || !anchor || !anchor.at ? null : caretAt(spot(anchor.at)),
+    caretAt(spot(focus.at), canvas.beside(focus.block)),
+    same || !anchor || !anchor.at ? null : caretAt(spot(anchor.at), canvas.beside(anchor.block)),
   ]);
   // A click or key since then placed the caret itself.
   if (live.focus !== focus) return;
@@ -602,8 +635,10 @@ function pointAt(clientX, clientY) {
   return { page, ...toPoints(rects[page], [w, ht], clientX, clientY) };
 }
 
-async function caretAt(point) {
-  const r = await call('live_caret', point);
+/** The caret for a click at `point`; with `blocks`, in the text of those
+ * alone. */
+async function caretAt(point, blocks = null) {
+  const r = await call('live_caret', blocks ? { ...point, blocks } : point);
   // A layout that was stopped (too slow) is gone: lay the pages out again.
   if (r.kind === 'error') relayout();
   return r.kind === 'live_caret' ? r.caret : null;
@@ -631,13 +666,22 @@ async function onMouseDown(e) {
   }
   const point = pointAt(e.clientX, e.clientY);
   if (!point) return;
+  live.within = null;
+  const ours = canvas.press(e, point);
+  if (ours === true) {
+    clearCaret();
+    live.caption = null;
+    selectFigure(null);
+    return;
+  }
+  live.within = ours;
   const extend = e.shiftKey && live.anchor;
   if (!extend && e.detail < 2 && onShade(point)) {
     live.carry = { x: e.clientX, y: e.clientY, on: false, hit: null };
     return;
   }
   live.dragging = true;
-  live.click = caretAt(point);
+  live.click = caretAt(point, live.within);
   // Part 4: a click on a picture or chart selects it.
   const landing = Promise.all([figuresOn(point.page), live.click]);
   live.landing = landing;
@@ -692,7 +736,7 @@ async function track() {
   live.tracking = true;
   const point = live.point;
   live.point = null;
-  const hit = await caretAt(point);
+  const hit = await caretAt(point, live.within);
   if (live.carry) showDrop(hit);
   else if (hit && live.anchor && live.dragging) {
     live.focus = hit;
@@ -844,6 +888,7 @@ async function onKeyDown(e) {
     return;
   }
   if (live.figure && figureKey(e)) return;
+  if (canvas.key(e)) return;
   // Ctrl+K: a link on the selected words, or the link at the caret
   // changed (part 5), as in the classic editor.
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
@@ -1164,6 +1209,10 @@ async function formatOnPage(command) {
  * when it is a letter, and runs `there` when given. */
 async function editOnPage(edit, key, there = null) {
   if (live.mode !== 'pages') return undefined;
+  if (canvas.holds()) {
+    toast('Click in a text frame first, or draw one with Frame › Text.');
+    return undefined;
+  }
   const handOver = async () => {
     await typeHere(key);
     if (there) there();
@@ -1214,7 +1263,8 @@ async function undoOnPage(again) {
   const done = again ? await redo(true) : await undo(true);
   if (!done || live.mode !== 'pages') return;
   live.caption = null;
-  live.follow = true;
+  // A frame that was moved or drawn stays in use, with no caret.
+  live.follow = !canvas.holds();
   live.goal = null;
   drawShade([]);
   relayout();
@@ -1754,6 +1804,8 @@ function sectionOfBlock(id) {
  * first text on this page or the next few (a page of generated lists
  * comes before its section's own text). */
 async function sectionOfPage(page) {
+  const free = canvas.section(page);
+  if (free) return free;
   if (live.focus && live.focus.at && live.focus.at.page === page) {
     const sec = sectionOfBlock(live.focus.block);
     if (sec) return sec;
@@ -1772,7 +1824,8 @@ async function sectionOfPage(page) {
  * page's header or footer for editing. True when it did. */
 async function runningAt(point) {
   const page = live.pages[point.page];
-  if (!page) return false;
+  // A free-layout page has no header or footer.
+  if (!page || canvas.section(point.page)) return false;
   const looks = (store.state && store.state.page_looks) || {};
   // Every Master Page's margins are tried first, so a click in the text
   // area needs no lookup.
@@ -1814,6 +1867,10 @@ export const pagesRunning = {
       const look = sec && store.state?.page_looks?.[sec.master_page];
       if (!look) {
         toast('The pages are still being laid out. Try again in a moment.');
+        return;
+      }
+      if (canvas.section(page)) {
+        toast('A free-layout page has no header or footer. Go to an ordinary page first.');
         return;
       }
       await openRunning(page, sec, look, part);
@@ -2062,7 +2119,7 @@ function placeButtons(block, what, place) {
 function changeReport(change) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
-    if (change() === false) return;
+    if ((await change()) === false) return;
     clearSideUndo();
     relayout();
   });
@@ -2106,6 +2163,15 @@ function startResize(handle, clientX) {
   live.drag = { handle, x: clientX, from: f, place: info && info.place, width: f.right - f.left, height: f.bottom - f.top, to: f };
 }
 
+/** How much of its column figure `f` fills, in percent: a turned picture
+ * before it is turned, and with its border, as its width setting counts.
+ * `scaled`: were it that many times as large. */
+function shownPercent(f, scaled = 1) {
+  const line = (editorCommands.picture(f.block)?.border?.width || 0) * (72 / 254);
+  const width = f.own ? f.own[0] : f.right - f.left;
+  return widthPercent((width + line) * scaled, figureColumn(f.block));
+}
+
 /** Shows the frame at the width a handle is dragged to (the picture
  * itself changes once the handle is let go). */
 function dragResize(clientX) {
@@ -2117,13 +2183,14 @@ function dragResize(clientX) {
   if (!frame) return;
   Object.assign(frame.style, shadeStyle(d.to, scale()));
   const size = frame.querySelector('.live-fig-size');
-  const column = figureColumn(d.from.block);
-  size.textContent = `${widthPercent(width, column)}% of the column`;
+  size.textContent = `${shownPercent(d.from, width / d.width)}% of the column`;
   show(size, true);
 }
 
 /** The column width (points) a figure's width is reckoned against. */
 function figureColumn(block) {
+  const own = canvas.width(block);
+  if (own) return own;
   const sec = sectionOfBlock(block);
   const looks = (store.state && store.state.page_looks) || {};
   return columnWidthPt(sec && looks[sec.master_page]);
@@ -2141,7 +2208,7 @@ function endResize() {
   }
   const info = editorCommands.figure(d.from.block);
   if (!info) return;
-  const percent = widthPercent(width, figureColumn(d.from.block));
+  const percent = shownPercent(d.from, width / d.width);
   const next = info.kind === 'chart' ? chartWidthFor(percent, info.width) : percent;
   if (next === info.width) {
     drawFigure();
@@ -2380,16 +2447,26 @@ export const pagesText = {
  * pages (`blocktabs.js`). */
 export const pagesBlock = {
   /** The table the caret is in (`cell`: its cell), or the picture or chart
-   * selected: `{ kind: 'table' | 'image' | 'chart', block, cell }`, or null. */
+   * selected (`shown`: its width in percent of the column): `{ kind: 'table'
+   * | 'image' | 'chart', block, cell, shown }`, or null. */
   selected() {
     if (live.final) return null;
     if (live.figure) {
       const info = editorCommands.figure(live.figure.block);
-      return info && { kind: info.kind, block: live.figure.block };
+      return info && { kind: info.kind, block: live.figure.block, shown: shownPercent(live.figure) };
     }
     const cell = cellOf(live.focus);
-    return cell && { kind: 'table', block: cell.block, cell };
+    return cell ? { kind: 'table', block: cell.block, cell } : canvas.figure();
   },
+  /** Where picture `block` is on the pages (`FigureBox`), or null. */
+  async boxOf(block) {
+    const [box] = await pagesCanvas.boxes([block]);
+    return box || null;
+  },
+  /** How much of its column the figure at `box` fills, in percent. */
+  shown: (box) => shownPercent(box),
+  /** The block with the caret, or null. */
+  caret: () => (live.final || live.figure ? null : (live.focus?.block ?? null)),
   /** Whether the pages, and with them the caret, are still following a change. */
   moving: () => live.busy || live.again || live.placing || Boolean(live.cellTarget),
   /** Makes the change called `name` (`cellChanges` in `pagemath.js`) at the
@@ -2425,8 +2502,65 @@ export const pagesRuler = {
   caretPage() {
     const at = live.mode === 'pages' && live.focus && live.focus.at;
     const p = at && live.pages[at.page];
-    return p ? { page: at.page, el: p.el, w: p.w, h: p.h, scale: scale() } : null;
+    // On a free-layout page the text's edges are its frame's.
+    return p && !canvas.section(at.page) ? { page: at.page, el: p.el, w: p.w, h: p.h, scale: scale() } : null;
   },
+};
+
+/** Phase 14: what `canvasedit.js` asks of the pages. */
+export const pagesCanvas = {
+  /** The pages, `{ el, w, h }` (points), and the CSS pixels per point. */
+  pages: () => live.pages,
+  scale,
+  /** The page (0-based) section `id` starts on, as last laid out, or -1. */
+  start: (id) => (live.sections.find((s) => s.id === id)?.page ?? 0) - 1,
+  /** The block with the caret, or null with no caret on the pages. */
+  caretBlock: () => (live.focus ? live.focus.block : null),
+  /** The section (`attrs`) with the caret, or null. */
+  caretSection: () => (live.focus ? sectionOfBlock(live.focus.block) : null),
+  /** Where `blocks` are on the pages: the box (points) of each one's
+   * picture, chart or equation, else of its text. */
+  async boxes(blocks) {
+    await settled();
+    const r = await call('live_blocks', { blocks });
+    return r.kind === 'live_figures' ? r.figures : [];
+  },
+  /** Lets go of the caret and of a selected picture. */
+  letGo() {
+    clearCaret();
+    live.caption = null;
+    selectFigure(null);
+  },
+  change: changeReport,
+  /** Runs `edit` on the report after the keys before it; the caret then goes
+   * where it left the classic editor's cursor. */
+  write(edit) {
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (edit() === false) return;
+      clearSideUndo();
+      live.caption = null;
+      live.follow = true;
+      live.goal = null;
+      relayout();
+      focusPages();
+    });
+  },
+  /** Puts the caret in the text of `blocks` nearest to `point`. */
+  async caret(point, blocks) {
+    await caughtUp();
+    const hit = await caretAt(point, blocks);
+    if (!hit) return false;
+    clearCaret();
+    live.caption = null;
+    live.anchor = hit;
+    live.focus = hit;
+    drawCaret(hit.at);
+    revealCaret();
+    return true;
+  },
+  /** Brings the screen box `box` into view. */
+  show: (box) => bringIntoView(box, 24),
 };
 
 /** Puts `drawing` of each page's own `marks` in its layer `name`. */

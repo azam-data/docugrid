@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::mpsc;
 
-use typst::layout::{Dir, Frame, FrameItem, Transform};
+use typst::layout::{Dir, Frame, FrameItem, Point, Transform};
 use typst::syntax::{LinkedNode, Span, SyntaxKind, ast};
 use typst::utils::hash128;
 use typst::{World as _, WorldExt as _};
@@ -258,6 +258,10 @@ pub struct FigureBox {
     /// the column's width) and from its top to the mark after it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub equation: bool,
+    /// The width and height of a turned picture before it is turned, in
+    /// points (Phase 14); its box is what it takes up turned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<[f64; 2]>,
 }
 
 /// Where a block is on one page.
@@ -467,6 +471,14 @@ impl LiveLayout {
         })
     }
 
+    /// The page each section starts on.
+    #[must_use]
+    pub fn section_places(&self) -> Vec<crate::PagePlace> {
+        self.document
+            .as_ref()
+            .map_or_else(Vec::new, crate::section_places)
+    }
+
     /// The map of the document's text for the layout shown.
     #[must_use]
     pub fn text_map(&self) -> &TextMap {
@@ -494,7 +506,7 @@ impl LiveLayout {
         for_each_image(
             &frame.frame,
             Transform::identity(),
-            &mut |span, (l, t, r, b)| {
+            &mut |span, (l, t, r, b), own| {
                 if let Some(block) = self.figure_of(span) {
                     out.push(FigureBox {
                         block,
@@ -504,6 +516,7 @@ impl LiveLayout {
                         right: r,
                         bottom: b,
                         equation: false,
+                        own,
                     });
                 }
             },
@@ -560,6 +573,7 @@ impl LiveLayout {
                     right: g.right,
                     bottom: g.bottom,
                     equation: false,
+                    own: None,
                 },
                 picture: false,
             });
@@ -619,6 +633,7 @@ impl LiveLayout {
                 right: top.point.x.to_pt(),
                 bottom: bottom.point.y.to_pt(),
                 equation: true,
+                own: None,
             });
         }
         out
@@ -676,9 +691,25 @@ impl LiveLayout {
     /// none.
     #[must_use]
     pub fn caret_at(&self, page: usize, x: f64, y: f64) -> Option<CaretHit> {
+        self.caret_in(page, x, y, &[])
+    }
+
+    /// As [`LiveLayout::caret_at`], by the text of `blocks` alone: a click in
+    /// a frame of a free-layout page stays in that frame (Phase 14). With no
+    /// blocks, all the page's text counts.
+    #[must_use]
+    pub fn caret_in(
+        &self,
+        page: usize,
+        x: f64,
+        y: f64,
+        blocks: &[docugrid_ast::BlockId],
+    ) -> Option<CaretHit> {
         let runs = self.runs();
-        let (run, offset, distance, glyph) =
-            self.nearest(page, x, y, |span| runs.run(span, page))?;
+        let (run, offset, distance, glyph) = self.nearest(page, x, y, |span| {
+            let run = runs.run(span, page)?;
+            (blocks.is_empty() || blocks.contains(self.text.block(run)?)).then_some(run)
+        })?;
         let len = self.text.run_len(run)?;
         let pos = TextPos {
             run,
@@ -1124,7 +1155,7 @@ fn for_each_glyph(frame: &Frame, ts: Transform, visit: &mut impl FnMut(PlacedGly
 fn for_each_image(
     frame: &Frame,
     ts: Transform,
-    visit: &mut impl FnMut(Span, (f64, f64, f64, f64)),
+    visit: &mut impl FnMut(Span, (f64, f64, f64, f64), Option<[f64; 2]>),
 ) {
     for (pos, item) in frame.items() {
         match item {
@@ -1135,11 +1166,20 @@ fn for_each_image(
                 for_each_image(&group.frame, inner, visit);
             }
             FrameItem::Image(_, size, span) if !span.is_detached() => {
-                let a = pos.transform(ts);
-                let b = (*pos + size.to_point()).transform(ts);
-                let (l, r) = (a.x.to_pt().min(b.x.to_pt()), a.x.to_pt().max(b.x.to_pt()));
-                let (t, bt) = (a.y.to_pt().min(b.y.to_pt()), a.y.to_pt().max(b.y.to_pt()));
-                visit(*span, (l, t, r, bt));
+                let (w, h) = (size.x, size.y);
+                let corners = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| {
+                    let corner = Point::new(w * f64::from(x), h * f64::from(y));
+                    let at = (*pos + corner).transform(ts);
+                    (at.x.to_pt(), at.y.to_pt())
+                });
+                let (mut l, mut t, mut r, mut b) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                for (x, y) in corners {
+                    (l, r) = (l.min(x), r.max(x));
+                    (t, b) = (t.min(y), b.max(y));
+                }
+                let turned = !(ts.kx.is_zero() && ts.ky.is_zero()) || ts.sx.get() < 0.0;
+                let own = turned.then(|| [w.to_pt(), h.to_pt()]);
+                visit(*span, (l, t, r, b), own);
             }
             _ => {}
         }

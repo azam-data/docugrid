@@ -14,6 +14,8 @@ import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newB
 import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
+import { atFrameEdge, canvasPlugin } from './canvasdoc.js';
+import { addSidebar, atSidebarEdge, belowSidebar, leaveSidebar, removeSidebar, setSidebar, sidebarAt, sidebarPlugin } from './sidebardoc.js';
 import { DIVIDER, listPart } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { sanitizeHtml, sanitizeSlice } from './paste.js';
@@ -31,7 +33,7 @@ import { contentsView, crossRefView, noteView, openContents, openCrossRef, openN
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { columnWidthPt, firstLetterLength, PLACES } from './pagemath.js';
+import { columnWidthPt, figureAfter, firstLetterLength, PLACES } from './pagemath.js';
 import { markLabel } from './steplabel.js';
 
 let view = null;
@@ -83,8 +85,9 @@ const idPlugin = new Plugin({
 
 /** Sends what changed since `synced` to Rust as one edit; `tables` are new
  * Calc tables that it shows (a paste), and `more` commands on what this
- * editor doesn't hold (comments), all in the same undo step. */
-function sendChanges(state, label, tables = [], more = []) {
+ * editor doesn't hold (comments), all in the same undo step. Edits one after
+ * another with the same `coalesce` are one step together. */
+function sendChanges(state, label, { tables = [], more = [], coalesce = null } = {}) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
@@ -98,7 +101,7 @@ function sendChanges(state, label, tables = [], more = []) {
   callInOrder('edit', {
     label: label || (typing ? 'Typing' : 'Edit'),
     commands: cmds,
-    coalesce: typing && !label ? `typing:${cmds[0].block.id}` : null,
+    coalesce: typing && !label ? `typing:${cmds[0].block.id}` : coalesce,
     ...(tables.length ? { tables } : {}),
   }).then((resp) => {
     if (gen !== generation) return;
@@ -122,6 +125,17 @@ function isUntouchedPlaceholder(b) {
   placeholderIds.delete(b.id);
   return false;
 }
+
+/** The empty line that a section can't be without in this editor, for one
+ * with no blocks of its own: a free-layout page with nothing on it. */
+export const emptyLines = {
+  make() {
+    const id = newBlockId();
+    placeholderIds.add(id);
+    return schema.nodes.paragraph.create({ id });
+  },
+  is: (node) => isUntouchedPlaceholder({ id: node.attrs.id, node }),
+};
 
 /** Puts the new document `astDoc` in the editor. `keepSelection`: false
  * (start), true (about where it was), 'change' (at the end of what
@@ -485,6 +499,12 @@ function currentBlock(state) {
   return { node: $from.node(2), pos: $from.before(2) };
 }
 
+/** The sidebar that block `id` is in (`sidebardoc.js`), or null. */
+function sidebarOf(id) {
+  const at = blockPosById(id);
+  return at < 0 ? null : sidebarAt(view.state.doc, at);
+}
+
 function setBlockAttrs(attrs) {
   const b = currentBlock(view.state);
   if (!b) return;
@@ -584,6 +604,7 @@ function splitListItem(state, dispatch) {
  * too; after a heading comes a plain one. */
 const enter = chainCommands(
   splitListItem,
+  leaveSidebar,
   splitBlockAs((node, atEnd) => (atEnd && node.type === schema.nodes.paragraph && node.attrs.format ? { type: node.type, attrs: { format: node.attrs.format } } : null)),
 );
 
@@ -607,7 +628,17 @@ function cursorRect() {
   return insertRect() || rectOf(view.coordsAtPos(view.state.selection.from));
 }
 
-function insertBlockAfter(node) {
+/** A table, chart, picture or equation put in on a free-layout page gets a
+ * frame of its own there: `canvasedit.js` sets it. It answers false when the
+ * block is to go in the text; `ratio` is a picture's width to its height. */
+let frameInserter = () => false;
+
+export function setFrameInserter(insert) {
+  frameInserter = insert;
+}
+
+function insertBlockAfter(node, ratio = 0) {
+  if (!node.isTextblock && frameInserter(node, ratio)) return;
   insertRunner(() => insertBlockAfterNow(node), 'block');
 }
 
@@ -615,7 +646,7 @@ function insertBlockAfterNow(node) {
   const { state } = view;
   const b = currentBlock(state);
   let pos;
-  if (b) pos = b.pos + b.node.nodeSize;
+  if (b) pos = node.isTextblock ? b.pos + b.node.nodeSize : belowSidebar(state.doc, b.pos);
   else pos = state.doc.firstChild.nodeSize - 1;
   const tr = state.tr.insert(pos, node);
   // Keep a paragraph after an embed so typing can continue.
@@ -790,7 +821,7 @@ export const editorCommands = {
     const r = await call('insert_image');
     if (r.kind === 'image') {
       rememberPicture(r);
-      insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }));
+      insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }), r.height ? r.width / r.height : 0);
       absorb(await call('state'));
     } else if (r.kind === 'error') toast(r.message, 'error');
   },
@@ -810,25 +841,37 @@ export const editorCommands = {
     }
     return next;
   },
-  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place }`
-   * (a picture's percent of the column or null, a chart's preset; 'left',
-   * 'center' or 'right'); null for any other block. With `change` (a new
-   * `width` or `place`), sets it first as one undo step (Phase 10 part 4:
-   * the frame round it on the pages). */
-  figure: (id, change = {}) => {
+  /** A picture's or chart's block: `{ kind: 'image' | 'chart', width, place,
+   * wrap, canWrap }` (a picture's percent of the column or null, a chart's
+   * preset; 'left', 'center' or 'right'; whether text goes around it, and
+   * whether it could where it is); null for any other block. With `change` (a
+   * new `width`, `place` or `wrap`, see `figureAfter`), sets it first as one
+   * undo step (Phase 10 part 4: the frame round it on the pages). */
+  figure: (id, change = {}, shown = undefined) => {
     const at = blockPosById(id);
     const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
     if (!node) return null;
     const kind = node.type === schema.nodes.image ? 'image' : node.type === schema.nodes.chart_ref ? 'chart' : null;
     if (!kind) return null;
-    const next = { width: node.attrs.width, place: node.attrs.place, ...change };
-    if (next.width !== node.attrs.width || next.place !== node.attrs.place) {
+    const { width, place, wrap } = node.attrs;
+    const next = figureAfter(kind, { width, place, wrap }, change, shown);
+    if (next.width !== width || next.place !== place || next.wrap !== wrap) {
       const tr = view.state.tr.setNodeMarkup(at, null, { ...node.attrs, ...next });
       const what = kind === 'image' ? 'picture' : 'chart';
-      tr.setMeta('label', next.place !== node.attrs.place ? `Place ${what}` : `Resize ${what}`);
+      tr.setMeta('label', next.wrap !== wrap ? 'Wrap text' : next.place !== place ? `Place ${what}` : `Resize ${what}`);
       view.dispatch(tr);
     }
-    return { kind, ...next };
+    const { canvas, columns } = view.state.doc.resolve(at).parent.attrs;
+    return { kind, ...next, canWrap: !canvas && !(columns && columns.count > 1) };
+  },
+  /** Picture `id`'s look, `{ asset, crop, rotate, border, width }`
+   * (`picturemodel.js`), or null for any other block. */
+  picture: (id) => {
+    const at = blockPosById(id);
+    const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
+    if (!node || node.type !== schema.nodes.image) return null;
+    const { asset, crop, rotate, border, width } = node.attrs;
+    return { asset, crop, rotate, border, width };
   },
   /** A picture's alt text, set first to `text` when given. */
   altText: (id, text = null) => {
@@ -846,6 +889,43 @@ export const editorCommands = {
     const { node } = view.state.selection;
     const kind = node && { table_ref: 'table', image: 'image', chart_ref: 'chart' }[node.type.name];
     return kind ? { kind, block: node.attrs.id } : null;
+  },
+  /** The block with this editor's cursor. */
+  caretBlock: () => currentBlock(view.state)?.node.attrs.id ?? null,
+  /** Sidebars, pull quotes and key figures (Phase 14), each by a block in
+   * it. */
+  sidebar: {
+    /** The box block `id` is in, as in `sidebarmodel.js`, or null. */
+    of: (id) => sidebarOf(id)?.box ?? null,
+    /** Puts a new box after the block with the cursor; a quote takes the
+     * selected words. */
+    insert: (kind, color) => insertRunner(() => {
+      const { state } = view;
+      const b = currentBlock(state);
+      if (!b) return;
+      if (state.doc.resolve(b.pos).parent.attrs.canvas) toast('On a free-layout page, draw a text frame instead (Frame › Text).');
+      else if (b.node.attrs.sidebar) toast('Put the cursor in the paragraph that the box should stand beside.');
+      else {
+        const { from, to } = state.selection;
+        const words = kind === 'quote' && b.node.isTextblock ? state.doc.textBetween(from, to, ' ').trim() : '';
+        view.dispatch(addSidebar(state, b.pos, kind, color, words).scrollIntoView());
+        view.focus();
+      }
+    }, 'block'),
+    /** Changes how the box looks. */
+    change: (id, change, label) => {
+      const now = sidebarOf(id);
+      if (now) view.dispatch(setSidebar(view.state, now, { ...now.box, ...change }, label));
+    },
+    /** Makes its text ordinary paragraphs. */
+    release: (id) => {
+      const now = sidebarOf(id);
+      if (now) view.dispatch(setSidebar(view.state, now, null, 'Sidebar into the text'));
+    },
+    remove: (id) => {
+      const now = sidebarOf(id);
+      if (now) view.dispatch(removeSidebar(view.state, now));
+    },
   },
   /** The name of the Calc table, or the id of the chart, that a block shows. */
   sourceOf: (id) => {
@@ -1001,6 +1081,7 @@ export const pageText = {
         return true;
       }
     }
+    if (atFrameEdge(view.state, back) || atSidebarEdge(view.state, back)) return true;
     const key = back ? 'Backspace' : 'Delete';
     return runInText(chainCommands(passGone(back ? -1 : 1), baseKeymap[key])) || removeMadeBeside(back);
   },
@@ -1712,8 +1793,8 @@ function plugins() {
         }),
       ),
       Enter: afterWord(enter),
-      Backspace: passGone(-1),
-      Delete: passGone(1),
+      Backspace: chainCommands((state) => atFrameEdge(state, true) || atSidebarEdge(state, true), passGone(-1)),
+      Delete: chainCommands((state) => atFrameEdge(state, false) || atSidebarEdge(state, false), passGone(1)),
       // Phase WP: a tab in a paragraph goes to its next tab stop.
       // At the start of a list item, it moves the item in, as in Word.
       Tab: (state, dispatch) => {
@@ -1726,6 +1807,8 @@ function plugins() {
     }),
     keymap(baseKeymap),
     idPlugin,
+    canvasPlugin({ waits: emptyLines.is, refuse: toast }),
+    sidebarPlugin,
     columnsPlugin,
     pagesPlugin,
     findPlugin,
@@ -1830,8 +1913,8 @@ function mount(state) {
       const state = view.state.apply(tr);
       view.updateState(state);
       if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
-        if (pasteUnderWay) sendChanges(state, 'Paste', pasteUnderWay.tables);
-        else sendChanges(state, tr.getMeta('label') || markLabel(tr), [], tr.getMeta('commands'));
+        if (pasteUnderWay) sendChanges(state, 'Paste', { tables: pasteUnderWay.tables });
+        else sendChanges(state, tr.getMeta('label') || markLabel(tr), { more: tr.getMeta('commands'), coalesce: tr.getMeta('coalesce') });
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {
@@ -2389,7 +2472,8 @@ export const blockMoves = {
     const node = doc.nodeAt(pos);
     const tr = view.state.tr;
     // A section keeps at least one block: its last one becomes an empty line.
-    if (doc.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, schema.nodes.paragraph.create());
+    // On a free-layout page that line is in no frame.
+    if (doc.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, doc.child(at.si).attrs.canvas ? emptyLines.make() : schema.nodes.paragraph.create());
     else tr.delete(pos, pos + node.nodeSize);
     tr.setMeta('label', 'Delete block');
     view.dispatch(tr);
@@ -2610,6 +2694,10 @@ function updateSection(attrs) {
 const COL_GAP_DEFAULT = 6;
 
 function setSectionColumns(count, gapMm, line = false) {
+  if (currentSection()?.node.attrs.canvas) {
+    toast('A free-layout page has no text columns: put two text frames side by side.');
+    return;
+  }
   const n = Number(count);
   if (n === 1) {
     updateSection({ columns: null });

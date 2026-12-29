@@ -7,7 +7,7 @@
 // ends in the same code path the rest of the UI already uses.
 //
 // A tab with `context` shows only while something of that kind is selected
-// (`blocktabs.js`): the event 'context-tab' says which.
+// (`blocktabs.js`): the event 'context-tab' says which kinds.
 //
 // The ribbon never scrolls. When a tab is too wide, groups give way in
 // order of priority (lowest first): large buttons → small buttons with
@@ -32,6 +32,8 @@ import { openReportLook } from './reportlook.js';
 import { openSymbols } from './symbols.js';
 import { openHelp, contextPage } from './help.js';
 import { blockTabs } from './blocktabs.js';
+import { frameTab, freePageMenu } from './frametab.js';
+import { sidebarInserts, sidebarTab } from './sidebartab.js';
 import { SEARCHED } from './equationmodel.js';
 
 /** Clicks an existing control (by id, or by a CSS selector). */
@@ -193,6 +195,7 @@ const PANELS = {
             },
           ],
         },
+        { name: 'Beside the text', pri: 2, items: sidebarInserts },
         {
           name: 'Media',
           pri: 1,
@@ -208,6 +211,7 @@ const PANELS = {
             { adopt: 'ins-break', label: 'Page break', icon: '⤓', also: 'new page', tip: 'Page break (Ctrl+Enter)' },
             { label: 'Divider', icon: '―', also: 'horizontal line rule', tip: 'A line across the column, after this paragraph', run: () => editorCommands.divider(), keepFocus: true },
             { adopt: 'ins-section', label: 'Section', icon: '§', tip: 'Start a new section' },
+            { label: 'Free-layout page', icon: '◫', popup: true, also: 'cover brochure canvas frame text box shape', tip: 'A page where text, pictures, charts and shapes stand where you put them: a cover, a brochure page', run: freePageMenu },
             { label: 'Header and footer', icon: '⬒', popup: true, also: 'page number logo top bottom margin', tip: 'Write what stands at the top or foot of the pages: text, page number, date or a logo (or double-click a page’s margin)', run: headerMenu },
           ],
         },
@@ -394,6 +398,8 @@ const PANELS = {
       },
     ]),
     ...blockTabs,
+    sidebarTab,
+    frameTab,
   ],
 
   calc: [
@@ -970,16 +976,16 @@ function showPanel(name) {
   if (ribbon.panels[name]) selectTab(name, ribbon.active[name]);
 }
 
-/** Shows the tab for a selected `kind` of thing, or none for null. A tab
+/** Shows the tabs for the `kinds` of thing that are selected. A tab
  * that goes while it is open gives way to the one for what is selected
  * now, else to the tab open before it. */
-function showContextTab(name, kind) {
+function showContextTab(name, kinds) {
   let next = null;
   let gone = false;
   for (const t of ribbon.panels[name].querySelectorAll('.rtab-context')) {
-    const on = t.dataset.context === kind;
+    const on = kinds.includes(t.dataset.context);
     show(t, on);
-    if (on) next = t.dataset.tab;
+    if (on) next ??= t.dataset.tab;
     else if (t.dataset.tab === ribbon.active[name]) gone = true;
   }
   if (gone) selectTab(name, next || ribbon.before[name]);
@@ -1066,7 +1072,7 @@ export function toggleFolded() {
  * direction" for the tip "Text direction: automatic, left to right…". */
 const nameOf = (el) => el.getAttribute('aria-label') || el.title.split(/[:(]/)[0].trim() || el.textContent;
 
-const SELECT_FIRST = { table: 'Click in a table on the pages first', image: 'Click a picture first', chart: 'Click a chart first' };
+const SELECT_FIRST = { table: 'Click in a table on the pages first', image: 'Click a picture first', chart: 'Click a chart first', frame: 'Go to a free-layout page first (Insert › Free-layout page)' };
 
 /** Every command of the ribbon, of all panels and tabs: `{ panel, tab, where,
  * label, tip, also, el, run }`. One with `start` is a part of its button's
@@ -1228,7 +1234,12 @@ export function initRibbon() {
     clearTips();
     showPanel(name);
   });
-  on('context-tab', (kind) => showContextTab('document', kind));
+  on('context-tab', (kinds) => showContextTab('document', kinds));
+  // A context tab opened for the user: a new free-layout page's.
+  on('open-tab', (tab) => {
+    showContextTab('document', [tab]);
+    selectTab('document', tab);
+  });
   window.addEventListener('resize', () => fit());
   document.addEventListener('keydown', onKeyDown, true);
   document.addEventListener('keyup', onKeyUp, true);

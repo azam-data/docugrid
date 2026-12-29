@@ -31,6 +31,8 @@ Each section uses a **master page**, which sets the paper size, the margins, and
 2. Click **+ New section after this one** under the outline, or **Section** on the **Insert** tab.
 3. The new section starts on a new page, with the **Report Body** master page. The cursor is in it, ready to type.
 
+For a cover or a page that you design yourself, see [Draw a cover or a free-layout page](free-layout.md).
+
 ### Name a section and pick its master page
 
 1. Click anywhere in the section.

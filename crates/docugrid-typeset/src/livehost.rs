@@ -55,8 +55,13 @@ pub enum LiveCall {
     /// These pages (0-based) as SVG images.
     Svgs(Vec<usize>),
     /// Where a click at (`x`, `y`) points from the top left of `page` puts
-    /// the caret.
-    Caret { page: usize, x: f64, y: f64 },
+    /// the caret; with `blocks`, by their text alone.
+    Caret {
+        page: usize,
+        x: f64,
+        y: f64,
+        blocks: Vec<docugrid_ast::BlockId>,
+    },
     /// The boxes to shade between two places.
     Select { from: TextPos, to: TextPos },
     /// Where a key moves the caret from `pos`, shown at `at`; `goal` is
@@ -101,6 +106,8 @@ pub enum LiveReply {
         pages: usize,
         changed: Vec<usize>,
         sizes: Vec<(f64, f64)>,
+        /// The page each section starts on.
+        sections: Vec<crate::PagePlace>,
     },
     /// After [`LiveCall::Recheck`]: the check is still running; ask again.
     Checking,
@@ -236,6 +243,7 @@ impl LiveHost {
                     update.changed
                 },
                 sizes: layout.page_sizes(),
+                sections: layout.section_places(),
             });
         }
         if matches!(call, LiveCall::Recheck) {
@@ -250,6 +258,7 @@ impl LiveHost {
                 pages: update.pages,
                 changed: update.changed,
                 sizes: layout.page_sizes(),
+                sections: layout.section_places(),
             });
         }
         let layout = self
@@ -266,8 +275,9 @@ impl LiveHost {
                     .map(|p| layout.page_svg(p).unwrap_or_default())
                     .collect(),
             ),
-            LiveCall::Caret { page, x, y } => {
-                LiveReply::Caret(layout.caret_at(page, x, y).map(|hit| LiveCaret {
+            LiveCall::Caret { page, x, y, blocks } => {
+                let hit = layout.caret_in(page, x, y, &blocks);
+                LiveReply::Caret(hit.map(|hit| LiveCaret {
                     pos: hit.pos,
                     caret: hit.caret,
                     at: hit.at.or_else(|| layout.caret_box(hit.pos)),

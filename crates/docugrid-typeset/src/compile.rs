@@ -18,6 +18,7 @@ use docugrid_ast::{
     Document, EndnotePlace, IndexItem, IndexPlace, Inline, Lang, ListItem, Marks, ParagraphStyle,
     Placement, Section, Sparkline, index_items, index_mark_at, styled_blocks,
 };
+use docugrid_ast::{Canvas, FrameContent, Shape, SidebarText, TENTHS_PER_MM};
 use docugrid_charts::ChartSet;
 use docugrid_media::{AssetStore, ExportPreset, Format};
 use typst::utils::hash128;
@@ -31,6 +32,7 @@ use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 
 /// What an empty reference list says.
 pub const NO_SOURCES: &str = "No sources are cited yet.";
+use crate::picture::{PictureBox, Room};
 use crate::textmap::{Slot, TextMap, TextPlace};
 use crate::theme::{
     BindingSide, Generated, LineRestart, MasterPage, Orientation, Paper, Running, RunningPair,
@@ -42,6 +44,7 @@ mod characters;
 mod lists;
 mod notes;
 mod page_look;
+mod sidebars;
 mod spacing;
 mod tables;
 
@@ -448,6 +451,27 @@ fn placed(figure: String, place: Placement) -> String {
     format!("#[#show figure: set align({side})\n{figure}]")
 }
 
+/// Before a block that starts below the picture the text above it goes around
+/// (see `vendor/typst-layout`, `flow/beside.rs`).
+const WRAP_END: &str = "#metadata(none) <dg-wrap-end>\n";
+
+/// How far below its foot a picture keeps text narrow, in tenths of a mm.
+const WRAP_BELOW: u8 = 30;
+
+/// A figure `width_mm` wide at one side, with the text after it beside it.
+fn wrapped(figure: &str, side: Placement, width_mm: f64) -> String {
+    format!(
+        "#place({}, block(width: {}mm)[\n{figure}]) <dg-wrap-{:.0}-{WRAP_BELOW}>\n\n",
+        if side == Placement::Left {
+            "left"
+        } else {
+            "right"
+        },
+        num(width_mm),
+        docugrid_ast::WRAP_GAP_MM * TENTHS_PER_MM,
+    )
+}
+
 /// The paper of `#set page`: a name Typst knows, or a width and height.
 fn paper_args(paper: Paper) -> String {
     match paper.typst() {
@@ -545,6 +569,9 @@ struct Ctx<'a> {
     /// The width of the section's text, and of one of its columns, in mm.
     text_mm: f64,
     column_mm: f64,
+    /// Whether what is written stands in a frame of a free-layout page: its
+    /// width is `column_mm`, and nothing turns to a landscape page.
+    in_frame: bool,
     chart_files: BTreeMap<String, String>,
     figures: Vec<(Layer, String)>,
     /// Write the page-map marks (see [`compile_marked`]).
@@ -592,6 +619,10 @@ struct Ctx<'a> {
     list_end: String,
     /// The first numbers of the lists that don't start at 1.
     list_starts: BTreeMap<&'a str, u32>,
+    /// Whether the text being written may stand beside a picture above it.
+    wrapping: bool,
+    /// How the box being written sets its text, and its first block.
+    sidebar: Option<(SidebarText, usize)>,
     /// The block being written was taken out (a tracked change): it is
     /// shown, but not numbered or listed.
     gone: bool,
@@ -654,6 +685,7 @@ fn compile_with<'a>(
         col_breaks: false,
         text_mm: 0.0,
         column_mm: 0.0,
+        in_frame: false,
         chart_files: BTreeMap::new(),
         figures: Vec::new(),
         marks,
@@ -687,6 +719,8 @@ fn compile_with<'a>(
             .map(|(id, n)| (id.as_str(), n))
             .collect(),
         change_authors: input.document.change_authors(),
+        wrapping: false,
+        sidebar: None,
         gone: false,
     };
     // The pages show a missing reference where it is (see `inlines`), so
@@ -1258,6 +1292,22 @@ impl Ctx<'_> {
             out,
             ", header: {header}, footer: {footer}, background: {background})"
         );
+        if let Some(canvas) = &section.canvas {
+            // Frames stand where they were put, from the paper's corner.
+            out.push_str("#set page(margin: 0mm, header: none, footer: none)\n");
+            if let Some(span) = self.spans.last_mut() {
+                span.head_end = out.len();
+            }
+            if mp.restart_numbering {
+                out.push_str("#counter(page).update(1)\n");
+            }
+            if self.marks {
+                let _ = writeln!(out, "#metadata({}) <dg-s>", lit(section.id.as_str()));
+            }
+            self.canvas(section, canvas, &mp, out)?;
+            out.push_str("#pagebreak(weak: true)\n\n");
+            return Ok(());
+        }
         // In the head, which each piece of a long section repeats.
         self.line_numbers(&mp, out);
         if let Some(span) = self.spans.last_mut() {
@@ -1393,6 +1443,113 @@ impl Ctx<'_> {
         Ok(())
     }
 
+    /// The pages of a free-layout section (Phase 14). Each frame is a block
+    /// placed from the page's top left corner; frames are written in the
+    /// order of [`CanvasPage::draw_plan`], so the tagged PDF reads them in
+    /// reading order, and shapes are artifacts.
+    fn canvas(
+        &mut self,
+        section: &Section,
+        canvas: &Canvas,
+        mp: &MasterPage,
+        out: &mut String,
+    ) -> Result<(), CompileError> {
+        let blocks = &*styled_blocks(&section.blocks, &self.input.theme.styles);
+        let position: BTreeMap<&str, usize> = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (b.id.as_str(), i))
+            .collect();
+        let at = |b: &BlockId| position.get(b.as_str()).copied().unwrap_or(usize::MAX);
+        self.col_breaks = false;
+        self.cut_ok = false;
+        self.in_frame = true;
+        for (pi, page) in canvas.pages.iter().enumerate() {
+            if pi > 0 {
+                out.push_str("#pagebreak()\n");
+            }
+            // The page is there even with nothing on it.
+            out.push_str("#box()\n");
+            for i in page.draw_plan(at).order {
+                let frame = &page.frames[i];
+                let [x, y, w, h] = frame.rect.mm();
+                let inset = f64::from(frame.inset) / TENTHS_PER_MM;
+                let fill = frame
+                    .fill
+                    .as_ref()
+                    .map_or("none".to_string(), |c| rgb(c.as_str()));
+                let stroke = frame.line.as_ref().map_or("none".to_string(), |l| {
+                    format!(
+                        "{}mm + {}",
+                        num(f64::from(l.width) / TENTHS_PER_MM),
+                        rgb(l.color.as_str())
+                    )
+                });
+                let shown = match &frame.content {
+                    FrameContent::Shape { shape } => {
+                        let drawn = match shape {
+                            Shape::Rectangle => format!(
+                                "rect(width: {}mm, height: {}mm, fill: {fill}, stroke: {stroke})",
+                                num(w),
+                                num(h)
+                            ),
+                            Shape::RoundedRectangle => format!(
+                                "rect(width: {}mm, height: {}mm, radius: {}mm, fill: {fill}, stroke: {stroke})",
+                                num(w),
+                                num(h),
+                                num((w.min(h) * 0.15).min(6.0))
+                            ),
+                            Shape::Ellipse => format!(
+                                "ellipse(width: {}mm, height: {}mm, fill: {fill}, stroke: {stroke})",
+                                num(w),
+                                num(h)
+                            ),
+                            Shape::Line => format!(
+                                "line(start: (0mm, 0mm), end: ({}mm, {}mm), stroke: {})",
+                                num(w),
+                                num(h),
+                                if stroke == "none" {
+                                    "0.5pt".into()
+                                } else {
+                                    stroke
+                                }
+                            ),
+                        };
+                        format!("pdf.artifact(kind: \"other\", {drawn})")
+                    }
+                    FrameContent::Blocks { blocks: ids } => {
+                        let (Some(first), Some(last)) = (ids.first(), ids.last()) else {
+                            continue;
+                        };
+                        let range = at(first)..at(last).saturating_add(1);
+                        if range.end > blocks.len() {
+                            continue;
+                        }
+                        // Pictures and charts size themselves to the frame.
+                        self.text_mm = (w - 2.0 * inset).max(1.0);
+                        self.column_mm = self.text_mm;
+                        let mut inner = String::new();
+                        self.blocks(blocks, range, mp, &mut inner)?;
+                        format!(
+                            "block(width: {}mm, height: {}mm, inset: {}mm, fill: {fill}, stroke: {stroke}, clip: true, breakable: false)[\n{inner}]",
+                            num(w),
+                            num(h),
+                            num(inset)
+                        )
+                    }
+                };
+                let _ = writeln!(
+                    out,
+                    "#place(top + left, dx: {}mm, dy: {}mm, {shown})",
+                    num(x),
+                    num(y)
+                );
+            }
+        }
+        self.in_frame = false;
+        Ok(())
+    }
+
     /// The blocks of `range` in order; consecutive half-width charts sit
     /// side by side.
     fn blocks(
@@ -1413,7 +1570,8 @@ impl Ctx<'_> {
             } else if self.col_breaks {
                 out.push_str("#colbreak()\n\n");
             }
-            if !cut_ok || at == 0 {
+            // Not in a box, which goes with the block above it.
+            if !cut_ok || at == 0 || blocks[at].sidebar.is_some() {
                 continue;
             }
             let cut = match &blocks[at].content {
@@ -1452,6 +1610,7 @@ impl Ctx<'_> {
         mp: &MasterPage,
     ) -> Result<Vec<(String, bool, usize)>, CompileError> {
         let mut items: Vec<(String, bool, usize)> = Vec::new();
+        self.wrapping = false;
         let mut i = range.start;
         while i < range.end {
             if matches!(blocks[i].content, BlockContent::ColumnBreak) {
@@ -1462,11 +1621,30 @@ impl Ctx<'_> {
                 i += 1;
                 continue;
             }
+            if let (Some(run), Some(s)) = (self.sidebar_at(blocks, &range, i), &blocks[i].sidebar) {
+                let (mut out, placed) = self.sidebar(blocks, &run, s, mp)?;
+                if !(placed && run.beside) {
+                    if i > range.start {
+                        out.insert_str(0, &self.gap(blocks, i, false));
+                    }
+                    if self.wrapping && !placed {
+                        out.insert_str(0, WRAP_END);
+                    }
+                    self.wrapping = placed;
+                }
+                items.push((out, false, i));
+                i = run.blocks.end;
+                continue;
+            }
             let mut j = i + 1;
             let mut out = String::new();
+            let wrap = self.wraps(&blocks[i], mp);
+            // The box below it stands beside it.
+            let beside = self.sidebar_beside(blocks, &range, i);
+            self.wrapping |= beside;
             // Consecutive half-width charts sit side by side.
-            if Self::half_chart(&blocks[i]) {
-                while j < range.end && Self::half_chart(&blocks[j]) {
+            if self.half_chart(&blocks[i], mp) {
+                while j < range.end && self.half_chart(&blocks[j], mp) {
                     j += 1;
                 }
                 let mut cells = Vec::new();
@@ -1496,23 +1674,59 @@ impl Ctx<'_> {
                 let body = out.trim_end_matches('\n');
                 out = format!("{start}{body}\n{end}\n");
             }
+            if let Some((side, width)) = wrap {
+                out = wrapped(&out, side, width);
+            }
+            out = self.sidebar_text(i, out);
+            if beside {
+                out.insert_str(0, sidebars::SIDE_START);
+            }
             if i > range.start {
                 out.insert_str(0, &self.gap(blocks, i, false));
             }
+            if self.wrapping && !blocks[i].content.is_text() {
+                out.insert_str(0, WRAP_END);
+                self.wrapping = false;
+            }
+            self.wrapping |= wrap.is_some();
             items.push((out, false, i));
             i = j;
         }
         Ok(items)
     }
 
-    fn half_chart(block: &Block) -> bool {
-        matches!(
+    /// Whether `block` is a half-width chart that stands beside its like.
+    fn half_chart(&self, block: &Block, mp: &MasterPage) -> bool {
+        let half = matches!(
             block.content,
             BlockContent::Chart {
                 width: ChartWidth::Half,
                 ..
             }
-        )
+        );
+        half && self.wraps(block, mp).is_none()
+    }
+
+    /// The side a picture or chart with text beside it stands at, and its
+    /// width in mm; `None` for what has none. Text goes around nothing in
+    /// columns or in a frame.
+    fn wraps(&self, block: &Block, mp: &MasterPage) -> Option<(Placement, f64)> {
+        if self.col_breaks || self.in_frame {
+            return None;
+        }
+        let width = match &block.content {
+            BlockContent::Image { asset, .. } => {
+                let bytes = self.input.assets.get(asset.as_str())?;
+                self.picture_box(&block.content, bytes, mp)?.box_width
+            }
+            BlockContent::Chart {
+                width: ChartWidth::Half,
+                ..
+            } => self.text_mm / 2.0,
+            _ => return None,
+        };
+        let side = block.content.wrap_side(width, self.text_mm)?;
+        Some((side, width))
     }
 
     fn anchor(&self, id: &BlockId) -> String {
@@ -1662,26 +1876,23 @@ impl Ctx<'_> {
                 lines,
                 caption,
             } => self.table(table, (*layout, *lines), caption, block, mp)?,
+            BlockContent::Chart { .. } | BlockContent::Image { .. }
+                if self.wraps(block, mp).is_some() =>
+            {
+                self.figure(block, mp)?
+            }
             BlockContent::Chart { width, place, .. } => {
                 let fig = self.chart_figure(block, mp, "100%")?;
-                if *width == ChartWidth::AutoLandscape && mp.orientation == Orientation::Portrait {
+                if *width == ChartWidth::AutoLandscape
+                    && mp.orientation == Orientation::Portrait
+                    && !self.in_frame
+                {
                     format!("#page(flipped: true)[{fig}]")
                 } else {
                     placed(fig, *place)
                 }
             }
-            BlockContent::Image {
-                asset,
-                alt,
-                crop,
-                caption,
-                width,
-                place,
-            } => {
-                let shape = (crop.as_ref(), *width);
-                let fig = self.image(asset.as_str(), alt, shape, caption, block, mp)?;
-                placed(fig, *place)
-            }
+            BlockContent::Image { place, .. } => placed(self.figure(block, mp)?, *place),
         };
         self.style_text = None;
         let anchor = if matches!(
@@ -2086,6 +2297,14 @@ impl Ctx<'_> {
         }
     }
 
+    /// A picture, or a chart as wide as its place, with its caption.
+    fn figure(&mut self, block: &Block, mp: &MasterPage) -> Result<String, CompileError> {
+        match &block.content {
+            BlockContent::Image { .. } => self.image(block, mp),
+            _ => self.chart_figure(block, mp, "100%"),
+        }
+    }
+
     fn chart_figure(
         &mut self,
         block: &Block,
@@ -2140,10 +2359,16 @@ impl Ctx<'_> {
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Charts, block.id.to_string()));
         Ok(format!(
-            "#figure(kind: image, {}, caption: {cap}, image({}, width: {width}, alt: {})) <{}>",
+            "#figure(kind: image, {}, caption: {cap}, image({}, width: {width}, alt: {}{})) <{}>",
             self.figure_args(),
             lit(&path),
             lit(&alt),
+            // In a frame too low for it a chart is smaller, not cut off.
+            if self.in_frame {
+                ", fit: \"contain\""
+            } else {
+                ""
+            },
             block.id
         ))
     }
@@ -2191,23 +2416,50 @@ impl Ctx<'_> {
         Ok(path)
     }
 
-    fn image(
-        &mut self,
-        asset: &str,
-        alt: &str,
-        (crop, width): (Option<&docugrid_ast::Crop>, Option<u8>),
-        caption: &[Inline],
-        block: &Block,
+    /// The sizes a picture is shown at.
+    fn picture_box(
+        &self,
+        content: &BlockContent,
+        bytes: &[u8],
         mp: &MasterPage,
-    ) -> Result<String, CompileError> {
+    ) -> Option<PictureBox> {
+        let room = if self.in_frame {
+            Room {
+                width: self.column_mm,
+                height: None,
+            }
+        } else {
+            Room {
+                width: mp.text_width_mm() / f64::from(mp.columns.max(1)),
+                height: Some(mp.text_height_mm()),
+            }
+        };
+        PictureBox::of(content, bytes, room)
+    }
+
+    fn image(&mut self, block: &Block, mp: &MasterPage) -> Result<String, CompileError> {
+        let BlockContent::Image {
+            asset,
+            alt,
+            crop,
+            rotate,
+            border,
+            caption,
+            ..
+        } = &block.content
+        else {
+            return Ok(String::new());
+        };
+        let asset = asset.as_str();
         let assets = self.input.assets;
-        let Some(bytes) = assets.get(asset) else {
+        let shown = assets
+            .get(asset)
+            .and_then(|bytes| Some((bytes, self.picture_box(&block.content, bytes, mp)?)));
+        let Some((bytes, size)) = shown else {
             self.broken.insert(format!("image {asset}"));
             return Ok(String::new());
         };
-        let text_width = mp.text_width_mm() / f64::from(mp.columns.max(1));
-        let shown = docugrid_ast::image_width_mm(width, natural_width_mm(bytes), text_width);
-        let path = self.picture_file(asset, bytes, shown, crop)?;
+        let path = self.picture_file(asset, bytes, size.width, crop.as_ref())?;
         let mut alt = alt.trim().to_string();
         if alt.is_empty() {
             alt = plain(caption, self.data());
@@ -2217,12 +2469,30 @@ impl Ctx<'_> {
         }
         let cap = self.caption(caption, &block.id)?;
         self.figures.push((Layer::Images, block.id.to_string()));
-        Ok(format!(
-            "#figure(kind: image, {}, caption: {cap}, image({}, width: {}mm, alt: {})) <{}>",
-            self.figure_args(),
+        let mut picture = format!(
+            "image({}, width: {}mm, alt: {})",
             lit(&path),
-            num(shown),
-            lit(&alt),
+            num(size.width),
+            lit(&alt)
+        );
+        if let Some(line) = border {
+            // The line's middle is on the picture's edge and it is over the
+            // picture, as in Word; a block's own stroke would be under it.
+            picture = format!(
+                "pad({}mm, block({picture} + place(top + left, pdf.artifact(kind: \"other\", rect(width: {}mm, height: {}mm, stroke: {}mm + {})))))",
+                num(size.border / 2.0),
+                num(size.width),
+                num(size.height),
+                num(size.border),
+                rgb(line.color.as_str())
+            );
+        }
+        if *rotate != 0 {
+            picture = format!("rotate({rotate}deg, reflow: true, {picture})");
+        }
+        Ok(format!(
+            "#figure(kind: image, {}, caption: {cap}, {picture}) <{}>",
+            self.figure_args(),
             block.id
         ))
     }
@@ -2230,44 +2500,6 @@ impl Ctx<'_> {
 
 fn truncate(s: &str, chars: usize) -> String {
     s.chars().take(chars).collect()
-}
-
-/// Natural width: SVG at 96 px per inch, rasters at 150 DPI.
-fn natural_width_mm(bytes: &[u8]) -> Option<f64> {
-    match Format::sniff(bytes)? {
-        Format::Svg => {
-            let svg = std::str::from_utf8(bytes).ok()?;
-            let doc = roxml_width(svg)?;
-            Some(doc * 25.4 / 96.0)
-        }
-        Format::Png => {
-            let w = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
-            Some(f64::from(w) * 25.4 / 150.0)
-        }
-        Format::Jpeg => None,
-    }
-}
-
-fn roxml_width(svg: &str) -> Option<f64> {
-    // The sanitized SVG root carries viewBox or width; read either cheaply.
-    let start = svg.find("<svg")?;
-    let tag_end = svg[start..].find('>')? + start;
-    let tag = &svg[start..tag_end];
-    if let Some(i) = tag.find("viewBox=\"") {
-        let rest = &tag[i + 9..];
-        let vb = &rest[..rest.find('"')?];
-        let n: Vec<f64> = vb
-            .split(|c: char| c == ',' || c.is_whitespace())
-            .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse().ok())
-            .collect();
-        if n.len() == 4 && n[2] > 0.0 {
-            return Some(n[2]);
-        }
-    }
-    let i = tag.find(" width=\"")?;
-    let rest = &tag[i + 8..];
-    rest[..rest.find('"')?].trim_end_matches("px").parse().ok()
 }
 
 /// Rough check whether a table is wider than the portrait text area: each

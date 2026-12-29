@@ -290,11 +290,11 @@ jobs:
       - name: The user guide as a PDF (part 6-5c)
         run: cargo run --release --locked -p docugrid-typeset --example guide_pdf -- docugrid-user-guide.pdf
 
-      - name: Groups of documents as one PDF (Phase MD)
-        run: DOCUGRID_PDF_OUT="$PWD" cargo test --locked -p docugrid-typeset --test group
+      - name: Groups of documents as one PDF (Phase MD), free-layout pages and text beside pictures and sidebars (Phase 14)
+        run: DOCUGRID_PDF_OUT="$PWD" cargo test --locked -p docugrid-typeset --test group --test canvas --test wrap
 
-      - name: veraPDF validation of the gate report, the user guide and the groups (PDF/A-2a and PDF/UA-1, with their PDF layers)
-        run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf docugrid-user-guide.pdf group-*.pdf
+      - name: veraPDF validation of the gate report, the user guide, the groups and the Phase 14 layouts (PDF/A-2a and PDF/UA-1, with their PDF layers)
+        run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf docugrid-user-guide.pdf group-*.pdf canvas-*.pdf wrap-*.pdf
 
       - name: Sign-back sample, merged and verified
         run: |

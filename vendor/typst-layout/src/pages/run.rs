@@ -196,6 +196,7 @@ fn layout_page_run_impl(
         styles.get(PageElem::columns),
         styles.get(ColumnsElem::gutter).resolve(styles),
         FlowMode::Root,
+        None,
     )?;
 
     // Layouts a single marginal.

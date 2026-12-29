@@ -29,6 +29,7 @@ pub mod math;
 mod merge;
 mod outline;
 pub mod pcfonts;
+pub mod picture;
 pub mod readback;
 mod sparkline;
 pub mod textmap;
@@ -65,6 +66,7 @@ pub use live::{
 };
 pub use livehost::{LiveCall, LiveCaret, LiveDocument, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};
+pub use picture::{PictureBox, Room};
 pub use readback::{TaggedBlock, extract_tagged_text};
 pub use sparkline::{DrawnSparkline, WIDTH_EM as SPARKLINE_WIDTH_EM, draw_sparkline};
 pub use textmap::{Caret, Slot, TextMap, TextPlace, TextPos};
@@ -424,36 +426,45 @@ pub fn render_preview_marked(
     preview_with(&LocalRunner, input, timeout, max_pages, None, true)
 }
 
-pub(crate) fn read_page_map(document: &PagedDocument) -> PageMap {
+/// The page-map marks called `name` in `document`: each one's id and the
+/// page (1-based) it is on.
+fn page_marks(document: &PagedDocument, name: &str) -> Vec<(String, usize)> {
     use typst::foundations::{Label, Selector, Value};
     use typst::introspection::{Introspector as _, MetadataElem};
     use typst::utils::PicoStr;
 
-    let intro = document.introspector();
-    let marks = |name: &str| -> Vec<(String, usize)> {
-        let Some(label) = Label::new(PicoStr::intern(name)) else {
-            return Vec::new();
-        };
-        intro
-            .query(&Selector::Label(label))
-            .iter()
-            .filter_map(|c| {
-                let id = match &c.to_packed::<MetadataElem>()?.value {
-                    Value::Str(s) => s.to_string(),
-                    _ => return None,
-                };
-                let page = intro.page(c.location()?)?.get();
-                Some((id, page))
-            })
-            .collect()
+    let Some(label) = Label::new(PicoStr::intern(name)) else {
+        return Vec::new();
     };
+    let intro = document.introspector();
+    intro
+        .query(&Selector::Label(label))
+        .iter()
+        .filter_map(|c| {
+            let id = match &c.to_packed::<MetadataElem>()?.value {
+                Value::Str(s) => s.to_string(),
+                _ => return None,
+            };
+            let page = intro.page(c.location()?)?.get();
+            Some((id, page))
+        })
+        .collect()
+}
+
+/// The page each section of `document` starts on.
+pub(crate) fn section_places(document: &PagedDocument) -> Vec<PagePlace> {
+    page_marks(document, "dg-s")
+        .into_iter()
+        .map(|(id, page)| PagePlace { id, page })
+        .collect()
+}
+
+pub(crate) fn read_page_map(document: &PagedDocument) -> PageMap {
+    let marks = |name: &str| page_marks(document, name);
     let ends: std::collections::BTreeMap<String, usize> = marks("dg-be").into_iter().collect();
     PageMap {
         numbers: document.pages().iter().map(|p| p.number).collect(),
-        sections: marks("dg-s")
-            .into_iter()
-            .map(|(id, page)| PagePlace { id, page })
-            .collect(),
+        sections: section_places(document),
         blocks: marks("dg-b")
             .into_iter()
             .map(|(id, page)| {

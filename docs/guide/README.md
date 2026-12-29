@@ -22,6 +22,8 @@ This contents page is made from contents.json by apps/desktop/frontend/scripts/b
 - [Organise with the outline and sections](outline-sections.md)
 - [Set up and design the page](page-setup.md)
 - [Add pictures, equations and page breaks](inserting.md)
+- [Add a sidebar, pull quote or key figure](sidebars.md)
+- [Draw a cover or a free-layout page](free-layout.md)
 - [Cite sources and make an index](references.md)
 - [See the real pages](page-preview.md)
 - [Start from a template](templates.md)

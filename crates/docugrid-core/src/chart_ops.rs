@@ -152,12 +152,16 @@ impl<H: Host> Session<H> {
                 self.doc.document_label(other)
             ));
         }
-        let mut commands = Vec::with_capacity(blocks.len());
-        for b in &blocks {
-            commands.push(Command::RemoveBlock {
-                block: docugrid_ast::BlockId::new(b).map_err(|e| e.to_string())?,
-            });
-        }
+        let gone = blocks
+            .iter()
+            .map(docugrid_ast::BlockId::new)
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let mut commands: Vec<_> = gone
+            .iter()
+            .map(|b| Command::RemoveBlock { block: b.clone() })
+            .collect();
+        commands.extend(self.doc.document().frames_without(&gone));
         let label = format!("Delete chart {old}");
         let key = id.to_owned();
         self.chart_change(&label, commands, |set| {

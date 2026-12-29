@@ -23,6 +23,8 @@ export const GUIDE = {
     "outline-sections",
     "page-setup",
     "inserting",
+    "sidebars",
+    "free-layout",
     "references",
     "page-preview",
     "templates",
@@ -5481,6 +5483,24 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "For a cover or a page that you design yourself, see "
+      },
+      {
+       "t": "link",
+       "v": "Draw a cover or a free-layout page",
+       "to": "free-layout"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
      "t": "h3",
      "c": [
       {
@@ -6700,6 +6720,225 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "Let the text go around it"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click the picture or chart."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "On its tab, click "
+       },
+       {
+        "t": "bold",
+        "v": "Wrap text"
+       },
+       {
+        "t": "text",
+        "v": ". It moves to the right, and the paragraphs after it stand beside it."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Left"
+       },
+       {
+        "t": "text",
+        "v": " to have it at the other side. "
+       },
+       {
+        "t": "bold",
+        "v": "Centre"
+       },
+       {
+        "t": "text",
+        "v": " ends the wrapping."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Below its foot the text is as wide as the page again. A table, an equation or another picture starts below it too. Text needs some room: a picture wider than about three quarters of the column has none beside it. "
+      },
+      {
+       "t": "bold",
+       "v": "Wrap text"
+      },
+      {
+       "t": "text",
+       "v": " does not work in columns or on a free-layout page."
+      }
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "Crop, turn or frame a picture"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The "
+      },
+      {
+       "t": "bold",
+       "v": "Picture"
+      },
+      {
+       "t": "text",
+       "v": " tab has these too:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Crop:"
+       },
+       {
+        "t": "text",
+        "v": " drag the handles over the picture; what goes is pale. Press "
+       },
+       {
+        "t": "code",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": " to crop or "
+       },
+       {
+        "t": "code",
+        "v": "Escape"
+       },
+       {
+        "t": "text",
+        "v": " to leave it. "
+       },
+       {
+        "t": "bold",
+        "v": "Left"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Right"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Top"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Bottom"
+       },
+       {
+        "t": "text",
+        "v": " take exact percents. "
+       },
+       {
+        "t": "bold",
+        "v": "No crop"
+       },
+       {
+        "t": "text",
+        "v": " brings all of it back."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Rotate:"
+       },
+       {
+        "t": "text",
+        "v": " turn it by a quarter with the two buttons, or type an "
+       },
+       {
+        "t": "bold",
+        "v": "Angle"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Border:"
+       },
+       {
+        "t": "text",
+        "v": " type a thickness and pick a "
+       },
+       {
+        "t": "bold",
+        "v": "Border colour"
+       },
+       {
+        "t": "text",
+        "v": ". 0 takes the border away."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "bold",
+       "v": "A crop hides, it does not delete."
+      },
+      {
+       "t": "text",
+       "v": " The part you cut away stays in the .dgd file, so anyone you send that file to can bring it back. It is not in the PDF or the Word copy, except for a drawing (SVG): there the hidden part is out of sight but still in the file. If something in a picture must not be seen, cut it out in a picture program before you put it in the report."
+      }
+     ]
+    },
+    {
      "t": "h2",
      "c": [
       {
@@ -7126,6 +7365,24 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "To draw a cover or a page where you place everything yourself, see "
+      },
+      {
+       "t": "link",
+       "v": "Draw a cover or a free-layout page",
+       "to": "free-layout"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
        "v": "To start a new part of the report with a different look, such as a landscape page for a wide table, add a section instead. See "
       },
       {
@@ -7222,6 +7479,958 @@ export const GUIDE = {
        "t": "text",
        "v": "."
       }
+     ]
+    }
+   ]
+  },
+  "sidebars": {
+   "title": "Add a sidebar, pull quote or key figure",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A sidebar is a box beside the text, and the text goes around it. Use one for a side note, a sentence you want people to see, or one important number."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Put one in"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click in the paragraph it should stand beside. A long paragraph works best."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "On the "
+       },
+       {
+        "t": "bold",
+        "v": "Insert"
+       },
+       {
+        "t": "text",
+        "v": " tab, click "
+       },
+       {
+        "t": "bold",
+        "v": "Sidebar"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Pull quote"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Key figure"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Type. The box grows with the text. Press "
+       },
+       {
+        "t": "code",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": " on an empty last line to go on in the text below it."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The three kinds:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Sidebar:"
+       },
+       {
+        "t": "text",
+        "v": " a shaded box for a few lines of text or a list."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Pull quote:"
+       },
+       {
+        "t": "text",
+        "v": " a sentence in large type, with a line above and below. Select the sentence first to put it in the box; it stays in your text as well."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Key figure:"
+       },
+       {
+        "t": "text",
+        "v": " a number in very large type. Type the number, press "
+       },
+       {
+        "t": "code",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": ", and type what it is."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A box holds text only. Pictures, tables and charts go in the report itself."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Change it"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Click in the box. The "
+      },
+      {
+       "t": "bold",
+       "v": "Sidebar"
+      },
+      {
+       "t": "text",
+       "v": " tab opens:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Left"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Right"
+       },
+       {
+        "t": "text",
+        "v": " set its side."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Normal"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Quote"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Key figure"
+       },
+       {
+        "t": "text",
+        "v": " turn one kind into another."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Width"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Inset"
+       },
+       {
+        "t": "text",
+        "v": " set its size and the space inside it."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Fill colour"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Line colour"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Line"
+       },
+       {
+        "t": "text",
+        "v": " set its look."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Into the text"
+       },
+       {
+        "t": "text",
+        "v": " makes it ordinary paragraphs. "
+       },
+       {
+        "t": "bold",
+        "v": "Delete"
+       },
+       {
+        "t": "text",
+        "v": " takes it out with its text."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Good to know"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "The box belongs to its place, not to the paragraph. If you move or delete the paragraph above it, the box stands beside the one that is above it then."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A box so wide that little text fits beside it stands between the paragraphs. So does one in a section with columns."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "On a free-layout page, draw a text frame instead. See "
+       },
+       {
+        "t": "link",
+        "v": "Draw a cover or a free-layout page",
+        "to": "free-layout"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A screen reader reads the box after the paragraph it stands beside."
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "free-layout": {
+   "title": "Draw a cover or a free-layout page",
+   "blocks": [
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "On an ordinary page the text runs down from the top. On a "
+      },
+      {
+       "t": "bold",
+       "v": "free-layout page"
+      },
+      {
+       "t": "text",
+       "v": " you put each thing where you want it, in a box called a "
+      },
+      {
+       "t": "bold",
+       "v": "frame"
+      },
+      {
+       "t": "text",
+       "v": ". Use one for a cover, a back cover or a brochure."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Add a free-layout page"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click in the report beside the place for the page."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Insert"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "Free-layout page"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Pick "
+       },
+       {
+        "t": "bold",
+        "v": "Before this section"
+       },
+       {
+        "t": "text",
+        "v": " for a cover, or "
+       },
+       {
+        "t": "bold",
+        "v": "After this section"
+       },
+       {
+        "t": "text",
+        "v": " for a back cover."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "An empty page comes in. The "
+      },
+      {
+       "t": "bold",
+       "v": "Frame"
+      },
+      {
+       "t": "text",
+       "v": " tab opens, with the "
+      },
+      {
+       "t": "bold",
+       "v": "Frames"
+      },
+      {
+       "t": "text",
+       "v": " lists at the right."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Draw frames"
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "On the "
+       },
+       {
+        "t": "bold",
+        "v": "Frame"
+       },
+       {
+        "t": "text",
+        "v": " tab, click "
+       },
+       {
+        "t": "bold",
+        "v": "Text"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Picture"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Chart"
+       },
+       {
+        "t": "text",
+        "v": ", or a shape: "
+       },
+       {
+        "t": "bold",
+        "v": "Rectangle"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Rounded rectangle"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Ellipse"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Line"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Drag on the page. The size shows as you drag. One click makes a frame of a usual size."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "In a text frame, type. In a picture frame, pick the file."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Table"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Equation"
+      },
+      {
+       "t": "text",
+       "v": " make a frame too."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Hold "
+       },
+       {
+        "t": "code",
+        "v": "Shift"
+       },
+       {
+        "t": "text",
+        "v": " while you draw to get a square, a circle or a level line."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Frames jump to the page's edges and middle, the margins and the other frames. Hold "
+       },
+       {
+        "t": "code",
+        "v": "Alt"
+       },
+       {
+        "t": "text",
+        "v": " to place one freely."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Move and resize a frame"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Move:"
+       },
+       {
+        "t": "text",
+        "v": " drag its border. With the frame selected, the arrow keys move it 1 mm, with "
+       },
+       {
+        "t": "code",
+        "v": "Shift"
+       },
+       {
+        "t": "text",
+        "v": " 5 mm."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Resize:"
+       },
+       {
+        "t": "text",
+        "v": " drag one of its eight handles. "
+       },
+       {
+        "t": "bold",
+        "v": "Left"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Top"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Width"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Height"
+       },
+       {
+        "t": "text",
+        "v": " on the tab take exact numbers."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Select the frame, not its text:"
+       },
+       {
+        "t": "text",
+        "v": " press "
+       },
+       {
+        "t": "code",
+        "v": "Escape"
+       },
+       {
+        "t": "text",
+        "v": ". "
+       },
+       {
+        "t": "code",
+        "v": "Enter"
+       },
+       {
+        "t": "text",
+        "v": " goes back into the text, "
+       },
+       {
+        "t": "code",
+        "v": "Tab"
+       },
+       {
+        "t": "text",
+        "v": " goes to the next frame and "
+       },
+       {
+        "t": "code",
+        "v": "Delete"
+       },
+       {
+        "t": "text",
+        "v": " takes the frame out."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Keep it in place:"
+       },
+       {
+        "t": "text",
+        "v": " click "
+       },
+       {
+        "t": "bold",
+        "v": "Lock"
+       },
+       {
+        "t": "text",
+        "v": ". You can still type in it."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Text that does not fit is cut off,"
+      },
+      {
+       "t": "text",
+       "v": " also in the PDF. The "
+      },
+      {
+       "t": "bold",
+       "v": "Frames"
+      },
+      {
+       "t": "text",
+       "v": " list says so. Click "
+      },
+      {
+       "t": "bold",
+       "v": "Fit height"
+      },
+      {
+       "t": "text",
+       "v": " to make the frame as tall as its text."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Colours, lines and layers"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Set the "
+      },
+      {
+       "t": "bold",
+       "v": "Fill colour"
+      },
+      {
+       "t": "text",
+       "v": ", the "
+      },
+      {
+       "t": "bold",
+       "v": "Line colour"
+      },
+      {
+       "t": "text",
+       "v": ", the thickness of the "
+      },
+      {
+       "t": "bold",
+       "v": "Line"
+      },
+      {
+       "t": "text",
+       "v": ", and the "
+      },
+      {
+       "t": "bold",
+       "v": "Inset"
+      },
+      {
+       "t": "text",
+       "v": ", the space inside the frame, on the "
+      },
+      {
+       "t": "bold",
+       "v": "Frame"
+      },
+      {
+       "t": "text",
+       "v": " tab."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To put a coloured shape behind your text, select the shape and click "
+      },
+      {
+       "t": "bold",
+       "v": "To back"
+      },
+      {
+       "t": "text",
+       "v": ". "
+      },
+      {
+       "t": "bold",
+       "v": "Forward"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Backward"
+      },
+      {
+       "t": "text",
+       "v": " go one step at a time."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "The reading order"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The "
+      },
+      {
+       "t": "bold",
+       "v": "Reading order"
+      },
+      {
+       "t": "text",
+       "v": " list says in which order a screen reader reads the page aloud, and in which order the text stands in the Word copy. Use its arrows to change it. Shapes are not read."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A ⚠ beside two frames means that they lie over each other, and the one on top is read first. A PDF draws what is read first underneath, so move one of them, or change the order."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "More pages, and what is different"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Add page"
+      },
+      {
+       "t": "text",
+       "v": " adds another free-layout page after this one. "
+      },
+      {
+       "t": "bold",
+       "v": "Delete page"
+      },
+      {
+       "t": "text",
+       "v": " takes the page out with all that is on it."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "A free-layout page has no header, footer or columns, and no page breaks."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "In the Word copy the text comes one frame after another, not where it stood. Send the PDF when the design matters."
+       }
+      ]
      ]
     }
    ]
@@ -13972,6 +15181,47 @@ export const GUIDE = {
        "t": "text",
        "v": "The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
       }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "What to ask for"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "An agent can do nearly all that the buttons do. For example:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "\"Make a cover page with our logo, the title and a blue band across the top.\""
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "\"Put the 42% growth as a key figure beside the first paragraph.\""
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "\"Let the text go around the branch photo, and cut a tenth off its left side.\""
+       }
+      ]
      ]
     },
     {

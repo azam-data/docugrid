@@ -154,6 +154,7 @@ impl BlockLook {
             dir: self.dir,
             lang: None,
             span: None,
+            sidebar: None,
             format: self.format.clone(),
             track: BlockTrack::NONE,
             content,

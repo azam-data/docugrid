@@ -746,6 +746,13 @@ impl MasterPage {
         (self.page_size_mm().0 - m.left - m.right).max(10.0)
     }
 
+    /// Text area height in millimetres.
+    #[must_use]
+    pub fn text_height_mm(&self) -> f64 {
+        let m = self.page_margins();
+        (self.page_size_mm().1 - m.top - m.bottom).max(10.0)
+    }
+
     /// Text width of the same paper turned to landscape.
     #[must_use]
     pub fn landscape_text_width_mm(&self) -> f64 {

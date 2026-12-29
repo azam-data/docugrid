@@ -218,6 +218,17 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          set_running writes a header or footer (pages: other, first or even) from text, page_number, \
          page_count, document_title, section_title, date and picture parts (a picture's asset comes \
          from add_image). An image or chart block's place is left, center or right. \
+         A picture: set_figure {block, change: {crop, rotate, border, width, place, wrap}} changes one, or places a \
+         chart; wrap: true lets the paragraphs after it stand beside it. What a crop hides stays in the .dgd file. \
+         add_sidebar {after, blocks, text normal|quote|key_figure} puts a sidebar, a pull quote or a key figure \
+         beside a paragraph, and set_sidebar {blocks, look} changes one, or without look makes it ordinary text. \
+         Free-layout pages, for a cover or a brochure: add_free_layout {id, before} adds a section with an empty \
+         page, add_frame {frame: {id, section, page, rect {x, y, w, h}, blocks or shape \
+         rectangle|rounded_rectangle|ellipse|line, look {fill, line, inset}}} puts a box on it, in tenths of a mm \
+         from the paper's top left corner; change_frame, delete_frame and delete_frame_page change them, and frames \
+         lists them with the paper's size, the layers and the reading order. A block on such a page belongs to a \
+         frame, so there add and remove blocks with change_frame's blocks, not with edit's insert_block; \
+         replace_block works as elsewhere. \
          Check it with document, preview (the first pages) or page_map \
          (where each block lands); live_layout, then live_svgs, draws any pages. \
          data_sql_run reads the Data views with SQL and changes SQL tables; only with keep: true does \

@@ -49,4 +49,12 @@ DocuGrid offers each of its commands as a tool, well over 100. Some AI apps refu
 
 The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
 
+## What to ask for
+
+An agent can do nearly all that the buttons do. For example:
+
+- "Make a cover page with our logo, the title and a blue band across the top."
+- "Put the 42% growth as a key figure beside the first paragraph."
+- "Let the text go around the branch photo, and cut a tenth off its left side."
+
 > Check an agent's work as you would a new colleague's, especially numbers and anything that goes outside your organisation.

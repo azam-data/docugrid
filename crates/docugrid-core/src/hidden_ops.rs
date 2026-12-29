@@ -128,6 +128,7 @@ mod tests {
             dir: Default::default(),
             lang: None,
             span: None,
+            sidebar: None,
             format: Default::default(),
             track: Default::default(),
             content,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, cellMenuMerges, cellChanges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, cellMenuMerges, cellChanges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, figureAfter, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -257,6 +257,19 @@ test('a picture at the left or right is resized from the edge it stands at', () 
   assert.deepEqual(resizedEdges(box, 'left', 110), { left: 100, right: 210 });
   assert.deepEqual(resizedEdges(box, 'right', 110), { left: 90, right: 200 });
   assert.deepEqual(resizedEdges(box, 'center', 110), { left: 95, right: 205 });
+});
+
+test('text wraps at the left or right only, and not round a figure as wide as the column', () => {
+  const picture = { width: null, place: 'center', wrap: false };
+  assert.deepEqual(figureAfter('image', picture, { wrap: true }), { width: 50, place: 'right', wrap: true });
+  // One that leaves room keeps its own width and its side.
+  assert.deepEqual(figureAfter('image', { ...picture, place: 'left' }, { wrap: true }, 20), { width: null, place: 'left', wrap: true });
+  const wrapped = { width: 40, place: 'left', wrap: true };
+  assert.deepEqual(figureAfter('image', wrapped, { width: 30 }), { width: 30, place: 'left', wrap: true });
+  assert.equal(figureAfter('image', wrapped, { place: 'center' }).wrap, false);
+  const chart = figureAfter('chart', { width: 'full_margin', place: 'center', wrap: false }, { wrap: true });
+  assert.deepEqual(chart, { width: 'half', place: 'right', wrap: true });
+  assert.equal(figureAfter('chart', chart, { width: 'full_margin' }).wrap, false);
 });
 
 test('two pages side by side fit the room, one by its widest', () => {

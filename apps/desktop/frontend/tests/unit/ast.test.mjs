@@ -218,3 +218,20 @@ test('a new section with columns is inserted with them', () => {
   assert.deepEqual(cmds.find((c) => c.op === 'insert_section').section.columns, { count: 4, gap_mm: 5 });
   assert.ok(!cmds.some((c) => c.op === 'set_section_columns'));
 });
+
+test('a free-layout section keeps its frames, and a change to them comes after the blocks (Phase 14)', () => {
+  const canvas = { pages: [{ frames: [{ id: 'f1', rect: { x: 0, y: 0, w: 500, h: 300 }, content: { type: 'blocks', blocks: ['b1'] } }] }] };
+  const doc = astDoc([['s1', [['b1', 'a']]]]);
+  doc.sections[0].canvas = canvas;
+  const before = docToNode(doc);
+  assert.deepEqual(before.firstChild.attrs.canvas, canvas);
+  assert.deepEqual(diff(snapshot(before), snapshot(before)), []);
+  const moved = structuredClone(canvas);
+  moved.pages[0].frames[0].rect.x = 100;
+  moved.pages[0].frames[0].content.blocks = ['b1', 'b2'];
+  doc.sections[0].canvas = moved;
+  doc.sections[0].blocks.push(para('b2', 'b'));
+  const cmds = diff(snapshot(before), snapshot(docToNode(doc)));
+  assert.deepEqual(cmds.map((c) => c.op), ['insert_block', 'set_canvas']);
+  assert.deepEqual(cmds[1].canvas, moved);
+});

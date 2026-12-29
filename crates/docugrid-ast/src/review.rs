@@ -527,6 +527,7 @@ impl Document {
         let chosen = |id: &str| ids.as_ref().is_none_or(|ids| ids.contains(id));
         let mut review = Review::new(|id: &str| chosen(id).then_some(accept), false);
         let mut commands = Vec::new();
+        let mut gone = Vec::new();
         for section in &self.sections {
             let mut blocks = section.blocks.clone();
             settle_blocks(&mut blocks, &mut review);
@@ -535,6 +536,7 @@ impl Document {
             // its words into another (`History::apply`).
             for block in section.blocks.iter().filter(|b| !kept.contains_key(&b.id)) {
                 let block = block.id.clone();
+                gone.push(block.clone());
                 commands.push(Command::RemoveBlock { block });
             }
             for block in &section.blocks {
@@ -546,6 +548,7 @@ impl Document {
                 }
             }
         }
+        commands.extend(self.frames_without(&gone));
         (commands, review.decided)
     }
 }

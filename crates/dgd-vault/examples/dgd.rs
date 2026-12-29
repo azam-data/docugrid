@@ -62,6 +62,7 @@ fn para(
         dir,
         lang: Some(lang),
         span: None,
+        sidebar: None,
         format: Default::default(),
         track: Default::default(),
         content: BlockContent::Paragraph {

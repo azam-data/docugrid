@@ -623,6 +623,7 @@ mod tests {
                 master_page: "report-body".into(),
                 title: None,
                 columns: None,
+                canvas: None,
                 blocks: blocks
                     .into_iter()
                     .enumerate()
@@ -631,6 +632,7 @@ mod tests {
                         dir: crate::Direction::default(),
                         lang: None,
                         span: None,
+                        sidebar: None,
                         format: Default::default(),
                         track: Default::default(),
                         content,
@@ -793,6 +795,7 @@ mod tests {
                 chart: "c".into(),
                 width: crate::ChartWidth::default(),
                 place: crate::Placement::default(),
+                wrap: false,
                 caption: vec![Inline::text("Total")],
             },
         ]);

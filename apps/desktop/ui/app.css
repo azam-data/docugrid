@@ -573,6 +573,63 @@ select:focus, input:focus { border-color: var(--accent); }
   position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); padding: 2px 6px;
   white-space: nowrap; font-size: 11px; color: #FFFFFF; background: #1E3A8A; border-radius: 3px;
 }
+/* Phase 14: free-layout pages: the frames of the page in use, the guides
+   while one is dragged, and the lists beside the pages. */
+.frame-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.frame-box { position: absolute; box-sizing: border-box; outline: 1px dashed rgba(100, 116, 139, 0.55); }
+.frame-box.in-use { outline: 1.5px solid #2563EB; }
+.frame-box.locked.in-use { outline-color: #64748B; }
+.frame-handle {
+  position: absolute; width: 9px; height: 9px; box-sizing: border-box; pointer-events: auto;
+  background: #FFFFFF; border: 1.5px solid #2563EB; border-radius: 1px; transform: translate(-50%, -50%);
+}
+.frame-handle.at-nw { left: 0; top: 0; cursor: nwse-resize; }
+.frame-handle.at-n { left: 50%; top: 0; cursor: ns-resize; }
+.frame-handle.at-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.frame-handle.at-e { left: 100%; top: 50%; cursor: ew-resize; }
+.frame-handle.at-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.frame-handle.at-s { left: 50%; top: 100%; cursor: ns-resize; }
+.frame-handle.at-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.frame-handle.at-w { left: 0; top: 50%; cursor: ew-resize; }
+/* A picture being cropped (Phase 14): the whole of it, pale where it is cut
+   away, round a point in the middle of the picture as it was. */
+.picture-crop { position: absolute; width: 0; height: 0; z-index: 3; }
+.picture-crop > div { position: absolute; box-sizing: border-box; }
+.picture-crop img { position: absolute; max-width: none; pointer-events: none; }
+.crop-whole { background: #FFFFFF; outline: 1px dashed #64748B; }
+.crop-whole img { left: 0; top: 0; opacity: 0.35; }
+.crop-stays { overflow: hidden; }
+.crop-frame { outline: 2px solid #2563EB; cursor: move; }
+.crop-frame .frame-handle { pointer-events: auto; }
+.cropping .live-figure, .cropping .frame-layer { display: none; }
+.frame-guide { position: absolute; background: #DB2777; }
+.frame-guide.down { top: 0; bottom: 0; width: 1px; }
+.frame-guide.across { left: 0; right: 0; height: 1px; }
+.frame-size {
+  position: absolute; transform: translate(-50%, 8px); padding: 2px 6px;
+  white-space: nowrap; font-size: 11px; color: #FFFFFF; background: #1E3A8A; border-radius: 3px;
+}
+.page-editor.over-frame .live-page { cursor: move; }
+.page-editor.drawing-frame .live-page { cursor: crosshair; }
+.frame-field { font-size: 11px; white-space: nowrap; }
+.frame-field input { width: 58px; height: 20px; padding: 0 4px; }
+.rg-row .frame-color { border-bottom: 3px solid transparent; }
+.frames-panel { width: 250px; min-width: 250px; overflow: hidden; }
+.frames-panel .panel-header { flex: none; }
+.frames-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
+.frame-rows { list-style: none; margin: 0 0 14px; padding: 0; font-size: 12px; }
+.frame-row { display: flex; align-items: center; gap: 2px; border-radius: 4px; }
+.frame-row.in-use { background: rgba(37, 99, 235, 0.14); }
+.frame-name {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px;
+  font: inherit; color: inherit; text-align: left; background: none; border: none; cursor: pointer;
+}
+.frame-icon { flex: none; width: 14px; text-align: center; color: var(--text-muted); }
+.frame-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame-mark { flex: none; color: var(--amber-text); }
+.frame-page { flex: none; font-size: 11px; }
+.frames-warnings { padding: 6px 9px; font-size: 12px; color: var(--amber-text); background: var(--amber-bg); border: 1px solid var(--amber-border); border-radius: var(--radius-sm); }
+.frames-warnings p { margin: 4px 0; }
 .page-zoom { width: auto; }
 /* Phase 11: recent reports on the empty page, well below its first line. */
 .start-recent { position: absolute; top: 25%; left: 50%; transform: translateX(-50%); width: min(420px, 80%); cursor: default; color: #1F2937; }
@@ -663,6 +720,10 @@ select:focus, input:focus { border-color: var(--accent); }
 .doc-p.style-h3 { font-size: 14px; font-weight: 700; color: #374151; }
 .doc-p.style-callout { background: #EFF6FF; border-left: 3px solid #1D4ED8; padding: 8px 12px; border-radius: 0 4px 4px 0; }
 .doc-p.style-quote { border-left: 3px solid #9CA3AF; padding-left: 12px; font-style: italic; color: #4B5563; }
+/* A block in a box beside the text (Phase 14); the pages show the box itself. */
+.pm-editor > .doc-section > [data-sidebar] { margin-left: 45%; border-left: 3px solid #93C5FD; padding-left: 10px; background: #F8FAFC; }
+.pm-editor > .doc-section > [data-sidebar-text="quote"] { font-size: 1.25em; font-style: italic; }
+.pm-editor > .doc-section > :not([data-sidebar]) + [data-sidebar-text="key_figure"] { font-size: 1.8em; font-weight: 700; }
 .doc-h2 { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 5px; }
 
 /* Inline Data Pills & Sparklines */

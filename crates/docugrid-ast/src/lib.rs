@@ -17,6 +17,7 @@
 //!   with undo, redo, a depth limit and typing coalescing.
 
 mod accept;
+mod canvas;
 mod cite;
 mod command;
 mod comments;
@@ -32,11 +33,16 @@ mod model;
 mod ownlook;
 mod review;
 mod settings;
+mod sidebar;
 mod style;
 mod track;
 mod validate;
 
 pub use accept::accept_blocks;
+pub use canvas::{
+    Canvas, CanvasPage, DrawPlan, Frame, FrameContent, FrameLine, Rect, Shape, TENTHS_PER_MM,
+    fits_in_frame,
+};
 pub use cite::{Citations, RefEntry, RefRun, cite_label, for_each_citation};
 pub use command::Command;
 pub use compare::{Fate, compare_lists, compare_texts};
@@ -52,14 +58,15 @@ pub use list::{Counting, ListLook, Marker, Signs};
 pub use model::{
     Align, AssetRef, Block, BlockContent, BlockId, ChartWidth, Citation, CitationStyle, Color,
     Comment, CommentId, CommentReply, ContentsList, Crop, Direction, Document, DocumentDetails,
-    DropCap, EndnotePlace, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle,
+    DropCap, EndnotePlace, FrameId, IndexTerm, Inline, Lang, Link, ListItem, Marks, ParagraphStyle,
     Placement, SAMPLE_MARK_CHARS, SCHEMA_VERSION, SavedText, Script, Section, SectionColumns,
     SectionId, Source, SourceId, SourceKind, Sparkline, SparklineStyle, TableLayout, TableLines,
-    endnote_number, image_width_mm,
+    WRAP_GAP_MM, WRAP_TEXT_MM, endnote_number, image_width_mm,
 };
 pub use ownlook::{DocumentLook, StyleChange, TextPart, TypeChange};
 pub use review::{ReviewChange, ReviewPlace};
 pub use settings::{SETTINGS_TABLE, Setting, SettingValue, date_parts, setting};
+pub use sidebar::{Sidebar, SidebarRun, SidebarSide, SidebarText};
 pub use style::{
     FormatPart, MAX_STYLES, OwnStyle, StyleId, StyleKind, Styles, styled_blocks, validate_styles,
 };

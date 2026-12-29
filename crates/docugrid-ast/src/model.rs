@@ -10,7 +10,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{AstError, BlockTrack, FormatChange, ListLook, ParagraphFormat, StyleId, Track};
+use crate::{
+    AstError, BlockTrack, FormatChange, ListLook, ParagraphFormat, Sidebar, StyleId, Track,
+};
 
 /// Schema version written by this build.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -136,6 +138,10 @@ checked_string!(
     CommentId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
 );
 checked_string!(
+    /// A frame on a free-layout page (Phase 14): 1–64 of `A–Z a–z 0–9 _ -`.
+    FrameId, is_id, "ids are 1-64 characters of letters, digits, _ or -"
+);
+checked_string!(
     /// A colour, strictly `#RRGGBB`.
     Color, is_color, "colours must be #RRGGBB"
 );
@@ -195,6 +201,11 @@ impl CommentId {
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(n: &u16) -> bool {
+    *n == 0
 }
 
 /// The whole document (`document.json`).
@@ -448,6 +459,11 @@ pub struct Section {
     /// whatever the master page sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<SectionColumns>,
+    /// A free-layout section (Phase 14): its pages are drawn from frames
+    /// placed by hand, and `blocks` holds what the frames show, in reading
+    /// order. `None` is an ordinary section whose blocks flow down the pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<crate::Canvas>,
     pub blocks: Vec<Block>,
 }
 
@@ -514,6 +530,10 @@ pub struct Block {
     /// heading or a list.
     #[serde(default, skip_serializing_if = "ParagraphFormat::is_auto")]
     pub format: ParagraphFormat,
+    /// The box beside the text it is in, with the blocks next to it that say
+    /// the same (Phase 14); only a paragraph, a heading or a list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar: Option<Sidebar>,
     /// Who put it in, took it out or changed how it looks, when changes
     /// were tracked (Phase TC).
     #[serde(default, skip_serializing_if = "BlockTrack::is_none")]
@@ -596,7 +616,7 @@ impl Block {
     /// across the columns.
     #[must_use]
     pub fn spans_columns(&self) -> bool {
-        if matches!(self.content, BlockContent::ColumnBreak) {
+        if matches!(self.content, BlockContent::ColumnBreak) || self.sidebar.is_some() {
             return false;
         }
         self.must_span() || self.span.unwrap_or_else(|| self.spans_by_default())
@@ -714,6 +734,28 @@ pub fn image_width_mm(width: Option<u8>, natural_mm: Option<f64>, text_mm: f64) 
     shown.max(5.0)
 }
 
+/// The room between a picture or chart and the text beside it, in mm.
+pub const WRAP_GAP_MM: f64 = 5.0;
+
+/// How narrow the text beside a picture or chart may be, in mm. With less
+/// room it goes on below.
+pub const WRAP_TEXT_MM: f64 = 30.0;
+
+impl BlockContent {
+    /// Where a picture or chart `width_mm` wide stands when the paragraphs,
+    /// headings and lists after it go around it, in a column `text_mm` wide:
+    /// left or right. `None` when they start below it: it doesn't wrap, is in
+    /// the middle, or leaves too little room.
+    #[must_use]
+    pub fn wrap_side(&self, width_mm: f64, text_mm: f64) -> Option<Placement> {
+        let (Self::Image { place, wrap, .. } | Self::Chart { place, wrap, .. }) = self else {
+            return None;
+        };
+        let room = text_mm - width_mm - WRAP_GAP_MM >= WRAP_TEXT_MM;
+        (*wrap && *place != Placement::Center && room).then_some(*place)
+    }
+}
+
 /// Non-destructive crop, in thousandths of the image size from each edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -723,6 +765,15 @@ pub struct Crop {
     pub top: u16,
     pub right: u16,
     pub bottom: u16,
+}
+
+impl Crop {
+    /// The part of the picture's width and height that is left, 0 to 1.
+    #[must_use]
+    pub fn kept(&self) -> (f64, f64) {
+        let left = |a: u16, b: u16| 1.0 - (f64::from(a) + f64::from(b)) / 1000.0;
+        (left(self.left, self.right), left(self.top, self.bottom))
+    }
 }
 
 /// What a block contains.
@@ -769,6 +820,10 @@ pub enum BlockContent {
         width: ChartWidth,
         #[serde(default, skip_serializing_if = "is_centered")]
         place: Placement,
+        /// The text after it goes around it (Phase 14), see
+        /// [`BlockContent::wrap_side`].
+        #[serde(default, skip_serializing_if = "is_false")]
+        wrap: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
@@ -781,13 +836,25 @@ pub enum BlockContent {
         alt: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crop: Option<Crop>,
+        /// Turned clockwise by this many degrees, 0 to 359, once cropped
+        /// (Phase 14).
+        #[serde(default, skip_serializing_if = "is_zero")]
+        rotate: u16,
+        /// A line round the cropped picture, turned with it (Phase 14).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        border: Option<crate::FrameLine>,
         /// Width in percent of the column's text width (10 to 100), set by
         /// dragging a handle on the pages (Phase 10 part 4); `None` shows
-        /// the picture at its own size, no wider than the column.
+        /// the picture at its own size, no wider than the column. It is the
+        /// width before the picture is turned.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<u8>,
         #[serde(default, skip_serializing_if = "is_centered")]
         place: Placement,
+        /// The text after it goes around it (Phase 14), see
+        /// [`BlockContent::wrap_side`].
+        #[serde(default, skip_serializing_if = "is_false")]
+        wrap: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         caption: Vec<Inline>,
     },
@@ -1115,6 +1182,7 @@ impl Document {
                 master_page: "report-body".to_string(),
                 title: None,
                 columns: None,
+                canvas: None,
                 blocks: Vec::new(),
             }],
             comments: Vec::new(),

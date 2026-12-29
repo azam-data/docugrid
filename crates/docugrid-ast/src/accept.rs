@@ -430,6 +430,11 @@ impl Document {
         let mut out = self.clone();
         for section in &mut out.sections {
             accept_blocks(&mut section.blocks);
+            if let Some(canvas) = &section.canvas {
+                let kept: std::collections::HashSet<_> =
+                    section.blocks.iter().map(|b| &b.id).collect();
+                section.canvas = Some(canvas.keeping(|b| kept.contains(b)));
+            }
         }
         // A comment goes with its block, unless its words went on into
         // another.

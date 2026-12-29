@@ -5,6 +5,7 @@ import { isTerm, termLabel } from './indexmodel.js';
 import { readLook } from './listlook.js';
 import { ownFormatCss } from './ownstylesmodel.js';
 import { isStyleId, readFormat } from './paragraphmodel.js';
+import { readSidebar } from './sidebarmodel.js';
 import { Schema } from 'prosemirror-model';
 
 export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -34,11 +35,12 @@ export function isSafeLink(href) {
 const blockAttrs = { id: { default: null }, dir: { default: 'auto' }, lang: { default: null }, span: { default: null }, track: { default: null } };
 
 // Running text also has its spacing and indents (`paragraphmodel.js`); null:
-// all automatic.
-const textAttrs = { ...blockAttrs, format: { default: null } };
+// all automatic. sidebar: null, or the box beside the text it is in
+// (`sidebarmodel.js`).
+const textAttrs = { ...blockAttrs, format: { default: null }, sidebar: { default: null } };
 
 /** What a paragraph, heading or list keeps when it becomes another of them. */
-export const keptAttrs = ({ attrs: { id, dir, lang, span, format, track } }) => ({ id, dir, lang, span, format, track });
+export const keptAttrs = ({ attrs: { id, dir, lang, span, format, sidebar, track } }) => ({ id, dir, lang, span, format, sidebar, track });
 
 /** The list that paragraph `node` becomes, with `content` in its one item,
  * marked as `look` says (`listlook.js`). */
@@ -67,6 +69,10 @@ function domAttrs(node, extra) {
   if (node.attrs.dir !== 'auto') a.dir = node.attrs.dir;
   if (node.attrs.lang) a.lang = node.attrs.lang;
   if (node.attrs.span !== null) a['data-span'] = String(node.attrs.span);
+  if (node.attrs.sidebar) {
+    a['data-sidebar'] = JSON.stringify(node.attrs.sidebar);
+    a['data-sidebar-text'] = node.attrs.sidebar.text ?? 'normal';
+  }
   if (node.attrs.format) {
     if (node.attrs.format.drop_cap_lines) a['data-drop-cap'] = '';
     a['data-format'] = JSON.stringify(node.attrs.format);
@@ -121,9 +127,11 @@ function oneOf(dom, name, attr, values) {
 
 const pastedAlign = (dom) => oneOf(dom, 'data-align', 'align', ['center', 'end', 'justify']);
 
+const pastedSidebar = (dom) => readSidebar(dom.getAttribute('data-sidebar'));
+
 const pastedFormat = (dom) => readFormat(dom.getAttribute('data-format'));
 
-const pastedList = (dom, ordered) => ({ ordered, look: readLook(dom.getAttribute('data-look'), ordered), format: pastedFormat(dom) });
+const pastedList = (dom, ordered) => ({ ordered, look: readLook(dom.getAttribute('data-look'), ordered), format: pastedFormat(dom), sidebar: pastedSidebar(dom) });
 
 /** A copied note's attributes; Rust checks its inlines again. */
 function pastedNote(dom) {
@@ -136,7 +144,7 @@ function pastedNote(dom) {
 }
 
 /** The direction and spacing that a pasted block came with. */
-const pastedLook = (dom) => ({ ...oneOf(dom, 'dir', 'dir', ['rtl']), format: pastedFormat(dom) });
+const pastedLook = (dom) => ({ ...oneOf(dom, 'dir', 'dir', ['rtl']), format: pastedFormat(dom), sidebar: pastedSidebar(dom) });
 
 /** How a mark with a value is read from a paste: the cleaner's own span
  * (`data-color` …), its value checked again. */
@@ -177,8 +185,9 @@ export const schema = new Schema({
     doc: { content: 'section+' },
     section: {
       content: 'block+',
-      // columns: null or { count: 2..4, gap_mm: 4..20 }.
-      attrs: { id: { default: null }, master_page: { default: 'report-body' }, title: { default: null }, columns: { default: null } },
+      // columns: null or { count: 2..4, gap_mm: 4..20 }. canvas: null, or a
+      // free-layout section's pages and frames as in Rust (Phase 14).
+      attrs: { id: { default: null }, master_page: { default: 'report-body' }, title: { default: null }, columns: { default: null }, canvas: { default: null } },
       isolating: true,
       defining: true,
       toDOM: (node) => {
@@ -250,11 +259,11 @@ export const schema = new Schema({
       parseDOM: [{ tag: 'ul.sublist', priority: 60 }],
     },
     table_ref: atom('table', { table: { default: '' }, layout: { default: 'fit_margin' }, lines: { default: 'all' }, caption: { default: [] } }, 'embed-table-ref'),
-    chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, place: { default: 'center' }, caption: { default: [] } }, 'embed-chart-ref'),
+    chart_ref: atom('chart', { chart: { default: '' }, width: { default: 'full_margin' }, place: { default: 'center' }, wrap: { default: false }, caption: { default: [] } }, 'embed-chart-ref'),
     equation: atom('equation', { latex: { default: '' } }, 'math-block'),
     image: atom(
       'image',
-      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, width: { default: null }, place: { default: 'center' }, caption: { default: [] } },
+      { asset: { default: '' }, alt: { default: '' }, crop: { default: null }, rotate: { default: 0 }, border: { default: null }, width: { default: null }, place: { default: 'center' }, wrap: { default: false }, caption: { default: [] } },
       'embed-image',
       (a) => typeof a.asset === 'string' && ASSET_RE.test(a.asset),
     ),

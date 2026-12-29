@@ -10,7 +10,7 @@ use crate::model::{
     Sparkline,
 };
 use crate::settings::validate_settings;
-use crate::{AstError, BlockTrack, ParagraphBorder, ParagraphFormat, Track};
+use crate::{AstError, BlockTrack, FrameLine, ParagraphBorder, ParagraphFormat, Track};
 
 /// Most keywords of a report.
 const MAX_KEYWORDS: usize = 50;
@@ -308,6 +308,7 @@ fn check_items(
 fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstError> {
     let mut count = 0usize;
     check_format(&format!("{at}.format"), block)?;
+    crate::sidebar::check_sidebar(at, block)?;
     check_block_track(ctx, at, block)?;
     match &block.content {
         BlockContent::Paragraph { inlines, .. } => {
@@ -357,6 +358,8 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
         BlockContent::Image {
             alt,
             crop,
+            rotate,
+            border,
             caption,
             width,
             ..
@@ -375,6 +378,21 @@ fn check_block(ctx: &mut Ctx<'_>, at: &str, block: &Block) -> Result<(), AstErro
                 return Err(invalid(
                     format!("{at}.crop"),
                     "crop removes the whole image",
+                ));
+            }
+            if *rotate >= 360 {
+                return Err(invalid(
+                    format!("{at}.rotate"),
+                    "a picture is turned by 0 to 359 degrees",
+                ));
+            }
+            if border
+                .as_ref()
+                .is_some_and(|l| !(1..=FrameLine::MAX_WIDTH).contains(&l.width))
+            {
+                return Err(invalid(
+                    format!("{at}.border.width"),
+                    "a picture's border is 0.1 to 5 mm thick",
                 ));
             }
             check_inlines(ctx, &format!("{at}.caption"), caption, false, &mut count)?;
@@ -669,6 +687,7 @@ impl Document {
         }
         let mut section_ids = HashSet::new();
         let mut block_ids = HashSet::new();
+        let mut frame_ids = HashSet::new();
         for (si, s) in self.sections.iter().enumerate() {
             let at = format!("sections[{si}]");
             if !section_ids.insert(s.id.as_str()) {
@@ -680,6 +699,9 @@ impl Document {
                     return Err(AstError::DuplicateId(b.id.to_string()));
                 }
                 check_block(&mut ctx, &format!("{at}.blocks[{bi}]"), b)?;
+            }
+            if let Some(canvas) = &s.canvas {
+                crate::canvas::check_canvas(&at, s, canvas, &mut frame_ids)?;
             }
         }
         let mut comment_ids = HashSet::new();
@@ -758,6 +780,9 @@ pub(crate) fn validate_section(section: &Section, at: &str) -> Result<(), AstErr
             return Err(AstError::DuplicateId(b.id.to_string()));
         }
         check_block(&mut ctx, &format!("{at}.blocks[{bi}]"), b)?;
+    }
+    if let Some(canvas) = &section.canvas {
+        crate::canvas::check_canvas(at, section, canvas, &mut HashSet::new())?;
     }
     Ok(())
 }

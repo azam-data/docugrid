@@ -430,11 +430,13 @@ mod tests {
                 master_page: "Report Body".into(),
                 title: None,
                 columns: None,
+                canvas: None,
                 blocks: vec![Block {
                     id: BlockId::new("b").unwrap(),
                     dir: crate::Direction::Auto,
                     lang: None,
                     span: None,
+                    sidebar: None,
                     format: Default::default(),
                     track: Default::default(),
                     content: BlockContent::Paragraph {

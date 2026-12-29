@@ -48,8 +48,14 @@ impl<H: Host> Session<H> {
                 text: prepared.text,
             };
             match live.live(Some(prepared.prepared), call, timeout) {
-                Ok(LiveReply::Laid { changed, sizes, .. }) => Response::LivePages {
+                Ok(LiveReply::Laid {
+                    changed,
                     sizes,
+                    sections,
+                    ..
+                }) => Response::LivePages {
+                    sizes,
+                    sections,
                     changed,
                     warnings: prepared.warnings,
                 },
@@ -88,8 +94,14 @@ impl<H: Host> Session<H> {
                         at: h.at,
                     }),
                 },
-                Ok(LiveReply::Laid { changed, sizes, .. }) => Response::LivePages {
+                Ok(LiveReply::Laid {
+                    changed,
                     sizes,
+                    sections,
+                    ..
+                }) => Response::LivePages {
+                    sizes,
+                    sections,
                     changed,
                     warnings: Vec::new(),
                 },
@@ -494,6 +506,7 @@ mod tests {
             chart: "c1".into(),
             width: Default::default(),
             place: docugrid_ast::Placement::default(),
+            wrap: false,
             caption: vec![Inline::text("Deposits")],
         };
         assert_eq!(

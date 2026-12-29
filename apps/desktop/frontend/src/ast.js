@@ -2,6 +2,7 @@
 import { toAst } from './sparklinemodel.js';
 import { cleanLook } from './listlook.js';
 import { cleanFormat } from './paragraphmodel.js';
+import { cleanSidebar } from './sidebarmodel.js';
 import { schema, isSafeLink, COLOR_RE } from './schema.js';
 import { randomHex } from './dom.js';
 
@@ -82,7 +83,7 @@ function itemsToNodes(items) {
 
 export function blockToNode(b) {
   const base = { id: b.id, dir: b.dir || 'auto', lang: b.lang || null, span: typeof b.span === 'boolean' ? b.span : null, track: b.track ?? null };
-  const text = { ...base, format: cleanFormat(b.format) };
+  const text = { ...base, format: cleanFormat(b.format), sidebar: cleanSidebar(b.sidebar) };
   const c = b.content;
   switch (c.type) {
     case 'paragraph':
@@ -94,11 +95,11 @@ export function blockToNode(b) {
     case 'table':
       return schema.nodes.table_ref.create({ ...base, table: c.table, layout: c.layout || 'fit_margin', lines: c.lines || 'all', caption: c.caption || [] });
     case 'chart':
-      return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', place: c.place || 'center', caption: c.caption || [] });
+      return schema.nodes.chart_ref.create({ ...base, chart: c.chart, width: c.width || 'full_margin', place: c.place || 'center', wrap: Boolean(c.wrap), caption: c.caption || [] });
     case 'equation':
       return schema.nodes.equation.create({ ...base, latex: c.latex });
     case 'image':
-      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, width: c.width || null, place: c.place || 'center', caption: c.caption || [] });
+      return schema.nodes.image.create({ ...base, asset: c.asset, alt: c.alt, crop: c.crop || null, rotate: c.rotate || 0, border: c.border || null, width: c.width || null, place: c.place || 'center', wrap: Boolean(c.wrap), caption: c.caption || [] });
     case 'page_break':
       return schema.nodes.page_break.create(base);
     case 'column_break':
@@ -118,7 +119,7 @@ export function docToNode(doc) {
   const sections = doc.sections.map((s) => {
     const blocks = s.blocks.map(blockToNode);
     if (!blocks.length) blocks.push(schema.nodes.paragraph.create({ id: null }));
-    return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null }, blocks);
+    return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null, canvas: s.canvas ?? null }, blocks);
   });
   return schema.nodes.doc.create(null, sections);
 }
@@ -265,6 +266,7 @@ export function nodeToBlock(node) {
   if (a.lang) block.lang = a.lang;
   if (typeof a.span === 'boolean') block.span = a.span;
   if (a.format) block.format = a.format;
+  if (a.sidebar) block.sidebar = a.sidebar;
   if (a.track) block.track = a.track;
   switch (node.type.name) {
     case 'paragraph':
@@ -284,6 +286,7 @@ export function nodeToBlock(node) {
     case 'chart_ref':
       block.content = { type: 'chart', chart: a.chart, width: a.width };
       if (a.place !== 'center') block.content.place = a.place;
+      if (a.wrap) block.content.wrap = true;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'equation':
@@ -292,8 +295,11 @@ export function nodeToBlock(node) {
     case 'image':
       block.content = { type: 'image', asset: a.asset, alt: a.alt };
       if (a.crop) block.content.crop = a.crop;
+      if (a.rotate) block.content.rotate = a.rotate;
+      if (a.border) block.content.border = a.border;
       if (a.width) block.content.width = a.width;
       if (a.place !== 'center') block.content.place = a.place;
+      if (a.wrap) block.content.wrap = true;
       if (a.caption && a.caption.length) block.content.caption = a.caption;
       break;
     case 'page_break':
@@ -328,7 +334,7 @@ export function snapshot(pmDoc) {
   pmDoc.forEach((sec) => {
     const blocks = [];
     sec.forEach((b) => blocks.push({ id: b.attrs.id, node: b }));
-    sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, node: sec, blocks });
+    sections.push({ id: sec.attrs.id, master_page: sec.attrs.master_page, title: sec.attrs.title, columns: sec.attrs.columns, canvas: sec.attrs.canvas, node: sec, blocks });
   });
   return sections;
 }
@@ -346,7 +352,7 @@ export function diff(before, after) {
   const newSectionIds = new Set(after.map((s) => s.id));
 
   // A simulation of Rust's document, kept in step with the commands.
-  const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: s.blocks.map((b) => b.id) }));
+  const sim = before.map((s) => ({ id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, canvas: s.canvas ?? null, blocks: s.blocks.map((b) => b.id) }));
 
   // 1. Blocks that are gone.
   for (const s of sim) {
@@ -365,7 +371,7 @@ export function diff(before, after) {
       const section = { id: s.id, master_page: s.master_page, title: s.title ?? undefined, blocks: [] };
       if (s.columns) section.columns = s.columns;
       cmds.push({ op: 'insert_section', index, section });
-      sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, blocks: [] });
+      sim.splice(index, 0, { id: s.id, master_page: s.master_page, title: s.title, columns: s.columns ?? null, canvas: null, blocks: [] });
       at = index;
     } else if (at !== index) {
       cmds.push({ op: 'move_section', section: s.id, index });
@@ -406,7 +412,16 @@ export function diff(before, after) {
       }
     });
   });
-  // 5. Remove sections that no longer exist (now empty).
+  // 5. Free-layout frames (Phase 14), after the blocks they show: Rust
+  // checks them against the blocks when the whole transaction is in.
+  after.forEach((s) => {
+    const cur = sim.find((x) => x.id === s.id);
+    if (JSON.stringify(cur.canvas ?? null) !== JSON.stringify(s.canvas ?? null)) {
+      cmds.push({ op: 'set_canvas', section: s.id, canvas: s.canvas ?? null });
+      cur.canvas = s.canvas ?? null;
+    }
+  });
+  // 6. Remove sections that no longer exist (now empty).
   for (const s of [...sim]) {
     if (!newSectionIds.has(s.id)) {
       cmds.push({ op: 'remove_section', section: s.id });

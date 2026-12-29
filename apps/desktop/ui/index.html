@@ -167,6 +167,30 @@
               <button id="ins-section" class="fmt-btn insert-chip" type="button">+ Section</button>
               <label id="picture-width-box" title="How much of the column the picture fills, 10 to 100%">Width <input id="picture-width" type="number" min="10" max="100" step="5" placeholder="Own" aria-label="Picture width in percent of the column"> %</label>
               <button id="picture-own-width" class="fmt-btn" type="button">Own size</button>
+              <button id="picture-crop" class="fmt-btn picture-crop-tool" type="button" title="Cut the edges of the picture away with handles on the page. Nothing is lost: crop again to bring them back.">Crop</button>
+              <button id="picture-crop-none" class="fmt-btn picture-crop-tool" type="button" title="Show the whole picture again">No crop</button>
+              <label id="picture-crop-left-box" class="frame-field picture-crop-tool" title="How much of the picture is cut from its left, in percent">Left <input id="picture-crop-left" type="number" min="0" max="95" step="any" aria-label="How much of the picture is cut from its left, in percent"> %</label>
+              <label id="picture-crop-top-box" class="frame-field picture-crop-tool" title="How much of the picture is cut from its top, in percent">Top <input id="picture-crop-top" type="number" min="0" max="95" step="any" aria-label="How much of the picture is cut from its top, in percent"> %</label>
+              <label id="picture-crop-right-box" class="frame-field picture-crop-tool" title="How much of the picture is cut from its right, in percent">Right <input id="picture-crop-right" type="number" min="0" max="95" step="any" aria-label="How much of the picture is cut from its right, in percent"> %</label>
+              <label id="picture-crop-bottom-box" class="frame-field picture-crop-tool" title="How much of the picture is cut from its bottom, in percent">Bottom <input id="picture-crop-bottom" type="number" min="0" max="95" step="any" aria-label="How much of the picture is cut from its bottom, in percent"> %</label>
+              <button id="picture-turn-left" class="fmt-btn" type="button" title="Turn the picture a quarter to the left">↺ Left</button>
+              <button id="picture-turn-right" class="fmt-btn" type="button" title="Turn the picture a quarter to the right">↻ Right</button>
+              <label id="picture-angle-box" class="frame-field" title="How far the picture is turned to the right, in degrees">Angle <input id="picture-angle" type="number" min="-360" max="360" step="1" aria-label="How far the picture is turned to the right, in degrees"> °</label>
+              <label id="picture-border-width-box" class="frame-field" title="Thickness of the line round the picture in mm, up to 5; 0 for no border">Border <input id="picture-border-width" type="number" min="0" max="5" step="0.1" placeholder="None" aria-label="Thickness of the line round the picture in mm"> mm</label>
+              <button id="picture-border-color" class="fmt-btn frame-color" type="button" title="Colour of the line round the picture">Border colour</button>
+              <label id="frame-x-box" class="frame-field" title="From the left edge of the page">Left <input id="frame-x" type="number" step="any" aria-label="From the left edge of the page"> <span class="frame-unit">mm</span></label>
+              <label id="frame-y-box" class="frame-field" title="From the top edge of the page">Top <input id="frame-y" type="number" step="any" aria-label="From the top edge of the page"> <span class="frame-unit">mm</span></label>
+              <label id="frame-w-box" class="frame-field" title="Width of the frame">Width <input id="frame-w" type="number" step="any" aria-label="Width of the frame"> <span class="frame-unit">mm</span></label>
+              <label id="frame-h-box" class="frame-field" title="Height of the frame">Height <input id="frame-h" type="number" step="any" aria-label="Height of the frame"> <span class="frame-unit">mm</span></label>
+              <label id="frame-inset-box" class="frame-field" title="Space between the frame’s edge and what it holds">Inset <input id="frame-inset" type="number" step="any" aria-label="Space between the frame’s edge and what it holds"> <span class="frame-unit">mm</span></label>
+              <label id="frame-line-width-box" class="frame-field" title="Thickness of the frame’s line in mm, up to 5; 0 for no line">Line <input id="frame-line-width" type="number" min="0" max="5" step="0.1" placeholder="None" aria-label="Thickness of the frame’s line in mm"> mm</label>
+              <button id="frame-fill" class="fmt-btn frame-color" type="button" title="Colour behind what the frame holds">Fill colour</button>
+              <button id="frame-line" class="fmt-btn frame-color" type="button" title="Colour of the line round the frame">Line colour</button>
+              <label id="sidebar-width-box" class="frame-field" title="Width of the box; with less than 3 cm left for the text beside it, it stands among the text">Width <input id="sidebar-width" type="number" step="any" aria-label="Width of the sidebar"> <span class="sidebar-unit">mm</span></label>
+              <label id="sidebar-inset-box" class="frame-field" title="Space between the box’s edge and its text">Inset <input id="sidebar-inset" type="number" step="any" aria-label="Space between the sidebar’s edge and its text"> <span class="sidebar-unit">mm</span></label>
+              <label id="sidebar-line-width-box" class="frame-field" title="Thickness of the box’s line in mm, up to 5; 0 for no line">Line <input id="sidebar-line-width" type="number" min="0" max="5" step="0.1" placeholder="None" aria-label="Thickness of the sidebar’s line in mm"> mm</label>
+              <button id="sidebar-fill" class="fmt-btn frame-color" type="button" title="Colour behind the box’s text">Fill colour</button>
+              <button id="sidebar-line" class="fmt-btn frame-color" type="button" title="Colour of the line round the box; a quote or key figure has it above and below">Line colour</button>
               <div class="divider-v" aria-hidden="true"></div>
               <button id="btn-split-preview" class="btn-subtle" type="button" title="Show the real pages beside the editor (Ctrl+P)">Split Typst Preview</button>
               <button id="btn-view-pages" class="btn-subtle" type="button" aria-pressed="true" title="Work on the real pages, laid out as in the PDF">Pages</button>
@@ -242,6 +266,20 @@
               <div id="live-warning" class="preview-warning live-warning hidden"></div>
               <div id="live-pages" class="live-pages"></div>
             </div>
+            <!-- Phase 14: the frames of the free-layout page in use. -->
+            <aside id="frames-panel" class="side-panel right frames-panel hidden" aria-label="Frames">
+              <div class="panel-header">
+                <span>Frames</span>
+                <button id="frames-close" class="btn-subtle btn-xs" type="button" aria-label="Hide the lists of frames">✕</button>
+              </div>
+              <div class="frames-body">
+                <h3 class="panel-label" id="frames-layers-title">Layers, front first</h3>
+                <ul id="frames-layers" class="frame-rows" aria-labelledby="frames-layers-title"></ul>
+                <h3 class="panel-label" id="frames-reading-title" title="The order the text is read aloud and exported in">Reading order</h3>
+                <ul id="frames-reading" class="frame-rows" aria-labelledby="frames-reading-title"></ul>
+                <div id="frames-warnings" class="frames-warnings hidden" role="status"></div>
+              </div>
+            </aside>
             <!-- Phase TC: the comments, each beside what it is on. -->
             <aside id="comments-panel" class="side-panel right comments-panel hidden" aria-label="Comments">
               <div class="panel-header">

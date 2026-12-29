@@ -12,6 +12,9 @@ import { blockMoves, editorCommands, pageText, TABLE_LAYOUTS, TABLE_LINES } from
 import { editorMode, focusDocument, pagesBlock } from './pageedit.js';
 import { cellChanges, PLACES } from './pagemath.js';
 import { dialog } from './calc.js';
+import { frames } from './canvasedit.js';
+import { initPictureEdit, pictureGroups, showPicture } from './pictureedit.js';
+import { showSidebar, sidebarHere } from './sidebartab.js';
 
 /** How long the selection rests before the tabs follow it, so typing and
  * dragging never wait for them. */
@@ -37,6 +40,16 @@ const withBlock = (run) => () => {
 const setFigure = (change) => withBlock((block) => changeReport(() => {
   editorCommands.figure(block, change);
 }));
+
+/** Lets the text after the selected picture or chart go around it, or not. */
+const toggleWrap = () => {
+  const now = selected();
+  if (!now) return;
+  const { wrap } = editorCommands.figure(now.block);
+  changeReport(() => {
+    editorCommands.figure(now.block, { wrap: !wrap }, now.shown);
+  });
+};
 
 const setLook = (change) => withBlock((block) => {
   if (onPages()) pagesBlock.tableLook(change);
@@ -95,10 +108,12 @@ const CELL_BUTTONS = [
 const choices = (id, key, values, faces, set) =>
   values.map(([value, tip]) => ({ id: `${id}-${key}-${value}`, label: faces[value][0], icon: faces[value][1], tip, run: set({ [key]: value }) }));
 
+const WRAP_TIP = 'The text after it goes around it, down to its foot. A table, picture, chart or equation starts below it.';
+
 const placeGroup = (id, what) => ({
   name: 'Place',
   pri: 2,
-  items: choices(id, 'place', PLACES.map(([value, name]) => [value, `${what} at the ${name.toLowerCase()} of the column`]), { left: ['Left', '⇤'], center: ['Centre', '↔'], right: ['Right', '⇥'] }, setFigure),
+  items: [...choices(id, 'place', PLACES.map(([value, name]) => [value, `${what} at the ${name.toLowerCase()} of the column`]), { left: ['Left', '⇤'], center: ['Centre', '↔'], right: ['Right', '⇥'] }, setFigure), { id: `${id}-wrap`, label: 'Wrap text', icon: '▤', also: 'around beside square', tip: WRAP_TIP, run: toggleWrap }],
 });
 
 const CHART_WIDTHS = [
@@ -146,6 +161,7 @@ export const blockTabs = [
     groups: [
       placeGroup('picture', 'Picture'),
       { name: 'Size', pri: 4, rows: [['picture-width-box'], ['picture-own-width']] },
+      ...pictureGroups,
       {
         name: 'Picture',
         pri: 3,
@@ -199,6 +215,15 @@ function press(id, look) {
   }
 }
 
+/** Shows whether text goes around the picture or chart, or can't here. */
+function showWrap(id, { wrap, canWrap }) {
+  const el = $(`${id}-wrap`);
+  el.classList.toggle('btn-active', wrap);
+  el.setAttribute('aria-pressed', String(wrap));
+  el.disabled = !canWrap;
+  el.title = canWrap ? WRAP_TIP : 'Text goes around pictures only on ordinary pages with one column';
+}
+
 /** Turns on the buttons for the changes the cell can take. */
 function allowCell(cell, info) {
   const can = info ? cellChanges(cell, info) : [];
@@ -235,12 +260,19 @@ async function follow() {
     allowCell(cell, info && info.kind === 'live_cell' ? info : null);
     press('table', editorCommands.tableLook(now.block));
   } else if (now) {
-    const { place, width } = editorCommands.figure(now.block);
-    press(now.kind === 'chart' ? 'chart' : 'picture', { place, width });
+    const figure = editorCommands.figure(now.block);
+    const { place, width } = figure;
+    const tab = now.kind === 'chart' ? 'chart' : 'picture';
+    press(tab, { place, width });
+    showWrap(tab, figure);
     if (now.kind === 'image' && document.activeElement !== $('picture-width')) showWidth(width);
     $('picture-own-width').disabled = width === null;
+    if (now.kind === 'image') showPicture(now.block);
   }
-  emit('context-tab', now ? now.kind : null);
+  const sidebar = sidebarHere();
+  showSidebar(sidebar?.box);
+  // A picture alone in a frame has the Frame tab beside its own.
+  emit('context-tab', [now?.kind, sidebar && 'sidebar', frames.now() && 'frame'].filter(Boolean));
 }
 
 function initWidth() {
@@ -262,5 +294,6 @@ function initWidth() {
 
 export function initBlockTabs() {
   initWidth();
-  for (const event of ['selection-changed', 'document-changed', 'document-loaded', 'editor-mode', 'final-text']) on(event, later);
+  initPictureEdit();
+  for (const event of ['selection-changed', 'document-changed', 'document-loaded', 'editor-mode', 'final-text', 'frame-changed']) on(event, later);
 }

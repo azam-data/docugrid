@@ -308,7 +308,39 @@ fields.
 | `master_page` | yes | the name of a Master Page in the theme |
 | `title` | no | the section's name, shown in the outline and by `section_title` in headers |
 | `columns` | no | `{"count": 2, "gap_mm": 6, "line": false}`: count 2 to 4, gap 4 to 20 mm |
+| `canvas` | no | makes the section a free-layout page, as for a cover or a flyer: see below |
 | `blocks` | yes | the section's blocks, in order (may be empty) |
+
+#### A free-layout section
+
+With `canvas`, the section's pages are drawn from frames placed by hand
+instead of text flowing down the page. Its `blocks` are what the frames show,
+**in reading order** (the order a screen reader reads them): give each block an
+`id`, and put every block in one frame. A frame's blocks stand together in the
+list.
+
+```json
+"canvas": { "pages": [ { "frames": [
+  { "id": "band", "rect": { "x": 0, "y": 0, "w": 2100, "h": 900 }, "fill": "#1F4E79",
+    "content": { "type": "shape", "shape": "rectangle" } },
+  { "id": "title-frame", "rect": { "x": 200, "y": 300, "w": 1700, "h": 500 }, "inset": 30,
+    "content": { "type": "blocks", "blocks": ["title", "subtitle"] } }
+] } ] }
+```
+
+| Key | What it is |
+|---|---|
+| `pages` | 1 to 100 pages, each with its `frames`, from the back to the front (a later frame is drawn over an earlier one) |
+| `id` | the frame's name: letters, digits, `_` or `-`, each once in the document |
+| `rect` | where the frame stands and its size, in **tenths of a millimetre** from the paper's top left corner: `x`, `y`, `w` (width) and `h` (height); `w` and `h` 20 to 20000 (one may be 0 for a line) |
+| `content` | `{"type": "blocks", "blocks": [ids]}`: text, a picture, a chart, a table or an equation; or `{"type": "shape", "shape": …}`: `rectangle`, `rounded_rectangle`, `ellipse` or `line` (from the top left corner to the bottom right one). Shapes are decoration and are not read aloud |
+| `fill` | the background colour, `#RRGGBB` |
+| `line` | the outline: `{"color": "#RRGGBB", "width": 5}`, the width in tenths of a millimetre (1 to 50) |
+| `inset` | the space inside the outline, in tenths of a millimetre (0 to 200) |
+| `locked` | `true`: it can't be moved on the screen until it is unlocked |
+
+A free-layout section has no `columns`, and can't hold a contents list, an
+index, a reference list or breaks.
 
 ### A block
 
@@ -324,6 +356,7 @@ Besides `content`, a block may have:
 | `lang` | `"en"`, `"bn"`, `"ar"` | the block's language, for letter shapes and PDF readers (spelling goes by the letters used) |
 | `span` | `true`, `false` | in a section with columns: `true` runs across all columns |
 | `format` | an object, see below | a paragraph's, heading's or list's spacing, indents, tab stops and page flow |
+| `sidebar` | an object, see below | a paragraph, heading or list: the box beside the text that it is in |
 
 `format` holds only what differs from the report's own spacing:
 
@@ -343,6 +376,24 @@ Besides `content`, a block may have:
 | `shading` | `#RRGGBB` | The colour behind it. |
 | `no_line_numbers`, `no_hyphenation` | `true` | Leaves its lines out of the line numbers; never breaks its words. |
 
+`sidebar` puts text in a box beside the text: a sidebar, a pull quote or a key
+figure. Blocks one after another with the same `sidebar` are one box. It stands
+beside the block above it, level with its top, and is read after it; the text
+goes around it. With less than 35 mm of the text's width left beside it, in
+columns or on a free-layout page, it stands among the text instead.
+
+```json
+{ "sidebar": { "side": "right", "width": 600, "text": "quote", "line": { "color": "#1F4E79", "width": 5 }, "inset": 20 },
+  "content": { "type": "paragraph", "inlines": [ { "type": "text", "text": "Liquidity stayed well above the limit." } ] } }
+```
+
+| Key | Allowed | What it is |
+|---|---|---|
+| `side` | `"right"` (the usual), `"left"` | The side of the text it stands at. |
+| `width` | 250 to 1500, needed | Its width in tenths of a mm. |
+| `text` | `"normal"` (the usual), `"quote"`, `"key_figure"` | `"quote"`: larger, in the colour of headings, and slanted when the font has italics (the built-in ones have none). `"key_figure"`: the first paragraph very large (the figure), the next ones as usual (what it is). |
+| `fill`, `line`, `inset` | as for a free-layout frame | Its background, outline and the space inside. A quote or key figure has its line above and below only. |
+
 The kinds of `content`:
 
 | `type` | Keys | Notes |
@@ -351,9 +402,9 @@ The kinds of `content`:
 | `heading` | `level`: 1 to 6; `align`: as in a paragraph; `inlines` | The first heading must be level 1, and a level may not be skipped (2 after 1, 3 after 2). |
 | `list` | `ordered`: `true` (1, 2, 3) or `false` (bullets); `items`; `look` (optional) | Each item is `{"inlines": [...], "children": [...]}`; `children` are sub-items, 8 levels at most. `look` is below. |
 | `equation` | `latex` | A display equation in LaTeX, such as `"\\frac{a}{b} \\times 100"` (backslashes doubled in JSON). |
-| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `width`; `place` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. `width`: 10 to 100, percent of the text's width. |
+| `image` | `asset`: a key of `images`; `alt`: what the picture shows (needed); `caption`: inlines; `crop`; `rotate`; `border`; `width`; `place`; `wrap` | `place`: `"left"`, `"center"` (the usual) or `"right"`. `"wrap": true`, with `place` left or right: the paragraphs, headings and lists after it go around it, down to its foot; it must leave 35 mm of the text's width, and it does nothing in columns or on a free-layout page. `crop`: `{"left": 0, "top": 0, "right": 0, "bottom": 0}` in thousandths of the picture cut from each edge. `rotate`: 0 to 359, degrees clockwise, once cropped. `border`: a line round it, `{"color": "#RRGGBB", "width": 5}`, the width in tenths of a millimetre (1 to 50). `width`: 10 to 100, percent of the text's width, for the cropped picture before it is turned; in a free-layout frame, use 100. |
 | `table` | `table`: a key of `tables` or `pivots`; `caption`: inlines; `lines`: `"all"` (the usual), `"rows"`, `"header"` or `"none"`; `layout`: `"fit_margin"` (the usual), `"auto_landscape"` or `"repeat_header"` | Shows a table. `lines` are its own light lines: round every cell, between the rows, or only above and below the column names. `"auto_landscape"` turns the page for a wide table; `"repeat_header"` repeats the column names on each page. |
-| `chart` | `chart`: a key of `charts`; `caption`: inlines; `width`: `"full_margin"` (the usual), `"half"` or `"auto_landscape"`; `place`, as for `image` | Shows a chart. |
+| `chart` | `chart`: a key of `charts`; `caption`: inlines; `width`: `"full_margin"` (the usual), `"half"` or `"auto_landscape"`; `place` and `wrap`, as for `image` (`wrap` needs `"half"`) | Shows a chart. |
 | `page_break` | none | Starts a new page. |
 | `bibliography` | `all`: `true` or `false` | The list of the works cited, made from `sources`; `true` lists every source. |
 | `index` | none | The words marked with `index` (see `marks` below), in order, with their page numbers. |
