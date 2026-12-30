@@ -1,7 +1,8 @@
 # Gaps 4 to 9: checks on the owner's PC
 
-Run these on the Windows build. Nothing in the window has changed so far, so these
-use `dgd`, beside DocuGrid in its folder.
+Run these on the Windows build. Checks 1 to 4 and 5 to 7 use `dgd`, beside DocuGrid in its
+folder. From 8 on they are in the window: it should look and work as before, since only what
+the buttons send to the app's core is new.
 
 ## The outline (session 1)
 
@@ -18,3 +19,38 @@ use `dgd`, beside DocuGrid in its folder.
 4. If you use an AI app with DocuGrid (**Let an AI agent use DocuGrid** in the guide): open
    a long report of yours with it and ask "What is in this report?". It answers from the
    outline, without reading all of the text.
+
+## Headings, lists and formatting as commands (session 2)
+
+5. After check 1, copy `docs/samples/gaps-4-9-text.jsonl` into the same folder and run it the
+   same way. The seventh line is refused ("second loan" isn't there, and what the paragraph
+   reads), and so is the eighth ("No block called p-none", with the blocks there are).
+6. Open `text-test.dgd`: the heading "What we did" comes after the first paragraph under Loans.
+   At the end of the Loans part, after Dhaka, are a sentence with the first loan's amount as a
+   live value, a Bangla sentence, and a numbered list of three. "first loan"
+   is bold and red, its paragraph is justified, and it is not a callout.
+7. If you use an AI app: ask it "Make the words 'first loan' italic, and add a heading Next
+   steps with three bullets at the end." Both are right, and **Undo** takes back one at a time.
+8. On the pages, select some words: bold, italic, underline, strikethrough, a colour, a
+   highlight, a font, a size, superscript, small caps, letter spacing, and Clear formatting.
+   The words stay selected each time. **Undo** takes back one at a time.
+9. The same with Ctrl+B, Ctrl+I and Ctrl+U on a selection over three paragraphs and a list.
+10. With nothing selected press Ctrl+B, type a word, press Ctrl+B again and type on: only that
+    word is bold.
+11. Put the cursor in a paragraph with a Bangla word before it, choose Heading 2 in the style
+    box and type at once, fast: no letter is lost and the cursor doesn't jump.
+12. Make a paragraph bullets, then numbers, then a paragraph again with the same button. Tab
+    and Shift+Tab at the start of an item move it in and out. List formats: letters, "Start
+    at", "Continue the list above".
+13. Align left, centred, right and justified, over several paragraphs; line spacing, spacing
+    before and after, indent more and less.
+14. An Arabic paragraph: text direction, bold on one word, make it a list and back.
+15. Give a paragraph and a heading a style of your own, and words a style for words; take them
+    off again.
+16. Turn on Track changes: bold on a few words, a paragraph made a heading, another alignment.
+    Each shows as a change in Review and can be accepted and rejected.
+17. Checks 8, 11 and 12 again in the classic editor (**View**).
+18. On a free-layout page: make two paragraphs of a frame lists, and one of the lists
+    paragraphs again. All of it stays in the frame.
+19. In a new, empty report choose Heading 1 before you type anything, then type: it is a
+    heading, also after saving and opening again.

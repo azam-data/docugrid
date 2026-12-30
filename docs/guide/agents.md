@@ -65,6 +65,18 @@ The names and IDs in the answer are the ones that all other commands take. If th
 
 Put such lines in a file and give it to `dgd run`, or use the same names as tools with `dgd mcp`. `dgd schema` lists every command.
 
+## How an agent writes and formats text
+
+These commands do what the buttons on the **Home** tab do, and the buttons use them too. A place is always an ID from the outline, never a number of lines or letters:
+
+- `{"cmd":"add_text","under":"ID","kind":"heading_2","text":"Results"}` puts a heading at the end of the part under a heading. With `after` it comes right after a block. `kind` can be `paragraph`, `callout`, `quote`, `heading_1` to `heading_6`, `bullets` or `numbers`; each line of a list's text is an item.
+- `{"cmd":"set_text_kind","blocks":["ID"],"kind":"bullets"}` makes text that is there a heading, a list or a paragraph.
+- `{"cmd":"format_text","blocks":["ID"],"words":"net profit","bold":true}` changes how those words look; without `words`, all of the block.
+- `{"cmd":"format_paragraphs","blocks":["ID"],"align":"justify","space_after_pt":6}` sets the alignment, spacing, indents, text direction or a style of your own.
+- `format_list` changes a list's numbers or bullets, and `move_list_item` moves an item a level in or out.
+
+A name in braces is a live value: `"text":"Loans are {Loans[Amount]} taka."` keeps showing what the table has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for **Undo**.
+
 ## What to ask for
 
 An agent can do nearly all that the buttons do. For example:

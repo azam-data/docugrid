@@ -24,8 +24,7 @@ the tests: `phase-13-notes.md`.
 ## The seven sessions
 
 1. **Outline (gap 4, rule 4):** one short read-only answer. (Done.)
-2. **Editing, part 1 (gap 5, rule 1):** headings, lists and formatting as commands. Now
-   the window works them out (`frontend/src/ast.js`, `editor.js`) and sends raw blocks.
+2. **Editing, part 1 (gap 5, rule 1):** headings, lists and formatting as commands. (Done.)
 3. **Editing, part 2 (gap 5):** pasting and pivots as commands (`paste.js`, `data.js`).
 4. **Fewer commands (gap 6, rule 7):** a small, simple set for small AI models; old names
    keep working, by a written rule.
@@ -75,9 +74,62 @@ small AI model, the speed test (typing is untouched).
 - Headers, footers, notes, comments and saved texts aren't in it.
 - More than 40 sections: the rest are only counted.
 
-### For session 2
+## Headings, lists and formatting (session 2, 2026-12-30)
 
-- `insert_block` still wants a section and a **position**, which the outline doesn't give on
-  purpose (rule 2). The new editing commands should take "after the block with this ID"
-  or "at the end of this heading's part"; `part` in `outline_ops.rs` finds that range.
-- `item` there gives a block's words in short, for previews and answers too.
+- **Commands** (all `Change`, answer `text_changed` with the `blocks` they made or changed):
+  `add_text {text, kind, after | under}`, `set_text_kind {blocks, kind, ids}`, `format_text
+  {blocks, words, every | places, bold, color, …}`, `format_paragraphs {blocks, style, align,
+  direction, language, automatic, space_before_pt, …}`, `format_list {block, marker, level,
+  start, continues}`, `move_list_item {block, words | item, inwards}`. The first four are main
+  tools of `--tools few` (now 35).
+- **Code:** `docugrid-ast/src/restyle.rs` works out one block (tracked changes too);
+  `docugrid-core/src/text_ops.rs` finds the blocks and words, refuses, and makes the one undo
+  step. A command that finds all as it should be makes no step.
+- **Text in commands:** `{Loans[Amount]}` is a live value, as the outline shows it, `{{` a brace.
+- **The window** shows a change at once, as before, and sends the command in place of the
+  blocks: `frontend/src/restyle.js` makes the edit with its command (`ask`), `editor.js`
+  (`sendAsked`, `takeBlocks`) sends it and takes the core's blocks where they differ from what
+  it shows. It waits for nothing, so typing right after a button is safe. An edit that does
+  more than its command (`isAsked`: a free-layout frame changes too, or the line is not in the
+  core yet) goes as `edit`, as before.
+- **Both sides agree:** `docs/samples/restyle-cases.json` has 45 cases (Bangla, Arabic, tracked
+  changes, styles) with the command and the blocks after it. `tests/unit/restyle.test.mjs` runs
+  them in the window's code, `docugrid-core/tests/restyle.rs` in the core. A change to one side
+  needs the other and a case.
+- **Spacing without a field** of its own (tabs, borders, a drop cap, or several blocks that each
+  change in another way) goes as `edit` with `set_block_format`, no longer as whole blocks.
+- **Different from before:** a heading or list made with a button is an undo step of its own
+  (it could join the typing before it); a paragraph with tab stops or a drop cap can become a
+  heading or list (the core refused it: they are taken off).
+- **Sample:** `docs/samples/gaps-4-9-text.jsonl`, run after the outline's.
+
+**Checked on the cloud machine:** all tests of core, ast and cli (the six known ones in
+`tests/session.rs` fail here only), clippy on those three, `npm test`, `npm run check`, both
+samples through `dgd`, and the window in jsdom, classic and on the pages (bold, a heading with
+typing right after it, a list and back, an indent, undo, a tracked change; script `restyle.mjs`
+in the project's `.task-notes`). **Typing speed** (`typingcheck --in-process --keys 90`, 95 keys
+in 100): 20 ms at 33 pages, 36 ms at 108; Phase 15 had 23 and 45. **Not run:** Windows, a real
+browser (e2e), a real small AI model.
+
+### Known limits (session 2)
+
+- `## `, `- ` and `1. ` typed at the start of a line, Enter and Backspace are typing: they still
+  go as whole blocks in `edit`, and undo with the typing.
+- In a style of the report's own that is bold, `bold: true` makes words not bold, as in Word;
+  the description says so.
+- `words` finds text in one paragraph or item, also where a live value is not between them; not
+  in captions, notes or table cells.
+- `format_text` on a caption and `add_text` into a table cell are refused or not there.
+- A paragraph made a list, or a list made paragraphs, isn't a tracked change, as before.
+- New text right after a paragraph in the middle of a sidebar cuts the sidebar in two.
+- After making a paragraph a list with the button, the cursor goes to the start of the line, as
+  before.
+
+### For session 3 (pasting and pivots)
+
+- Follow the same way: work it out in the core, let the window show it and send the command with
+  `setMeta('ask', …)`, take `text_changed` back, and add cases that both sides run.
+- `insert` in `text_ops.rs` puts blocks after a block, in its frame too; `line` reads live
+  values in braces.
+- Section breaks, page breaks, dividers, sidebars, span and pictures in the window still send
+  raw blocks (`insertBlockAfter`, `sidebardoc.js`); agents have `add_sidebar` and `set_figure`.

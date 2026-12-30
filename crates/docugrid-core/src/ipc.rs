@@ -498,7 +498,8 @@ pub enum Request {
         /// The ID of the block it comes after.
         #[serde(default)]
         after: Option<String>,
-        /// The ID of a heading or section: at the end of that part.
+        /// The ID of a heading or section: at the end of that part, after the
+        /// smaller headings in it and their text.
         #[serde(default)]
         under: Option<String>,
     },

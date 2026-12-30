@@ -50,7 +50,7 @@ impl std::str::FromStr for ToolSet {
 
 /// The commands that are tools of their own in [`ToolSet::Few`]: enough to
 /// make a report from data or a template, check it, and export it.
-pub const MAIN_COMMANDS: [&str; 29] = [
+pub const MAIN_COMMANDS: [&str; 33] = [
     "state",
     "outline",
     "document",
@@ -150,7 +150,10 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          Settings[Period]; a filter step of a Data view as {\"op\":\"filter\",\"condition\":{\"kind\":\"compare\",\
          \"left\":{\"kind\":\"column\",\"name\":\"Period\"},\"op\":\"eq\",\"right\":{\"kind\":\"setting\",\
          \"name\":\"Period\"}}}. Tables and charts of such a view are worked out for each document. \
-         Change it with edit; text goes in as given, so send curly quotes and \
+         Write and format by name: add_text puts in a paragraph, heading or list after a block or at the end of a \
+         heading's part, set_text_kind makes text one of them, format_text changes how words look, \
+         format_paragraphs how paragraphs stand, format_list and move_list_item a list. edit does all the rest, \
+         on whole blocks. Text goes in as given, so send curly quotes and \
          dashes where you want them (AutoCorrect is only for typing). \
          find and replace work on its whole text, and \
          count_words counts it; proofread checks its spelling and English grammar. \

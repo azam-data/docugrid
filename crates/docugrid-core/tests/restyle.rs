@@ -468,12 +468,8 @@ fn text_on_a_free_layout_page_stays_in_its_frame() {
     );
     let shown = |s: &mut App| {
         let doc = document(s);
-        let sections = doc["sections"].as_array().unwrap().iter();
-        let case = sections
-            .filter(|s| s["id"] == "case")
-            .next()
-            .unwrap()
-            .clone();
+        let mut sections = doc["sections"].as_array().unwrap().iter();
+        let case = sections.find(|s| s["id"] == "case").unwrap().clone();
         let ids: Vec<Value> = case["blocks"]
             .as_array()
             .unwrap()

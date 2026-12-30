@@ -15808,6 +15808,200 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "How an agent writes and formats text"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "These commands do what the buttons on the "
+      },
+      {
+       "t": "bold",
+       "v": "Home"
+      },
+      {
+       "t": "text",
+       "v": " tab do, and the buttons use them too. A place is always an ID from the outline, never a number of lines or letters:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"add_text\",\"under\":\"ID\",\"kind\":\"heading_2\",\"text\":\"Results\"}"
+       },
+       {
+        "t": "text",
+        "v": " puts a heading at the end of the part under a heading. With "
+       },
+       {
+        "t": "code",
+        "v": "after"
+       },
+       {
+        "t": "text",
+        "v": " it comes right after a block. "
+       },
+       {
+        "t": "code",
+        "v": "kind"
+       },
+       {
+        "t": "text",
+        "v": " can be "
+       },
+       {
+        "t": "code",
+        "v": "paragraph"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "callout"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "quote"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "heading_1"
+       },
+       {
+        "t": "text",
+        "v": " to "
+       },
+       {
+        "t": "code",
+        "v": "heading_6"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "bullets"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "numbers"
+       },
+       {
+        "t": "text",
+        "v": "; each line of a list's text is an item."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"set_text_kind\",\"blocks\":[\"ID\"],\"kind\":\"bullets\"}"
+       },
+       {
+        "t": "text",
+        "v": " makes text that is there a heading, a list or a paragraph."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"format_text\",\"blocks\":[\"ID\"],\"words\":\"net profit\",\"bold\":true}"
+       },
+       {
+        "t": "text",
+        "v": " changes how those words look; without "
+       },
+       {
+        "t": "code",
+        "v": "words"
+       },
+       {
+        "t": "text",
+        "v": ", all of the block."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"format_paragraphs\",\"blocks\":[\"ID\"],\"align\":\"justify\",\"space_after_pt\":6}"
+       },
+       {
+        "t": "text",
+        "v": " sets the alignment, spacing, indents, text direction or a style of your own."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "format_list"
+       },
+       {
+        "t": "text",
+        "v": " changes a list's numbers or bullets, and "
+       },
+       {
+        "t": "code",
+        "v": "move_list_item"
+       },
+       {
+        "t": "text",
+        "v": " moves an item a level in or out."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A name in braces is a live value: "
+      },
+      {
+       "t": "code",
+       "v": "\"text\":\"Loans are {Loans[Amount]} taka.\""
+      },
+      {
+       "t": "text",
+       "v": " keeps showing what the table has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for "
+      },
+      {
+       "t": "bold",
+       "v": "Undo"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "What to ask for"
       }
      ]

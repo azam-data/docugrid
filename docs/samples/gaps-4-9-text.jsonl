@@ -1,0 +1,12 @@
+{"cmd": "open_document", "file": "outline-test.dgd"}
+{"cmd": "add_text", "after": "p-loans", "kind": "heading_2", "text": "What we did"}
+{"cmd": "add_text", "under": "h-loans", "text": "The first loan was {FirstLoan} taka.\nআমাদের ঋণ বেড়েছে।"}
+{"cmd": "add_text", "under": "h-loans", "kind": "numbers", "text": "Checked the totals\nAsked the branches\nWrote this report"}
+{"cmd": "format_text", "blocks": ["p-loans"], "words": "first loan", "bold": true, "color": "#AA0000"}
+{"cmd": "format_paragraphs", "blocks": ["p-loans"], "align": "justify", "space_after_pt": 12}
+{"cmd": "format_text", "blocks": ["p-loans"], "words": "second loan", "bold": true}
+{"cmd": "add_text", "after": "p-none", "text": "Lost"}
+{"cmd": "set_text_kind", "blocks": ["p-loans"], "kind": "callout"}
+{"cmd": "undo"}
+{"cmd": "save_as", "file": "text-test.dgd"}
+{"cmd": "outline", "part": "h-loans"}
