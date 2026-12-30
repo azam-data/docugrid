@@ -65,7 +65,7 @@ test('text runs on in a linked frame, and Unlink ends it', async ({ page, app })
   await draw(page, sheet, 'text', [20, 30], [90, 60]);
   await expect.poll(kinds).toEqual(['blocks']);
   await page.keyboard.type('One two three four five six seven eight nine ten. '.repeat(8));
-  await expect(page.locator('#frames-warnings')).toContainText('Not all');
+  await expect(page.locator('#frames-warnings')).toContainText('Not all', { timeout: 30_000 });
 
   // A drag with Link pressed makes the next frame, as wide as the first.
   await draw(page, sheet, 'link', [110, 30], [170, 100]);

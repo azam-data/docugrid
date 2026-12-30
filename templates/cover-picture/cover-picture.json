@@ -38,7 +38,7 @@
               "frames": [
                 {"id": "picture-frame", "rect": {"x": 0, "y": 0, "w": 2100, "h": 1300}, "content": {"type": "blocks", "blocks": ["picture"]}},
                 {"id": "accent", "rect": {"x": 0, "y": 1300, "w": 2100, "h": 30}, "fill": "#F2B950", "content": {"type": "shape", "shape": "rectangle"}},
-                {"id": "title-frame", "rect": {"x": 200, "y": 1450, "w": 1000, "h": 1050}, "content": {"type": "blocks", "blocks": ["organisation", "title", "subtitle"]}},
+                {"id": "title-frame", "rect": {"x": 200, "y": 1450, "w": 1040, "h": 1100}, "content": {"type": "blocks", "blocks": ["organisation", "title", "subtitle"]}},
                 {
                   "id": "points-frame",
                   "rect": {"x": 1300, "y": 1450, "w": 600, "h": 800},
@@ -63,7 +63,7 @@
           {
             "id": "title",
             "format": {"space_before_pt": 0, "space_after_pt": 10},
-            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{report_title}}", "marks": {"bold": true, "color": "#16343A", "size_half_pt": 64}}]}
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{report_title}}", "marks": {"bold": true, "color": "#16343A", "size_half_pt": 60}}]}
           },
           {
             "id": "subtitle",

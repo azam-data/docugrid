@@ -14,7 +14,7 @@
     {"name": "sign_up", "label": "How to sign up", "example": "Write to events@example.com by 14 January", "required": true}
   ],
   "theme": {
-    "typography": {"number_headings": false, "body_size_pt": 13, "heading_size_pt": [40, 17, 14], "heading_color": "#A23E12"},
+    "typography": {"number_headings": false, "body_size_pt": 13, "heading_size_pt": [38, 17, 14], "heading_color": "#A23E12"},
     "master_pages": {"flyer": {"label": "Event flyer", "margins": {"top": 20, "bottom": 20, "left": 20, "right": 20}, "numbering": "none"}}
   },
   "document": {
@@ -28,10 +28,10 @@
             {
               "frames": [
                 {"id": "top", "rect": {"x": 0, "y": 0, "w": 2100, "h": 1080}, "fill": "#A23E12", "content": {"type": "shape", "shape": "rectangle"}},
-                {"id": "circle-1", "rect": {"x": 1560, "y": 60, "w": 460, "h": 460}, "fill": "#BF5524", "content": {"type": "shape", "shape": "ellipse"}},
-                {"id": "circle-2", "rect": {"x": 1380, "y": 330, "w": 240, "h": 240}, "fill": "#E8A24A", "content": {"type": "shape", "shape": "ellipse"}},
+                {"id": "circle-1", "rect": {"x": 1600, "y": 80, "w": 400, "h": 400}, "fill": "#BF5524", "content": {"type": "shape", "shape": "ellipse"}},
+                {"id": "circle-2", "rect": {"x": 1470, "y": 60, "w": 200, "h": 200}, "fill": "#E8A24A", "content": {"type": "shape", "shape": "ellipse"}},
                 {"id": "organiser-frame", "rect": {"x": 200, "y": 180, "w": 1100, "h": 120}, "content": {"type": "blocks", "blocks": ["organiser"]}},
-                {"id": "title-frame", "rect": {"x": 200, "y": 400, "w": 1100, "h": 640}, "content": {"type": "blocks", "blocks": ["event", "tagline"]}},
+                {"id": "title-frame", "rect": {"x": 200, "y": 370, "w": 1390, "h": 690}, "content": {"type": "blocks", "blocks": ["event", "tagline"]}},
                 {
                   "id": "when-frame",
                   "rect": {"x": 200, "y": 1180, "w": 533, "h": 460},

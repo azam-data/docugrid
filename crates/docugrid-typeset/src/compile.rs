@@ -1491,9 +1491,18 @@ impl Ctx<'_> {
                     )
                 });
                 let mut label = String::new();
+                // A line starts at the height of a capital; Bangla signs, accents
+                // and brackets reach higher and must not be cut off. The
+                // outset would grow a fill or an outline too, so there the
+                // inset has to leave the room.
+                let above = if frame.fill.is_none() && frame.line.is_none() {
+                    "outset: (top: 10mm), "
+                } else {
+                    ""
+                };
                 let block = |body: &str| {
                     format!(
-                        "block(width: {}mm, height: {}mm, inset: {}mm, fill: {fill}, stroke: {stroke}, clip: true, breakable: false, {body})",
+                        "block(width: {}mm, height: {}mm, inset: {}mm, {above}fill: {fill}, stroke: {stroke}, clip: true, breakable: false, {body})",
                         num(w),
                         num(h),
                         num(inset)

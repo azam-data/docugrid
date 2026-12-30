@@ -397,3 +397,19 @@ fn a_click_in_a_linked_frame_finds_its_text() {
         .join()
         .unwrap();
 }
+
+/// Letters taller than a capital, such as Bangla ones, at the top of a frame:
+/// one that shows no edge has room above it, one with an outline keeps its
+/// size.
+#[test]
+fn tall_letters_are_not_cut_off_at_the_top_of_a_frame() {
+    let compiled = with(&cover(), docugrid_typeset::compile).expect("compiles");
+    let room = |height: &str| {
+        let start = format!("height: {height}.00mm, inset: ");
+        let (_, after) = compiled.markup.split_once(&start).expect("the frame");
+        let (block, _) = after.split_once("clip: true").expect("a clipped block");
+        block.contains("outset: (top: 10mm)")
+    };
+    assert!(room("40"), "the blurb");
+    assert!(!room("50"), "the title, which has an outline");
+}

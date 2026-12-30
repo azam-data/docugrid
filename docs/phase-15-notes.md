@@ -22,7 +22,7 @@ small session after the last one; add nothing large (the download is 82.7 of
    on the page (text boxes, linked ones as Word's own linked text boxes, shapes
    and pictures), in reading order. (Done.)
 4. **15-4:** cover and flyer templates, the guide's pages, e2e tests, tidy up,
-   notes for the checks session.
+   notes for the checks session. (Done.)
 
 ## Linked frames (session 1)
 
@@ -117,12 +117,6 @@ run:** a real browser or Windows, the core, cli and docx tests, the speed test.
 - With changes tracked, linking and unlinking themselves are not tracked.
 - Page Up and Page Down go by the page, not by the chain.
 
-### For session 4
-
-- The guide's free-layout page says nothing of Link and Unlink yet.
-- Speed: typing in a chain lays the whole chain out again. Not measured in session 2;
-  run the speed test at the phase's end.
-
 ## Free-layout pages in the Word copy (session 3, 2026-12-30)
 
 All in `docugrid-docx/src/canvas.rs`; no command, file format or screen changed.
@@ -172,13 +166,6 @@ code didn't change).
   shapes, as with sidebars.
 - A picture's fill and outline are a shape of their own: to move both in Word, select
   both.
-
-### For session 4
-
-- Templates: a cover's text needs its own colour on a dark band (the heading colour of
-  the theme is dark), in the PDF as in Word. Export each template to Word once and check it.
-- The guide: free-layout pages now look the same in the Word copy; name the limits on notes
-  and large first letters in frames.
 
 ## Gap fixes 1 and 3 (session A, 2026-12-30)
 
@@ -292,3 +279,73 @@ top of the list).
 ### Left for later gaps
 
 - Previews (gap 8), and gaps 4 to 7 and 9, as listed in the check of 2026-12-29.
+
+## Covers, flyers, guide and tests (session 4, 2026-12-30)
+
+- **Four templates** in `templates/`: `cover-bold`, `cover-picture` (each a cover, a contents
+  page and numbered sections), `flyer-event`, `flyer-service` (its **How it works** runs through
+  two linked frames). 32 KB together; the pictures are small drawings of our own. No new
+  command: people, `dgd` and agents list, open and make them as the others.
+- **A cover stands on shapes:** the colour is a shape of its own and the text frames over it
+  have no fill, so that in Word they grow with their text. `heading` is only used where
+  the title belongs in the outline (the flyers); a report's cover title is a paragraph.
+- **Test:** `the_covers_and_flyers_fit_their_frames_and_export` (core, `tests/template.rs`)
+  fills in the examples and checks that nothing is cut off and that both exports say
+  nothing. With `DOCUGRID_PDF_OUT` it leaves `template-*.pdf` there. A new template on
+  free-layout pages goes in its list.
+- **A fault put right** (`compile.rs`, `canvas`): letters taller than a capital (Bangla signs,
+  accents, brackets) lost their tops in the first line of a frame without inset, on the
+  pages and in the PDF. A frame without fill and outline now shows what reaches up to 10 mm
+  over its top.
+- **Guide:** `free-layout.md` (linked frames, the Word copy), `templates.md`, `live-values.md`
+  (values follow their cells), `files.md` and `calc-basics.md` (undo), `problems.md` ("No table
+  called", "Undone"), `agents.md`. No new pictures.
+- **e2e:** new `undo.spec.mjs`; new tests in `pagelayout.spec.mjs` (linked frames) and
+  `templates.spec.mjs` (a flyer; the list now has 8). Their steps were tried in jsdom.
+- **CI:** one step more in the Linux job, for `template-*.pdf`.
+
+### Typing speed
+
+`typingcheck --in-process --keys 90` on the cloud machine (release, without link-time
+optimisation), 95 keys in 100. The target is 100 ms.
+
+| Report | As before | `--linked` (new: typing in a text through eight linked frames on four pages) |
+|---|---|---|
+| 8 chapters | 23 ms at 33 pages | 27 ms at 37 pages |
+| 28 chapters | 45 ms at 108 pages | 62 ms at 112 pages |
+
+Phase 14 had 17 and 40 ms on another machine of the same kind; one run differs from the
+next by about that much. A key in a chain takes two layout passes instead of one. The
+app core's own part of a key (`edit`, a report of 1,200 paragraphs) is 1.3 ms, with 100
+undo steps in the list as without any. Not measured: through the worker, on Windows, or with
+1,056 pages.
+
+### Known limits (session 4)
+
+- A title too long for its frame is cut off, as in any frame: roughly 100 letters fit on the
+  bold cover, 85 on the picture cover, 60 on the flyers. The Frames list warns on the
+  screen; an agent sees it only in `preview`.
+- A field left empty shows its name in square brackets on the cover.
+- There is no command to put a cover from a template in front of an open report: make the
+  report from the template, or add the cover as a document of its own to the group.
+- In a frame with a fill or an outline and no inset, tall letters are still cut off at the top.
+- The Word copy guesses a frame's height without the letters' own sizes, so a large text in a
+  frame with a fill may get no warning. The templates have no such frame.
+
+## For the checks session
+
+- **The Windows app's own code (`apps/desktop/src`) is untouched** in this phase, so a build that
+  fails there fails in the crates. All crates were compiled on Linux only.
+- **Never run:** anything on Windows, veraPDF, the whole red-team corpus, the 1,056-page memory
+  check, the tests that need the real data engine, a real browser.
+- **PDFs for veraPDF** (written and named in `ci.yml`): `canvas-linked.pdf` (linked frames; the
+  tags' parents in `vendor/typst-layout` are new) and `template-*.pdf` (four). The first is
+  the likelier to need work.
+- **e2e likely to need fixing:** `pagelayout.spec.mjs`, "text runs on in a linked frame" (places in
+  pixels, a long text typed key by key); `undo.spec.mjs` (it clicks Redo to have the window
+  read the file again); tests elsewhere that relied on Calc's or a panel's own undo.
+- **`ribbon.spec.mjs`:** the Frame tab has two more buttons (Link, Unlink); every tab must fit
+  the window.
+- **The tests that fail on the cloud machine only:** five that need the data engine (in
+  `session.rs`), and `only_the_font_styles_used_are_kept`.
+- **Size:** nothing large was added in the phase; the last measured zip was 82.7 of 85 MB.

@@ -12,7 +12,7 @@
   ],
   "images": {"picture": "picture.svg"},
   "theme": {
-    "typography": {"number_headings": false, "body_size_pt": 12.5, "heading_size_pt": [38, 15, 13], "heading_color": "#24523A"},
+    "typography": {"number_headings": false, "body_size_pt": 12.5, "heading_size_pt": [34, 15, 13], "heading_color": "#24523A"},
     "master_pages": {"flyer": {"label": "Service flyer", "margins": {"top": 20, "bottom": 20, "left": 20, "right": 20}, "numbering": "none"}}
   },
   "document": {
