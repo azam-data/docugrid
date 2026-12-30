@@ -2,11 +2,13 @@
 //! undoing one never takes another's work away.
 #![allow(clippy::unwrap_used)]
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value as Json, json};
 
 use super::super::settings_ops::tests::Bench;
+use super::{Copies, SqlNote};
 
 /// All that a file holds, to compare it with itself later. Which document
 /// is open is not part of it.
@@ -95,34 +97,91 @@ fn every_change_is_one_step_and_redo_matches() {
     ];
     let steps = [
         (edits[0].clone(), "Insert"),
-        (json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":3,"left":1,
-            "rows":[["Item","Plan"],["Loans","5"],["Deposits","7"]]}), "Paste in Calc"),
-        (json!({"cmd":"calc_create_table","sheet":"Sheet1","name":"Plan","header":true,
-            "range":{"top":3,"left":1,"bottom":5,"right":2}}), "New table Plan"),
+        (
+            json!({"cmd":"calc_set_cells","sheet":"Sheet1","top":3,"left":1,
+            "rows":[["Item","Plan"],["Loans","5"],["Deposits","7"]]}),
+            "Paste in Calc",
+        ),
+        (
+            json!({"cmd":"calc_create_table","sheet":"Sheet1","name":"Plan","header":true,
+            "range":{"top":3,"left":1,"bottom":5,"right":2}}),
+            "New table Plan",
+        ),
         (edits[1].clone(), "Insert"),
         (edits[2].clone(), "Insert"),
-        (json!({"cmd":"chart_save","spec":bars(&[1.0, 2.0])}), "New chart Own"),
-        (json!({"cmd":"calc_insert_rows","sheet":"Sheet1","at":2,"count":1}), "Insert rows"),
-        (json!({"cmd":"data_paste","name":"Rates","text":"Tenor\tRate\n1M\t7"}), "Paste data Rates"),
-        (json!({"cmd":"data_rename_source","source":"src1","name":"Sales list"}), "Rename All"),
-        (json!({"cmd":"data_set_steps","pipeline":view,"steps":filter}), "Change the steps of Now"),
-        (json!({"cmd":"data_send_to_calc","pipeline":view,"table":"Sales"}), "Send Now to Calc"),
-        (json!({"cmd":"data_add_view","input":source,"name":"Second","steps":[]}), "New view Second"),
-        (json!({"cmd":"set_report_look","look":{"body_size_pt":12}}), "Report look"),
-        (json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}), "Document font"),
-        (json!({"cmd":"calc_rename_table","table":"Plan","name":"Budget"}), "Rename table Plan to Budget"),
-        (json!({"cmd":"chart_rename","id":chart,"name":"Branches"}), "Rename chart chart1"),
-        (json!({"cmd":"set_document_setting","name":"Period","value":{"type":"text","value":"Q4"}}), "Set Period"),
+        (
+            json!({"cmd":"chart_save","spec":bars(&[1.0, 2.0])}),
+            "New chart Own",
+        ),
+        (
+            json!({"cmd":"calc_insert_rows","sheet":"Sheet1","at":2,"count":1}),
+            "Insert rows",
+        ),
+        (
+            json!({"cmd":"data_paste","name":"Rates","text":"Tenor\tRate\n1M\t7"}),
+            "Paste data Rates",
+        ),
+        (
+            json!({"cmd":"data_rename_source","source":"src1","name":"Sales list"}),
+            "Rename All",
+        ),
+        (
+            json!({"cmd":"data_set_steps","pipeline":view,"steps":filter}),
+            "Change the steps of Now",
+        ),
+        (
+            json!({"cmd":"data_send_to_calc","pipeline":view,"table":"Sales"}),
+            "Send Now to Calc",
+        ),
+        (
+            json!({"cmd":"data_add_view","input":source,"name":"Second","steps":[]}),
+            "New view Second",
+        ),
+        (
+            json!({"cmd":"set_report_look","look":{"body_size_pt":12}}),
+            "Report look",
+        ),
+        (
+            json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}),
+            "Document font",
+        ),
+        (
+            json!({"cmd":"calc_rename_table","table":"Plan","name":"Budget"}),
+            "Rename table Plan to Budget",
+        ),
+        (
+            json!({"cmd":"chart_rename","id":chart,"name":"Branches"}),
+            "Rename chart chart1",
+        ),
+        (
+            json!({"cmd":"set_document_setting","name":"Period","value":{"type":"text","value":"Q4"}}),
+            "Set Period",
+        ),
         (json!({"cmd":"refresh_all"}), "Refresh linked data"),
-        (json!({"cmd":"rename_document","id":first,"name":"Main"}), "Rename document"),
+        (
+            json!({"cmd":"rename_document","id":first,"name":"Main"}),
+            "Rename document",
+        ),
         (json!({"cmd":"add_group","name":"Memos"}), "Add group Memos"),
-        (json!({"cmd":"add_document","title":"Memo","group":"Memos"}), "Add document Memo"),
-        (json!({"cmd":"calc_delete_rows","sheet":"Sheet1","at":5,"count":1}), "Delete rows"),
-        (json!({"cmd":"duplicate_document","id":first}), "Copy document Main"),
+        (
+            json!({"cmd":"add_document","title":"Memo","group":"Memos"}),
+            "Add document Memo",
+        ),
+        (
+            json!({"cmd":"calc_delete_rows","sheet":"Sheet1","at":5,"count":1}),
+            "Delete rows",
+        ),
+        (
+            json!({"cmd":"duplicate_document","id":first}),
+            "Copy document Main",
+        ),
         (json!({"cmd":"delete_group","name":"Memos"}), "Delete Memos"),
         (json!({"cmd":"restore_deleted"}), "Bring back Memos"),
         (json!({"cmd":"delete_document","id":first}), "Delete Main"),
-        (json!({"cmd":"data_remove_source","source":source}), "Remove All"),
+        (
+            json!({"cmd":"data_remove_source","source":source}),
+            "Remove All",
+        ),
     ];
     let mut states = vec![file(&mut b)];
     let mut labels = Vec::new();
@@ -139,7 +198,11 @@ fn every_change_is_one_step_and_redo_matches() {
             _ => request,
         };
         b.ok(request.clone());
-        let name = if name == "Remove All" { "Remove Sales list" } else { name };
+        let name = if name == "Remove All" {
+            "Remove Sales list"
+        } else {
+            name
+        };
         assert_eq!(label(&mut b), name, "{request}");
         labels.push(name);
         states.push(file(&mut b));
@@ -148,12 +211,20 @@ fn every_change_is_one_step_and_redo_matches() {
         for (n, name) in labels.iter().enumerate().rev() {
             let r = b.ok(json!({"cmd":"undo"}));
             assert_eq!(r["undone"]["label"], *name);
-            same(&file(&mut b), &states[n], &format!("before {name}, round {round}"));
+            same(
+                &file(&mut b),
+                &states[n],
+                &format!("before {name}, round {round}"),
+            );
         }
         for (n, name) in labels.iter().enumerate() {
             let r = b.ok(json!({"cmd":"redo"}));
             assert_eq!(r["undone"]["label"], *name);
-            same(&file(&mut b), &states[n + 1], &format!("after {name}, round {round}"));
+            same(
+                &file(&mut b),
+                &states[n + 1],
+                &format!("after {name}, round {round}"),
+            );
         }
         assert_eq!(b.ok(json!({"cmd":"state"}))["can_redo"], false);
     }
@@ -204,7 +275,12 @@ fn a_step_out_of_order_never_takes_other_work_along() {
     // It can be made again, and the rest is undone in order.
     b.ok(json!({"cmd":"redo"}));
     assert_eq!(table(&mut b), "Income");
-    for name in ["Report look", "Rename All", "Insert", "Rename table Sales to Income"] {
+    for name in [
+        "Report look",
+        "Rename All",
+        "Insert",
+        "Rename table Sales to Income",
+    ] {
         let r = b.ok(json!({"cmd":"undo"}));
         assert_eq!(r["undone"]["label"], name);
     }
@@ -212,12 +288,18 @@ fn a_step_out_of_order_never_takes_other_work_along() {
     // One that changed the text too, which was edited since: refused, with
     // the reason, and nothing changes.
     b.ok(json!({"cmd":"data_send_to_calc","pipeline":view,"table":"Again"}));
-    insert(&mut b, &json!({"id":"t9","content":{"type":"table","table":"Again"}}));
+    insert(
+        &mut b,
+        &json!({"id":"t9","content":{"type":"table","table":"Again"}}),
+    );
     b.ok(json!({"cmd":"calc_rename_table","table":"Again","name":"More"}));
     insert(&mut b, &text("p2", "After"));
     let before = file(&mut b);
     let r = b.call(json!({"cmd":"calc_undo"}));
-    assert!(r["message"].as_str().unwrap().contains("undo those edits"), "{r}");
+    assert!(
+        r["message"].as_str().unwrap().contains("undo those edits"),
+        "{r}"
+    );
     same(&file(&mut b), &before, "after a refusal");
     b.ok(json!({"cmd":"undo"}));
     b.ok(json!({"cmd":"calc_undo"}));
@@ -273,6 +355,70 @@ fn a_change_that_fails_leaves_the_file_and_its_steps() {
     same(&file(&mut b), &before, "after a refresh that failed");
     b.ok(json!({"cmd":"undo"}));
     assert!(!file(&mut b)["documents"].to_string().contains("Kept"));
+}
+
+/// A change to a SQL table, made here as the data engine's answer makes it:
+/// its undo is in the change log, and takes no later data step along.
+#[test]
+fn a_sql_change_is_undone_and_logged() {
+    let mut b = Bench::new();
+    let source = b.s.doc.queries.sources[0].id.clone();
+    let put = |b: &mut Bench, bytes: &[u8]| {
+        let bytes = Arc::new(bytes.to_vec());
+        let id = source.clone();
+        b.s.file_step("Added 1 row to All", Copies::NoCalc, |s| {
+            s.doc.snapshots.insert(id, bytes);
+            Ok(())
+        })
+        .unwrap();
+        b.s.doc.timeline.note_sql(SqlNote {
+            source: source.clone(),
+            what: "Added 1 row to All.".into(),
+        });
+    };
+    let bytes = |b: &Bench| b.s.doc.snapshots.get(&source).map(|x| x.to_vec());
+    let log = |b: &mut Bench| -> Vec<Json> {
+        let r = b.ok(json!({"cmd":"data_sql_log"}));
+        let entries = r["entries"].as_array().unwrap().clone();
+        entries
+            .iter()
+            .map(|e| {
+                json!([
+                    e["statement"],
+                    e["table"],
+                    e["before"].is_null(),
+                    e["after"].is_null()
+                ])
+            })
+            .collect()
+    };
+    put(&mut b, b"one");
+    put(&mut b, b"two");
+    let r = b.ok(json!({"cmd":"data_sql_undo"}));
+    assert_eq!(r["message"], "Undone: Added 1 row to All.");
+    assert_eq!(bytes(&b).unwrap(), b"one");
+    b.ok(json!({"cmd":"undo"}));
+    assert_eq!(bytes(&b), None);
+    b.ok(json!({"cmd":"redo"}));
+    assert_eq!(bytes(&b).unwrap(), b"one");
+    assert_eq!(
+        log(&mut b),
+        [
+            json!(["REDO", "All", true, false]),
+            json!(["UNDO", "All", false, true]),
+            json!(["UNDO", "All", false, false]),
+        ]
+    );
+    b.ok(json!({"cmd":"data_rename_source","source":source.to_string(),"name":"Sales"}));
+    let r = b.call(json!({"cmd":"data_sql_undo"}));
+    assert!(
+        r["message"].as_str().unwrap().contains("undo that first"),
+        "{r}"
+    );
+    assert_eq!(b.s.doc.queries.sources[0].display_name, "Sales");
+    b.ok(json!({"cmd":"undo"}));
+    b.ok(json!({"cmd":"data_sql_undo"}));
+    assert_eq!(bytes(&b), None);
 }
 
 /// A live value of deleted rows comes back in every document, also in one
@@ -380,7 +526,10 @@ fn going_back_to_a_version_is_undone() {
 #[test]
 fn old_steps_are_forgotten_whole() {
     let mut b = Bench::new();
-    insert(&mut b, &json!({"id":"t1","content":{"type":"table","table":"Sales"}}));
+    insert(
+        &mut b,
+        &json!({"id":"t1","content":{"type":"table","table":"Sales"}}),
+    );
     b.ok(json!({"cmd":"calc_rename_table","table":"Sales","name":"Income"}));
     for n in 0..super::MAX_STEPS {
         b.ok(json!({"cmd":"chart_save","spec":bars(&[1.0, n as f64])}));

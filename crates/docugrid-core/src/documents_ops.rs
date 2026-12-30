@@ -15,9 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dgd_vault::{Package, TakenDocuments, VaultError};
-use docugrid_ast::{
-    AstError, Block, Document, DocumentId, DocumentList, History,
-};
+use docugrid_ast::{AstError, Block, Document, DocumentId, DocumentList, History};
 use docugrid_calc::moveref::{Axis, shift_refs};
 use docugrid_calc::structref::{self, Rename};
 
@@ -348,7 +346,10 @@ impl OpenDoc {
         let mut labels = 0;
         let mut gone = BTreeSet::new();
         let mut kept = Vec::new();
-        for one in std::mem::take(&mut self.documents.deleted).into_iter().rev() {
+        for one in std::mem::take(&mut self.documents.deleted)
+            .into_iter()
+            .rev()
+        {
             labels += usize::from(one.label.is_some());
             let ids = one.ids();
             if (one.label.is_some() && labels <= MAX_DELETED) || timeline.needs(&ids) {

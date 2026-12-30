@@ -46,6 +46,6 @@ A workbook can have many sheets. The **Table Navigator** on the left lists them 
 
 ## Undo in Calc
 
-`Ctrl+Z` and **Undo** in the top bar step back through Calc's own changes, newest first. Hold the mouse over **Undo** to see what it will take back.
+`Ctrl+Z` and **Undo** in the top bar step back through the changes to Calc and the charts, newest first. Hold the mouse over **Undo** to see what it will take back. In the other panels **Undo** takes back your last change of any kind.
 
 Next, turn your cells into a table that the report can use: [Make tables and put them in the report](calc-tables.md).

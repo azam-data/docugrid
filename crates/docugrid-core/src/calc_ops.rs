@@ -295,9 +295,7 @@ impl<H: Host> Session<H> {
             s.after_calc_change();
             Ok((doc_changed, lost))
         })?;
-        self.doc
-            .timeline
-            .note_followed(Followed::of(follow, lost));
+        self.doc.timeline.note_followed(Followed::of(follow, lost));
         Ok(self.calc_changed(doc_changed, None))
     }
 

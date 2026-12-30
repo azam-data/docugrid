@@ -2133,6 +2133,29 @@ fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
     assert_eq!(log["entries"][4]["before"], Value::Null);
     assert_eq!(log["entries"][4]["after"].as_str().unwrap().len(), 12);
 
+    // Made again and undone by the file's own redo and undo, which are in
+    // the log too. A later data step isn't taken along.
+    let r = call(&mut s, &json!({"cmd":"redo"}));
+    assert_eq!(r["undone"]["label"], "Added 1 row to targets", "{r}");
+    let read = sql(&mut s, "select count(*) from targets");
+    assert_eq!(read["rows"], json!([["3"]]), "{read}");
+    let rename = json!({"cmd":"data_rename_source","source":src["id"],"name":"Goals"});
+    assert_eq!(kind(&call(&mut s, &rename)), "data");
+    let r = call(&mut s, &json!({"cmd":"data_sql_undo"}));
+    assert!(
+        r["message"].as_str().unwrap().contains("undo that first"),
+        "{r}"
+    );
+    for _ in 0..2 {
+        call(&mut s, &json!({"cmd":"undo"}));
+    }
+    let log = call(&mut s, &json!({"cmd":"data_sql_log"}));
+    let said: Vec<&str> = log["entries"].as_array().unwrap()[..3]
+        .iter()
+        .map(|e| e["statement"].as_str().unwrap())
+        .collect();
+    assert_eq!(said, ["UNDO", "REDO", "UNDO"], "{log}");
+
     // Saved in the file: the table comes back without the pasted data.
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("tables.dgd");
@@ -2152,7 +2175,7 @@ fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
             .as_array()
             .unwrap()
             .len(),
-        5
+        7
     );
     // Nothing to undo in a newly opened file.
     assert_eq!(
@@ -3104,7 +3127,11 @@ fn font_changes_are_undone_in_the_file_and_in_one_document() {
         let own = r["state"]["own_look"]["type"]["font"].clone();
         seen.push((font(&r), own));
     }
-    let (none, lora, inter) = (json!(null), json!("Noto Sans Bengali"), json!("Noto Naskh Arabic"));
+    let (none, lora, inter) = (
+        json!(null),
+        json!("Noto Sans Bengali"),
+        json!("Noto Naskh Arabic"),
+    );
     let steps = [
         (inter.clone(), inter.clone()),
         (lora.clone(), none.clone()),
@@ -3792,7 +3819,10 @@ fn sparklines_follow_calc() {
         json!([{"type":"sparkline","reference":"Gone[Amount]"}]),
     );
     assert_eq!(kind(&insert(&mut s, &sec, 1, lost)), "edited");
-    call(&mut s, &json!({"cmd":"calc_delete_table","table":"Gone","keep_cells":true}));
+    call(
+        &mut s,
+        &json!({"cmd":"calc_delete_table","table":"Gone","keep_cells":true}),
+    );
     let state = call(&mut s, &json!({"cmd":"state"}));
     assert!(
         state["broken"]
@@ -5026,10 +5056,7 @@ fn a_document_changes_the_look_for_itself() {
         );
     }
     let r = ok(&mut s, json!({"cmd":"undo"}));
-    assert_eq!(
-        r["state"]["styles"]["key"]["text"],
-        json!({"bold":true})
-    );
+    assert_eq!(r["state"]["styles"]["key"]["text"], json!({"bold":true}));
     for _ in 0..3 {
         ok(&mut s, json!({"cmd":"redo"}));
     }
@@ -5072,7 +5099,10 @@ fn a_document_changes_the_look_for_itself() {
     // Back to the file's look, part by part.
     let r = ok(&mut s, json!({"cmd":"follow_file_look","style":"key"}));
     assert_eq!(r["state"]["own_look"].get("styles"), None);
-    ok(&mut s, json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}));
+    ok(
+        &mut s,
+        json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}),
+    );
     let r = ok(
         &mut s,
         json!({"cmd":"set_document_font","font":null,"scope":"document"}),

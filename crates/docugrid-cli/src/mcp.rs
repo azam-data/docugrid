@@ -121,13 +121,18 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
     };
     text.push_str(
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
-         One file is open at a time; new_document starts one, open_document opens one. \
+         One file is open at a time; new_document starts one, open_document opens one. Both, and \
+         template_create, refuse while the open one has changes that aren't saved: save first, or send \
+         discard_unsaved: true to lose them. \
+         undo takes back the last change to the file, whatever it was (text, Calc, a chart, data, the look, the \
+         list of documents), one step for each command, and says in undone what that was; redo makes it again. \
          A file can hold several documents that share its tables, charts and look, such as a monthly and a \
          quarterly report: documents lists them in their groups, add_document {title, group} adds an empty one and \
          opens it, duplicate_document {id} adds a copy, switch_document {id} opens another. rename_document {id, \
          name}, move_document {id, group, at}, add_group, rename_group {name, to} and move_group {name, at} \
          arrange them; delete_document {id} and delete_group {name} can be taken back with restore_deleted until \
-         the file is closed. Edits, undo, previews and exports are of the open one; \
+         the file is closed. Edits, previews and exports are of the open one, and what was typed in a \
+         document is undone with that one open; \
          save writes them all. \
          Each document has settings of its own, named values such as its period, so that the same data gives each \
          one its own numbers: set_document_setting {name: \"Period\", value: {type: \"text\"|\"number\"|\"date\", \
@@ -136,7 +141,7 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          Settings[Period]; a filter step of a Data view as {\"op\":\"filter\",\"condition\":{\"kind\":\"compare\",\
          \"left\":{\"kind\":\"column\",\"name\":\"Period\"},\"op\":\"eq\",\"right\":{\"kind\":\"setting\",\
          \"name\":\"Period\"}}}. Tables and charts of such a view are worked out for each document. \
-         Change it with edit (undo and redo work); text goes in as given, so send curly quotes and \
+         Change it with edit; text goes in as given, so send curly quotes and \
          dashes where you want them (AutoCorrect is only for typing). \
          find and replace work on its whole text, and \
          count_words counts it; proofread checks its spelling and English grammar. \

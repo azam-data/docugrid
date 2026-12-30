@@ -616,3 +616,46 @@ fn pictures_and_sidebars_change_without_sending_their_block() {
         "paragraphs",
     );
 }
+
+/// Gap fix 2: a command of any kind is one step of `undo`, which says what
+/// it took back, and unsaved work is only dropped when told to.
+#[test]
+fn an_agent_takes_back_any_change_in_one_step() {
+    let d = dirs();
+    let mut a = agent(&d);
+    run(&mut a, &json!({"cmd": "new_document"}));
+    let changes = [
+        json!({"cmd": "calc_set_cells", "sheet": "Sheet1", "top": 1, "left": 1, "rows": [["Item"], ["Cash"]]}),
+        json!({"cmd": "chart_save", "spec": {"kind": "bar", "title": "T", "name": "Cash", "categories": ["a"],
+            "series": [{"name": "n", "values": [1]}]}}),
+        json!({"cmd": "data_paste", "name": "Rates", "text": "Tenor\tRate\n1M\t7"}),
+        json!({"cmd": "set_report_look", "look": {"body_size_pt": 12}}),
+        json!({"cmd": "add_document", "title": "Memo"}),
+    ];
+    for change in &changes {
+        let r = run(&mut a, change);
+        assert_ne!(kind(&r), "error", "{r}");
+    }
+    let r = run(&mut a, &json!({"cmd": "new_document"}));
+    assert!(message(&r).contains("discard_unsaved: true"), "{r}");
+    for (label, changed) in [
+        ("Add document Memo", json!(["documents", "text"])),
+        ("Report look", json!(["look"])),
+        ("Paste data Rates", json!(["data"])),
+        ("New chart Cash", json!(["calc"])),
+        ("Paste in Calc", json!(["calc"])),
+    ] {
+        let r = run(&mut a, &json!({"cmd": "undo"}));
+        assert_eq!(r["undone"], json!({"label": label, "changed": changed}));
+    }
+    let r = run(&mut a, &json!({"cmd": "undo"}));
+    assert!(
+        r["undone"].is_null() && r["state"]["can_redo"] == true,
+        "{r}"
+    );
+    let r = run(
+        &mut a,
+        &json!({"cmd": "new_document", "discard_unsaved": true}),
+    );
+    assert_eq!(kind(&r), "document", "{r}");
+}

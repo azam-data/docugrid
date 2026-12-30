@@ -161,8 +161,6 @@ Gap 2 (undo) is the next session's.
 
 - Pasting text from another file whose live values name a table that isn't here is
   refused as a whole, with the reason.
-- Undoing a row delete brings back the open document's live values exactly; in the
-  file's other documents one that became `#REF!` stays so.
 - Cut and paste of cells in Calc doesn't move the live values to them (Calc's own
   formulas don't follow a cut either). Sorting doesn't either.
 - Not checked: frames of free-layout pages, `Settings[...]` names, and words inside
@@ -177,7 +175,63 @@ tests that put in a missing table or a font not here were changed to make it fir
 **Not run:** the Windows app, the screen (no UI code changed), the speed test (typing
 not changed but for one look at the block).
 
-### For gap 2 (undo, next session)
+## Gap fix 2: undo (session B, 2026-12-30)
 
-- Data steps, saving a chart and Refresh All still have no undo step; Calc's undo is
-  still its own beside the document's. `calc_follow` is the joint-step pattern to build on.
+One list of undo steps for the whole file, in `docugrid-core/src/timeline.rs`; it took
+the place of Calc's, the theme's and SQL's own lists.
+
+- **Design:** typing and other changes to a document's text stay in its `History`. All
+  else is a `FileStep`: `Session::file_step(label, copies, change)` runs a change,
+  compares the file with how it was and keeps only the parts that differ (Calc,
+  charts, look, data, rows of setting views, list of documents, sample marks). After
+  an error all is put back. A step inside another is part of that one.
+- **Order:** every step has a stamp (`docugrid_ast::next_stamp`), so both lists read as
+  one. A step that also changed text has the same stamp in the document's `History`;
+  the two halves only go together (`forget_until` when the old half is dropped).
+- **`undo`** takes back the newest step of any kind and says in `undone` what it was
+  (`label`, `changed`). Text typed in another document is left for when that is open.
+  **`calc_undo`** and **`data_sql_undo`** take their own kind, and refuse when a later step
+  changed the same parts. Any new change ends redo.
+- **Undoable now, not before:** data steps, views, links and sources, saving a chart,
+  Refresh All (one step), sending to Calc, adding, copying, deleting, naming and
+  arranging documents and groups, a document from a template, sample marks, going
+  back to a version. Undone sources are as trusted as they were. The SQL log says
+  UNDO and REDO.
+- **Deleted rows:** their live values come back in every document, not only the open
+  one (`Followed::lost`).
+- **Every new command must do this too:** in debug builds `Session::handle` stops when a
+  request changed the file without a step, so any test of the command shows it.
+  `no_undo_step` lists the exceptions, each with its reason.
+- **Unsaved work:** `new_document`, `open_document`, `open_recent`, `recover` and
+  `template_create` (without `add_to`) refuse while there are unsaved changes, unless
+  `discard_unsaved: true`. The screen asks first and then sends it.
+- **Screen:** the Undo button and Ctrl+Z run `undo` on the pages, in Data and in Publish,
+  and `calc_undo` in Calc and Charts, as before. A step that isn't in the text says
+  "Undone: ..." in a message. The pages' own list of table cells (`sideUndo`) is gone.
+- **Memory:** 100 steps and 256 MB at most. A copy of the workbook is kept only for steps
+  that change Calc; SQL tables and pasted text are shared, not copied.
+
+**Checked on the cloud machine:** `timeline_tests.rs` (27 commands of every kind undone
+and redone twice, the whole file compared each time; order, refusals, failures,
+limits, versions, SQL log), an agent test, the tests of ast, calc, core and cli (the
+six known failures only), clippy on those four, `npm test`, `npm run check`, and the window
+in jsdom, both editors (`undo.mjs` in the project folder's `.task-notes`). **Not run:** the
+SQL and Refresh All tests with the real data engine (CI runs them; one was extended),
+Windows, a real browser, the speed test (a key press does nothing new but look at the
+top of the list).
+
+### Known limits (gap fix 2)
+
+- Not undone, on purpose: a passphrase set or taken off (each is the other's undo),
+  keeping or deleting versions, emptying the SQL log or history, trusting a file, and
+  the sign-back studio (its brush has its own undo).
+- `add_image` alone is no step: the picture is in the file once an edit shows it.
+- A step that also changed another document's text waits until later edits there are
+  undone; the message names the document. `undo` goes on with other steps meanwhile.
+- Undo steps last while the file is open: a new `dgd` run starts with none.
+- After undoing data steps, Calc tables keep their numbers until the next refresh, as
+  after making the steps.
+
+### Left for later gaps
+
+- Previews (gap 8), and gaps 4 to 7 and 9, as listed in the check of 2026-12-29.

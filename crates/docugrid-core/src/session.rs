@@ -81,10 +81,10 @@ mod signback_ops;
 mod sql_ops;
 #[path = "template_ops.rs"]
 mod template_ops;
-#[path = "timeline.rs"]
-mod timeline;
 #[path = "theme_ops.rs"]
 mod theme_ops;
+#[path = "timeline.rs"]
+mod timeline;
 #[path = "versions_ops.rs"]
 mod versions_ops;
 
@@ -736,7 +736,11 @@ impl<H: Host> Session<H> {
     pub fn handle(&mut self, req: Request) -> Step {
         let scrub: Vec<PathBuf> = self.doc.external_paths();
         #[cfg(debug_assertions)]
-        let (exempt, name, before) = (no_undo_step(&req), std::mem::discriminant(&req), self.marks());
+        let (exempt, name, before) = (
+            no_undo_step(&req),
+            std::mem::discriminant(&req),
+            self.marks(),
+        );
         let step = self.dispatch(req);
         // Rule 6: every change to the file is a step of undo. The tests run
         // with this check.
@@ -744,7 +748,10 @@ impl<H: Host> Session<H> {
         {
             let now = self.marks();
             let missed = before.0 == now.0 && before.1 < now.1 && before.2 == now.2;
-            debug_assert!(!missed || exempt, "{name:?} changed the file without an undo step");
+            debug_assert!(
+                !missed || exempt,
+                "{name:?} changed the file without an undo step"
+            );
         }
         let step = match step {
             Ok(step) => step,
@@ -1342,9 +1349,7 @@ impl<H: Host> Session<H> {
                 let name = spec.name.as_deref().or(id.as_deref()).unwrap_or_default();
                 let label = format!("{what} chart {}", name.trim());
                 let label = label.trim_end().to_owned();
-                reply(self.file_step(&label, Copies::NoCalc, |s| {
-                    s.chart_save(id, spec, binding)
-                })?)
+                reply(self.file_step(&label, Copies::NoCalc, |s| s.chart_save(id, spec, binding))?)
             }
             Request::ChartList => reply(self.chart_list()),
             Request::ChartRename { id, name } => reply(self.chart_rename(&id, &name)?),

@@ -75,3 +75,29 @@ These use `dgd`, beside DocuGrid in its folder, and the sample in
     that paragraph and press Enter in it.
 27. Paste text with live values from another report whose tables aren't here: a
     message says which table is missing, and nothing is pasted.
+
+## Gap fix 2 (undo)
+
+28. On the pages type a sentence, then change a cell in Calc, paste data in the Data
+    panel and change the report's font size. Back on the pages press Ctrl+Z four
+    times: each takes back one of them, the newest first, and a message names each
+    one that isn't in the text. Ctrl+Y four times brings all back.
+29. Do the same with the Undo button, and hold the mouse over it first: it names the
+    change it will take back.
+30. Type in a table's cell on the pages, then a sentence below it. Ctrl+Z takes the
+    sentence, Ctrl+Z again the cell. Does it feel natural?
+31. In Calc and in Charts, Ctrl+Z takes back the last change to Calc or a chart only.
+32. Save a new chart after changing a cell. Undo once: the chart goes, the cell stays.
+    Undo again: the cell goes back.
+33. In the Data panel change the steps of a view, rename it and remove it. Ctrl+Z in
+    the panel brings back each. A linked file that you had allowed is still allowed.
+34. Click Refresh, then Undo: all tables and charts have the numbers from before.
+35. Add a document, delete a group and move a document. Undo takes back each one, with
+    the text that was in it.
+36. Two documents with a live value for the same cell: delete that row in Calc, then
+    undo. Both show the number again.
+37. Version history: go back to a version, then Undo. The report is as it was.
+38. With unsaved changes click New, Open, a recent report and From a template: each
+    still asks first, and Cancel keeps your work.
+39. In the SQL editor change a table, then Undo on the pages. The change log has a
+    line UNDO.

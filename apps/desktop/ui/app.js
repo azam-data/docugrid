@@ -33190,7 +33190,7 @@
                 },
                 {
                   "t": "text",
-                  "v": ") takes back your last change. Press it again to go further back."
+                  "v": ") takes back your last change, whatever it was: text, a cell, a chart, the look, data or a document of the file. Press it again to go further back."
                 }
               ],
               [
@@ -33222,7 +33222,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " to see what it will take back."
+                  "v": " to see what it will take back. When that isn't in the text, a message says what was undone."
                 }
               ],
               [
@@ -40901,15 +40901,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " and "
-                },
-                {
-                  "t": "bold",
-                  "v": "Redo"
-                },
-                {
-                  "t": "text",
-                  "v": " then work on that document only."
+                  "v": " then takes back what you typed in that document, and changes to what all of them share."
                 }
               ],
               [
@@ -41894,7 +41886,7 @@
               },
               {
                 "t": "text",
-                "v": " in the top bar step back through Calc's own changes, newest first. Hold the mouse over "
+                "v": " in the top bar step back through the changes to Calc and the charts, newest first. Hold the mouse over "
               },
               {
                 "t": "bold",
@@ -41902,7 +41894,15 @@
               },
               {
                 "t": "text",
-                "v": " to see what it will take back."
+                "v": " to see what it will take back. In the other panels "
+              },
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " takes back your last change of any kind."
               }
             ]
           },

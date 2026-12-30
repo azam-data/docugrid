@@ -264,7 +264,6 @@ impl Timeline {
             step.sql = Some(note);
         }
     }
-
 }
 
 impl OpenDoc {
@@ -482,7 +481,11 @@ impl<H: Host> Session<H> {
 
     /// Ends a step that put another text in place of a whole document's:
     /// `text` is that document as it was, with its own steps.
-    pub(super) fn finish_whole(&mut self, mut before: Before, text: (DocumentId, Document, History)) {
+    pub(super) fn finish_whole(
+        &mut self,
+        mut before: Before,
+        text: (DocumentId, Document, History),
+    ) {
         before.parts.text = Some(Box::new(text));
         self.finish_step("Go back to a version", before);
     }
@@ -703,7 +706,8 @@ impl<H: Host> Session<H> {
         }
         let placings = self.doc.setting_rows.placings();
         if let Err(e) = self.swap_parts(&mut step.parts, step.placings) {
-            if let Some((history, document)) = step.text.as_ref().and_then(|id| self.doc.text_of(id))
+            if let Some((history, document)) =
+                step.text.as_ref().and_then(|id| self.doc.text_of(id))
             {
                 let _ = if back {
                     history.redo(document)

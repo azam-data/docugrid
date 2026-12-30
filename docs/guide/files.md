@@ -49,7 +49,7 @@ Click **New** (`Ctrl+N`). You get an empty report called **Untitled report**. It
 
 ## Undo a change
 
-- **Undo** (`Ctrl+Z`) takes back your last change. Press it again to go further back.
+- **Undo** (`Ctrl+Z`) takes back your last change, whatever it was: text, a cell, a chart, the look, data or a document of the file. Press it again to go further back.
 - **Redo** (`Ctrl+Y`) puts back what you undid.
-- Hold the mouse over **Undo** to see what it will take back.
+- Hold the mouse over **Undo** to see what it will take back. When that isn't in the text, a message says what was undone.
 - A change of font, size or colour is taken back by itself, also right after typing. That goes for the **Document font** too.

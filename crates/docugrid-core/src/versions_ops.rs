@@ -20,8 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dgd_vault::{Package, VaultLimits};
 use docugrid_ast::{
-    BlockContent, Document, DocumentId, Fate, Inline,
-    compare_lists, compare_texts,
+    BlockContent, Document, DocumentId, Fate, Inline, compare_lists, compare_texts,
 };
 use docugrid_calc::CellRange;
 use docugrid_media::AssetStore;
@@ -406,7 +405,11 @@ impl<H: Host> Session<H> {
         let open = self.doc.package.open_id().clone();
         let text = self.doc.document().clone();
         let several = !self.doc.package.list().is_single();
-        let copies = if several { Copies::NoCalc } else { Copies::Calc };
+        let copies = if several {
+            Copies::NoCalc
+        } else {
+            Copies::Calc
+        };
         let before = self.start_step(copies);
         let history = std::mem::take(&mut self.doc.history);
         if several {

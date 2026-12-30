@@ -594,6 +594,10 @@ fn sample_figures_are_named_until_they_are_replaced_or_kept() {
         &json!({ "cmd": "keep_sample_figures", "tables": ["Deposits"] }),
     );
     assert_eq!(named(&mut s), json!([]));
+    call(&mut s, &json!({ "cmd": "undo" }));
+    assert_eq!(named(&mut s), json!(["Deposits"]));
+    call(&mut s, &json!({ "cmd": "redo" }));
+    assert_eq!(named(&mut s), json!([]));
 }
 
 #[test]
