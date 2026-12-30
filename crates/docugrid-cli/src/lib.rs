@@ -12,6 +12,7 @@
 //! as tools, and `dgd schema`, a JSON Schema for every command.
 
 pub mod agent;
+pub mod examples;
 pub mod grants;
 pub mod mcp;
 pub mod policy;

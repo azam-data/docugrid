@@ -46850,6 +46850,24 @@
               [
                 {
                   "t": "bold",
+                  "v": "It can look before it reads."
+                },
+                {
+                  "t": "text",
+                  "v": " One command, "
+                },
+                {
+                  "t": "code",
+                  "v": "outline"
+                },
+                {
+                  "t": "text",
+                  "v": ", gives it a short list of the headings, tables, columns and charts, so even a small AI model on your own PC can find its way in a long report."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
                   "v": "Each change can be undone"
                 },
                 {
@@ -47064,7 +47082,136 @@
             "c": [
               {
                 "t": "text",
-                "v": "The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+                "v": "The app then sees 31 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "How an agent finds its way in a report"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "This part is for whoever writes a script or sets up a small AI model. "
+              },
+              {
+                "t": "code",
+                "v": "outline"
+              },
+              {
+                "t": "text",
+                "v": " changes nothing and answers in one short piece, however long the report is:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "code",
+                  "v": '{"cmd":"outline"}'
+                },
+                {
+                  "t": "text",
+                  "v": " gives the open document's sections, headings and figures, and the file's tables, with each column's type and a few of its values, its named cells, charts and Data views. If the file has more documents, it names those too."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": '{"cmd":"outline","part":"ID"}'
+                },
+                {
+                  "t": "text",
+                  "v": ", with the ID of a heading or section, lists each paragraph, table and picture in it by its first words."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": '{"cmd":"outline","table":"Loans"}'
+                },
+                {
+                  "t": "text",
+                  "v": " gives all the columns of one table."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": '{"cmd":"outline","document":"ID"}'
+                },
+                {
+                  "t": "text",
+                  "v": " looks at another document of the file without opening it."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The names and IDs in the answer are the ones that all other commands take. If there is more than fits, "
+              },
+              {
+                "t": "code",
+                "v": "left_out"
+              },
+              {
+                "t": "text",
+                "v": " says how much, and how to ask for it. A live value shows as what it reads, such as "
+              },
+              {
+                "t": "code",
+                "v": "{Loans[Amount]}"
+              },
+              {
+                "t": "text",
+                "v": ", so that nobody copies its number by hand."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Put such lines in a file and give it to "
+              },
+              {
+                "t": "code",
+                "v": "dgd run"
+              },
+              {
+                "t": "text",
+                "v": ", or use the same names as tools with "
+              },
+              {
+                "t": "code",
+                "v": "dgd mcp"
+              },
+              {
+                "t": "text",
+                "v": ". "
+              },
+              {
+                "t": "code",
+                "v": "dgd schema"
+              },
+              {
+                "t": "text",
+                "v": " lists every command."
               }
             ]
           },

@@ -63,6 +63,8 @@ mod live_ops;
 mod merge_ops;
 #[path = "names_ops.rs"]
 mod names_ops;
+#[path = "outline_ops.rs"]
+mod outline_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 #[path = "print_ops.rs"]
@@ -796,6 +798,17 @@ impl<H: Host> Session<H> {
                 reply(self.document_response())
             }
             Request::Documents => reply(self.documents_answer()),
+            Request::Outline {
+                document,
+                part,
+                table,
+                after,
+            } => reply(self.outline(
+                document.as_deref(),
+                part.as_deref(),
+                table.as_deref(),
+                after.as_deref(),
+            )?),
             Request::SwitchDocument { id } => reply(self.switch_document(&id)?),
             Request::AddDocument { title, group } => {
                 reply(self.add_document(&title, group.as_deref())?)

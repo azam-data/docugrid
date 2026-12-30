@@ -50,8 +50,9 @@ impl std::str::FromStr for ToolSet {
 
 /// The commands that are tools of their own in [`ToolSet::Few`]: enough to
 /// make a report from data or a template, check it, and export it.
-pub const MAIN_COMMANDS: [&str; 28] = [
+pub const MAIN_COMMANDS: [&str; 29] = [
     "state",
+    "outline",
     "document",
     "new_document",
     "open_document",
@@ -124,6 +125,10 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          One file is open at a time; new_document starts one, open_document opens one. Both, and \
          template_create, refuse while the open one has changes that aren't saved: save first, or send \
          discard_unsaved: true to lose them. \
+         Look with outline first: it lists the open document's headings and figures and the file's tables, with \
+         column types and a few values, by the names and IDs that the other commands take; outline {part: <ID of a \
+         heading or section>} lists the blocks in it, outline {table} all of a table's columns. document gives the \
+         whole text, which can be long. \
          undo takes back the last change to the file, whatever it was (text, Calc, a chart, data, the look, the \
          list of documents), one step for each command, and says in undone what that was; redo makes it again. \
          A file can hold several documents that share its tables, charts and look, such as a monthly and a \
@@ -289,7 +294,7 @@ fn tool_list(commands: &[CommandSchema], set: ToolSet) -> Vec<Value> {
                 || c.name == "new_document";
             json!({
                 "name": c.name,
-                "description": c.description,
+                "description": c.full_description(),
                 "inputSchema": c.input_schema,
                 "annotations": {
                     "readOnlyHint": read_only,
@@ -546,7 +551,7 @@ impl Server {
                 json!({
                     "command": c.name,
                     "does": c.policy.word(),
-                    "description": c.description,
+                    "description": c.full_description(),
                     "arguments": c.input_schema,
                 })
             }));

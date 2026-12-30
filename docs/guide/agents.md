@@ -8,6 +8,7 @@ This is optional. You do not need it to use DocuGrid.
 
 - It works **only in the folders you give it**. You decide, folder by folder, whether it may only open files there, also save reports there, or also save PDF and Word exports there.
 - **It can't guess a name.** If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are.
+- **It can look before it reads.** One command, `outline`, gives it a short list of the headings, tables, columns and charts, so even a small AI model on your own PC can find its way in a long report.
 - **Each change can be undone** in one step while it works on the report. Once it has saved, go back with [Version history](files.md) if versions were kept.
 - Some things stay **for people only**: passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL history and change log, and opening links. An agent that asks is refused.
 - **Everything it does is recorded in the report.** Open the report in DocuGrid and click the lock at the bottom of the left strip: the security list says **An agent used dgd on this file**, with how many commands and when.
@@ -49,7 +50,20 @@ DocuGrid offers each of its commands as a tool, well over 100. Some AI apps refu
          "--export", "C:\\Reports\\Out"]
 ```
 
-The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
+The app then sees 31 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
+
+## How an agent finds its way in a report
+
+This part is for whoever writes a script or sets up a small AI model. `outline` changes nothing and answers in one short piece, however long the report is:
+
+- `{"cmd":"outline"}` gives the open document's sections, headings and figures, and the file's tables, with each column's type and a few of its values, its named cells, charts and Data views. If the file has more documents, it names those too.
+- `{"cmd":"outline","part":"ID"}`, with the ID of a heading or section, lists each paragraph, table and picture in it by its first words.
+- `{"cmd":"outline","table":"Loans"}` gives all the columns of one table.
+- `{"cmd":"outline","document":"ID"}` looks at another document of the file without opening it.
+
+The names and IDs in the answer are the ones that all other commands take. If there is more than fits, `left_out` says how much, and how to ask for it. A live value shows as what it reads, such as `{Loans[Amount]}`, so that nobody copies its number by hand.
+
+Put such lines in a file and give it to `dgd run`, or use the same names as tools with `dgd mcp`. `dgd schema` lists every command.
 
 ## What to ask for
 

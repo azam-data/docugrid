@@ -100,6 +100,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
     match request {
         Request::AppInfo { .. } => ("app_info", Policy::Read),
         Request::State { .. } => ("state", Policy::Read),
+        Request::Outline { .. } => ("outline", Policy::Read),
         Request::Document { .. } => ("document", Policy::Read),
         Request::NewDocument { .. } => ("new_document", Policy::Change),
         Request::Documents { .. } => ("documents", Policy::Read),
@@ -348,6 +349,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
 pub const COMMANDS: &[(&str, Policy)] = &[
     ("app_info", Policy::Read),
     ("state", Policy::Read),
+    ("outline", Policy::Read),
     ("document", Policy::Read),
     ("new_document", Policy::Change),
     ("documents", Policy::Read),

@@ -266,6 +266,31 @@ pub enum Request {
     /// Everything the chrome shows: title, file name, protection, Trust
     /// Banner, undo labels, broken references.
     State,
+    /// What the file holds, in one short answer: read this first, not
+    /// `document`. It gives the open document's sections, headings and
+    /// figures, and what all documents share: tables with each column's type
+    /// and some values, named cells, charts and Data views (by their SQL
+    /// names), each with the name or ID that other commands take. `left_out`
+    /// says what a long file has more, and how to ask for it. Values are those
+    /// the open document shows; a live value in a text is shown as what it
+    /// reads, such as {Loans[Amount]}. Changes nothing.
+    Outline {
+        /// The ID of another document of the file, from `other_documents`. It
+        /// is not opened.
+        #[serde(default)]
+        document: Option<String>,
+        /// The ID of a heading or section: lists every block in it, with its
+        /// ID, kind and first words.
+        #[serde(default)]
+        part: Option<String>,
+        /// A table's name: gives all its columns, with more values.
+        #[serde(default)]
+        table: Option<String>,
+        /// With `part` the ID of a block, with `table` a column's name: goes
+        /// on after it.
+        #[serde(default)]
+        after: Option<String>,
+    },
     /// The whole document (after open, undo and redo).
     Document,
     /// Start a new untitled document. Refused while the open one has changes
@@ -1904,6 +1929,130 @@ pub enum VersionKind {
     Before,
 }
 
+/// The outline of a file, or of the part or table asked for; lists that
+/// have nothing are left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Outline {
+    /// The document it is of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<OutlineDocument>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub other_documents: Vec<OutlineDocument>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<OutlineSection>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub headings: Vec<OutlineItem>,
+    /// Tables, charts and pictures in the text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub figures: Vec<OutlineItem>,
+    /// Everything in the part asked for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<OutlineItem>,
+    /// The Calc tables.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<OutlineTable>,
+    /// Names of tables beyond those in `tables`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more_tables: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named_cells: Vec<OutlineName>,
+    /// The file's charts, in a text or not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<OutlineChart>,
+    /// The Data views, by their names in SQL.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub data_views: Vec<String>,
+    /// What there is more, and how to ask for it, a line for each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
+}
+
+/// A document of the file in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineDocument {
+    pub id: String,
+    pub name: String,
+    pub group: String,
+    pub open: bool,
+}
+
+/// A section in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineSection {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Its blocks are in frames (`frames` lists them).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub free_layout: bool,
+    /// How many it has.
+    pub blocks: usize,
+}
+
+/// A block in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineItem {
+    pub id: String,
+    /// Its content's `type`, as in `edit`.
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    /// A heading's level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
+    /// Its first words, or its caption.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// The Calc table that it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// The ID of the chart that it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart: Option<String>,
+    /// The section it is in, when there are several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+}
+
+/// A Calc table in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineTable {
+    pub name: String,
+    pub sheet: String,
+    pub rows: i32,
+    pub columns: Vec<OutlineColumn>,
+}
+
+/// A column in an [`OutlineTable`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineColumn {
+    pub name: String,
+    /// `number`, `date`, `text`, `true_false`, `mixed`, `error` or `empty`.
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    /// Different values from the first rows, as the table shows them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<String>,
+}
+
+/// A named cell or range in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineName {
+    pub name: String,
+    pub refers_to: String,
+    /// What the cell shows; none for a range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+/// A chart in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineChart {
+    pub id: String,
+    /// Its name, or its title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// A group of the file's documents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GroupView {
@@ -2008,6 +2157,7 @@ pub enum Response {
         build_phase: u8,
     },
     State(DocState),
+    Outline(Outline),
     Document {
         document: Document,
         state: DocState,

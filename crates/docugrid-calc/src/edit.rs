@@ -272,6 +272,32 @@ pub fn number_format_preset(name: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether a number format code has a day, month, year, hour or second in
+/// it, outside `"text"`, `[colours]` and `\\x`.
+fn is_date_format(code: &str) -> bool {
+    let mut until = None;
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        match (until, c) {
+            (Some(end), _) => {
+                if c == end {
+                    until = None;
+                }
+            }
+            (None, '"') => until = Some('"'),
+            (None, '[') => until = Some(']'),
+            (None, '\\' | '_' | '*') => {
+                chars.next();
+            }
+            (None, c) if matches!(c.to_ascii_lowercase(), 'd' | 'm' | 'y' | 'h' | 's') => {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// An alignment word (`general`, `left`, `center`, `right`) as the engine
 /// has it.
 fn alignment(word: &str) -> Result<HorizontalAlignment> {
@@ -1994,6 +2020,12 @@ impl CalcWorkbook {
             .and_then(|i| self.model.get_style_for_cell(i, row, col).ok())
             .map_or_else(|| "general".to_owned(), |s| s.num_fmt)
     }
+
+    /// Whether a cell's number format shows a number as a date or time.
+    #[must_use]
+    pub fn shows_date(&self, sheet: &str, row: i32, col: i32) -> bool {
+        is_date_format(&self.number_format(sheet, row, col))
+    }
 }
 
 #[cfg(test)]
@@ -2031,6 +2063,24 @@ mod tests {
         match b.value(s, r, c).unwrap() {
             CalcValue::Number(n) => n,
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn date_formats_are_told_from_others() {
+        for code in ["dd-mmm-yyyy", "[$-409]d/m/yy", "hh:mm", "\"on\" yyyy"] {
+            assert!(is_date_format(code), "{code}");
+        }
+        for code in [
+            "general",
+            "#,##0.00",
+            "0%",
+            "[Red]0",
+            "0 \"days\"",
+            "0\\d",
+            "\"৳\"#,##0",
+        ] {
+            assert!(!is_date_format(code), "{code}");
         }
     }
 

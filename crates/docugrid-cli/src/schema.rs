@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use docugrid_core::ipc::Request;
 use serde_json::{Map, Value, json};
 
+use crate::examples::example;
 use crate::policy::{COMMANDS, Policy};
 
 /// One command's schema and description.
@@ -24,6 +25,19 @@ pub struct CommandSchema {
     /// JSON Schema (draft 2020-12) for the command's fields, `file`
     /// included where it takes one.
     pub input_schema: Value,
+    /// One line for `dgd run` that uses it, where there is one yet.
+    pub example: Option<&'static str>,
+}
+
+impl CommandSchema {
+    /// The description with the example, for tools.
+    #[must_use]
+    pub fn full_description(&self) -> String {
+        self.example.map_or_else(
+            || self.description.clone(),
+            |e| format!("{} Example: {e}", self.description),
+        )
+    }
 }
 
 fn file_property(policy: Policy) -> Value {
@@ -144,6 +158,7 @@ pub fn command_schemas() -> Vec<CommandSchema> {
                 policy,
                 description,
                 input_schema: schema,
+                example: example(name),
             }
         })
         .collect()
@@ -162,6 +177,9 @@ pub fn schema_json() -> Value {
                 "description": c.description,
                 "input_schema": c.input_schema,
             });
+            if let Some(example) = c.example {
+                v["example"] = Value::from(example);
+            }
             if let Policy::PeopleOnly(reason) = c.policy {
                 v["why_not"] = Value::from(reason);
             }
