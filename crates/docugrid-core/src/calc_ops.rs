@@ -1,48 +1,53 @@
 //! Calc editing requests (Phase 4b-2): one undo step per change, renames
 //! carried into the document as one joint step, and the impact check.
 
-use std::collections::BTreeMap;
-
-use docugrid_ast::{DocumentId, Transaction};
-use docugrid_calc::{
-    CalcSnapshot, CalcWorkbook, CellLook, CellRange, MergeChange, Rename, structref,
-};
+use docugrid_ast::Transaction;
+use docugrid_calc::{CalcWorkbook, CellLook, CellRange, MergeChange, Rename, structref};
 use docugrid_charts::ChartSet;
 
-use super::{Result, Session, documents_ops::renamed_block, parse_cell_input};
+use docugrid_calc::moveref::Axis;
+
+use super::documents_ops::{Follow, Shift, followed_block};
+use super::timeline::{Copies, LostBlock};
+use super::{Result, Session, parse_cell_input};
 use crate::calcdoc;
 use crate::host::Host;
 use crate::ipc::{CalcTarget, CellView, ImpactView, Request, Response, TableEdit};
 
-/// Most Calc undo steps kept.
-const CALC_UNDO_DEPTH: usize = 50;
-/// Most memory the Calc undo steps may hold.
-const CALC_UNDO_BYTES: usize = 256 * 1024 * 1024;
 /// Most cells one grid window may hold.
 const MAX_WINDOW: i32 = 400;
 
-/// One Calc undo step: the state before the change.
+/// A change in Calc that the documents follow, kept with its undo step: they
+/// follow it both ways.
 #[derive(Debug, Clone)]
-pub(super) struct CalcStep {
-    label: String,
-    calc: CalcSnapshot,
-    charts: ChartSet,
-    /// The document step made with it, if any.
-    doc_link: Option<DocLink>,
-    /// The rename that it was: the other documents follow it both ways.
-    renamed: Option<Renamed>,
-    /// Which rows of views that read document settings the copy has
-    /// (`SettingRows::placings`).
-    placings: u64,
+pub(super) struct Followed {
+    change: FollowedChange,
+    /// The blocks that lost a reference to it, for its undo.
+    pub(super) lost: Vec<LostBlock>,
 }
 
-/// A step in the undo steps of one of the file's documents.
 #[derive(Debug, Clone)]
-struct DocLink {
-    document: DocumentId,
-    label: String,
-    /// The undo depth just after it.
-    depth: usize,
+enum FollowedChange {
+    Rename(Renamed),
+    Shift(Shifted),
+}
+
+impl Followed {
+    fn of(follow: Follow<'_>, lost: Vec<LostBlock>) -> Self {
+        let change = match follow {
+            Follow::Rename(rename) => FollowedChange::Rename(Renamed::of(rename)),
+            Follow::Shift(shift) => FollowedChange::Shift(Shifted::of(shift)),
+        };
+        Self { change, lost }
+    }
+
+    /// The change as it was made, or the one that takes it `back`.
+    pub(super) fn follow(&self, back: bool) -> Follow<'_> {
+        match &self.change {
+            FollowedChange::Rename(r) => Follow::Rename(r.rename(back)),
+            FollowedChange::Shift(s) => Follow::Shift(s.shift(back)),
+        }
+    }
 }
 
 /// A [`Rename`] to keep.
@@ -81,69 +86,64 @@ impl Renamed {
     }
 }
 
-/// Calc's undo and redo stacks.
-#[derive(Debug, Default)]
-pub(super) struct CalcHistory {
-    undo: Vec<CalcStep>,
-    redo: Vec<CalcStep>,
+/// A [`Shift`] to keep.
+#[derive(Debug, Clone)]
+struct Shifted {
+    sheet: String,
+    axis: Axis,
+    at: i32,
+    delta: i32,
 }
 
-impl CalcHistory {
-    pub(super) fn undo_label(&self) -> Option<String> {
-        self.undo.last().map(|s| s.label.clone())
-    }
-    pub(super) fn redo_label(&self) -> Option<String> {
-        self.redo.last().map(|s| s.label.clone())
-    }
-    fn push(&mut self, step: CalcStep) {
-        self.undo.push(step);
-        self.redo.clear();
-        while self.undo.len() > CALC_UNDO_DEPTH
-            || (self.undo.len() > 1
-                && self.undo.iter().map(|s| s.calc.size()).sum::<usize>() > CALC_UNDO_BYTES)
-        {
-            self.undo.remove(0);
+impl Shifted {
+    fn of(s: Shift<'_>) -> Self {
+        Self {
+            sheet: s.sheet.to_owned(),
+            axis: s.axis,
+            at: s.at,
+            delta: s.delta,
         }
-    }
-    /// Steps made together with an edit of one of `documents`, which are
-    /// gone, are Calc's alone from now on.
-    pub(super) fn unlink(&mut self, documents: &BTreeMap<DocumentId, docugrid_ast::Document>) {
-        for step in self.undo.iter_mut().chain(&mut self.redo) {
-            step.doc_link
-                .take_if(|link| documents.contains_key(&link.document));
-        }
-    }
-    /// Whether the next document redo belongs to the next Calc redo.
-    pub(super) fn redo_links(&self, open: &DocumentId, label: Option<&str>) -> bool {
-        label.is_some_and(|label| {
-            self.redo
-                .last()
-                .and_then(|s| s.doc_link.as_ref())
-                .is_some_and(|l| l.document == *open && l.label == label)
-        })
     }
 
-    /// Whether the top document step belongs to a Calc step.
-    pub(super) fn links(
-        &self,
-        open: &DocumentId,
-        label: Option<&str>,
-        depth: usize,
-    ) -> Option<bool> {
-        let label = label?;
-        let hit = |s: &CalcStep| {
-            s.doc_link
-                .as_ref()
-                .is_some_and(|l| l.document == *open && l.label == label && l.depth == depth)
-        };
-        if self.undo.last().is_some_and(hit) {
-            Some(true)
-        } else if self.undo.iter().any(hit) {
-            Some(false)
-        } else {
-            None
+    /// The shift as it was made, or the one that takes it back (rows
+    /// deleted come back empty: what a reference to them was is in
+    /// [`Followed::lost`]).
+    fn shift(&self, back: bool) -> Shift<'_> {
+        Shift {
+            sheet: &self.sheet,
+            axis: self.axis,
+            at: self.at,
+            delta: if back { -self.delta } else { self.delta },
         }
     }
+}
+
+/// The [`Shift`] of inserting (`delta` > 0) or deleting rows or columns.
+fn shift_of(sheet: &str, axis: Axis, at: i32, delta: i32) -> Shift<'_> {
+    Shift {
+        sheet,
+        axis,
+        at,
+        delta,
+    }
+}
+
+/// "No table called X. Tables here: A, B." (rule 3), listing at most 20.
+pub(super) fn no_such(kind: &str, name: &str, lead: &str, names: &[String]) -> String {
+    if names.is_empty() {
+        return format!("No {kind} called {name}. There are none here yet.");
+    }
+    let shown: Vec<&str> = names.iter().take(20).map(String::as_str).collect();
+    let more = names.len().saturating_sub(20);
+    let tail = if more > 0 {
+        format!(", and {more} more")
+    } else {
+        String::new()
+    };
+    format!(
+        "No {kind} called {name}. {lead}: {}{tail}.",
+        shown.join(", ")
+    )
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -151,124 +151,49 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 impl<H: Host> Session<H> {
-    pub(super) fn calc_step(&self, label: &str) -> CalcStep {
-        CalcStep {
-            label: label.to_owned(),
-            calc: self.doc.calc.snapshot(),
-            charts: self.doc.charts.clone(),
-            doc_link: None,
-            renamed: None,
-            placings: self.doc.setting_rows.placings(),
-        }
-    }
-
-    /// Puts the workbook and the charts back as `step` has them. Its rows
-    /// may be of another document: the next look at the state sees to them.
-    fn restore_step(&mut self, step: &CalcStep) -> Result<()> {
-        self.doc
-            .calc
-            .restore(&step.calc)
-            .map_err(|e| e.to_string())?;
-        self.doc.charts = step.charts.clone();
-        if step.placings != self.doc.setting_rows.placings() {
-            self.doc.setting_rows.misplaced();
-        }
-        Ok(())
-    }
-
-    /// Puts Calc back as it was before `step`, which came to nothing.
-    pub(super) fn take_back(&mut self, step: &CalcStep) {
-        let _ = self.doc.calc.restore(&step.calc);
-    }
-
-    /// Keeps `step`, taken before a change that has been made.
-    pub(super) fn add_calc_step(&mut self, step: CalcStep) {
-        self.doc.calc_history.push(step);
-        self.after_calc_change();
-    }
-
-    /// The open document's last step, as the one made with a Calc step.
-    fn doc_link(&self, label: &str) -> DocLink {
-        DocLink {
-            document: self.doc.package.open_id().clone(),
-            label: label.to_owned(),
-            depth: self.doc.history.undo_depth(),
-        }
-    }
-
-    /// A Calc step that also changed a document can only be taken back, or
-    /// made again, with that document open.
-    fn check_open(&self, link: &DocLink, verb: &str) -> Result<()> {
-        if link.document == *self.doc.package.open_id() {
-            return Ok(());
-        }
-        if self.doc.documents.was_deleted(&link.document) {
-            return Err(format!(
-                "\"{}\" also changed a document that was deleted; bring it back to {verb} it",
-                link.label
-            ));
-        }
-        Err(format!(
-            "\"{}\" also changed the document {}; open that document to {verb} it",
-            link.label,
-            self.doc.document_label(&link.document)
-        ))
-    }
-
     /// Runs one Calc change as one undo step; on failure nothing changes.
     pub(super) fn calc_change<T>(
         &mut self,
         label: &str,
         f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<T, docugrid_calc::CalcError>,
     ) -> Result<T> {
-        let step = self.calc_step(label);
-        match f(&mut self.doc.calc) {
-            Ok(v) => {
-                self.doc.calc_history.push(step);
-                self.after_calc_change();
-                Ok(v)
-            }
-            Err(e) => {
-                let _ = self.doc.calc.restore(&step.calc);
-                Err(e.to_string())
-            }
-        }
+        self.file_step(label, Copies::Calc, |s| {
+            let done = f(&mut s.doc.calc).map_err(|e| e.to_string())?;
+            s.after_calc_change();
+            Ok(done)
+        })
     }
 
     /// A change to the charts (and, with `commands`, the document blocks
-    /// that show them) as one Calc undo step; Calc's undo restores the
-    /// charts, and the document's undo follows the joint step.
+    /// that show them) as one undo step.
     pub(super) fn chart_change<T>(
         &mut self,
         label: &str,
         commands: Vec<docugrid_ast::Command>,
         f: impl FnOnce(&mut ChartSet) -> Result<T>,
     ) -> Result<T> {
-        let mut step = self.calc_step(label);
-        let mut next = self.doc.charts.clone();
-        let out = f(&mut next)?;
-        // Same checks as opening a file.
-        let json = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
-        ChartSet::from_json(&json).map_err(|e| e.to_string())?;
-        if !commands.is_empty() {
-            let doc = self.doc.package.document_mut();
-            self.doc
-                .history
-                .apply(
-                    doc,
-                    Transaction {
-                        label: label.to_owned(),
-                        commands,
-                        coalesce: None,
-                    },
-                )
-                .map_err(|e| format!("the document could not follow: {e}"))?;
-            step.doc_link = Some(self.doc_link(label));
-        }
-        self.doc.charts = next;
-        self.doc.calc_history.push(step);
-        self.doc.changes.mark();
-        Ok(out)
+        self.file_step(label, Copies::NoCalc, |s| {
+            let mut next = s.doc.charts.clone();
+            let out = f(&mut next)?;
+            // Same checks as opening a file.
+            let json = serde_json::to_vec(&next).map_err(|e| e.to_string())?;
+            ChartSet::from_json(&json).map_err(|e| e.to_string())?;
+            if !commands.is_empty() {
+                let tx = Transaction {
+                    label: label.to_owned(),
+                    commands,
+                    coalesce: None,
+                };
+                let doc = s.doc.package.document_mut();
+                s.doc
+                    .history
+                    .apply(doc, tx)
+                    .map_err(|e| format!("the document could not follow: {e}"))?;
+            }
+            s.doc.charts = next;
+            s.doc.changes.mark();
+            Ok(out)
+        })
     }
 
     /// A Calc change and the document edit that goes with it, as one joint
@@ -279,33 +204,21 @@ impl<H: Host> Session<H> {
         commands: Vec<docugrid_ast::Command>,
         f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<T, docugrid_calc::CalcError>,
     ) -> Result<T> {
-        let mut step = self.calc_step(label);
-        let out = f(&mut self.doc.calc).map_err(|e| e.to_string());
-        let done = out.and_then(|v| {
+        self.file_step(label, Copies::Calc, |s| {
+            let out = f(&mut s.doc.calc).map_err(|e| e.to_string())?;
             let tx = Transaction {
                 label: label.to_owned(),
                 commands,
                 coalesce: None,
             };
-            let doc = self.doc.package.document_mut();
-            self.doc
+            let doc = s.doc.package.document_mut();
+            s.doc
                 .history
                 .apply(doc, tx)
                 .map_err(|e| format!("edit refused: {e}"))?;
-            Ok(v)
-        });
-        match done {
-            Ok(v) => {
-                step.doc_link = Some(self.doc_link(label));
-                self.doc.calc_history.push(step);
-                self.after_calc_change();
-                Ok(v)
-            }
-            Err(e) => {
-                let _ = self.doc.calc.restore(&step.calc);
-                Err(e)
-            }
-        }
+            s.after_calc_change();
+            Ok(out)
+        })
     }
 
     /// A rename in Calc plus every use in the documents and charts, as one
@@ -316,55 +229,73 @@ impl<H: Host> Session<H> {
         rename: Rename<'_>,
         f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<(), docugrid_calc::CalcError>,
     ) -> Result<Response> {
-        let mut step = self.calc_step(label);
-        if let Err(e) = f(&mut self.doc.calc) {
-            let _ = self.doc.calc.restore(&step.calc);
-            return Err(e.to_string());
-        }
-        // Charts bound to a renamed table.
-        if let Rename::Table { old, new } = rename {
-            for b in self.doc.charts.bindings.values_mut() {
-                if b.table.eq_ignore_ascii_case(old) {
-                    new.clone_into(&mut b.table);
+        self.calc_follow(label, Follow::Rename(rename), f)
+    }
+
+    /// Rows or columns inserted or deleted in Calc, which the A1
+    /// references in every document follow, as one joint undo step (gap
+    /// fix 1). `shift` is worked out by the caller from where Calc puts
+    /// them.
+    fn calc_shift(
+        &mut self,
+        label: &str,
+        shift: Shift<'_>,
+        f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<(), docugrid_calc::CalcError>,
+    ) -> Result<Response> {
+        self.calc_follow(label, Follow::Shift(shift), f)
+    }
+
+    /// A change in Calc that the documents follow (`follow`), with them, as
+    /// one joint undo step.
+    fn calc_follow(
+        &mut self,
+        label: &str,
+        follow: Follow<'_>,
+        f: impl FnOnce(&mut CalcWorkbook) -> std::result::Result<(), docugrid_calc::CalcError>,
+    ) -> Result<Response> {
+        let (doc_changed, lost) = self.file_step(label, Copies::Calc, |s| {
+            f(&mut s.doc.calc).map_err(|e| e.to_string())?;
+            // Charts bound to a renamed table.
+            if let Follow::Rename(Rename::Table { old, new }) = follow {
+                for b in s.doc.charts.bindings.values_mut() {
+                    if b.table.eq_ignore_ascii_case(old) {
+                        new.clone_into(&mut b.table);
+                    }
                 }
             }
-        }
-        let doc = self.doc.document();
-        let mut commands: Vec<docugrid_ast::Command> = doc
-            .sections
-            .iter()
-            .flat_map(|s| &s.blocks)
-            .filter_map(|b| renamed_block(b, rename))
-            .map(|block| docugrid_ast::Command::ReplaceBlock { block })
-            .collect();
-        let texts = doc.saved_texts.iter();
-        commands.extend(
-            texts
-                .filter_map(|t| calcdoc::rename_saved_text(t, |b| renamed_block(b, rename)))
-                .map(|text| docugrid_ast::Command::SaveText { text, index: None }),
-        );
-        if !commands.is_empty() {
-            let doc = self.doc.package.document_mut();
-            if let Err(e) = self.doc.history.apply(
-                doc,
-                Transaction {
+            let doc = s.doc.document();
+            let mut commands: Vec<docugrid_ast::Command> = doc
+                .sections
+                .iter()
+                .flat_map(|s| &s.blocks)
+                .filter_map(|b| followed_block(b, follow))
+                .map(|block| docugrid_ast::Command::ReplaceBlock { block })
+                .collect();
+            let texts = doc.saved_texts.iter();
+            commands.extend(
+                texts
+                    .filter_map(|t| calcdoc::rename_saved_text(t, |b| followed_block(b, follow)))
+                    .map(|text| docugrid_ast::Command::SaveText { text, index: None }),
+            );
+            let doc_changed = !commands.is_empty();
+            if doc_changed {
+                let tx = Transaction {
                     label: label.to_owned(),
                     commands,
                     coalesce: None,
-                },
-            ) {
-                let _ = self.doc.calc.restore(&step.calc);
-                self.doc.charts = step.charts;
-                return Err(format!("the document could not follow the rename: {e}"));
+                };
+                let doc = s.doc.package.document_mut();
+                s.doc
+                    .history
+                    .apply(doc, tx)
+                    .map_err(|e| format!("the document could not follow the change: {e}"))?;
             }
-            step.doc_link = Some(self.doc_link(label));
-        }
-        let doc_changed = step.doc_link.is_some();
-        let open = self.doc.package.open_id().clone();
-        self.doc.rename_in_documents(rename, Some(&open));
-        step.renamed = Some(Renamed::of(rename));
-        self.doc.calc_history.push(step);
-        self.after_calc_change();
+            let open = s.doc.package.open_id().clone();
+            let (_, lost) = s.doc.rename_in_documents(follow, Some(&open), &[]);
+            s.after_calc_change();
+            Ok((doc_changed, lost))
+        })?;
+        self.doc.timeline.note_followed(Followed::of(follow, lost));
         Ok(self.calc_changed(doc_changed, None))
     }
 
@@ -374,89 +305,6 @@ impl<H: Host> Session<H> {
             state: self.state(),
             message,
         }
-    }
-
-    /// Undoes the last Calc step, with its document part.
-    pub(super) fn calc_undo(&mut self) -> Result<Response> {
-        let Some(step) = self.doc.calc_history.undo.last() else {
-            return Ok(self.calc_changed(false, None));
-        };
-        if let Some(link) = &step.doc_link {
-            self.check_open(link, "undo")?;
-            if self.doc.history.undo_label() != Some(link.label.as_str())
-                || self.doc.history.undo_depth() != link.depth
-            {
-                return Err(format!(
-                    "\"{}\" also changed the report, which has been edited since; undo those edits in the document first",
-                    link.label
-                ));
-            }
-        }
-        let Some(step) = self.doc.calc_history.undo.pop() else {
-            return Ok(self.calc_changed(false, None));
-        };
-        let mut redo = self.calc_step(&step.label);
-        redo.doc_link.clone_from(&step.doc_link);
-        redo.renamed.clone_from(&step.renamed);
-        self.restore_step(&step)?;
-        let mut doc_changed = step.doc_link.is_some();
-        if doc_changed {
-            let doc = self.doc.package.document_mut();
-            self.doc.history.undo(doc).map_err(|e| e.to_string())?;
-            self.doc.theme_history.forget_later(&self.doc.history);
-        }
-        doc_changed |= self.follow_rename(step.renamed.as_ref(), step.doc_link.as_ref(), true);
-        self.doc.calc_history.redo.push(redo);
-        self.after_calc_change();
-        Ok(self.calc_changed(doc_changed, None))
-    }
-
-    /// Redoes the last undone Calc step.
-    pub(super) fn calc_redo(&mut self) -> Result<Response> {
-        let Some(step) = self.doc.calc_history.redo.last() else {
-            return Ok(self.calc_changed(false, None));
-        };
-        if let Some(link) = &step.doc_link {
-            self.check_open(link, "redo")?;
-            if self.doc.history.redo_label() != Some(link.label.as_str()) {
-                return Err(format!(
-                    "\"{}\" also changed the report, which has been edited since, so it cannot be redone",
-                    link.label
-                ));
-            }
-        }
-        let Some(step) = self.doc.calc_history.redo.pop() else {
-            return Ok(self.calc_changed(false, None));
-        };
-        let mut undo = self.calc_step(&step.label);
-        self.restore_step(&step)?;
-        let mut doc_changed = step.doc_link.is_some();
-        if let Some(link) = &step.doc_link {
-            let doc = self.doc.package.document_mut();
-            self.doc.history.redo(doc).map_err(|e| e.to_string())?;
-            undo.doc_link = Some(self.doc_link(&link.label));
-        }
-        doc_changed |= self.follow_rename(step.renamed.as_ref(), step.doc_link.as_ref(), false);
-        undo.renamed = step.renamed;
-        // Keep the redo stack: push straight onto undo.
-        self.doc.calc_history.undo.push(undo);
-        self.after_calc_change();
-        Ok(self.calc_changed(doc_changed, None))
-    }
-
-    /// The documents follow a rename that is undone (`back`) or redone; the
-    /// one of `link` has just done so by its own undo step. True when the
-    /// open document changed.
-    fn follow_rename(
-        &mut self,
-        renamed: Option<&Renamed>,
-        link: Option<&DocLink>,
-        back: bool,
-    ) -> bool {
-        renamed.is_some_and(|r| {
-            let except = link.map(|l| &l.document);
-            self.doc.rename_in_documents(r.rename(back), except)
-        })
     }
 
     /// Where a sheet, table or named cell is used.
@@ -788,8 +636,8 @@ impl<H: Host> Session<H> {
                 }
                 self.calc_changed(false, None)
             }
-            Request::CalcUndo => self.calc_undo()?,
-            Request::CalcRedo => self.calc_redo()?,
+            Request::CalcUndo => self.calc_undo_or_redo(true)?,
+            Request::CalcRedo => self.calc_undo_or_redo(false)?,
             Request::CalcCreateTable {
                 sheet,
                 range,
@@ -892,15 +740,32 @@ impl<H: Host> Session<H> {
                     TableEdit::ColumnLeft | TableEdit::ColumnRight => "Insert column",
                     TableEdit::DeleteColumn => "Delete column",
                 };
-                self.calc_change(&format!("{label} in {table}"), |c| match edit {
+                let t = self.doc.calc.table(&table).cloned().ok_or_else(|| {
+                    let names: Vec<String> =
+                        self.doc.calc.tables().map(|t| t.name.clone()).collect();
+                    no_such("table", &table, "Tables here", &names)
+                })?;
+                let col_at = t.left_col + i32::try_from(col).unwrap_or(0);
+                let shift = match edit {
+                    TableEdit::RowAbove => {
+                        shift_of(&t.sheet, Axis::Rows, t.header_row + row.max(1), 1)
+                    }
+                    TableEdit::RowBelow => {
+                        shift_of(&t.sheet, Axis::Rows, t.header_row + row + 1, 1)
+                    }
+                    TableEdit::DeleteRow => shift_of(&t.sheet, Axis::Rows, t.header_row + row, -1),
+                    TableEdit::ColumnLeft => shift_of(&t.sheet, Axis::Columns, col_at, 1),
+                    TableEdit::ColumnRight => shift_of(&t.sheet, Axis::Columns, col_at + 1, 1),
+                    TableEdit::DeleteColumn => shift_of(&t.sheet, Axis::Columns, col_at, -1),
+                };
+                self.calc_shift(&format!("{label} in {table}"), shift, |c| match edit {
                     TableEdit::RowAbove => c.insert_table_rows(&table, row.max(1), 1),
                     TableEdit::RowBelow => c.insert_table_rows(&table, row + 1, 1),
                     TableEdit::DeleteRow => c.delete_table_rows(&table, row, 1),
                     TableEdit::ColumnLeft => c.insert_table_columns(&table, col, 1),
                     TableEdit::ColumnRight => c.insert_table_columns(&table, col + 1, 1),
                     TableEdit::DeleteColumn => c.delete_table_columns(&table, col, 1),
-                })?;
-                self.calc_changed(false, None)
+                })?
             }
             Request::CalcDefineName {
                 name,
@@ -946,20 +811,24 @@ impl<H: Host> Session<H> {
                 }
             }
             Request::CalcInsertRows { sheet, at, count } => {
-                self.calc_change("Insert rows", |c| c.insert_rows(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Rows, at, count);
+                self.calc_shift("Insert rows", shift, |c| c.insert_rows(&sheet, at, count))?
             }
             Request::CalcDeleteRows { sheet, at, count } => {
-                self.calc_change("Delete rows", |c| c.delete_rows(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Rows, at, -count);
+                self.calc_shift("Delete rows", shift, |c| c.delete_rows(&sheet, at, count))?
             }
             Request::CalcInsertColumns { sheet, at, count } => {
-                self.calc_change("Insert columns", |c| c.insert_columns(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Columns, at, count);
+                self.calc_shift("Insert columns", shift, |c| {
+                    c.insert_columns(&sheet, at, count)
+                })?
             }
             Request::CalcDeleteColumns { sheet, at, count } => {
-                self.calc_change("Delete columns", |c| c.delete_columns(&sheet, at, count))?;
-                self.calc_changed(false, None)
+                let shift = shift_of(&sheet, Axis::Columns, at, -count);
+                self.calc_shift("Delete columns", shift, |c| {
+                    c.delete_columns(&sheet, at, count)
+                })?
             }
             Request::CalcSetSize {
                 sheet,

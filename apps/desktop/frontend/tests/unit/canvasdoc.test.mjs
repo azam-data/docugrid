@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { splitBlock, joinBackward } from 'prosemirror-commands';
 import { EditorState, Plugin, TextSelection } from 'prosemirror-state';
+import { chainOf, nearestInChain } from '../../src/canvasmodel.js';
 import { schema } from '../../src/schema.js';
 import { diff, docToNode, snapshot } from '../../src/ast.js';
 import { tracked } from '../../src/trackmodel.js';
-import { addFrame, addPage, addSection, atFrameEdge, canvasPlugin, canvasSection, canvasSections, changeFrame, frameOfBlock, kindOf, moveReading, removeFrame, removePage } from '../../src/canvasdoc.js';
+import { addFrame, addLinked, addPage, addSection, atFrameEdge, canvasPlugin, canvasSection, canvasSections, changeFrame, frameOfBlock, kindOf, linkFrames, linkProblem, moveReading, removeFrame, removePage, unlinkFrame } from '../../src/canvasdoc.js';
 
 const P = (id, text) => ({ id, content: { type: 'paragraph', inlines: text ? [{ type: 'text', text }] : [] } });
 const F = (id, blocks, x = 0) => ({ id, rect: { x, y: 0, w: 500, h: 500 }, content: { type: 'blocks', blocks } });
@@ -183,4 +184,80 @@ test('with changes tracked, a frame taken out stays with its text struck out', (
   const add = addFrame(state, canvasSection(state.doc, 'c'), 0, 'text', { x: 1, y: 2, w: 300, h: 200 }, para('New'), waits);
   state = state.apply(tracked(add.tr, state, who));
   assert.match(frames(state)[0], new RegExp(`${add.frame}:${add.block}$`));
+});
+
+test('text that runs through several frames stays while one of them does', () => {
+  const on = (id, from) => ({ ...F(id, []), content: { type: 'linked', from } });
+  const canvas = { pages: [{ frames: [F('f', ['a']), on('f2', 'f'), F('g', ['b'])] }, { frames: [on('f3', 'f2')] }] };
+  const start = open({ id: 'c', canvas, blocks: [P('a', 'Long'), P('b', 'Aside')] });
+  const s = (state) => canvasSection(state.doc, 'c');
+  const names = (state) => s(state).canvas.pages.map((q) => q.frames.map((f) => f.id));
+  let state = start.apply(removeFrame(start, s(start), 'f2', line()));
+  assert.deepEqual(names(state), [['f', 'g'], ['f3']]);
+  assert.equal(s(state).canvas.pages[1].frames[0].content.from, 'f');
+  state = state.apply(removeFrame(state, s(state), 'f', line()));
+  assert.equal(state.doc.textContent, 'LongAside');
+  assert.deepEqual(s(state).canvas.pages[1].frames[0].content, { type: 'blocks', blocks: ['a'] });
+  state = start.apply(removePage(start, s(start), 0, line()));
+  assert.equal(state.doc.textContent, 'Long');
+  assert.deepEqual(names(state), [['f3']]);
+});
+
+test('frames are linked, kept equally wide, and unlinked', () => {
+  const canvas = { pages: [{ frames: [F('f', ['a']), { ...F('g', ['b'], 600), rect: { x: 600, y: 0, w: 300, h: 200 }, inset: 20 }, F('e', ['c'])] }, { frames: [F('h', ['d']), S('dot')] }] };
+  let state = open({ id: 'c', canvas, blocks: [P('a', 'Long'), P('c', ''), P('b', 'More'), P('d', '')] });
+  const s = () => canvasSection(state.doc, 'c');
+  const frame = (id) => s().canvas.pages.flatMap((q) => q.frames).find((f) => f.id === id);
+  const chain = (id) => chainOf(s().canvas, frame(id)).map((c) => c.frame.id);
+  const start = state;
+  state = state.apply(linkFrames(state, s(), 'f', 'g'));
+  // g's text is read right after f's, before what was between them.
+  assert.equal(state.doc.textContent, 'LongMore');
+  assert.deepEqual(s().ids, ['a', 'b', 'c', 'd']);
+  assert.deepEqual([frame('f').content.blocks, frame('g').content], [['a', 'b'], { type: 'linked', from: 'f' }]);
+  assert.deepEqual([frame('g').rect.w, frame('g').inset], [500, undefined]);
+  // From any frame of the chain it goes on after the last; an empty line goes.
+  state = state.apply(linkFrames(state, s(), 'f', 'h'));
+  assert.deepEqual(chain('g'), ['f', 'g', 'h']);
+  assert.deepEqual(s().ids, ['a', 'b', 'c']);
+  assert.equal(kindOf(s(), frame('h')), 'text');
+  state = state.apply(changeFrame(state, s(), 'g', (f) => ({ ...f, inset: 30, rect: { ...f.rect, w: 420 } }), 'x'));
+  assert.deepEqual(['f', 'g', 'h'].map((id) => [frame(id).rect.w, frame(id).inset]), [[420, 30], [420, 30], [420, 30]]);
+  assert.deepEqual(diff(snapshot(start.doc), snapshot(state.doc)).map((c) => c.op).at(-1), 'set_canvas');
+
+  assert.match(linkProblem(s(), chainOf(s().canvas, frame('f')), 1, frame('g')), /already/);
+  assert.match(linkProblem(s(), chainOf(s().canvas, frame('e')), 0, frame('g')), /Unlink/);
+  assert.match(linkProblem(s(), chainOf(s().canvas, frame('f')), 0, frame('e')), /before/);
+  assert.match(linkProblem(s(), chainOf(s().canvas, frame('e')), 1, frame('dot')), /text frame/);
+  assert.equal(linkProblem(s(), chainOf(s().canvas, frame('f')), 1), null);
+  assert.equal(nearestInChain(chainOf(s().canvas, frame('f')), 0, { x: 590, y: 10 }), 1);
+  assert.equal(nearestInChain(chainOf(s().canvas, frame('f')), 2, { x: 0, y: 0 }), -1);
+
+  const more = addLinked(state, s(), 1, 'f', { x: 0, y: 900, w: 100, h: 200 });
+  state = state.apply(more.tr);
+  assert.deepEqual(chain('f'), ['f', 'g', 'h', more.frame]);
+  assert.equal(frame(more.frame).rect.w, 420);
+
+  // Unlinked in the middle: all the text stays before, the rest starts anew.
+  state = state.apply(unlinkFrame(state, s(), 'g'));
+  assert.deepEqual([chain('f'), chain('h')], [['f'], ['g', 'h', more.frame]]);
+  assert.deepEqual(frame('f').content.blocks, ['a', 'b']);
+  assert.equal(frame('g').content.blocks.length, 1);
+  // At the first frame, the text ends in it.
+  state = state.apply(unlinkFrame(state, s(), 'g'));
+  assert.deepEqual([chain('g'), chain('h')], [['g'], ['h', more.frame]]);
+  assert.equal(unlinkFrame(state, s(), 'f'), null);
+  frames(state);
+});
+
+test('with changes tracked, frames are linked and unlinked too', () => {
+  const who = { author: 'Rana', at: '2026-12-29T10:00:00+06:00' };
+  const canvas = { pages: [{ frames: [F('f', ['a']), F('g', ['b']), F('e', ['c'])] }] };
+  let state = open({ id: 'c', canvas, blocks: [P('a', 'Long'), P('b', 'More'), P('c', '')] });
+  const s = () => canvasSection(state.doc, 'c');
+  for (const to of ['g', 'e']) state = state.apply(tracked(linkFrames(state, s(), 'f', to), state, who));
+  assert.match(frames(state)[0], /^f:a,b\S* g e$/);
+  assert.equal(state.doc.textContent, 'LongMore');
+  state = state.apply(tracked(unlinkFrame(state, s(), 'g'), state, who));
+  assert.match(frames(state)[0], /^f:\S+ g:\S+ e$/);
 });

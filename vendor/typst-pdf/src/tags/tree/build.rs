@@ -505,7 +505,10 @@ fn progress_tree_start(tree: &mut TreeBuilder, elem: &Content) -> GroupId {
         }
     } else if let Some(place) = elem.to_packed::<PlaceElem>() {
         // DocuGrid patch: a box beside the block above it is read after it.
-        let side = place.label().is_some_and(|l| l.resolve().as_str().starts_with("dg-side-"));
+        let side = place.label().is_some_and(|l| {
+            let l = l.resolve();
+            l.as_str().starts_with("dg-side-") || l.as_str().starts_with("dg-chain:")
+        });
         if place.float.val() || side {
             push_located(tree, elem, GroupKind::LogicalParent(elem.clone()))
         } else {

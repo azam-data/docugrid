@@ -10,6 +10,7 @@ use docugrid_pipeline::{
     SourceKind, Step, Value as PipelineValue,
 };
 
+use super::timeline::Copies;
 use super::{
     Cell, ColumnSummary, Host, Response, Result, Session, WorkerRequest, WorkerResponse,
     worker_error,
@@ -187,7 +188,7 @@ impl<H: Host> Session<H> {
         Response::SqlTables {
             tables,
             timeout_secs: DEFAULT_SQL_TIMEOUT_SECS,
-            can_undo: !self.doc.sql_undo.is_empty(),
+            can_undo: self.doc.timeline.has_sql(),
             log_entries: q.change_log.len(),
             history_entries: self.doc.sql_history.entries.len(),
         }
@@ -481,8 +482,12 @@ impl<H: Host> Session<H> {
         p.off.clear();
         p.name = Some(name);
         p.pivot = pivot;
-        self.set_queries(q)?;
-        let problems = self.refresh_view_charts(|v| v == view);
+        // A chart that no longer fits doesn't take the change back.
+        let label = format!("Change {}", crate::session::table_label(&q, &id));
+        let problems = self.file_step(&label, Copies::NoCalc, |s| {
+            s.set_queries(q)?;
+            Ok(s.refresh_view_charts(|v| v == view))
+        })?;
         if !problems.is_empty() {
             return Err(format!("The pivot was saved, but {}", problems.join("; ")));
         }

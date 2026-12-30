@@ -20,15 +20,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dgd_vault::{Package, VaultLimits};
 use docugrid_ast::{
-    BlockContent, DEFAULT_HISTORY_LIMIT, Document, DocumentId, Fate, History, Inline,
-    compare_lists, compare_texts,
+    BlockContent, Document, DocumentId, Fate, Inline, compare_lists, compare_texts,
 };
 use docugrid_calc::CellRange;
 use docugrid_media::AssetStore;
 use docugrid_typeset::DocumentData;
 use serde::{Deserialize, Serialize};
 
-use super::{Changes, OpenDoc, Result, Session, calc_ops, theme_ops, used_assets};
+use super::timeline::Copies;
+use super::{Changes, OpenDoc, Result, Session, theme_ops, used_assets};
 use crate::data::ResolvedData;
 use crate::host::Host;
 use crate::ipc::{
@@ -307,9 +307,6 @@ impl OpenDoc {
             }
         }
         *self.package.document_mut() = document;
-        self.history = History::new(DEFAULT_HISTORY_LIMIT);
-        self.theme_history = theme_ops::ThemeHistory::default();
-        self.calc_history = calc_ops::CalcHistory::default();
         self.samples = None;
         self.document_replaced();
         self.changes.mark();
@@ -394,20 +391,42 @@ impl<H: Host> Session<H> {
     }
 
     /// Makes a version the open document, with unsaved changes. The document
-    /// as it was is kept as a version first.
+    /// as it was is kept as a version first. One undo step.
     pub(super) fn restore_version(&mut self, id: &str) -> Result<Response> {
         // Read before anything changes: a damaged one stops here.
         let package = self.doc.version(id)?;
         self.check_workbook(&package)?;
-        let mut doc = OpenDoc::from_package(package, None)?;
+        let doc = OpenDoc::from_package(package, None)?;
         let shared = self.write_parts()?;
         let open = self.doc.package.open_id().clone();
         self.doc
             .keep(open, VersionKind::Before, String::new(), &shared)?;
-        if !self.doc.package.list().is_single() {
+        // The text goes as a whole, and its steps with it.
+        let open = self.doc.package.open_id().clone();
+        let text = self.doc.document().clone();
+        let several = !self.doc.package.list().is_single();
+        let copies = if several {
+            Copies::NoCalc
+        } else {
+            Copies::Calc
+        };
+        let before = self.start_step(copies);
+        let history = std::mem::take(&mut self.doc.history);
+        if several {
             self.doc.take_text(doc);
-            return Ok(self.document_response());
+        } else {
+            if let Err(e) = self.take_all(doc) {
+                self.doc.history = history;
+                return Err(e);
+            }
         }
+        self.finish_whole(before, (open, text, history));
+        Ok(self.document_response())
+    }
+
+    /// Makes `doc`, the version of a file with one document, the open file:
+    /// what is not the report's itself stays.
+    fn take_all(&mut self, mut doc: OpenDoc) -> Result<()> {
         let old = &mut self.doc;
         let kept: Vec<String> = old
             .package
@@ -422,6 +441,11 @@ impl<H: Host> Session<H> {
                     .map_err(|e| e.to_string())?;
             }
         }
+        // The undo step may need the pictures of the report as it was.
+        for (name, bytes) in old.assets.iter() {
+            doc.assets.insert_verified(name, bytes.to_vec());
+        }
+        doc.timeline = std::mem::take(&mut old.timeline);
         doc.versions = std::mem::take(&mut old.versions);
         doc.documents = old.documents.before_going_back();
         doc.agent_log = std::mem::take(&mut old.agent_log);
@@ -438,7 +462,7 @@ impl<H: Host> Session<H> {
         self.doc = doc;
         self.trust_marked_views();
         self.stop_engine();
-        Ok(self.document_response())
+        Ok(())
     }
 
     /// What changed from one version to another, or to the report as it is.

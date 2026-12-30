@@ -41,12 +41,15 @@ use crate::theme::{
 
 mod changes;
 mod characters;
+mod linked;
 mod lists;
 mod notes;
 mod page_look;
 mod sidebars;
 mod spacing;
 mod tables;
+
+use linked::{LinkedText, text_width};
 
 pub use characters::change_color;
 pub use lists::marker_look;
@@ -1464,13 +1467,15 @@ impl Ctx<'_> {
         self.col_breaks = false;
         self.cut_ok = false;
         self.in_frame = true;
+        // Text that runs through several frames is written once, as a variable.
+        let mut linked: BTreeMap<&str, LinkedText> = BTreeMap::new();
         for (pi, page) in canvas.pages.iter().enumerate() {
             if pi > 0 {
                 out.push_str("#pagebreak()\n");
             }
             // The page is there even with nothing on it.
             out.push_str("#box()\n");
-            for i in page.draw_plan(at).order {
+            for i in canvas.draw_plan(pi, at).order {
                 let frame = &page.frames[i];
                 let [x, y, w, h] = frame.rect.mm();
                 let inset = f64::from(frame.inset) / TENTHS_PER_MM;
@@ -1485,6 +1490,24 @@ impl Ctx<'_> {
                         rgb(l.color.as_str())
                     )
                 });
+                let mut label = String::new();
+                // A line starts at the height of a capital; Bangla signs, accents
+                // and brackets reach higher and must not be cut off. The
+                // outset would grow a fill or an outline too, so there the
+                // inset has to leave the room.
+                let above = if frame.fill.is_none() && frame.line.is_none() {
+                    "outset: (top: 10mm), "
+                } else {
+                    ""
+                };
+                let block = |body: &str| {
+                    format!(
+                        "block(width: {}mm, height: {}mm, inset: {}mm, {above}fill: {fill}, stroke: {stroke}, clip: true, breakable: false, {body})",
+                        num(w),
+                        num(h),
+                        num(inset)
+                    )
+                };
                 let shown = match &frame.content {
                     FrameContent::Shape { shape } => {
                         let drawn = match shape {
@@ -1525,22 +1548,35 @@ impl Ctx<'_> {
                         if range.end > blocks.len() {
                             continue;
                         }
+                        let chain = canvas.chain(frame);
                         // Pictures and charts size themselves to the frame.
-                        self.text_mm = (w - 2.0 * inset).max(1.0);
+                        self.text_mm = f64::from(text_width(&chain)) / TENTHS_PER_MM;
                         self.column_mm = self.text_mm;
                         let mut inner = String::new();
                         self.blocks(blocks, range, mp, &mut inner)?;
-                        format!(
-                            "block(width: {}mm, height: {}mm, inset: {}mm, fill: {fill}, stroke: {stroke}, clip: true, breakable: false)[\n{inner}]",
-                            num(w),
-                            num(h),
-                            num(inset)
-                        )
+                        if chain.len() > 1 {
+                            let text = LinkedText::new(linked.len(), &chain);
+                            let _ = writeln!(out, "#let {} = [\n{inner}]", text.name);
+                            let part = text.part(0, block);
+                            linked.insert(frame.id.as_str(), text);
+                            label = format!(" <dg-chain:{}>", frame.id);
+                            part
+                        } else {
+                            block(&format!("[\n{inner}]"))
+                        }
+                    }
+                    // Written after the frames before it, as `draw_plan` has it.
+                    FrameContent::Linked { .. } => {
+                        let (head, links) = canvas.head(frame);
+                        let Some(text) = linked.get(head.id.as_str()) else {
+                            continue;
+                        };
+                        text.part(links, block)
                     }
                 };
                 let _ = writeln!(
                     out,
-                    "#place(top + left, dx: {}mm, dy: {}mm, {shown})",
+                    "#place(top + left, dx: {}mm, dy: {}mm, {shown}){label}",
                     num(x),
                     num(y)
                 );

@@ -2,7 +2,7 @@
 
 This directory is the unmodified `typst-layout` 0.15.1 crate from crates.io
 (Apache-2.0, <https://github.com/typst/typst>, licence in `LICENSE`) with the
-six changes below; each place is marked "DocuGrid patch". It is wired in through `[patch.crates-io]`
+seven changes below; each place is marked "DocuGrid patch". It is wired in through `[patch.crates-io]`
 in the workspace `Cargo.toml`.
 
 ## Problem
@@ -143,3 +143,20 @@ counters, footnote numbers) where it is written: after the block (Phase 14).
 - Without the mark it stands beside what follows, as a picture does.
 - A box taller than the page isn't placed: its body is set as a block where it is
   written, and goes on from page to page.
+
+## Seventh change: text that runs on from frame to frame
+
+Typst can't flow text through boxes placed by hand. A block with the label
+`<dg-link:N:W:H0.H1.H2:ID>` holds the whole text of a chain of frames and shows
+the part that lands in frame `N` (from 0), when the text is set `W` wide into
+the heights `H0`, `H1`, ... (tenths of a mm; Phase 15). Each frame of the chain is
+such a block with the very same body (one `#let`), so the text is laid out once.
+All in `src/flow/linked.rs`, asked by `layout_single_block`.
+
+- The text's locations are made from `ID` alone, so an element has the same one
+  whichever frame asks, and is found once.
+- Each part has the place element `#place(..) <dg-chain:ID>`, round the first
+  frame, as its parent, as a table cell broken over pages has: a paragraph cut
+  between two frames is one paragraph in the tags, and the whole text is read
+  there (`typst-pdf`'s second change). The blocks must be written in the chain's
+  order.

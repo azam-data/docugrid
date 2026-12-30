@@ -65,6 +65,97 @@ fn on_sheet(n: i32, max: i32) -> Option<i32> {
 /// for either end, the whole reference (and its sheet name) becomes `#REF!`.
 #[must_use]
 pub fn move_refs(formula: &str, mut map: impl FnMut(RefEnd) -> Option<RefEnd>) -> String {
+    map_refs(formula, |_, a, b| {
+        let a = map(a)?;
+        match b {
+            Some(b) => map(b).map(|b| (a, Some(b))),
+            None => Some((a, None)),
+        }
+    })
+}
+
+/// Rows or columns, for [`shift_refs`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// Whole rows are inserted or deleted.
+    Rows,
+    /// Whole columns are inserted or deleted.
+    Columns,
+}
+
+/// Moves the A1 references to `sheet` as inserting (`delta` > 0) or
+/// deleting (`delta` < 0) `|delta|` rows or columns at `at` (1-based)
+/// moves the cells, as a spreadsheet's formulas follow (gap fix 1, 2026-12-30).
+/// A `$` does not keep a reference still here. A reference whose cells are
+/// all deleted becomes `#REF!`; a range loses only the deleted part.
+/// References without a sheet, or to another sheet, are left alone.
+#[must_use]
+pub fn shift_refs(formula: &str, sheet: &str, axis: Axis, at: i32, delta: i32) -> String {
+    if delta == 0 {
+        return formula.to_owned();
+    }
+    let max = if axis == Axis::Rows {
+        MAX_ROW
+    } else {
+        MAX_COLUMN
+    };
+    let get = |e: &RefEnd| if axis == Axis::Rows { e.row } else { e.col };
+    let set = |e: RefEnd, n: i32| {
+        if axis == Axis::Rows {
+            RefEnd { row: Some(n), ..e }
+        } else {
+            RefEnd { col: Some(n), ..e }
+        }
+    };
+    map_refs(formula, |on, a, b| {
+        if !on.is_some_and(|s| s.eq_ignore_ascii_case(sheet)) {
+            return Some((a, b));
+        }
+        // A whole column (or row) is not moved by rows (or columns).
+        let (Some(lo), hi) = (get(&a), b.as_ref().and_then(get)) else {
+            return Some((a, b));
+        };
+        let hi_n = hi.unwrap_or(lo);
+        let (lo, hi_n) = (lo.min(hi_n), lo.max(hi_n));
+        let (new_lo, new_hi) = if delta > 0 {
+            let up = |n: i32| if n >= at { n + delta } else { n };
+            (up(lo), up(hi_n))
+        } else {
+            let end = at - delta - 1;
+            let down = |n: i32| if n > end { n + delta } else { n };
+            if lo >= at && hi_n <= end {
+                return None;
+            }
+            let new_lo = if (at..=end).contains(&lo) {
+                at
+            } else {
+                down(lo)
+            };
+            let new_hi = if (at..=end).contains(&hi_n) {
+                at - 1
+            } else {
+                down(hi_n)
+            };
+            (new_lo, new_hi)
+        };
+        if new_hi > max || new_lo < 1 {
+            return None;
+        }
+        match b {
+            Some(b) if hi.is_some() => Some((set(a, new_lo), Some(set(b, new_hi)))),
+            b => Some((set(a, new_lo), b)),
+        }
+    })
+}
+
+/// Rewrites every A1 reference through `map`, which gets the sheet named in
+/// front of it (unquoted), its first end and its second end (after `:`).
+/// When `map` gives `None` the whole reference (and its sheet name)
+/// becomes `#REF!`.
+fn map_refs(
+    formula: &str,
+    mut map: impl FnMut(Option<&str>, RefEnd, Option<RefEnd>) -> Option<(RefEnd, Option<RefEnd>)>,
+) -> String {
     let chars: Vec<char> = formula.chars().collect();
     let mut out = String::with_capacity(formula.len() + 8);
     let mut i = 0;
@@ -92,10 +183,8 @@ pub fn move_refs(formula: &str, mut map: impl FnMut(RefEnd) -> Option<RefEnd>) -
             prefix = after_name;
         } else if starts_token(&chars, i) {
             if let Some((a, b, end)) = reference(&chars, i) {
-                let moved = map(a).and_then(|a| match b {
-                    Some(b) => map(b).map(|b| (a, Some(b))),
-                    None => Some((a, None)),
-                });
+                let on = sheet_at.map(|at| sheet_of(&out[at..]));
+                let moved = map(on.as_deref(), a, b);
                 match moved {
                     Some((a, b)) => {
                         a.write(&mut out);
@@ -124,6 +213,15 @@ pub fn move_refs(formula: &str, mut map: impl FnMut(RefEnd) -> Option<RefEnd>) -
         }
     }
     out
+}
+
+/// The sheet name of a prefix as written (`Name!` or `'It''s'!`).
+fn sheet_of(prefix: &str) -> String {
+    let name = prefix.strip_suffix('!').unwrap_or(prefix);
+    match name.strip_prefix('\'').and_then(|n| n.strip_suffix('\'')) {
+        Some(inner) => inner.replace("''", "'"),
+        None => name.to_owned(),
+    }
 }
 
 fn is_word_char(c: char) -> bool {
@@ -326,5 +424,29 @@ mod tests {
             })
         });
         assert_eq!(out, "=B1+A2");
+    }
+
+    #[test]
+    fn inserted_and_deleted_rows_move_references_to_their_sheet() {
+        let ins = |f: &str| shift_refs(f, "Sheet1", Axis::Rows, 2, 1);
+        assert_eq!(ins("Sheet1!A2"), "Sheet1!A3");
+        assert_eq!(ins("sheet1!$A$1"), "sheet1!$A$1");
+        assert_eq!(ins("Sheet1!$A$2:B9"), "Sheet1!$A$3:B10");
+        assert_eq!(ins("Other!A2"), "Other!A2");
+        assert_eq!(ins("A2"), "A2");
+        assert_eq!(ins("Sheet1!B:B"), "Sheet1!B:B");
+        assert_eq!(
+            shift_refs("'My data'!C4", "My data", Axis::Columns, 1, 2),
+            "'My data'!E4"
+        );
+        let del = |f: &str| shift_refs(f, "Sheet1", Axis::Rows, 2, -2);
+        assert_eq!(del("Sheet1!A2"), "#REF!");
+        assert_eq!(del("Sheet1!A3"), "#REF!");
+        assert_eq!(del("Sheet1!A4"), "Sheet1!A2");
+        assert_eq!(del("Sheet1!A1"), "Sheet1!A1");
+        assert_eq!(del("=SUM(Sheet1!A1:A9)"), "=SUM(Sheet1!A1:A7)");
+        assert_eq!(del("=SUM(Sheet1!A3:A9)"), "=SUM(Sheet1!A2:A7)");
+        assert_eq!(del("=SUM(Sheet1!A1:A2)"), "=SUM(Sheet1!A1:A1)");
+        assert_eq!(del("=Sheet1!A2+Other!A2"), "=#REF!+Other!A2");
     }
 }

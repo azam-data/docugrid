@@ -1,0 +1,140 @@
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Report with a picture cover",
+  "description": "A cover with a picture across the top and the points of the report beside the title, then a contents page and numbered sections. Put your own photo in place of the drawing.",
+  "fields": [
+    {"name": "report_title", "label": "Report title", "example": "Branch Network Review", "required": true},
+    {"name": "subtitle", "label": "Subtitle", "example": "How our branches served customers in 2026"},
+    {"name": "organisation", "label": "Organisation", "example": "Your Company Ltd", "required": true},
+    {"name": "date", "label": "Date", "example": "30 December 2026", "required": true},
+    {"name": "author", "label": "Prepared by", "example": "Planning Department"},
+    {"name": "classification", "label": "Classification", "example": "Internal"}
+  ],
+  "images": {"cover_picture": "cover-picture.svg"},
+  "theme": {
+    "typography": {"heading_color": "#1F6673"},
+    "master_pages": {
+      "cover": {"label": "Picture cover", "margins": {"top": 20, "bottom": 20, "left": 20, "right": 20}, "numbering": "none"},
+      "contents": {"label": "Contents", "footer": {"center": [{"type": "page_number"}]}, "numbering": "lower_roman", "restart_numbering": true, "generated": ["table_of_contents"]},
+      "body": {
+        "label": "Report body",
+        "header": {"start": [{"type": "document_title"}], "end": [{"type": "section_title"}]},
+        "footer": {"start": [{"type": "text", "text": "{{organisation}}"}], "end": [{"type": "text", "text": "Page "}, {"type": "page_number"}]},
+        "numbering": "arabic",
+        "restart_numbering": true
+      }
+    }
+  },
+  "document": {
+    "title": "{{report_title}}",
+    "sections": [
+      {
+        "master_page": "cover",
+        "title": "Cover",
+        "canvas": {
+          "pages": [
+            {
+              "frames": [
+                {"id": "picture-frame", "rect": {"x": 0, "y": 0, "w": 2100, "h": 1300}, "content": {"type": "blocks", "blocks": ["picture"]}},
+                {"id": "accent", "rect": {"x": 0, "y": 1300, "w": 2100, "h": 30}, "fill": "#F2B950", "content": {"type": "shape", "shape": "rectangle"}},
+                {"id": "title-frame", "rect": {"x": 200, "y": 1450, "w": 1040, "h": 1100}, "content": {"type": "blocks", "blocks": ["organisation", "title", "subtitle"]}},
+                {
+                  "id": "points-frame",
+                  "rect": {"x": 1300, "y": 1450, "w": 600, "h": 800},
+                  "fill": "#E7F2F4",
+                  "inset": 50,
+                  "content": {"type": "blocks", "blocks": ["points-title", "points"]}
+                },
+                {"id": "rule", "rect": {"x": 200, "y": 2580, "w": 1700, "h": 0}, "line": {"color": "#1F6673", "width": 5}, "content": {"type": "shape", "shape": "line"}},
+                {"id": "details-frame", "rect": {"x": 200, "y": 2620, "w": 1100, "h": 180}, "content": {"type": "blocks", "blocks": ["details"]}},
+                {"id": "class-frame", "rect": {"x": 1300, "y": 2620, "w": 600, "h": 180}, "content": {"type": "blocks", "blocks": ["classification"]}}
+              ]
+            }
+          ]
+        },
+        "blocks": [
+          {"id": "picture", "content": {"type": "image", "asset": "cover_picture", "alt": "A drawing of green hills under a low sun", "width": 100}},
+          {
+            "id": "organisation",
+            "format": {"space_before_pt": 0, "space_after_pt": 10},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{organisation}}", "marks": {"bold": true, "color": "#1F6673", "size_half_pt": 26}}]}
+          },
+          {
+            "id": "title",
+            "format": {"space_before_pt": 0, "space_after_pt": 10},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{report_title}}", "marks": {"bold": true, "color": "#16343A", "size_half_pt": 60}}]}
+          },
+          {
+            "id": "subtitle",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{subtitle}}", "marks": {"color": "#46555A", "size_half_pt": 30}}]}
+          },
+          {
+            "id": "points-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 6},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "In this report", "marks": {"bold": true, "color": "#1F6673", "size_half_pt": 26}}]}
+          },
+          {
+            "id": "points",
+            "content": {
+              "type": "list",
+              "ordered": false,
+              "items": [
+                {"inlines": [{"type": "text", "text": "First point the reader should know.", "marks": {"size_half_pt": 24}}]},
+                {"inlines": [{"type": "text", "text": "Second point.", "marks": {"size_half_pt": 24}}]},
+                {"inlines": [{"type": "text", "text": "Third point.", "marks": {"size_half_pt": 24}}]}
+              ]
+            }
+          },
+          {
+            "id": "details",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {
+              "type": "paragraph",
+              "inlines": [
+                {"type": "text", "text": "{{date}}", "marks": {"bold": true, "size_half_pt": 22}},
+                {"type": "line_break"},
+                {"type": "text", "text": "Prepared by {{author}}", "marks": {"size_half_pt": 22}}
+              ]
+            }
+          },
+          {
+            "id": "classification",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "align": "end", "inlines": [{"type": "text", "text": "{{classification}}", "marks": {"color": "#5B6673", "size_half_pt": 20}}]}
+          }
+        ]
+      },
+      {"master_page": "contents", "title": "Contents", "blocks": []},
+      {
+        "master_page": "body",
+        "title": "Report",
+        "blocks": [
+          {"content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Summary"}]}},
+          {
+            "content": {
+              "type": "paragraph",
+              "inlines": [{"type": "text", "text": "Write the main message here in two or three sentences: what the reader should know, and what you ask of them."}]
+            }
+          },
+          {"content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Background"}]}},
+          {"content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Say why the report was written and what it covers."}]}},
+          {"content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Findings"}]}},
+          {"content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "First finding"}]}},
+          {"content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Describe what you found and the figures behind it."}]}},
+          {"content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Second finding"}]}},
+          {"content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Add a table or a chart from the Insert tab where it helps."}]}},
+          {"content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Next steps"}]}},
+          {
+            "content": {
+              "type": "list",
+              "ordered": true,
+              "items": [{"inlines": [{"type": "text", "text": "First step, who does it and by when."}]}, {"inlines": [{"type": "text", "text": "Second step."}]}]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

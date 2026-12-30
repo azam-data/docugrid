@@ -107,6 +107,7 @@ impl<'a> Writer<'a> {
             has_changes: self.has_changes,
             tracking: self.tracking,
             footnotes: self.footnotes,
+            endnotes_before: self.endnotes.len(),
             endnotes: self.endnotes,
             lists_before: self.lists.len(),
             lists: self.lists,
@@ -114,6 +115,7 @@ impl<'a> Writer<'a> {
             broken: self.broken,
             warnings: self.warnings,
             drawing_id: self.drawing_id,
+            chains: self.chains,
             bookmark_id: self.bookmark_id,
             needs_update: self.needs_update,
             ..Self::new(input, self.whole)
@@ -158,6 +160,12 @@ impl<'a> Writer<'a> {
             EndnotePlace::Section => !last_part,
             EndnotePlace::Report => self.whole.endnotes_by_section && !(last_part && last_section),
         }
+    }
+
+    /// Whether the document's endnotes come after its last section.
+    pub(crate) fn has_endnotes_after(&self) -> bool {
+        self.input.document.endnotes_at == EndnotePlace::Report
+            && self.endnotes.len() > self.endnotes_before
     }
 
     /// Has the notes start again from 1 with the document's `first` section.

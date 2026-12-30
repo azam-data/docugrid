@@ -67,8 +67,9 @@ async function drawPictures(cards) {
 /** Opens the window: for a new report, after main.js has asked about unsaved
  * changes, or for a document in `group` of the open file, which `made`
  * then shows. */
-export function openTemplates(group = null, made = showReport) {
+export function openTemplates(group = null, made = showReport, discard = false) {
   picker.group = group;
+  picker.discard = discard;
   picker.made = made;
   return showList();
 }
@@ -149,7 +150,7 @@ async function make() {
     if (v) values[input.dataset.field] = v;
   }
   $('tpl-make').disabled = true;
-  const r = await callInOrder('template_create', picker.group === null ? { values } : { values, add_to: picker.group });
+  const r = await callInOrder('template_create', picker.group === null ? { values, discard_unsaved: picker.discard } : { values, add_to: picker.group });
   $('tpl-make').disabled = false;
   if (r.kind === 'template_problems') $('tpl-error').textContent = r.problems.join(' ');
   else if (r.kind === 'error') $('tpl-error').textContent = r.message;

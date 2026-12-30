@@ -14,6 +14,7 @@ use typst_utils::Numeric;
 
 use super::beside::Beside;
 use super::layout_fragment_beside;
+use super::linked::Linked;
 use crate::shapes::{clip_rect, fill_and_stroke};
 
 /// Lay this out as an unbreakable block.
@@ -40,6 +41,14 @@ pub fn layout_single_block(
         // If we have no body, just create one frame. Its size will be
         // adjusted below.
         None => Frame::hard(Size::zero()),
+
+        // DocuGrid patch: a frame that shows its part of a text that runs
+        // through several.
+        Some(BlockBody::Content(body))
+            if let Some(linked) = elem.label().and_then(Linked::parse) =>
+        {
+            linked.layout(engine, body, styles)?
+        }
 
         // If we have content as our body, just layout it.
         Some(BlockBody::Content(body)) => {

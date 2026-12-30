@@ -61,8 +61,8 @@ pub use job::{Job, JobOutput, LocalRunner, Prepared, Runner, run_job};
 pub use layers::{Layer, LayerOptions, LayerSummary, read_layers};
 pub use live::{
     CaretBox, CaretHit, CaretMove, ChangesAt, ChangesCall, FigureBox, HiddenAt, HiddenCall,
-    HiddenEnd, HiddenKind, HiddenMark, Hit, LiveLayout, MarkBox, Moved, SelectionBox, Update,
-    trim_cache,
+    HiddenEnd, HiddenKind, HiddenMark, Hit, LiveArea, LiveLayout, MarkBox, Moved, SelectionBox,
+    Update, trim_cache,
 };
 pub use livehost::{LiveCall, LiveCaret, LiveDocument, LiveHost, LiveReply, LiveRunner, LocalLive};
 pub use outline::{outline_text, rasterize_svg};

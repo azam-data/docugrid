@@ -8,8 +8,8 @@ use docugrid_ast::Document;
 use docugrid_charts::ChartSet;
 use docugrid_media::AssetStore;
 use docugrid_typeset::{
-    ExportPreset, FigureCache, Input, LiveLayout, NoData, Theme, extract_tagged_text, page_map,
-    prepare_live, render_preview,
+    ExportPreset, FigureCache, Input, LiveArea, LiveLayout, NoData, Theme, extract_tagged_text,
+    page_map, prepare_live, render_preview,
 };
 use serde_json::{Value, json};
 
@@ -190,9 +190,11 @@ fn a_click_in_a_frame_stays_in_it() {
             let (x, y) = (90.0 * 72.0 / 25.4, 143.0 * 72.0 / 25.4);
             let block = |hit: docugrid_typeset::CaretHit| hit.caret.place.block.to_string();
             assert_eq!(block(layout.caret_at(page, x, y).unwrap()), "right");
-            let inside = layout.caret_in(page, x, y, &[id("left")]).unwrap();
+            let inside = layout.caret_in(page, x, y, &[id("left")], None).unwrap();
             assert_eq!(block(inside), "left");
-            let empty = layout.caret_in(page, x, 700.0, &[id("empty")]).unwrap();
+            let empty = layout
+                .caret_in(page, x, 700.0, &[id("empty")], None)
+                .unwrap();
             assert_eq!(empty.pos.offset, 0);
             assert!(layout.caret_box(empty.pos).is_some(), "drawn");
         })
@@ -244,4 +246,170 @@ fn a_picture_fills_its_frame() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+/// A text of ten paragraphs and a list that runs through three frames: two
+/// side by side and one on the next page, with other frames around them.
+fn linked() -> Document {
+    let words = "Liquidity stayed well above the limit in every month of the year. ";
+    let mut blocks = vec![heading("h", "The year in short")];
+    blocks.extend((0..10).map(|i| {
+        para(
+            &format!("p{i}"),
+            &format!("[{i}a] {}[{i}z]", words.repeat(4)),
+        )
+    }));
+    let item =
+        |i: usize| json!({"inlines": [{"type": "text", "text": format!("[item{i}] {words}")}]});
+    blocks.push(json!({"id": "list", "content": {"type": "list", "ordered": false, "items": (0..6).map(item).collect::<Vec<_>>()}}));
+    let names: Vec<Value> = blocks.iter().map(|b| b["id"].clone()).collect();
+    blocks.push(para("aside", "Read after the text."));
+    blocks.push(para("last", "Read last."));
+    let on = |id: &str, from: &str, x: i32, w: i32, h: i32| {
+        json!({"id": id, "rect": {"x": x, "y": 300, "w": w, "h": h}, "inset": 30,
+               "line": {"color": "#1F4E79", "width": 5}, "content": {"type": "linked", "from": from}})
+    };
+    let holds = |id: &str, y: i32, blocks: Value| {
+        json!({"id": id, "rect": {"x": 200, "y": y, "w": 800, "h": 900},
+               "content": {"type": "blocks", "blocks": blocks}})
+    };
+    doc(json!([
+        {"id": "flyer", "master_page": "report-body", "blocks": blocks,
+         "canvas": {"pages": [
+            {"frames": [
+                on("two", "one", 1100, 800, 1100),
+                holds("beside", 1800, json!(["aside"])),
+                holds("one", 300, json!(names))
+            ]},
+            {"frames": [
+                holds("end", 1800, json!(["last"])),
+                on("three", "two", 200, 1700, 1400)
+            ]}
+         ]}},
+        {"id": "body", "master_page": "report-body", "blocks": [para("p", "The report begins here.")]}
+    ]))
+}
+
+/// Every word of a linked text is in the PDF once, in reading order, and a
+/// paragraph cut between two frames is one paragraph.
+#[test]
+fn text_runs_from_frame_to_frame() {
+    let document = linked();
+    let map = with(&document, |i| page_map(i, LONG)).expect("page map");
+    let page = |id: &str| map.blocks.iter().find(|b| b.id == id).unwrap().page;
+    assert_eq!(page("list"), page("h") + 1, "it ends on the next page");
+    let options = docugrid_typeset::DocumentOptions {
+        pdf: docugrid_typeset::RenderOptions {
+            conformance: docugrid_typeset::Conformance::PdfA2aAndUa1,
+            created: docugrid_typeset::PdfDate {
+                year: 2026,
+                month: 12,
+                day: 29,
+                hour: 0,
+                minute: 0,
+                second: 0,
+            },
+        },
+        timeout: LONG,
+        layers: docugrid_typeset::LayerOptions::default(),
+    };
+    let pdf = with(&document, |i| {
+        docugrid_typeset::render_document(i, &options)
+    })
+    .expect("renders as PDF/UA");
+    keep("canvas-linked", &pdf.pdf);
+    let tagged = extract_tagged_text(&pdf.pdf).expect("read back");
+    for i in 0..10 {
+        let whole = tagged
+            .iter()
+            .filter(|b| b.text.contains(&format!("[{i}a]")) && b.text.contains(&format!("[{i}z]")))
+            .count();
+        assert_eq!(whole, 1, "paragraph {i}: {tagged:?}");
+    }
+    let all: String = tagged.iter().map(|b| b.text.as_str()).collect();
+    let mut wanted = vec!["The year in short".to_string()];
+    wanted.extend((0..10).map(|i| format!("[{i}a]")));
+    wanted.extend((0..6).map(|i| format!("[item{i}]")));
+    wanted.extend(
+        [
+            "Read after the text.",
+            "Read last.",
+            "The report begins here.",
+        ]
+        .map(String::from),
+    );
+    let mut from = 0;
+    for w in &wanted {
+        assert_eq!(all.matches(w.as_str()).count(), 1, "{w}");
+        let at = all.find(w.as_str()).unwrap();
+        assert!(at >= from, "{w} is read too early");
+        from = at;
+    }
+}
+
+/// On the screen: the caret finds the text in the later frames too.
+#[test]
+fn a_click_in_a_linked_frame_finds_its_text() {
+    std::thread::Builder::new()
+        .stack_size(docugrid_typeset::job::STACK_SIZE)
+        .spawn(|| {
+            let document = linked();
+            let live = with(&document, |i| prepare_live(i, &mut FigureCache::new())).unwrap();
+            let markup = live.prepared.markup.clone();
+            let mut layout = LiveLayout::new(live.prepared);
+            layout.update(&markup, live.text).unwrap();
+            let pt = |mm: f64| mm * 72.0 / 25.4;
+            let block = |page, x, y| {
+                let hit = layout.caret_at(page, pt(x), pt(y)).unwrap();
+                hit.caret.place.block.to_string()
+            };
+            let number = |id: String| id[1..].parse::<u32>().unwrap();
+            assert_eq!(block(0, 60.0, 32.0), "h");
+            let (end, start) = (number(block(0, 60.0, 100.0)), number(block(0, 150.0, 36.0)));
+            assert_eq!(start, end + 1);
+            assert!(number(block(1, 60.0, 36.0)) > start);
+            // What one frame shows of the text: a click at the foot of the
+            // right frame stays there, and each frame has its own box.
+            let area = |page, left: f64, width: f64, top: f64, height: f64| LiveArea {
+                page,
+                left: pt(left),
+                right: pt(left + width),
+                top: pt(top),
+                bottom: Some(pt(top + height)),
+            };
+            let ids: Vec<_> = document.sections[0].blocks[..12]
+                .iter()
+                .map(|b| b.id.clone())
+                .collect();
+            let right = area(0, 110.0, 80.0, 30.0, 110.0);
+            let hit = layout
+                .caret_in(0, pt(112.0), pt(32.0), &ids, Some(right))
+                .unwrap();
+            assert!(hit.at.unwrap().x >= right.left);
+            let below = |area| {
+                let boxes = layout.block_boxes_in(&ids, Some(area));
+                boxes.iter().map(|b| b.bottom).fold(0.0, f64::max)
+            };
+            assert!(below(right) <= pt(140.0) && below(right) > pt(120.0));
+            assert_eq!(below(area(0, 20.0, 80.0, 125.0, 50.0)), 0.0);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// Letters taller than a capital, such as Bangla ones, at the top of a frame:
+/// one that shows no edge has room above it, one with an outline keeps its
+/// size.
+#[test]
+fn tall_letters_are_not_cut_off_at_the_top_of_a_frame() {
+    let compiled = with(&cover(), docugrid_typeset::compile).expect("compiles");
+    let room = |height: &str| {
+        let start = format!("height: {height}.00mm, inset: ");
+        let (_, after) = compiled.markup.split_once(&start).expect("the frame");
+        let (block, _) = after.split_once("clip: true").expect("a clipped block");
+        block.contains("outset: (top: 10mm)")
+    };
+    assert!(room("40"), "the blurb");
+    assert!(!room("50"), "the title, which has an outline");
 }

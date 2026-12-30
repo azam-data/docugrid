@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clashes, drawnRect, fitBlocks, frameAt, moveInReading, moveLayer, nudge, overlapping, readingOrder, snapLines, snapMove, snapResize, usualRect } from '../../src/canvasmodel.js';
+import { clashes, drawnRect, fitBlocks, frameAt, headOf, moveInReading, moveLayer, nudge, overlapping, readingOrder, snapLines, snapMove, snapResize, usualRect } from '../../src/canvasmodel.js';
 
 const page = { w: 2100, h: 2970 }; // A4 in tenths of a mm
 
@@ -132,4 +132,18 @@ test('usual sizes fit the page and keep a picture’s shape', () => {
   assert.deepEqual(usualRect('line', page, { at: { x: 10, y: 20 } }), { x: 10, y: 20, w: 800, h: 0 });
   assert.deepEqual(nudge({ key: 'ArrowLeft', shiftKey: true }), { x: -50, y: 0 });
   assert.equal(nudge({ key: 'a' }), null);
+});
+
+test('linked frames are read with the frame their text begins in, and go with it', () => {
+  const rect = { x: 0, y: 0, w: 100, h: 100 };
+  const on = (id, from) => ({ id, rect, content: { type: 'linked', from } });
+  const holds = (id, ...blocks) => ({ id, rect, content: { type: 'blocks', blocks } });
+  const canvas = { pages: [{ frames: [on('a2', 'a1'), holds('a1', 'x'), holds('b', 'y')] }, { frames: [on('a3', 'a2')] }] };
+  assert.equal(headOf(canvas, canvas.pages[1].frames[0]).head.id, 'a1');
+  assert.equal(headOf(canvas, canvas.pages[1].frames[0]).links, 2);
+  // a2 is in the back, and drawn over a1, which is read first.
+  assert.deepEqual(clashes(canvas.pages[0].frames, ['x', 'y'], canvas), [{ under: 'a1', over: 'a2' }]);
+  assert.equal(fitBlocks(canvas, ['x', 'y'], {}), canvas);
+  const left = fitBlocks(canvas, ['y'], {});
+  assert.deepEqual(left.pages.map((q) => q.frames.map((f) => f.id)), [['b'], []]);
 });

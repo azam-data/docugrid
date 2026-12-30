@@ -1,7 +1,6 @@
 //! Changes to the report's theme: the document font, headers and footers,
 //! and Page setup (Phase WP). The theme is a part of the file beside the
-//! document, so its undo steps are kept here, each placed after the
-//! document step it followed: `undo` and `redo` walk both in order.
+//! document, so its undo steps are in `timeline.rs`.
 //!
 //! What one document changes of the look for itself (Phase MD) is in the
 //! document ([`DocumentLook`]), and so in its own undo.
@@ -10,7 +9,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use docugrid_ast::{
-    AssetRef, Command, Document, DocumentLook, History, OwnStyle, SectionId, StyleChange, StyleId,
+    AssetRef, Command, Document, DocumentLook, OwnStyle, SectionId, StyleChange, StyleId,
     Transaction,
 };
 use docugrid_typeset::Theme;
@@ -18,73 +17,10 @@ use docugrid_typeset::theme::{
     MAX_MASTER_PAGES, MasterPage, Running, RunningPair, RunningPart, ThemeError,
 };
 
+use super::timeline::Copies;
 use super::{OpenDoc, Result, Session, pcfonts};
 use crate::host::Host;
 use crate::ipc::{LookScope, PageSetup, ReportLook, Response, RunningPages, RunningPlace};
-
-/// Most theme changes that can be undone.
-const THEME_UNDO_DEPTH: usize = 100;
-
-/// One change to the theme that can be undone or redone.
-struct ThemeStep {
-    label: String,
-    /// The theme to go back to (undo), or forward to (redo).
-    theme: Theme,
-    /// [`History::position`] just after the step.
-    at: usize,
-    /// The step also made the document edit just before `at`.
-    with_edit: bool,
-}
-
-/// The theme's undo and redo stacks (session only).
-#[derive(Default)]
-pub(super) struct ThemeHistory {
-    undo: Vec<ThemeStep>,
-    redo: Vec<ThemeStep>,
-    /// [`History::applied`] when `redo` was last added to; a document edit
-    /// since then means nothing can be redone.
-    redo_applied: u64,
-}
-
-impl ThemeHistory {
-    /// Label of the theme step that the next undo reverses, if it is one.
-    pub(super) fn undo_label(&self, document: &History) -> Option<&str> {
-        self.undo
-            .last()
-            .filter(|s| s.at == document.position())
-            .map(|s| s.label.as_str())
-    }
-
-    /// Label of the theme step that the next redo makes again, if it is one.
-    pub(super) fn redo_label(&self, document: &History) -> Option<&str> {
-        self.redo
-            .last()
-            .filter(|s| {
-                self.redo_applied == document.applied()
-                    && s.at == document.position() + usize::from(s.with_edit)
-            })
-            .map(|s| s.label.as_str())
-    }
-
-    /// Whether a step here is half of one that also edited the document.
-    pub(super) fn has_edits(&self) -> bool {
-        self.undo.iter().chain(&self.redo).any(|s| s.with_edit)
-    }
-
-    fn push(&mut self, step: ThemeStep) {
-        self.redo.clear();
-        self.undo.push(step);
-        if self.undo.len() > THEME_UNDO_DEPTH {
-            self.undo.remove(0);
-        }
-    }
-
-    /// Forgets steps that came after the document's present position: Calc's
-    /// undo took back the document step they followed.
-    pub(super) fn forget_later(&mut self, document: &History) {
-        self.undo.retain(|s| s.at <= document.position());
-    }
-}
 
 const NO_SUCH_STYLE: &str = "That style is no longer in the report.";
 
@@ -144,6 +80,9 @@ impl<H: Host> Session<H> {
     /// Puts `look` in the theme, or in the open document what of it differs
     /// from the theme. One undo step.
     fn change_type(&mut self, label: &str, look: ReportLook, scope: LookScope) -> Result<Response> {
+        if let Some(font) = look.font.as_deref().filter(|f| !f.is_empty()) {
+            self.check_font(font)?;
+        }
         let mut theme = match scope {
             LookScope::File => self.doc.theme.clone(),
             LookScope::Document => self.doc.theme_of(self.doc.document()).into_owned(),
@@ -396,72 +335,19 @@ impl<H: Host> Session<H> {
         if theme == self.doc.theme && edit.is_none() {
             return Ok(());
         }
-        let with_edit = edit.is_some();
-        if let Some(command) = edit {
-            let doc = self.doc.package.document_mut();
-            self.doc
-                .history
-                .apply(doc, Transaction::single(label, command))
-                .map_err(|e| format!("edit refused: {e}"))?;
-        } else {
-            // Typing goes on in a step of its own, after this one.
-            self.doc.history.seal_step();
-            self.doc.history.clear_redo();
-        }
-        let before = std::mem::replace(&mut self.doc.theme, theme);
-        self.doc.theme_history.push(ThemeStep {
-            label: label.to_owned(),
-            theme: before,
-            at: self.doc.history.position(),
-            with_edit,
-        });
+        self.file_step(label, Copies::NoCalc, |s| {
+            if let Some(command) = edit {
+                let doc = s.doc.package.document_mut();
+                s.doc
+                    .history
+                    .apply(doc, Transaction::single(label, command))
+                    .map_err(|e| format!("edit refused: {e}"))?;
+            }
+            s.doc.theme = theme;
+            Ok(())
+        })?;
         self.doc.changes.mark();
         Ok(())
-    }
-
-    /// Undoes the last step when it is the theme's; `false` when it isn't.
-    pub(super) fn undo_theme(&mut self) -> Result<bool> {
-        let d = &mut self.doc;
-        if d.theme_history.undo_label(&d.history).is_none() {
-            return Ok(false);
-        }
-        let Some(mut step) = d.theme_history.undo.pop() else {
-            return Ok(false);
-        };
-        if step.with_edit {
-            d.history
-                .undo(d.package.document_mut())
-                .map_err(|e| e.to_string())?;
-        }
-        std::mem::swap(&mut d.theme, &mut step.theme);
-        if d.theme_history.redo_applied != d.history.applied() {
-            d.theme_history.redo.clear();
-            d.theme_history.redo_applied = d.history.applied();
-        }
-        d.theme_history.redo.push(step);
-        d.changes.mark();
-        Ok(true)
-    }
-
-    /// Makes the last undone step again when it is the theme's; `false` when
-    /// it isn't.
-    pub(super) fn redo_theme(&mut self) -> Result<bool> {
-        let d = &mut self.doc;
-        if d.theme_history.redo_label(&d.history).is_none() {
-            return Ok(false);
-        }
-        let Some(mut step) = d.theme_history.redo.pop() else {
-            return Ok(false);
-        };
-        if step.with_edit {
-            d.history
-                .redo(d.package.document_mut())
-                .map_err(|e| e.to_string())?;
-        }
-        std::mem::swap(&mut d.theme, &mut step.theme);
-        d.theme_history.undo.push(step);
-        d.changes.mark();
-        Ok(true)
     }
 }
 

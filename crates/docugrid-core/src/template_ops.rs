@@ -10,7 +10,9 @@ use docugrid_ast::setting;
 use docugrid_calc::CalcWorkbook;
 use docugrid_media::Asset;
 use docugrid_pipeline::TrustGate;
+use docugrid_typeset::Theme;
 
+use super::timeline::Copies;
 use super::{OpenDoc, Result, Session, Step, documents_ops};
 use crate::host::{FileKind, Host};
 use crate::ipc::{Response, TemplateFieldView, TemplateView};
@@ -83,8 +85,7 @@ impl<H: Host> Session<H> {
     }
 
     /// Adds the document of a filled-in template to `group` of the open
-    /// file, with its data and pages, and opens it. The tables, charts and
-    /// key figures are a step of Calc's undo.
+    /// file, with its data and pages, and opens it: one undo step.
     fn add_from_template(&mut self, mut built: Built, group: &str) -> Result<()> {
         // The shared views and formulas may read those it hasn't.
         let its = &mut built.document.settings;
@@ -102,7 +103,11 @@ impl<H: Host> Session<H> {
         built.join_look(&mut theme);
         theme.validate().map_err(|e| e.to_string())?;
 
-        let step = self.calc_step(&format!("Add {}", built.name));
+        let label = format!("Add {}", built.name);
+        self.file_step(&label, Copies::Calc, |s| s.add_built(built, theme, group))
+    }
+
+    fn add_built(&mut self, built: Built, theme: Theme, group: &str) -> Result<()> {
         let doc = &mut self.doc;
         let mut made = ReportData {
             calc: std::mem::replace(&mut doc.calc, CalcWorkbook::new()),
@@ -119,19 +124,12 @@ impl<H: Host> Session<H> {
         doc.calc = made.calc;
         // Calc read the new document's settings: its own come back with it.
         doc.setting_rows.misplaced();
-        let id = match done {
-            Ok(id) => id,
-            Err(e) => {
-                self.take_back(&step);
-                return Err(e);
-            }
-        };
+        let id = done?;
         doc.charts = made.charts;
         doc.add_pictures(built.assets)?;
         doc.show_new(&id)?;
-        // After the switch: the steps left behind put back the look of then.
         doc.theme = theme;
-        self.add_calc_step(step);
+        self.after_calc_change();
         self.set_queries(made.queries)
     }
 

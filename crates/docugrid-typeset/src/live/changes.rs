@@ -49,7 +49,7 @@ impl LiveLayout {
         let mut ends = None;
         let mut blocks = Vec::new();
         for &page in &call.pages {
-            let mut boxes = self.boxes_on(page, &wanted);
+            let mut boxes = self.boxes_on(page, &wanted, None);
             for (id, &(_, x, y)) in starts.iter().filter(|(_, at)| at.0 == page) {
                 let at = boxes.remove(id).map_or_else(
                     || {

@@ -75,7 +75,7 @@ import {
   TABLE_LINES,
 } from './editor.js';
 import { pasted, preparePaste, readClip, setPasteRunner, takeMode } from './pasting.js';
-import { setCellFromPages, tableEditFromPages, mergeFromPages, calcUndo, calcRedo, dialog } from './calc.js';
+import { setCellFromPages, tableEditFromPages, mergeFromPages, dialog } from './calc.js';
 import {
   PX_PER_PT,
   toPoints,
@@ -183,9 +183,8 @@ const live = {
   placeToken: 0,
   placing: false,
   /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
-   * the cell the caret goes to once the pages show a cell's new value,
-   * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
-   * the report's own undo. */
+   * and the cell the caret goes to once the pages show a cell's new
+   * value. */
   cellBox: null,
   cellTarget: null,
   /** The place of a click, while the app core still looks it up. */
@@ -198,12 +197,6 @@ const live = {
    * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
    * the place under it. */
   carry: null,
-  /** Table cells changed on the pages, outside the report's own undo:
-   * a 'cell' for each, newest last. Ctrl+Z (and Ctrl+Y) have Calc take
-   * these back before the report's own undo; a later report edit clears
-   * them. */
-  sideUndo: [],
-  sideRedo: [],
   /** The header or footer box open on a page (Phase 10 part 3). */
   running: null,
   /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
@@ -239,8 +232,8 @@ const live = {
 
 /** Phase 14: what happens on free-layout pages is `canvasedit.js`'s. */
 let canvas = {
-  /** The mouse went down at `point`: true when that was all, or the blocks
-   * the caret is to stay in, or null on an ordinary page. */
+  /** The mouse went down at `point`: true when that was all, or the text
+   * the caret is to stay in (as `beside`), or null on an ordinary page. */
   press: () => null,
   /** A key; true when it was for a frame. */
   key: () => false,
@@ -249,8 +242,14 @@ let canvas = {
   holds: () => false,
   /** The section (`attrs`) whose free-layout page `page` is, or null. */
   section: () => null,
-  /** The blocks in the same frame as `block`, or null in ordinary text. */
+  /** The text in the same frame as `block`, `{ blocks, tries(point) }`: its
+   * blocks, and the places to look for a caret near `point`, best first.
+   * Null in ordinary text. */
   beside: () => null,
+  /** Up or Down (`step`) went from caret `from` to `to`, `goal` across:
+   * where it goes instead in linked frames, `{ point, within, goal }`, or
+   * null. */
+  onward: () => null,
   /** The width (points) for what is in the frame of `block`, or null. */
   width: () => null,
   /** The picture or chart that is all the frame in use holds, `{ kind,
@@ -635,13 +634,17 @@ function pointAt(clientX, clientY) {
   return { page, ...toPoints(rects[page], [w, ht], clientX, clientY) };
 }
 
-/** The caret for a click at `point`; with `blocks`, in the text of those
- * alone. */
-async function caretAt(point, blocks = null) {
-  const r = await call('live_caret', blocks ? { ...point, blocks } : point);
-  // A layout that was stopped (too slow) is gone: lay the pages out again.
-  if (r.kind === 'error') relayout();
-  return r.kind === 'live_caret' ? r.caret : null;
+/** The caret for a click at `point`; with `within` (`canvas.beside`'s), in
+ * that text alone. */
+async function caretAt(point, within = null) {
+  for (const at of within ? within.tries(point) : [point]) {
+    const r = await call('live_caret', within ? { ...at, blocks: within.blocks } : at);
+    // A layout that was stopped (too slow) is gone: lay the pages out again.
+    if (r.kind === 'error') relayout();
+    if (r.kind !== 'live_caret') return null;
+    if (r.caret) return r.caret;
+  }
+  return null;
 }
 
 async function select() {
@@ -859,7 +862,6 @@ async function dropOnPage(hit, copy) {
     return;
   }
   if (!dropAt(at, copy)) return;
-  clearSideUndo();
   live.follow = true;
   live.goal = null;
   drawShade([]);
@@ -999,7 +1001,6 @@ function pasteRunner(command) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
     if (!(await command())) return;
-    clearSideUndo();
     live.caption = null;
     live.follow = true;
     live.goal = null;
@@ -1042,10 +1043,17 @@ async function moveCaret(step, extend) {
   const r = await call('live_move', args);
   if (r.kind === 'error') relayout();
   if (r.kind !== 'live_caret' || !r.caret || live.focus !== from) return;
+  let to = r.caret;
+  const onward = canvas.onward(step, from, to, live.goal);
+  if (onward) {
+    to = (await caretAt(onward.point, onward.within)) || to;
+    if (live.focus !== from) return;
+    live.goal = onward.goal;
+  }
   if (!vertical) live.goal = null;
-  if (!extend || !live.anchor) live.anchor = r.caret;
-  live.focus = r.caret;
-  drawCaret(r.caret.at);
+  if (!extend || !live.anchor) live.anchor = to;
+  live.focus = to;
+  drawCaret(to.at);
   // Page Up and Page Down keep the caret at the same height on screen.
   const after = caretScreenTop();
   if ((step === 'page_up' || step === 'page_down') && before !== null && after !== null) {
@@ -1219,8 +1227,6 @@ async function editOnPage(edit, key, there = null) {
   };
   if (!live.follow && !(await editorTakesCaret())) return handOver();
   if (!edit(live.caption)) return handOver();
-  // The report changed after any cell: Ctrl+Z undoes the report first.
-  clearSideUndo();
   live.follow = true;
   live.goal = null;
   drawShade([]);
@@ -1237,31 +1243,17 @@ async function cutSelection() {
   await editOnPage((caption) => (caption ? captionEdit(caption, 'back') : pageText.remove(true)), '');
 }
 
-/** A change outside the report's undo (`sideUndo`). */
-function sideChange(side) {
-  live.sideUndo.push(side);
-  live.sideRedo = [];
-}
-
-/** The report changed: Ctrl+Z undoes the report first from now on. */
-function clearSideUndo() {
-  live.sideUndo = [];
-  live.sideRedo = [];
-}
-
-/** Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z (`again`): the report's undo and
- * redo, as in the classic editor; the caret goes where the change was. */
+/** Ctrl+Z, or Ctrl+Y and Ctrl+Shift+Z (`again`): the last change to the
+ * file, as in the classic editor; the caret goes where text was changed. */
 async function undoOnPage(again) {
-  // A table cell changed on the pages is Calc's change: Calc undoes it.
-  const from = again ? live.sideRedo : live.sideUndo;
-  const to = again ? live.sideUndo : live.sideRedo;
-  if (from.length > 0) {
-    to.push(from.pop());
-    return again ? calcRedo() : calcUndo();
-  }
   await caughtUp();
   const done = again ? await redo(true) : await undo(true);
   if (!done || live.mode !== 'pages') return;
+  if (done === 'aside') {
+    // A table cell, the look or data: the caret stays.
+    relayout();
+    return;
+  }
   live.caption = null;
   // A frame that was moved or drawn stays in use, with no caret.
   live.follow = !canvas.holds();
@@ -1533,7 +1525,6 @@ async function commitCell(open, value, target) {
     if (target) await placeCell(open.cell);
     return;
   }
-  sideChange('cell');
   live.cellTarget = target;
   relayout();
 }
@@ -1551,7 +1542,6 @@ async function tableEdit(cell, info, edit, target = null) {
   const from = editFrom(cell, edit, info);
   const r = await tableEditFromPages(info.table, edit, from.row, from.col);
   if (!r) return;
-  sideChange('cell');
   live.cellTarget = { block: cell.block, ...(target || cellAfterEdit(from, edit, info)) };
   relayout();
 }
@@ -1562,7 +1552,6 @@ async function mergeCells(cell, info, how, area) {
   const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
   const r = await mergeFromPages(info.sheet, range, how);
   if (!r) return;
-  sideChange('cell');
   live.cellTarget = { block: cell.block, row: area.row, col: area.col };
   relayout();
 }
@@ -1689,8 +1678,6 @@ function setTableLook(cell, change) {
     const was = editorCommands.tableLook(cell.block);
     if (!was || Object.entries(change).every(([key, value]) => was[key] === value)) return;
     editorCommands.tableLook(cell.block, change);
-    // The report changed after any cell: Ctrl+Z undoes the report first.
-    clearSideUndo();
     live.cellTarget = cell;
     relayout();
   });
@@ -1723,7 +1710,6 @@ function insertAtCaret(command, kind) {
       if (!editorCommands.goToBlock(live.focus.block)) return;
     }
     command();
-    clearSideUndo();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -1768,7 +1754,6 @@ function onDoubleClick(e) {
 async function editItemAt(point, rect) {
   const eq = equationAt(await figuresOn(point.page), point, figureColumn);
   if (eq) {
-    clearSideUndo();
     return openEquation(eq.block, rect);
   }
   const focus = live.focus;
@@ -1780,7 +1765,6 @@ async function editItemAt(point, rect) {
   // Which side of the caret the click was on, in points (the editor reads
   // it the other way round in right-to-left text).
   if (!openItemAtCursor(point.x - focus.at.x)) return false;
-  clearSideUndo();
   return true;
 }
 
@@ -2120,7 +2104,6 @@ function changeReport(change) {
   live.keys = live.keys.then(async () => {
     await caughtUp();
     if ((await change()) === false) return;
-    clearSideUndo();
     relayout();
   });
 }
@@ -2357,7 +2340,6 @@ export const pagesFind = {
   },
   /** The report's text was replaced: the pages follow at once. */
   changed() {
-    clearSideUndo();
     if (live.mode !== 'pages') return;
     live.follow = false;
     window.clearTimeout(live.timer);
@@ -2516,13 +2498,16 @@ export const pagesCanvas = {
   start: (id) => (live.sections.find((s) => s.id === id)?.page ?? 0) - 1,
   /** The block with the caret, or null with no caret on the pages. */
   caretBlock: () => (live.focus ? live.focus.block : null),
+  /** Where it is drawn, `{ page, x, top, bottom }` (points), or null. */
+  caretBox: () => live.focus?.at || null,
   /** The section (`attrs`) with the caret, or null. */
   caretSection: () => (live.focus ? sectionOfBlock(live.focus.block) : null),
   /** Where `blocks` are on the pages: the box (points) of each one's
-   * picture, chart or equation, else of its text. */
-  async boxes(blocks) {
+   * picture, chart or equation, else of its text; with an `area` (Rust's
+   * `LiveArea`), of what is in it. */
+  async boxes(blocks, area = null) {
     await settled();
-    const r = await call('live_blocks', { blocks });
+    const r = await call('live_blocks', area ? { blocks, area } : { blocks });
     return r.kind === 'live_figures' ? r.figures : [];
   },
   /** Lets go of the caret and of a selected picture. */
@@ -2538,7 +2523,6 @@ export const pagesCanvas = {
     live.keys = live.keys.then(async () => {
       await caughtUp();
       if (edit() === false) return;
-      clearSideUndo();
       live.caption = null;
       live.follow = true;
       live.goal = null;
@@ -2546,10 +2530,11 @@ export const pagesCanvas = {
       focusPages();
     });
   },
-  /** Puts the caret in the text of `blocks` nearest to `point`. */
-  async caret(point, blocks) {
+  /** Puts the caret in the text `within` (`canvas.beside`'s) nearest to
+   * `point`. */
+  async caret(point, within) {
     await caughtUp();
-    const hit = await caretAt(point, blocks);
+    const hit = await caretAt(point, within);
     if (!hit) return false;
     clearCaret();
     live.caption = null;
@@ -2868,9 +2853,7 @@ export function initPageEditor() {
     window.clearTimeout(live.timer);
     relayout();
   });
-  // A page, header or font changed: a step of the report's own undo.
   on('theme-changed', () => {
-    clearSideUndo();
     if (live.mode === 'pages') relayout();
   });
   setEditorMode('pages');

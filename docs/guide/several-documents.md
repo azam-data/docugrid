@@ -6,7 +6,7 @@ A report file can hold more than one document, the way an Excel file holds sheet
 
 Click **Documents** on the **View** tab. The panel opens left of the outline and lists the file's documents, in groups.
 
-- **Open one:** click its name. **Undo** and **Redo** then work on that document only.
+- **Open one:** click its name. **Undo** then takes back what you typed in that document, and changes to what all of them share.
 - **Add one:** click **+ New**, then **Empty document…** or **From a template…**.
 - **Rename it:** press `F2`.
 - **Move it:** drag it, or press `Alt+Shift+Up` and `Alt+Shift+Down`.

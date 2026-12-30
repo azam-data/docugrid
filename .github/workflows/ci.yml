@@ -293,8 +293,11 @@ jobs:
       - name: Groups of documents as one PDF (Phase MD), free-layout pages and text beside pictures and sidebars (Phase 14)
         run: DOCUGRID_PDF_OUT="$PWD" cargo test --locked -p docugrid-typeset --test group --test canvas --test wrap
 
-      - name: veraPDF validation of the gate report, the user guide, the groups and the Phase 14 layouts (PDF/A-2a and PDF/UA-1, with their PDF layers)
-        run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf docugrid-user-guide.pdf group-*.pdf canvas-*.pdf wrap-*.pdf
+      - name: The cover and flyer templates as PDFs (Phase 15)
+        run: DOCUGRID_PDF_OUT="$PWD" cargo test --locked -p docugrid-core --test template the_covers_and_flyers
+
+      - name: veraPDF validation of the gate report, the user guide, the groups, the Phase 14 layouts and the templates (PDF/A-2a and PDF/UA-1, with their PDF layers)
+        run: ./scripts/verapdf-check.sh docugrid-phase3-report.pdf docugrid-user-guide.pdf group-*.pdf canvas-*.pdf wrap-*.pdf template-*.pdf
 
       - name: Sign-back sample, merged and verified
         run: |

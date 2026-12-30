@@ -422,6 +422,10 @@ export function initDocuments() {
   });
   $('btn-documents').addEventListener('click', () => showDocuments(!panel.open));
   $('documents-close').addEventListener('click', () => showDocuments(false));
+  on('undo-opened', openAnswer);
+  on('documents-changed', () => {
+    if (panel.open) reload();
+  });
   $('btn-document-new').addEventListener('click', (e) => newMenu(e.currentTarget));
   $('documents-restore').addEventListener('click', () => change('restore_deleted'));
   $('document-list').addEventListener('keydown', onKey);

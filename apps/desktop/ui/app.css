@@ -609,6 +609,11 @@ select:focus, input:focus { border-color: var(--accent); }
   position: absolute; transform: translate(-50%, 8px); padding: 2px 6px;
   white-space: nowrap; font-size: 11px; color: #FFFFFF; background: #1E3A8A; border-radius: 3px;
 }
+.frame-link-mark {
+  position: absolute; transform: translateY(-100%); padding: 1px 5px; white-space: nowrap;
+  font-size: 10px; color: #FFFFFF; background: #0F766E; border-radius: 3px 3px 0 0;
+}
+.frame-link-line { position: absolute; height: 0; border-top: 1.5px dashed #0F766E; transform-origin: 0 0; }
 .page-editor.over-frame .live-page { cursor: move; }
 .page-editor.drawing-frame .live-page { cursor: crosshair; }
 .frame-field { font-size: 11px; white-space: nowrap; }

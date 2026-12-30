@@ -10,8 +10,8 @@ import { emit, on, store } from './store.js';
 import { editorCommands, editorView, emptyLines, sectionHere, setFrameInserter } from './editor.js';
 import { editorMode, focusDocument, pagesCanvas, pagesFinal, pagesView, setCanvasHost } from './pageedit.js';
 import { isTypingKey } from './pagemath.js';
-import { addFrame, addPage, addSection, blocksOf, canvasSection, canvasSections, changeFrame, frameOfBlock, kindOf, moveReading, removeFrame, removePage, setLayers } from './canvasdoc.js';
-import { drawnRect, frameAt, moveLayer, nudge, snapMove, snapResize, usualRect } from './canvasmodel.js';
+import { addFrame, addLinked, addPage, addSection, blocksOf, canvasSection, canvasSections, changeFrame, frameOfBlock, isWider, kindOf, linkFrames, linkProblem, moveReading, removeFrame, removePage, setLayers, unlinkFrame } from './canvasdoc.js';
+import { chainOf, drawnRect, frameAt, headOf, moveLayer, nearestInChain, nudge, snapMove, snapResize, usualRect } from './canvasmodel.js';
 import { trackingBy } from './tracking.js';
 import { schema } from './schema.js';
 import { lengthText } from './unitsmodel.js';
@@ -33,8 +33,10 @@ const ui = {
   /** The frame in use there, and whether the caret is in its text. */
   frame: null,
   typing: false,
-  /** What the next drag draws (`KINDS`), or null. */
+  /** What the next drag draws (`KINDS`), or 'link': the next frame clicked
+   * or drawn goes on with the text of `link` (`{ section, frame }`, ids). */
   tool: null,
+  link: null,
   /** The rectangle drawn for a picture or chart that is still being
    * chosen. */
   room: null,
@@ -93,6 +95,67 @@ function mouseOn(index, e) {
   return { x: fromPx(e.clientX - box.left), y: fromPx(e.clientY - box.top) };
 }
 
+// ---------------------------------------------------------------- linked frames
+
+/** What frame `i` of `chain` shows, as Rust's `LiveArea`; what the last one
+ * has no room for runs on below it. */
+function areaOf(section, chain, i) {
+  const { page, frame } = chain[i];
+  const { x, y, w, h: height } = frame.rect;
+  return { page: pagesCanvas.start(section.id) + page, left: pt(x), right: pt(x + w), top: pt(y), bottom: i < chain.length - 1 ? pt(y + height) : null };
+}
+
+/** The place in `chain` of the frame at `point` (points) of a page. */
+const placeIn = (section, chain, { page, x, y }) => nearestInChain(chain, page - pagesCanvas.start(section.id), { x: x * TENTHS, y: y * TENTHS });
+
+/** The text of `frame` for the page editor (`beside`). In a linked frame the
+ * caret is looked for in the part it shows; one the text doesn't reach has
+ * none, so then at the end of what is in those before it. */
+function textOf(section, frame) {
+  const { blocks } = headOf(section.canvas, frame).head.content;
+  const chain = chainOf(section.canvas, frame);
+  if (chain.length === 1) return { blocks, tries: (point) => [point] };
+  const tries = (point) => {
+    const i = placeIn(section, chain, point);
+    if (i < 0) return [point];
+    const area = areaOf(section, chain, i);
+    const before = chain.slice(0, i).map(({ frame: { rect } }, k) => {
+      const earlier = areaOf(section, chain, k);
+      return { page: earlier.page, x: earlier.right, y: pt(rect.y + rect.h), area: earlier };
+    });
+    return [{ ...point, area }, ...before.reverse()];
+  };
+  return { blocks, tries };
+}
+
+/** The linked frame that caret `caret` (`{ block, at }`) is drawn in,
+ * `{ section, chain, i }`, or null. */
+function linkedAt(caret) {
+  const found = caret?.at && frameOfBlock(doc(), caret.block);
+  const chain = found ? chainOf(found.section.canvas, found.frame) : [];
+  if (chain.length < 2) return null;
+  const { page, x, top, bottom } = caret.at;
+  const i = placeIn(found.section, chain, { page, x, y: (top + bottom) / 2 });
+  return i < 0 ? null : { section: found.section, chain, i };
+}
+
+/** `setCanvasHost`'s: past a linked frame's last (first) line, Down (Up)
+ * goes to the next (previous) frame of the text, wherever that is. */
+function onward(step, from, to, goal) {
+  if (step !== 'down' && step !== 'up') return null;
+  const here = linkedAt(from);
+  if (!here) return null;
+  const { section, chain, i } = here;
+  const there = linkedAt(to);
+  if (there && there.i === i && there.chain[0].frame.id === chain[0].frame.id) return null;
+  const next = i + (step === 'down' ? 1 : -1);
+  if (!chain[next]) return null;
+  const { rect } = chain[next].frame;
+  const x = (goal ?? from.at.x) + pt(rect.x - chain[i].frame.rect.x);
+  const y = pt(step === 'down' ? rect.y : rect.y + rect.h);
+  return { point: { page: pagesCanvas.start(section.id) + chain[next].page, x, y }, within: textOf(section, chain[next].frame), goal: x };
+}
+
 // ---------------------------------------------------------------- what is in use
 
 function changed() {
@@ -116,7 +179,7 @@ function cursorToSection(section, id) {
   const { state } = editorView();
   if (state.selection.$from.depth && state.selection.$from.node(1) === section.node && !id) return;
   const frame = id && section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
-  const pos = (frame && blocksOf(section, frame)[0]?.pos) ?? section.pos + 1;
+  const pos = (frame && blocksOf(section, headOf(section.canvas, frame).head)[0]?.pos) ?? section.pos + 1;
   editorView().dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(pos))));
 }
 
@@ -128,7 +191,9 @@ function followCaret() {
     if (ui.at) use(null);
     return;
   }
-  const { section, page, frame } = found;
+  const { section } = found;
+  const linked = linkedAt({ block, at: pagesCanvas.caretBox() });
+  const { page, frame } = linked ? linked.chain[linked.i] : found;
   if (ui.typing && ui.frame === frame.id && ui.at?.page === page && ui.at.section === section.id) return;
   use({ section, page }, frame.id, true);
 }
@@ -175,7 +240,26 @@ function draw() {
   const drawn = drag?.on && drag.kind === 'draw' ? h('div', { class: 'frame-box in-use', style: place(drag.rect) }) : null;
   const guides = (drag?.on && drag.guides) || [];
   const lines = guides.map((g) => h('div', { class: `frame-guide ${g.axis === 'x' ? 'down' : 'across'}`, style: { [g.axis === 'x' ? 'left' : 'top']: `${px(g.at)}px` } }));
-  page.el.append(h('div', { class: 'frame-layer' }, outlines, drawn, lines, drag?.on ? sizeNote(drag) : null));
+  page.el.append(h('div', { class: 'frame-layer' }, outlines, chainMarks(now), drawn, lines, drag?.on ? sizeNote(drag) : null));
+}
+
+/** The way of the text in use through its linked frames: each one's number,
+ * and a line on to the next one on the page. */
+function chainMarks({ section, page, frames: onPage, frame }) {
+  const shown = ui.tool === 'link' && ui.link.section === section.id ? section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === ui.link.frame) : frame;
+  const chain = shown ? chainOf(section.canvas, shown) : [];
+  if (chain.length < 2) return null;
+  return chain.flatMap((at, i) => {
+    if (at.page !== page || !onPage.includes(at.frame)) return [];
+    const { x, y, w, h: height } = at.frame.rect;
+    const [before, next] = [chain[i - 1], chain[i + 1]];
+    const ways = [before && before.page !== page && `from page ${before.page + 1}`, next && next.page !== page && `on to page ${next.page + 1}`].filter(Boolean);
+    const mark = h('div', { class: 'frame-link-mark', style: { left: `${px(x)}px`, top: `${px(y)}px` } }, [`${i + 1} of ${chain.length}`, ...ways].join(', '));
+    if (!next || next.page !== page) return [mark];
+    const [dx, dy] = [next.frame.rect.x - x - w, next.frame.rect.y - y - height];
+    const line = { left: `${px(x + w)}px`, top: `${px(y + height)}px`, width: `${px(Math.hypot(dx, dy))}px`, transform: `rotate(${Math.atan2(dy, dx)}rad)` };
+    return [mark, h('div', { class: 'frame-link-line', style: line })];
+  });
 }
 
 /** The place or size beside a frame being dragged. */
@@ -200,9 +284,10 @@ function press(e, point) {
     return null;
   }
   const from = { x: point.x * TENTHS, y: point.y * TENTHS };
+  const hit = frameAt(at.section.canvas.pages[at.page].frames, from, fromPx(EDGE));
   if (ui.tool) {
     use(at);
-    ui.drag = { kind: 'draw', tool: ui.tool, from, x: e.clientX, y: e.clientY, on: false };
+    ui.drag = { kind: 'draw', tool: ui.tool, from, hit: hit?.frame, x: e.clientX, y: e.clientY, on: false };
     return true;
   }
   const handle = e.target.closest?.('.frame-handle');
@@ -212,7 +297,6 @@ function press(e, point) {
     ui.drag = { kind: 'resize', handle: handle.dataset.handle, from, start: rect, rect, x: e.clientX, y: e.clientY, on: false };
     return true;
   }
-  const hit = frameAt(at.section.canvas.pages[at.page].frames, from, fromPx(EDGE));
   if (!hit) {
     use(at);
     return true;
@@ -222,7 +306,7 @@ function press(e, point) {
   // Text, cells and equations take the click themselves.
   if (part === 'inside' && ['text', 'table', 'equation'].includes(kind)) {
     if (ui.frame !== frame.id) use(at, frame.id);
-    return frame.content.blocks;
+    return textOf(at.section, frame);
   }
   use(at, frame.id);
   if (!frame.locked) ui.drag = { kind: 'move', from, start: frame.rect, rect: frame.rect, x: e.clientX, y: e.clientY, on: false };
@@ -267,7 +351,8 @@ function onUp() {
   ui.drag = null;
   if (drag.kind === 'draw') {
     setTool(null);
-    drawn(drag.tool, drag.on ? drag.rect : null, drag.from);
+    if (drag.tool === 'link') linkTo(drag);
+    else drawn(drag.tool, drag.on ? drag.rect : null, drag.from);
   } else if (drag.on) setRect(ui.frame, drag.rect, drag.kind === 'move' ? 'Move frame' : 'Resize frame');
   draw();
 }
@@ -304,7 +389,49 @@ function make(build, step = null) {
   return true;
 }
 
-const setRect = (id, rect, label, step = null) => alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, rect }), label), step);
+/** Changes frame `id`: `set(frame)` gives the new one. Linked frames are
+ * equally wide, so a locked one among them keeps the others' width too. */
+function edit(id, set, label, step = null) {
+  alter((state, section) => {
+    const frame = section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+    if (frame && isWider(frame, set(frame)) && chainOf(section.canvas, frame).some((c) => c.frame !== frame && c.frame.locked)) {
+      toast('Linked frames are equally wide, and one of them is locked. Unlock it first.');
+      return null;
+    }
+    return changeFrame(state, section, id, set, label);
+  }, step);
+}
+
+const setRect = (id, rect, label, step = null) => edit(id, (f) => ({ ...f, rect }), label, step);
+
+/** The text of `ui.link` goes on in the frame clicked, or in a new one where
+ * it was drawn (or clicked, as large as the one before it). */
+function linkTo({ on, rect, from, hit }) {
+  const now = current();
+  const { link } = ui;
+  const source = now?.section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === link.frame);
+  if (!source || now.section.id !== link.section) {
+    toast('Text can only go on in a frame of the same run of free-layout pages.');
+    return;
+  }
+  const chain = chainOf(now.section.canvas, source);
+  const target = !on && hit?.content.type !== 'shape' ? hit : null;
+  const problem = linkProblem(now.section, chain, now.page, target);
+  if (problem) {
+    toast(problem);
+    return;
+  }
+  alter((state, section) => {
+    if (target) {
+      ui.frame = target.id;
+      return linkFrames(state, section, source.id, target.id);
+    }
+    const { w, h: height } = chain.at(-1).frame.rect;
+    const { tr, frame } = addLinked(state, section, now.page, source.id, rect && on ? rect : { x: Math.round(from.x), y: Math.round(from.y), w, h: height });
+    ui.frame = frame;
+    return tr;
+  });
+}
 
 /** Puts a new frame of `kind` at `rect` on the page in use. */
 function put(kind, rect, node = null) {
@@ -366,21 +493,27 @@ function insertFramed(node, ratio) {
 }
 
 /** How low what `frame` shows reaches, in tenths of a mm from the page's
- * top, as laid out; null when nothing of it is. */
-function lowest(section, frame, boxes) {
-  const mine = boxes.filter((b) => frame.content.blocks.includes(b.block));
+ * top, as laid out; null when nothing of it is. Of linked frames, only the
+ * last one's can go past its foot. */
+async function lowest(section, frame) {
+  const { head } = headOf(section.canvas, frame);
+  const chain = chainOf(section.canvas, frame);
+  const mine = await pagesCanvas.boxes(head.content.blocks, chain.length > 1 ? areaOf(section, chain, chain.length - 1) : null);
   if (!mine.length) return null;
-  const captioned = blocksOf(section, frame).at(-1)?.node.attrs.caption?.length;
+  const captioned = blocksOf(section, head).at(-1)?.node.attrs.caption?.length;
   return Math.max(...mine.map((b) => b.bottom)) * TENTHS + (captioned ? CAPTION : 0) + (frame.inset || 0);
 }
+
+/** Whether `frame` shows the end of its text, or all of it. */
+const showsEnd = (section, frame) => frame.content.type !== 'shape' && chainOf(section.canvas, frame).at(-1).frame === frame;
 
 /** Makes frame `id` as tall as what it shows; false when that is not laid
  * out yet. */
 async function fit(id, step = null) {
   const now = current();
   const frame = now?.frames.find((f) => f.id === id);
-  if (!frame || frame.content.type !== 'blocks') return true;
-  const bottom = lowest(now.section, frame, await pagesCanvas.boxes(frame.content.blocks));
+  if (!frame || !showsEnd(now.section, frame)) return true;
+  const bottom = await lowest(now.section, frame);
   if (bottom === null) return false;
   // A little room under the last line's letters.
   const room = ['image', 'chart'].includes(kindOf(now.section, frame)) ? 0 : 10;
@@ -394,7 +527,7 @@ function typeIn(now) {
   const { frame, index } = now;
   if (kindOf(now.section, frame) !== 'text') return;
   const { x, y, w, h: height } = frame.rect;
-  pagesCanvas.caret({ page: index, x: pt(x + w), y: pt(y + height) }, frame.content.blocks);
+  pagesCanvas.caret({ page: index, x: pt(x + w), y: pt(y + height) }, textOf(now.section, frame));
 }
 
 function remove() {
@@ -529,11 +662,14 @@ const withFrame = (run) => {
 };
 
 export const frames = {
-  /** `{ section, page, frames, frame, kind, typing }` of the free-layout
-   * page in use (`kind` of the frame in use), or null. */
+  /** `{ section, page, frames, frame, kind, linked, ends, typing }` of the
+   * free-layout page in use, or null. Of the frame in use: its `kind`,
+   * whether it shares its text with others, and shows the end of it. */
   now() {
     const now = editorMode() === 'pages' && !pagesFinal.on() && current();
-    return now ? { ...now, kind: now.frame && kindOf(now.section, now.frame), typing: ui.typing } : null;
+    if (!now) return null;
+    const { section, frame } = now;
+    return { ...now, kind: frame && kindOf(section, frame), linked: Boolean(frame) && chainOf(section.canvas, frame).length > 1, ends: Boolean(frame) && showsEnd(section, frame), typing: ui.typing };
   },
   /** Takes frame `id` into use, on its page of the section. */
   select(id) {
@@ -548,7 +684,7 @@ export const frames = {
   },
   /** Changes the frame in use: `set(frame)` gives the new one. */
   change(set, label) {
-    withFrame(({ id }) => alter((state, section) => changeFrame(state, section, id, set, label)));
+    withFrame(({ id }) => edit(id, set, label));
   },
   /** 'front', 'forward', 'backward' or 'back', of the frame in use or `id`. */
   layer(where, id = ui.frame) {
@@ -564,15 +700,27 @@ export const frames = {
     alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, locked: !f.locked }), 'Lock frame'));
   },
   remove,
-  fit: () => withFrame(({ id }) => fit(id)),
+  async fit() {
+    const now = current();
+    if (now?.frame && !(await fit(now.frame.id))) toast('Nothing reaches this frame, so there is nothing to fit it to.');
+  },
+  /** The next frame clicked, or drawn, goes on with the text of this one. */
+  link() {
+    withFrame(({ id }, { section }) => {
+      ui.link = { section: section.id, frame: id };
+      setTool('link');
+      draw();
+      toast('Click the text frame where the text goes on, or drag a new one. Escape stops.');
+    });
+  },
+  unlink: () => withFrame(({ id }) => alter((state, section) => unlinkFrame(state, section, id))),
   /** The frames of the page in use whose content is cut off at the bottom,
    * by id. */
   async cutOff() {
     const now = current();
-    const shown = now ? now.frames.filter((f) => f.content.type === 'blocks') : [];
-    if (!shown.length) return new Set();
-    const boxes = await pagesCanvas.boxes(shown.flatMap((f) => f.content.blocks));
-    const low = shown.map((f) => lowest(now.section, f, boxes));
+    if (!now || now.index < 0) return new Set();
+    const shown = now.frames.filter((f) => showsEnd(now.section, f));
+    const low = await Promise.all(shown.map((f) => lowest(now.section, f)));
     return new Set(shown.filter((f, i) => low[i] !== null && low[i] - (f.inset || 0) > f.rect.y + f.rect.h + 3).map((f) => f.id));
   },
   /** Starts drawing `kind`, or stops with null. */
@@ -588,10 +736,15 @@ export function initCanvas() {
     key,
     holds: () => Boolean(current()) && !ui.typing,
     section: (page) => pageAt(page)?.section.node.attrs || null,
-    beside: (block) => frameOfBlock(doc(), block)?.frame.content.blocks || null,
+    beside(block) {
+      const found = frameOfBlock(doc(), block);
+      return found && textOf(found.section, found.frame);
+    },
+    onward,
     width(block) {
-      const frame = frameOfBlock(doc(), block)?.frame;
-      return frame ? pt(frame.rect.w - 2 * (frame.inset || 0)) : null;
+      const found = frameOfBlock(doc(), block);
+      // An agent can link frames that are not equally wide.
+      return found && pt(Math.min(...chainOf(found.section.canvas, found.frame).map(({ frame: f }) => f.rect.w - 2 * (f.inset || 0))));
     },
     figure() {
       const now = !ui.typing && current();

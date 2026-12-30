@@ -15951,8 +15951,8 @@
   async function setCellFromPages(sheet2, row3, col2, input2) {
     return change("calc_set_cell", { sheet: sheet2, row: row3, col: col2, input: input2 });
   }
-  async function tableEditFromPages(table3, edit, row3, col2) {
-    return change("calc_table_edit", { table: table3, edit, row: row3, col: col2 });
+  async function tableEditFromPages(table3, edit2, row3, col2) {
+    return change("calc_table_edit", { table: table3, edit: edit2, row: row3, col: col2 });
   }
   async function mergeFromPages(sheet2, range, how) {
     return change("calc_merge", { sheet: sheet2, range, change: how });
@@ -16948,6 +16948,55 @@
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   }
   var holdsBlocks2 = (frame2) => frame2.content.type === "blocks";
+  var isShape = (frame2) => frame2.content.type === "shape";
+  function headOf(canvas2, frame2) {
+    const all2 = new Map(canvas2.pages.flatMap((p) => p.frames).map((f) => [f.id, f]));
+    let head2 = frame2;
+    let links = 0;
+    while (head2.content.type === "linked" && all2.has(head2.content.from) && links < all2.size) {
+      head2 = all2.get(head2.content.from);
+      links += 1;
+    }
+    return { head: head2, links };
+  }
+  function chainOf(canvas2, frame2) {
+    const after = /* @__PURE__ */ new Map();
+    const at = /* @__PURE__ */ new Map();
+    canvas2.pages.forEach((p, page3) => {
+      for (const f of p.frames) {
+        at.set(f.id, { page: page3, frame: f });
+        if (f.content.type === "linked") after.set(f.content.from, f.id);
+      }
+    });
+    const chain = [];
+    for (let id = headOf(canvas2, frame2).head.id; at.has(id) && chain.length < at.size; id = after.get(id)) chain.push(at.get(id));
+    return chain;
+  }
+  function nearestInChain(chain, page3, p) {
+    let best = -1;
+    let least = Infinity;
+    chain.forEach(({ page: on2, frame: { rect } }, i2) => {
+      if (on2 !== page3) return;
+      const far = Math.hypot(Math.max(rect.x - p.x, 0, p.x - rect.x - rect.w), Math.max(rect.y - p.y, 0, p.y - rect.y - rect.h));
+      if (far < least) [best, least] = [i2, far];
+    });
+    return best;
+  }
+  function evenChain(canvas2, id) {
+    const lead = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+    const mine = new Set(chainOf(canvas2, lead).map(({ frame: frame2 }) => frame2.id));
+    const even = ({ inset, ...f }) => ({ ...f, rect: { ...f.rect, w: lead.rect.w }, ...lead.inset ? { inset: lead.inset } : {} });
+    return { ...canvas2, pages: canvas2.pages.map((p) => ({ ...p, frames: p.frames.map((f) => f.id !== id && mine.has(f.id) ? even(f) : f) })) };
+  }
+  function withoutFrame(canvas2, id) {
+    const gone = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+    const next2 = (f) => f.content.type === "linked" && f.content.from === id ? { ...f, content: gone.content } : f;
+    return { ...canvas2, pages: canvas2.pages.map((p) => ({ ...p, frames: p.frames.filter((f) => f.id !== id).map(next2) })) };
+  }
+  function dropEmptyChains(pages2) {
+    const canvas2 = { pages: pages2 };
+    return pages2.map((p) => ({ ...p, frames: p.frames.filter((f) => headOf(canvas2, f).head.content.type !== "linked") }));
+  }
   var sameList = (a, b) => a.length === b.length && a.every((x, i2) => x === b[i2]);
   function fitBlocks(canvas2, ids, { waits = () => false, spare }) {
     const owner = /* @__PURE__ */ new Map();
@@ -16971,7 +17020,7 @@
       runs.get(to).push(id);
     }
     let changed2 = false;
-    const pages2 = canvas2.pages.map((page3) => {
+    let pages2 = canvas2.pages.map((page3) => {
       const frames2 = [];
       for (const f of page3.frames) {
         const blocks = holdsBlocks2(f) ? runs.get(f.id) : null;
@@ -16984,23 +17033,25 @@
       }
       return { ...page3, frames: frames2 };
     });
+    if (changed2) pages2 = dropEmptyChains(pages2);
     if (loose.length) {
       changed2 = true;
       pages2[0].frames.push(spare(loose));
     }
     return changed2 ? { ...canvas2, pages: pages2 } : canvas2;
   }
-  function clashes(frames2, blockIds2) {
+  function clashes(frames2, blockIds2, canvas2 = { pages: [{ frames: frames2 }] }) {
     const at = new Map(blockIds2.map((id, i2) => [id, i2]));
-    const read = (f) => at.get(f.content.blocks[0]) ?? Infinity;
+    const place4 = new Map(frames2.map((f) => [f, headOf(canvas2, f)]));
+    const read = (f) => at.get(place4.get(f).head.content.blocks?.[0]) ?? Infinity;
     const layer2 = new Map(frames2.map((f, i2) => [f, i2]));
-    const content = frames2.filter(holdsBlocks2).sort((a, b) => read(a) - read(b));
+    const content = frames2.filter((f) => !isShape(f)).sort((a, b) => read(a) - read(b) || place4.get(a).links - place4.get(b).links);
     const out = [];
     content.forEach((a, i2) => {
       for (const b of content.slice(i2 + 1)) if (layer2.get(a) > layer2.get(b) && overlaps(a.rect, b.rect)) out.push({ under: a.id, over: b.id });
     });
     const slots = [];
-    for (const s of frames2.filter((f) => !holdsBlocks2(f))) {
+    for (const s of frames2.filter(isShape)) {
       let lo = 0;
       let hi = content.length;
       content.forEach((c, k) => {
@@ -17130,6 +17181,7 @@
   }
   function kindOf(section, frame2) {
     if (frame2.content.type === "shape") return frame2.content.shape;
+    if (chainOf(section.canvas, frame2).length > 1) return "text";
     const [first, ...rest] = blocksOf(section, frame2);
     const alone = rest.length === 0 && first && { image: "image", chart_ref: "chart", table_ref: "table", equation: "equation" }[first.node.type.name];
     return alone || "text";
@@ -17192,8 +17244,11 @@
       if (doc4.childCount === 1) return null;
       return tr.delete(section.pos, section.pos + section.node.nodeSize).setMeta("label", "Delete free-layout page");
     }
-    const gone = section.canvas.pages[page3].frames.flatMap((f) => blocksOf(section, f));
-    setCanvas(tr, section, { ...section.canvas, pages: section.canvas.pages.filter((_, i2) => i2 !== page3) }, "Delete free-layout page");
+    const { frames: frames2 } = section.canvas.pages[page3];
+    const canvas2 = frames2.reduce((c, f) => withoutFrame(c, f.id), section.canvas);
+    const kept2 = new Set(readingOrder(canvas2, section.ids).flatMap((o) => o.frame.content.blocks));
+    const gone = frames2.flatMap((f) => blocksOf(section, f)).filter(({ node }) => !kept2.has(node.attrs.id));
+    setCanvas(tr, section, { ...canvas2, pages: canvas2.pages.filter((_, i2) => i2 !== page3) }, "Delete free-layout page");
     return takeOut2(tr, section, gone, line);
   }
   function takeOut2(tr, section, gone, line) {
@@ -17223,19 +17278,79 @@
   }
   function changeFrame(state, section, id, change3, label2) {
     let changed2 = false;
+    let widened = false;
     const pages2 = section.canvas.pages.map((p) => ({
       ...p,
       frames: p.frames.map((f) => {
         if (f.id !== id) return f;
         const next2 = tidy2(change3(f));
         changed2 = JSON.stringify(next2) !== JSON.stringify(tidy2(f));
+        widened = isWider(f, next2);
         return next2;
       })
     }));
-    return changed2 ? setCanvas(state.tr, section, { ...section.canvas, pages: pages2 }, label2) : null;
+    if (!changed2) return null;
+    const canvas2 = { ...section.canvas, pages: pages2 };
+    return setCanvas(state.tr, section, widened ? evenChain(canvas2, id) : canvas2, label2);
   }
+  var isWider = (frame2, next2) => frame2.rect.w !== next2.rect.w || (frame2.inset || 0) !== (next2.inset || 0);
   function tidy2({ id, rect, locked, fill: fill2, line, inset, content }) {
     return { id, rect, ...locked ? { locked } : {}, ...fill2 ? { fill: fill2 } : {}, ...line ? { line } : {}, ...inset ? { inset } : {}, content };
+  }
+  function setOrder(tr, { ids, node, pos }, order) {
+    const blocks = new Map(ids.map((b, i2) => [b, node.child(i2)]));
+    return tr.replaceWith(pos + 1, pos + node.nodeSize - 1, order.map((b) => blocks.get(b)));
+  }
+  var withContents = (canvas2, contents) => ({
+    ...canvas2,
+    pages: canvas2.pages.map((p) => ({ ...p, frames: p.frames.map((f) => contents.has(f.id) ? { ...f, content: contents.get(f.id) } : f) }))
+  });
+  function linkProblem(section, chain, page3, frame2 = null) {
+    if (chain.some((c) => c.frame.id === frame2?.id)) return "The text runs through that frame already.";
+    if (frame2?.content.type === "linked") return "That frame shows text that comes from another frame. Unlink it first.";
+    if (frame2 && kindOf(section, frame2) !== "text") return "Text can only go on in a text frame.";
+    if (frame2?.locked) return "That frame is locked. Unlock it on the Frame tab first.";
+    if (page3 < chain.at(-1).page) return "Text goes on in a frame on the same page or a later one, not on a page before it.";
+    return null;
+  }
+  function linkFrames(state, section, from, to) {
+    const { canvas: canvas2 } = section;
+    const all2 = canvas2.pages.flatMap((p) => p.frames);
+    const [source, target] = [from, to].map((id) => all2.find((f) => f.id === id));
+    const { head: head2 } = headOf(canvas2, source);
+    const last = chainOf(canvas2, source).at(-1).frame;
+    const named2 = (frame2) => {
+      const own = blocksOf(section, frame2);
+      const blank = own.length === 1 && own[0].node.type === schema.nodes.paragraph && own[0].node.content.size === 0;
+      return { ids: own.map(({ node }) => node.attrs.id), blank };
+    };
+    const [mine, theirs] = [named2(head2), named2(target)];
+    const blocks = [...mine.blank && !theirs.blank ? [] : mine.ids, ...theirs.blank ? [] : theirs.ids];
+    const moved2 = /* @__PURE__ */ new Set([...mine.ids, ...theirs.ids]);
+    const order = section.ids.flatMap((id) => id === mine.ids[0] ? blocks : moved2.has(id) ? [] : [id]);
+    const next2 = withContents(canvas2, /* @__PURE__ */ new Map([[head2.id, { type: "blocks", blocks }], [to, { type: "linked", from: last.id }]]));
+    const tr = setCanvas(state.tr, section, evenChain(next2, last.id), "Link frames");
+    return order.length === section.ids.length && order.every((id, i2) => id === section.ids[i2]) ? tr : setOrder(tr, section, order);
+  }
+  function addLinked(state, section, page3, from, rect) {
+    const { canvas: canvas2 } = section;
+    const source = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === from);
+    const last = chainOf(canvas2, source).at(-1).frame;
+    const id = newFrameId();
+    const frame2 = { id, rect, content: { type: "linked", from: last.id } };
+    const next2 = setFrames(canvas2, page3, [...canvas2.pages[page3].frames, frame2]);
+    return { tr: setCanvas(state.tr, section, evenChain(next2, last.id), "Add linked frame"), frame: id };
+  }
+  function unlinkFrame(state, section, id) {
+    const { canvas: canvas2 } = section;
+    const frame2 = canvas2.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+    const chain = chainOf(canvas2, frame2);
+    if (chain.length === 1) return null;
+    const cut2 = chain[Math.max(chain.findIndex((c) => c.frame.id === id), 1)].frame;
+    const block3 = newBlockId();
+    const last = blocksOf(section, chain[0].frame).at(-1);
+    const tr = setCanvas(state.tr, section, withContents(canvas2, /* @__PURE__ */ new Map([[cut2.id, { type: "blocks", blocks: [block3] }]])), "Unlink frame");
+    return tr.insert(last.pos + last.node.nodeSize, schema.nodes.paragraph.create({ id: block3 }));
   }
   var setLayers = (state, section, page3, frames2) => setCanvas(state.tr, section, setFrames(section.canvas, page3, frames2), "Change layers");
   function removeFrame(state, section, id, line) {
@@ -17243,15 +17358,13 @@
     if (page3 < 0) return null;
     const { frames: frames2 } = section.canvas.pages[page3];
     const frame2 = frames2.find((f) => f.id === id);
-    if (frame2.content.type === "shape") return setCanvas(state.tr, section, setFrames(section.canvas, page3, frames2.filter((f) => f !== frame2)), "Delete frame");
+    const runsOn = section.canvas.pages.some((p) => p.frames.some((f) => f.content.type === "linked" && f.content.from === id));
+    if (frame2.content.type !== "blocks" || runsOn) return setCanvas(state.tr, section, withoutFrame(section.canvas, id), "Delete frame");
     return takeOut2(state.tr, section, blocksOf(section, frame2), line).setMeta("label", "Delete frame");
   }
   function moveReading(state, section, id, delta) {
-    const { ids, node, pos } = section;
-    const order = moveInReading(section.canvas, ids, id, delta);
-    if (order === ids) return null;
-    const blocks = new Map(ids.map((b, i2) => [b, node.child(i2)]));
-    return state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, order.map((b) => blocks.get(b))).setMeta("label", "Change reading order");
+    const order = moveInReading(section.canvas, section.ids, id, delta);
+    return order === section.ids ? null : setOrder(state.tr, section, order).setMeta("label", "Change reading order");
   }
 
   // src/sidebardoc.js
@@ -18375,7 +18488,7 @@
   var pictures = /* @__PURE__ */ new Map();
   var timer = 0;
   var latest = 0;
-  function sparklineView(attrs, edit) {
+  function sparklineView(attrs, edit2) {
     const spark = toAst(attrs);
     const el = h("span", { class: "inline-sparkline", title: `Sparkline of ${attrs.reference} (click to edit)` });
     const v = { spark, key: JSON.stringify(spark), el };
@@ -18384,7 +18497,7 @@
     else drawSoon2();
     el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: el, ignoreMutation: () => true, destroy: () => views.delete(v) };
   }
@@ -18695,13 +18808,13 @@
     list3.addEventListener("change", pick2);
     pick2();
   }
-  function noteView(node, edit) {
+  function noteView(node, edit2) {
     const { endnote, inlines } = node.attrs;
     const name = endnote ? "Endnote" : "Footnote";
     const el = h("sup", { class: "footnote-mark", title: `${name}: ${noteText(inlines)}` }, endnote ? "‡" : "†");
     el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: el };
   }
@@ -18722,18 +18835,18 @@
   }
   on("state", refreshSoon2);
   on("document-loaded", refreshSoon2);
-  function crossRefView(node, blocks, edit) {
+  function crossRefView(node, blocks, edit2) {
     const v = { target: node.attrs.target, el: h("span", { class: "cross-ref" }, "…") };
     blocksNow = blocks;
     refs.add(v);
     refreshSoon2();
     v.el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: v.el, ignoreMutation: () => true, destroy: () => refs.delete(v) };
   }
-  function contentsView(node, edit) {
+  function contentsView(node, edit2) {
     const { attrs } = node;
     const label2 = LISTS.find(([list3]) => list3 === attrs.list)[1];
     const dom = h(
@@ -18745,7 +18858,7 @@
     );
     dom.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom, ignoreMutation: () => true };
   }
@@ -18836,18 +18949,18 @@
     const entries = v.all ? known.list_all : known.list;
     fill(v.el, entries.length ? entries.map((e) => h("p", { class: "ref-entry" }, e)) : h("p", { class: "muted" }, "No sources are cited yet."));
   }
-  function citationView(attrs, edit) {
+  function citationView(attrs, edit2) {
     const v = { attrs, el: h("span", { class: "citation" }) };
     cites.add(v);
     paintCite(v);
     refreshSoon3();
     v.el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom: v.el, ignoreMutation: () => true, destroy: () => cites.delete(v) };
   }
-  function bibliographyView(node, edit) {
+  function bibliographyView(node, edit2) {
     const body = h("div", { class: "ref-list" });
     const dom = h("div", { class: "doc-block embed bibliography", "data-id": node.attrs.id, title: "Reference list (click to change)" }, h("div", { class: "embed-label" }, "References"), body);
     const v = { all: node.attrs.all, el: body };
@@ -18856,7 +18969,7 @@
     refreshSoon3();
     dom.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      edit();
+      edit2();
     });
     return { dom, ignoreMutation: () => true, destroy: () => lists.delete(v) };
   }
@@ -19634,12 +19747,12 @@
   function addsRow(cell, key3, shift2, size) {
     return key3 === "Tab" && !shift2 && !cellStep(cell, key3, shift2, size);
   }
-  function editFrom(cell, edit, { merges }) {
+  function editFrom(cell, edit2, { merges }) {
     const span = spanOf(cell, merges);
     return {
       ...cell,
-      row: edit === "row_below" ? span.row + span.rows - 1 : cell.row,
-      col: edit === "column_right" ? span.col + span.cols - 1 : cell.col
+      row: edit2 === "row_below" ? span.row + span.rows - 1 : cell.row,
+      col: edit2 === "column_right" ? span.col + span.cols - 1 : cell.col
     };
   }
   function cellMerges(cell, { rows: rows2, columns, merges }) {
@@ -19651,9 +19764,9 @@
     return can;
   }
   var cellMenuMerges = (cell, info) => Object.values(cellMerges(cell, info));
-  function cellAfterEdit(cell, edit, { rows: rows2, columns }) {
+  function cellAfterEdit(cell, edit2, { rows: rows2, columns }) {
     const { row: row3, col: col2 } = cell;
-    switch (edit) {
+    switch (edit2) {
       case "row_above":
         return { row: Math.max(1, row3), col: col2 };
       case "row_below":
@@ -19996,18 +20109,34 @@
   async function redo(atChange = false) {
     return undoOrRedo("redo", atChange);
   }
+  var PART_EVENTS = {
+    calc: ["calc-changed", "document"],
+    data: ["data-changed"],
+    look: ["theme-changed"],
+    documents: ["documents-changed"]
+  };
   async function undoOrRedo(kind, atChange) {
-    const calcStep = store.state && store.state.calc_undo_label;
     const corrected = kind === "undo" && lastCorrection?.after === view.state.doc ? lastCorrection.caret : null;
+    const open3 = store.state?.document;
     const resp = await callInOrder(kind);
-    if (resp.kind === "document") {
-      setState(resp.state);
-      setDocument(resp.document, corrected ?? (atChange ? "change" : true));
-      if (resp.state.calc_undo_label !== calcStep) emit("calc-changed", "document");
-      return true;
-    }
     if (resp.kind === "error") toast(resp.message, "error");
-    return false;
+    if (resp.kind !== "document") return false;
+    const step2 = resp.undone;
+    if (!step2) {
+      setState(resp.state);
+      setDocument(resp.document, true);
+      return false;
+    }
+    const inText2 = step2.changed.includes("text");
+    if (resp.state.document !== open3) {
+      emit("undo-opened", resp);
+    } else {
+      setState(resp.state);
+      if (inText2) setDocument(resp.document, corrected ?? (atChange ? "change" : true));
+    }
+    for (const part of step2.changed) if (PART_EVENTS[part]) emit(...PART_EVENTS[part]);
+    if (!inText2) toast(`${kind === "undo" ? "Undone" : "Redone"}: ${step2.label}`);
+    return inText2 ? "text" : "aside";
   }
   function schedulePills(delay = 400) {
     window.clearTimeout(pillTimer);
@@ -20168,12 +20297,12 @@
         )
       );
       width.addEventListener("change", () => setAttr(getPos, { width: width.value }));
-      const edit = h("button", { class: "btn-subtle", type: "button", onclick: () => emit("edit-chart", node.attrs.chart) }, "Edit chart");
+      const edit2 = h("button", { class: "btn-subtle", type: "button", onclick: () => emit("edit-chart", node.attrs.chart) }, "Edit chart");
       const img = h("img", { class: `chart-img at-${node.attrs.place}`, alt: `Chart ${node.attrs.chart}`, dataset: { chart: node.attrs.chart } });
       const dom = h(
         "div",
         { class: "doc-block embed-frame", "data-id": node.attrs.id },
-        h("div", { class: "embed-toolbar" }, h("strong", null, "Chart"), h("span", { class: "spacer" }), place4, width, edit),
+        h("div", { class: "embed-toolbar" }, h("strong", null, "Chart"), h("span", { class: "spacer" }), place4, width, edit2),
         img,
         captionInput(node, getPos, "Chart caption")
       );
@@ -21763,12 +21892,12 @@
     insertInline(schema.nodes.data_pill.create({ reference }));
     schedulePills(0);
   }
-  async function openValuePicker(edit = null) {
+  async function openValuePicker(edit2 = null) {
     const pop = $("popover-value");
     const input2 = $("val-ref");
     const result = $("val-result");
     const list3 = $("val-picker-list");
-    input2.value = edit ? edit.reference : "";
+    input2.value = edit2 ? edit2.reference : "";
     result.textContent = "Type a reference such as Capital[Total] or Summary!C2, or pick a column.";
     placeNear(pop, view ? cursorRect() : { left: 200, right: 200, top: 200, bottom: 200 });
     input2.focus();
@@ -21803,9 +21932,9 @@
       show(pop, false);
       if (!ref) return;
       store.pills.delete(ref);
-      const node = edit ? view.state.doc.nodeAt(edit.pos) : null;
-      if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit.pos, null, { reference: ref }));
-      else if (!edit) insertLiveValue(ref);
+      const node = edit2 ? view.state.doc.nodeAt(edit2.pos) : null;
+      if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit2.pos, null, { reference: ref }));
+      else if (!edit2) insertLiveValue(ref);
       schedulePills(0);
     };
     $("val-insert").onclick = insert2;
@@ -21813,7 +21942,7 @@
       if (e.key === "Enter") insert2();
       if (e.key === "Escape") {
         show(pop, false);
-        if (!edit) insertInline(schema.text("="));
+        if (!edit2) insertInline(schema.text("="));
       }
     };
     hideOnOutsideClick(pop);
@@ -24288,13 +24417,13 @@
     const p = currentPipeline();
     return p && p.pivot ? p : null;
   }
-  async function pivotBuilder(edit = null) {
+  async function pivotBuilder(edit2 = null) {
     if (!data.view || !data.view.pipelines.length) {
       toast("Add a source first, then build a pivot table from it.");
       return;
     }
-    const editing = edit ? data.view.pipelines.find((p) => p.id === edit && p.pivot) : null;
-    if (edit && !editing) {
+    const editing = edit2 ? data.view.pipelines.find((p) => p.id === edit2 && p.pivot) : null;
+    if (edit2 && !editing) {
       toast("This view was not made with the pivot table builder, so its steps are edited in Applied Steps.", "error");
       return;
     }
@@ -26598,9 +26727,8 @@
     placeToken: 0,
     placing: false,
     /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
-     * the cell the caret goes to once the pages show a cell's new value,
-     * and how many cell changes Ctrl+Z (and Ctrl+Y) undo in Calc before
-     * the report's own undo. */
+     * and the cell the caret goes to once the pages show a cell's new
+     * value. */
     cellBox: null,
     cellTarget: null,
     /** The place of a click, while the app core still looks it up. */
@@ -26613,12 +26741,6 @@
      * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
      * the place under it. */
     carry: null,
-    /** Table cells changed on the pages, outside the report's own undo:
-     * a 'cell' for each, newest last. Ctrl+Z (and Ctrl+Y) have Calc take
-     * these back before the report's own undo; a later report edit clears
-     * them. */
-    sideUndo: [],
-    sideRedo: [],
     /** The header or footer box open on a page (Phase 10 part 3). */
     running: null,
     /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
@@ -26652,8 +26774,8 @@
     within: null
   };
   var canvas = {
-    /** The mouse went down at `point`: true when that was all, or the blocks
-     * the caret is to stay in, or null on an ordinary page. */
+    /** The mouse went down at `point`: true when that was all, or the text
+     * the caret is to stay in (as `beside`), or null on an ordinary page. */
     press: () => null,
     /** A key; true when it was for a frame. */
     key: () => false,
@@ -26662,8 +26784,14 @@
     holds: () => false,
     /** The section (`attrs`) whose free-layout page `page` is, or null. */
     section: () => null,
-    /** The blocks in the same frame as `block`, or null in ordinary text. */
+    /** The text in the same frame as `block`, `{ blocks, tries(point) }`: its
+     * blocks, and the places to look for a caret near `point`, best first.
+     * Null in ordinary text. */
     beside: () => null,
+    /** Up or Down (`step`) went from caret `from` to `to`, `goal` across:
+     * where it goes instead in linked frames, `{ point, within, goal }`, or
+     * null. */
+    onward: () => null,
     /** The width (points) for what is in the frame of `block`, or null. */
     width: () => null,
     /** The picture or chart that is all the frame in use holds, `{ kind,
@@ -26963,10 +27091,14 @@
     const { w, h: ht } = live.pages[page3];
     return { page: page3, ...toPoints(rects[page3], [w, ht], clientX, clientY) };
   }
-  async function caretAt(point, blocks = null) {
-    const r = await call("live_caret", blocks ? { ...point, blocks } : point);
-    if (r.kind === "error") relayout();
-    return r.kind === "live_caret" ? r.caret : null;
+  async function caretAt(point, within5 = null) {
+    for (const at of within5 ? within5.tries(point) : [point]) {
+      const r = await call("live_caret", within5 ? { ...at, blocks: within5.blocks } : at);
+      if (r.kind === "error") relayout();
+      if (r.kind !== "live_caret") return null;
+      if (r.caret) return r.caret;
+    }
+    return null;
   }
   async function select() {
     if (!live.anchor || !live.focus) return;
@@ -27152,7 +27284,6 @@
       return;
     }
     if (!dropAt(at, copy2)) return;
-    clearSideUndo();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -27268,7 +27399,6 @@
     live.keys = live.keys.then(async () => {
       await caughtUp();
       if (!await command()) return;
-      clearSideUndo();
       live.caption = null;
       live.follow = true;
       live.goal = null;
@@ -27299,10 +27429,17 @@
     const r = await call("live_move", args);
     if (r.kind === "error") relayout();
     if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
+    let to = r.caret;
+    const onward2 = canvas.onward(step2, from, to, live.goal);
+    if (onward2) {
+      to = await caretAt(onward2.point, onward2.within) || to;
+      if (live.focus !== from) return;
+      live.goal = onward2.goal;
+    }
     if (!vertical2) live.goal = null;
-    if (!extend || !live.anchor) live.anchor = r.caret;
-    live.focus = r.caret;
-    drawCaret(r.caret.at);
+    if (!extend || !live.anchor) live.anchor = to;
+    live.focus = to;
+    drawCaret(to.at);
     const after = caretScreenTop();
     if ((step2 === "page_up" || step2 === "page_down") && before !== null && after !== null) {
       $("page-editor").scrollTop += after - before;
@@ -27417,7 +27554,7 @@
     );
     if (live.mode === "pages") focusPages();
   }
-  async function editOnPage(edit, key3, there = null) {
+  async function editOnPage(edit2, key3, there = null) {
     if (live.mode !== "pages") return void 0;
     if (canvas.holds()) {
       toast("Click in a text frame first, or draw one with Frame › Text.");
@@ -27428,8 +27565,7 @@
       if (there) there();
     };
     if (!live.follow && !await editorTakesCaret()) return handOver();
-    if (!edit(live.caption)) return handOver();
-    clearSideUndo();
+    if (!edit2(live.caption)) return handOver();
     live.follow = true;
     live.goal = null;
     drawShade([]);
@@ -27443,24 +27579,14 @@
     if (!await copySelection()) return;
     await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
   }
-  function sideChange(side) {
-    live.sideUndo.push(side);
-    live.sideRedo = [];
-  }
-  function clearSideUndo() {
-    live.sideUndo = [];
-    live.sideRedo = [];
-  }
   async function undoOnPage(again) {
-    const from = again ? live.sideRedo : live.sideUndo;
-    const to = again ? live.sideUndo : live.sideRedo;
-    if (from.length > 0) {
-      to.push(from.pop());
-      return again ? calcRedo() : calcUndo();
-    }
     await caughtUp();
     const done2 = again ? await redo(true) : await undo(true);
     if (!done2 || live.mode !== "pages") return;
+    if (done2 === "aside") {
+      relayout();
+      return;
+    }
     live.caption = null;
     live.follow = !canvas.holds();
     live.goal = null;
@@ -27673,27 +27799,24 @@
       if (target) await placeCell(open3.cell);
       return;
     }
-    sideChange("cell");
     live.cellTarget = target;
     relayout();
   }
-  async function tableEdit(cell, info, edit, target = null) {
+  async function tableEdit(cell, info, edit2, target = null) {
     if (info.source) {
       toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
       return;
     }
-    const from = editFrom(cell, edit, info);
-    const r = await tableEditFromPages(info.table, edit, from.row, from.col);
+    const from = editFrom(cell, edit2, info);
+    const r = await tableEditFromPages(info.table, edit2, from.row, from.col);
     if (!r) return;
-    sideChange("cell");
-    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit, info) };
+    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit2, info) };
     relayout();
   }
   async function mergeCells(cell, info, how, area) {
     const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
     const r = await mergeFromPages(info.sheet, range, how);
     if (!r) return;
-    sideChange("cell");
     live.cellTarget = { block: cell.block, row: area.row, col: area.col };
     relayout();
   }
@@ -27808,7 +27931,6 @@
       const was = editorCommands.tableLook(cell.block);
       if (!was || Object.entries(change3).every(([key3, value2]) => was[key3] === value2)) return;
       editorCommands.tableLook(cell.block, change3);
-      clearSideUndo();
       live.cellTarget = cell;
       relayout();
     });
@@ -27832,7 +27954,6 @@
         if (!editorCommands.goToBlock(live.focus.block)) return;
       }
       command();
-      clearSideUndo();
       live.follow = true;
       live.goal = null;
       drawShade([]);
@@ -27866,7 +27987,6 @@
   async function editItemAt(point, rect) {
     const eq = equationAt(await figuresOn(point.page), point, figureColumn);
     if (eq) {
-      clearSideUndo();
       return openEquation(eq.block, rect);
     }
     const focus = live.focus;
@@ -27876,7 +27996,6 @@
       return false;
     }
     if (!openItemAtCursor(point.x - focus.at.x)) return false;
-    clearSideUndo();
     return true;
   }
   function sectionOfBlock(id) {
@@ -28158,7 +28277,6 @@
     live.keys = live.keys.then(async () => {
       await caughtUp();
       if (await change3() === false) return;
-      clearSideUndo();
       relayout();
     });
   }
@@ -28352,7 +28470,6 @@
     },
     /** The report's text was replaced: the pages follow at once. */
     changed() {
-      clearSideUndo();
       if (live.mode !== "pages") return;
       live.follow = false;
       window.clearTimeout(live.timer);
@@ -28495,13 +28612,16 @@
     start: (id) => (live.sections.find((s) => s.id === id)?.page ?? 0) - 1,
     /** The block with the caret, or null with no caret on the pages. */
     caretBlock: () => live.focus ? live.focus.block : null,
+    /** Where it is drawn, `{ page, x, top, bottom }` (points), or null. */
+    caretBox: () => live.focus?.at || null,
     /** The section (`attrs`) with the caret, or null. */
     caretSection: () => live.focus ? sectionOfBlock(live.focus.block) : null,
     /** Where `blocks` are on the pages: the box (points) of each one's
-     * picture, chart or equation, else of its text. */
-    async boxes(blocks) {
+     * picture, chart or equation, else of its text; with an `area` (Rust's
+     * `LiveArea`), of what is in it. */
+    async boxes(blocks, area = null) {
       await settled();
-      const r = await call("live_blocks", { blocks });
+      const r = await call("live_blocks", area ? { blocks, area } : { blocks });
       return r.kind === "live_figures" ? r.figures : [];
     },
     /** Lets go of the caret and of a selected picture. */
@@ -28513,11 +28633,10 @@
     change: changeReport,
     /** Runs `edit` on the report after the keys before it; the caret then goes
      * where it left the classic editor's cursor. */
-    write(edit) {
+    write(edit2) {
       live.keys = live.keys.then(async () => {
         await caughtUp();
-        if (edit() === false) return;
-        clearSideUndo();
+        if (edit2() === false) return;
         live.caption = null;
         live.follow = true;
         live.goal = null;
@@ -28525,10 +28644,11 @@
         focusPages();
       });
     },
-    /** Puts the caret in the text of `blocks` nearest to `point`. */
-    async caret(point, blocks) {
+    /** Puts the caret in the text `within` (`canvas.beside`'s) nearest to
+     * `point`. */
+    async caret(point, within5) {
       await caughtUp();
-      const hit = await caretAt(point, blocks);
+      const hit = await caretAt(point, within5);
       if (!hit) return false;
       clearCaret();
       live.caption = null;
@@ -28795,7 +28915,6 @@
       relayout();
     });
     on("theme-changed", () => {
-      clearSideUndo();
       if (live.mode === "pages") relayout();
     });
     setEditorMode("pages");
@@ -33072,7 +33191,7 @@
                 },
                 {
                   "t": "text",
-                  "v": ") takes back your last change. Press it again to go further back."
+                  "v": ") takes back your last change, whatever it was: text, a cell, a chart, the look, data or a document of the file. Press it again to go further back."
                 }
               ],
               [
@@ -33104,7 +33223,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " to see what it will take back."
+                  "v": " to see what it will take back. When that isn't in the text, a message says what was undone."
                 }
               ],
               [
@@ -33120,7 +33239,42 @@
                   "t": "text",
                   "v": " too."
                 }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "If your last change also changed text in another document of the file, and you typed there since, "
+                },
+                {
+                  "t": "bold",
+                  "v": "Undo"
+                },
+                {
+                  "t": "text",
+                  "v": " asks you to open that document first."
+                }
               ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " goes back as far as when you opened the file, and up to 100 steps for changes outside the text. It does not take back a passphrase, versions you kept or deleted, or emptying the SQL history. The sign-back studio has its own "
+              },
+              {
+                "t": "bold",
+                "v": "Undo stroke"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
             ]
           }
         ]
@@ -39136,6 +39290,32 @@
             ]
           },
           {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The quickest way is to start from a ready-made one: "
+              },
+              {
+                "t": "bold",
+                "v": "From template"
+              },
+              {
+                "t": "text",
+                "v": " has two reports with a cover and two flyers. See "
+              },
+              {
+                "t": "link",
+                "v": "Start from a template",
+                "to": "templates"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
             "t": "h2",
             "c": [
               {
@@ -39549,8 +39729,123 @@
               },
               {
                 "t": "text",
-                "v": " to make the frame as tall as its text."
+                "v": " to make the frame as tall as its text, or link it to another frame."
               }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Let text run on in another frame"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Link two text frames, and what does not fit in the first one goes on in the second, as in the columns of a newspaper. The text moves along when you type."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Click in the frame with the text and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Link"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Frame"
+                },
+                {
+                  "t": "text",
+                  "v": " tab."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click the text frame where the text goes on. Or drag to draw a new one, also on a later page."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "While you work in one of them, "
+              },
+              {
+                "t": "bold",
+                "v": "1 of 2"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "bold",
+                "v": "2 of 2"
+              },
+              {
+                "t": "text",
+                "v": " show on the pages, with a dashed line from one to the other. The arrow keys take you from frame to frame."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Link as many frames as you like, each time from the last one. The text can only go on in the same free-layout pages, on the same page or a later one."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Linked frames are equally wide. If you change the width or the inset of one, the others follow."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "If the frame you link to has text of its own, that text comes after the text that runs in."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "If you delete one of the frames, its text goes on in the next one. Only with the last frame does the text go too."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Unlink"
+                },
+                {
+                  "t": "text",
+                  "v": " ends the text at the frame you are in. All the text stays in the frames up to there, and the next one is empty."
+                }
+              ]
             ]
           },
           {
@@ -39666,7 +39961,7 @@
               },
               {
                 "t": "text",
-                "v": " list says in which order a screen reader reads the page aloud, and in which order the text stands in the Word copy. Use its arrows to change it. Shapes are not read."
+                "v": " list says in which order a screen reader reads the page aloud, and in which order the frames follow each other in the Word copy. Linked frames are one item in it. Use its arrows to change it. Shapes are not read."
               }
             ]
           },
@@ -39717,11 +40012,52 @@
                   "t": "text",
                   "v": "A free-layout page has no header, footer or columns, and no page breaks."
                 }
+              ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "In the Word copy"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Each frame is in the same place in Word as in the PDF, and you can type in it there. Linked frames are linked in Word too. Some things differ:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Lines can break at other words, so linked text may go on at another place. Look at the pages in Word before you send them, or send the PDF."
+                }
               ],
               [
                 {
                   "t": "text",
-                  "v": "In the Word copy the text comes one frame after another, not where it stood. Send the PDF when the design matters."
+                  "v": "A frame without a colour or an outline grows with its text. One with a colour is made higher when its text is likely too long for it, and the export says so."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "A footnote in a frame stands in brackets in the text, and a large first letter is an ordinary letter. Word can't have them there. The export names both."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "A wide table stays in its frame."
                 }
               ]
             ]
@@ -40389,7 +40725,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "A template is a ready-made start for a letter, a memo or a report: the page design, the logo, the headings and the places to fill in. DocuGrid comes with four, in the "
+                "v": "A template is a ready-made start for a letter, a memo or a report: the page design, the logo, the headings and the places to fill in. DocuGrid comes with eight, in the "
               },
               {
                 "t": "bold",
@@ -40441,7 +40777,47 @@
                 },
                 {
                   "t": "text",
-                  "v": " a cover page, a contents page and numbered sections."
+                  "v": " a cover page, a contents page and numbered sections, with sample figures, a chart and live values."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Report with a bold cover:"
+                },
+                {
+                  "t": "text",
+                  "v": " a cover on a dark colour, a contents page and numbered sections."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Report with a picture cover:"
+                },
+                {
+                  "t": "text",
+                  "v": " the same with a picture across the top of the cover and the main points beside the title."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Flyer for an event:"
+                },
+                {
+                  "t": "text",
+                  "v": " one page with the date, the place, the programme and how to sign up."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Flyer for a product or service:"
+                },
+                {
+                  "t": "text",
+                  "v": " one page with a headline, a picture, three benefits and how it works."
                 }
               ]
             ]
@@ -40551,6 +40927,125 @@
                 "t": "text",
                 "v": " file with Notepad."
               }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Change a cover or a flyer"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The covers and flyers are free-layout pages: each thing stands in a frame of its own that you can move, resize and recolour. See "
+              },
+              {
+                "t": "link",
+                "v": "Draw a cover or a free-layout page",
+                "to": "free-layout"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Your own picture:"
+                },
+                {
+                  "t": "text",
+                  "v": " click the drawing's border and press "
+                },
+                {
+                  "t": "code",
+                  "v": "Delete"
+                },
+                {
+                  "t": "text",
+                  "v": ". Then click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Picture"
+                },
+                {
+                  "t": "text",
+                  "v": " on the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Frame"
+                },
+                {
+                  "t": "text",
+                  "v": " tab, drag where the drawing was, and pick your file."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "A long title:"
+                },
+                {
+                  "t": "text",
+                  "v": " text that does not fit its frame is cut off. The "
+                },
+                {
+                  "t": "bold",
+                  "v": "Frames"
+                },
+                {
+                  "t": "text",
+                  "v": " list warns you. Make the frame taller or the letters smaller."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "A cover for a report you already have:"
+                },
+                {
+                  "t": "text",
+                  "v": " make a report from the template, then copy your text into it. Or add the cover to your file as a document of its own ("
+                },
+                {
+                  "t": "bold",
+                  "v": "+ New"
+                },
+                {
+                  "t": "text",
+                  "v": " › "
+                },
+                {
+                  "t": "bold",
+                  "v": "From a template…"
+                },
+                {
+                  "t": "text",
+                  "v": ") and export the group as one PDF. See "
+                },
+                {
+                  "t": "link",
+                  "v": "Keep several documents in one file",
+                  "to": "several-documents"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
             ]
           },
           {
@@ -40783,15 +41278,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " and "
-                },
-                {
-                  "t": "bold",
-                  "v": "Redo"
-                },
-                {
-                  "t": "text",
-                  "v": " then work on that document only."
+                  "v": " then takes back what you typed in that document, and changes to what all of them share."
                 }
               ],
               [
@@ -41776,7 +42263,7 @@
               },
               {
                 "t": "text",
-                "v": " in the top bar step back through Calc's own changes, newest first. Hold the mouse over "
+                "v": " in the top bar step back through the changes to Calc and the charts, newest first, and leave your text alone. Hold the mouse over "
               },
               {
                 "t": "bold",
@@ -41784,7 +42271,15 @@
               },
               {
                 "t": "text",
-                "v": " to see what it will take back."
+                "v": " to see what it will take back. In the other panels "
+              },
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " takes back your last change of any kind."
               }
             ]
           },
@@ -42835,6 +43330,66 @@
             ]
           },
           {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If the name is not there at all, a message lists the names you can use: "
+              },
+              {
+                "t": "italic",
+                "v": "No table called Deposits. Tables here: Loans."
+              },
+              {
+                "t": "text",
+                "v": " Nothing is put in until the name is right."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "When rows and columns move"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A value that points at a cell follows it. Insert a row above "
+              },
+              {
+                "t": "code",
+                "v": "Summary!C2"
+              },
+              {
+                "t": "text",
+                "v": ", and the value says "
+              },
+              {
+                "t": "code",
+                "v": "Summary!C3"
+              },
+              {
+                "t": "text",
+                "v": " and shows the same number. The same goes for columns, for names, and for every document in the file."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "It does not follow a cell that you cut and paste elsewhere, or numbers that you sort. Name the cell, or use a table's column, when the numbers may move like that."
+              }
+            ]
+          },
+          {
             "t": "h2",
             "c": [
               {
@@ -42848,7 +43403,15 @@
             "c": [
               {
                 "t": "text",
-                "v": "If someone deletes the table or cell a value uses, the value shows as broken, and the top bar says how many things are "
+                "v": "If someone deletes the table or cell a value uses, the value shows as broken ("
+              },
+              {
+                "t": "bold",
+                "v": "#REF!"
+              },
+              {
+                "t": "text",
+                "v": " when its row or column was deleted), never as another number, and the top bar says how many things are "
               },
               {
                 "t": "bold",
@@ -46276,6 +46839,35 @@
               ],
               [
                 {
+                  "t": "bold",
+                  "v": "It can't guess a name."
+                },
+                {
+                  "t": "text",
+                  "v": " If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Each change can be undone"
+                },
+                {
+                  "t": "text",
+                  "v": " in one step while it works on the report. Once it has saved, go back with "
+                },
+                {
+                  "t": "link",
+                  "v": "Version history",
+                  "to": "files"
+                },
+                {
+                  "t": "text",
+                  "v": " if versions were kept."
+                }
+              ],
+              [
+                {
                   "t": "text",
                   "v": "Some things stay "
                 },
@@ -46501,6 +47093,18 @@
                 {
                   "t": "text",
                   "v": '"Make a cover page with our logo, the title and a blue band across the top."'
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": '"Make a flyer for our open day from the event template."'
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": '"Let the text of the left frame go on in the right one."'
                 }
               ],
               [
@@ -47023,7 +47627,23 @@
                 },
                 {
                   "t": "text",
-                  "v": ": a live value points at a table, cell or name that is no longer there, or no longer holds one value. Click the shaded value in the text and pick it again. See "
+                  "v": ": a live value points at a table, cell or name that is no longer there, or no longer holds one value. With "
+                },
+                {
+                  "t": "bold",
+                  "v": "#REF!"
+                },
+                {
+                  "t": "text",
+                  "v": " in it, the row or column of its cell was deleted. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Undo"
+                },
+                {
+                  "t": "text",
+                  "v": " brings it back, or click the shaded value in the text and pick it again. See "
                 },
                 {
                   "t": "link",
@@ -47130,6 +47750,92 @@
                   "v": ": a heading skips a level. Change it as the message says, or add the missing heading above it."
                 }
               ]
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": '"No table called …"'
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "You typed or pasted the name of a table, column, sheet, cell name or font that is not there. The message lists those that are. Nothing was changed: correct the name and try again."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If it shows when you "
+              },
+              {
+                "t": "bold",
+                "v": "paste text from another report"
+              },
+              {
+                "t": "text",
+                "v": ", that text has live values or tables which this report does not have. Bring the table over first (see "
+              },
+              {
+                "t": "link",
+                "v": "Make tables and put them in the report",
+                "to": "calc-tables"
+              },
+              {
+                "t": "text",
+                "v": "), or paste as plain text with "
+              },
+              {
+                "t": "code",
+                "v": "Ctrl+Shift+V"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": '"Undone: …"'
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "This is not an error. "
+              },
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " took back something that you may not see on the page, such as a cell or a chart, and says what. "
+              },
+              {
+                "t": "bold",
+                "v": "Redo"
+              },
+              {
+                "t": "text",
+                "v": " puts it back."
+              }
             ]
           },
           {
@@ -47757,8 +48463,10 @@
     /** The frame in use there, and whether the caret is in its text. */
     frame: null,
     typing: false,
-    /** What the next drag draws (`KINDS`), or null. */
+    /** What the next drag draws (`KINDS`), or 'link': the next frame clicked
+     * or drawn goes on with the text of `link` (`{ section, frame }`, ids). */
     tool: null,
+    link: null,
     /** The rectangle drawn for a picture or chart that is still being
      * chosen. */
     room: null,
@@ -47803,6 +48511,50 @@
     const box3 = pagesCanvas.pages()[index].el.getBoundingClientRect();
     return { x: fromPx(e.clientX - box3.left), y: fromPx(e.clientY - box3.top) };
   }
+  function areaOf(section, chain, i2) {
+    const { page: page3, frame: frame2 } = chain[i2];
+    const { x, y, w, h: height } = frame2.rect;
+    return { page: pagesCanvas.start(section.id) + page3, left: pt(x), right: pt(x + w), top: pt(y), bottom: i2 < chain.length - 1 ? pt(y + height) : null };
+  }
+  var placeIn = (section, chain, { page: page3, x, y }) => nearestInChain(chain, page3 - pagesCanvas.start(section.id), { x: x * TENTHS, y: y * TENTHS });
+  function textOf2(section, frame2) {
+    const { blocks } = headOf(section.canvas, frame2).head.content;
+    const chain = chainOf(section.canvas, frame2);
+    if (chain.length === 1) return { blocks, tries: (point) => [point] };
+    const tries = (point) => {
+      const i2 = placeIn(section, chain, point);
+      if (i2 < 0) return [point];
+      const area = areaOf(section, chain, i2);
+      const before = chain.slice(0, i2).map(({ frame: { rect } }, k) => {
+        const earlier = areaOf(section, chain, k);
+        return { page: earlier.page, x: earlier.right, y: pt(rect.y + rect.h), area: earlier };
+      });
+      return [{ ...point, area }, ...before.reverse()];
+    };
+    return { blocks, tries };
+  }
+  function linkedAt(caret) {
+    const found2 = caret?.at && frameOfBlock(doc3(), caret.block);
+    const chain = found2 ? chainOf(found2.section.canvas, found2.frame) : [];
+    if (chain.length < 2) return null;
+    const { page: page3, x, top, bottom } = caret.at;
+    const i2 = placeIn(found2.section, chain, { page: page3, x, y: (top + bottom) / 2 });
+    return i2 < 0 ? null : { section: found2.section, chain, i: i2 };
+  }
+  function onward(step2, from, to, goal) {
+    if (step2 !== "down" && step2 !== "up") return null;
+    const here2 = linkedAt(from);
+    if (!here2) return null;
+    const { section, chain, i: i2 } = here2;
+    const there = linkedAt(to);
+    if (there && there.i === i2 && there.chain[0].frame.id === chain[0].frame.id) return null;
+    const next2 = i2 + (step2 === "down" ? 1 : -1);
+    if (!chain[next2]) return null;
+    const { rect } = chain[next2].frame;
+    const x = (goal ?? from.at.x) + pt(rect.x - chain[i2].frame.rect.x);
+    const y = pt(step2 === "down" ? rect.y : rect.y + rect.h);
+    return { point: { page: pagesCanvas.start(section.id) + chain[next2].page, x, y }, within: textOf2(section, chain[next2].frame), goal: x };
+  }
   function changed() {
     draw5();
     emit("frame-changed");
@@ -47819,7 +48571,7 @@
     const { state } = editorView();
     if (state.selection.$from.depth && state.selection.$from.node(1) === section.node && !id) return;
     const frame2 = id && section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
-    const pos = (frame2 && blocksOf(section, frame2)[0]?.pos) ?? section.pos + 1;
+    const pos = (frame2 && blocksOf(section, headOf(section.canvas, frame2).head)[0]?.pos) ?? section.pos + 1;
     editorView().dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(pos))));
   }
   function followCaret() {
@@ -47829,7 +48581,9 @@
       if (ui.at) use(null);
       return;
     }
-    const { section, page: page3, frame: frame2 } = found2;
+    const { section } = found2;
+    const linked = linkedAt({ block: block3, at: pagesCanvas.caretBox() });
+    const { page: page3, frame: frame2 } = linked ? linked.chain[linked.i] : found2;
     if (ui.typing && ui.frame === frame2.id && ui.at?.page === page3 && ui.at.section === section.id) return;
     use({ section, page: page3 }, frame2.id, true);
   }
@@ -47868,7 +48622,23 @@
     const drawn3 = drag?.on && drag.kind === "draw" ? h("div", { class: "frame-box in-use", style: place2(drag.rect) }) : null;
     const guides = drag?.on && drag.guides || [];
     const lines = guides.map((g) => h("div", { class: `frame-guide ${g.axis === "x" ? "down" : "across"}`, style: { [g.axis === "x" ? "left" : "top"]: `${px(g.at)}px` } }));
-    page3.el.append(h("div", { class: "frame-layer" }, outlines, drawn3, lines, drag?.on ? sizeNote(drag) : null));
+    page3.el.append(h("div", { class: "frame-layer" }, outlines, chainMarks(now), drawn3, lines, drag?.on ? sizeNote(drag) : null));
+  }
+  function chainMarks({ section, page: page3, frames: onPage, frame: frame2 }) {
+    const shown3 = ui.tool === "link" && ui.link.section === section.id ? section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === ui.link.frame) : frame2;
+    const chain = shown3 ? chainOf(section.canvas, shown3) : [];
+    if (chain.length < 2) return null;
+    return chain.flatMap((at, i2) => {
+      if (at.page !== page3 || !onPage.includes(at.frame)) return [];
+      const { x, y, w, h: height } = at.frame.rect;
+      const [before, next2] = [chain[i2 - 1], chain[i2 + 1]];
+      const ways = [before && before.page !== page3 && `from page ${before.page + 1}`, next2 && next2.page !== page3 && `on to page ${next2.page + 1}`].filter(Boolean);
+      const mark5 = h("div", { class: "frame-link-mark", style: { left: `${px(x)}px`, top: `${px(y)}px` } }, [`${i2 + 1} of ${chain.length}`, ...ways].join(", "));
+      if (!next2 || next2.page !== page3) return [mark5];
+      const [dx, dy] = [next2.frame.rect.x - x - w, next2.frame.rect.y - y - height];
+      const line = { left: `${px(x + w)}px`, top: `${px(y + height)}px`, width: `${px(Math.hypot(dx, dy))}px`, transform: `rotate(${Math.atan2(dy, dx)}rad)` };
+      return [mark5, h("div", { class: "frame-link-line", style: line })];
+    });
   }
   function sizeNote({ kind, rect }) {
     const [a, b, sign2] = kind === "move" ? [rect.x, rect.y, ", "] : [rect.w, rect.h, " × "];
@@ -47887,9 +48657,10 @@
       return null;
     }
     const from = { x: point.x * TENTHS, y: point.y * TENTHS };
+    const hit = frameAt(at.section.canvas.pages[at.page].frames, from, fromPx(EDGE));
     if (ui.tool) {
       use(at);
-      ui.drag = { kind: "draw", tool: ui.tool, from, x: e.clientX, y: e.clientY, on: false };
+      ui.drag = { kind: "draw", tool: ui.tool, from, hit: hit?.frame, x: e.clientX, y: e.clientY, on: false };
       return true;
     }
     const handle = e.target.closest?.(".frame-handle");
@@ -47899,7 +48670,6 @@
       ui.drag = { kind: "resize", handle: handle.dataset.handle, from, start: rect, rect, x: e.clientX, y: e.clientY, on: false };
       return true;
     }
-    const hit = frameAt(at.section.canvas.pages[at.page].frames, from, fromPx(EDGE));
     if (!hit) {
       use(at);
       return true;
@@ -47908,7 +48678,7 @@
     const kind = kindOf(at.section, frame2);
     if (part === "inside" && ["text", "table", "equation"].includes(kind)) {
       if (ui.frame !== frame2.id) use(at, frame2.id);
-      return frame2.content.blocks;
+      return textOf2(at.section, frame2);
     }
     use(at, frame2.id);
     if (!frame2.locked) ui.drag = { kind: "move", from, start: frame2.rect, rect: frame2.rect, x: e.clientX, y: e.clientY, on: false };
@@ -47950,7 +48720,8 @@
     ui.drag = null;
     if (drag.kind === "draw") {
       setTool(null);
-      drawn2(drag.tool, drag.on ? drag.rect : null, drag.from);
+      if (drag.tool === "link") linkTo(drag);
+      else drawn2(drag.tool, drag.on ? drag.rect : null, drag.from);
     } else if (drag.on) setRect(ui.frame, drag.rect, drag.kind === "move" ? "Move frame" : "Resize frame");
     draw5();
   }
@@ -47978,10 +48749,46 @@
     check();
     return true;
   }
-  var setRect = (id, rect, label2, step2 = null) => alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, rect }), label2), step2);
+  function edit(id, set3, label2, step2 = null) {
+    alter((state, section) => {
+      const frame2 = section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === id);
+      if (frame2 && isWider(frame2, set3(frame2)) && chainOf(section.canvas, frame2).some((c) => c.frame !== frame2 && c.frame.locked)) {
+        toast("Linked frames are equally wide, and one of them is locked. Unlock it first.");
+        return null;
+      }
+      return changeFrame(state, section, id, set3, label2);
+    }, step2);
+  }
+  var setRect = (id, rect, label2, step2 = null) => edit(id, (f) => ({ ...f, rect }), label2, step2);
+  function linkTo({ on: on2, rect, from, hit }) {
+    const now = current5();
+    const { link } = ui;
+    const source = now?.section.canvas.pages.flatMap((p) => p.frames).find((f) => f.id === link.frame);
+    if (!source || now.section.id !== link.section) {
+      toast("Text can only go on in a frame of the same run of free-layout pages.");
+      return;
+    }
+    const chain = chainOf(now.section.canvas, source);
+    const target = !on2 && hit?.content.type !== "shape" ? hit : null;
+    const problem = linkProblem(now.section, chain, now.page, target);
+    if (problem) {
+      toast(problem);
+      return;
+    }
+    alter((state, section) => {
+      if (target) {
+        ui.frame = target.id;
+        return linkFrames(state, section, source.id, target.id);
+      }
+      const { w, h: height } = chain.at(-1).frame.rect;
+      const { tr, frame: frame2 } = addLinked(state, section, now.page, source.id, rect && on2 ? rect : { x: Math.round(from.x), y: Math.round(from.y), w, h: height });
+      ui.frame = frame2;
+      return tr;
+    });
+  }
   function put3(kind, rect, node = null) {
     const typing = kind === "text";
-    const edit = () => make((state, section, now) => {
+    const edit2 = () => make((state, section, now) => {
       const { tr, frame: frame2, block: block3 } = addFrame(state, section, now.page, kind, rect, node, emptyLines.is);
       ui.frame = frame2;
       ui.typing = typing;
@@ -47995,8 +48802,8 @@
       });
       return tr;
     });
-    if (typing) pagesCanvas.write(edit);
-    else pagesCanvas.change(edit);
+    if (typing) pagesCanvas.write(edit2);
+    else pagesCanvas.change(edit2);
   }
   function drawn2(kind, rect, at) {
     const now = current5();
@@ -48027,17 +48834,20 @@
     put3(kind, rect, kind === "image" ? node.type.create({ ...node.attrs, width: 100 }) : node);
     return true;
   }
-  function lowest(section, frame2, boxes) {
-    const mine = boxes.filter((b) => frame2.content.blocks.includes(b.block));
+  async function lowest(section, frame2) {
+    const { head: head2 } = headOf(section.canvas, frame2);
+    const chain = chainOf(section.canvas, frame2);
+    const mine = await pagesCanvas.boxes(head2.content.blocks, chain.length > 1 ? areaOf(section, chain, chain.length - 1) : null);
     if (!mine.length) return null;
-    const captioned = blocksOf(section, frame2).at(-1)?.node.attrs.caption?.length;
+    const captioned = blocksOf(section, head2).at(-1)?.node.attrs.caption?.length;
     return Math.max(...mine.map((b) => b.bottom)) * TENTHS + (captioned ? CAPTION : 0) + (frame2.inset || 0);
   }
+  var showsEnd = (section, frame2) => frame2.content.type !== "shape" && chainOf(section.canvas, frame2).at(-1).frame === frame2;
   async function fit(id, step2 = null) {
     const now = current5();
     const frame2 = now?.frames.find((f) => f.id === id);
-    if (!frame2 || frame2.content.type !== "blocks") return true;
-    const bottom = lowest(now.section, frame2, await pagesCanvas.boxes(frame2.content.blocks));
+    if (!frame2 || !showsEnd(now.section, frame2)) return true;
+    const bottom = await lowest(now.section, frame2);
     if (bottom === null) return false;
     const room = ["image", "chart"].includes(kindOf(now.section, frame2)) ? 0 : 10;
     const height = Math.max(Math.ceil(bottom - frame2.rect.y) + room, 20);
@@ -48048,7 +48858,7 @@
     const { frame: frame2, index } = now;
     if (kindOf(now.section, frame2) !== "text") return;
     const { x, y, w, h: height } = frame2.rect;
-    pagesCanvas.caret({ page: index, x: pt(x + w), y: pt(y + height) }, frame2.content.blocks);
+    pagesCanvas.caret({ page: index, x: pt(x + w), y: pt(y + height) }, textOf2(now.section, frame2));
   }
   function remove2() {
     const now = current5();
@@ -48161,11 +48971,14 @@
     if (now?.frame) run2(now.frame, now);
   };
   var frames = {
-    /** `{ section, page, frames, frame, kind, typing }` of the free-layout
-     * page in use (`kind` of the frame in use), or null. */
+    /** `{ section, page, frames, frame, kind, linked, ends, typing }` of the
+     * free-layout page in use, or null. Of the frame in use: its `kind`,
+     * whether it shares its text with others, and shows the end of it. */
     now() {
       const now = editorMode() === "pages" && !pagesFinal.on() && current5();
-      return now ? { ...now, kind: now.frame && kindOf(now.section, now.frame), typing: ui.typing } : null;
+      if (!now) return null;
+      const { section, frame: frame2 } = now;
+      return { ...now, kind: frame2 && kindOf(section, frame2), linked: Boolean(frame2) && chainOf(section.canvas, frame2).length > 1, ends: Boolean(frame2) && showsEnd(section, frame2), typing: ui.typing };
     },
     /** Takes frame `id` into use, on its page of the section. */
     select(id) {
@@ -48180,7 +48993,7 @@
     },
     /** Changes the frame in use: `set(frame)` gives the new one. */
     change(set3, label2) {
-      withFrame(({ id }) => alter((state, section) => changeFrame(state, section, id, set3, label2)));
+      withFrame(({ id }) => edit(id, set3, label2));
     },
     /** 'front', 'forward', 'backward' or 'back', of the frame in use or `id`. */
     layer(where, id = ui.frame) {
@@ -48196,15 +49009,27 @@
       alter((state, section) => changeFrame(state, section, id, (f) => ({ ...f, locked: !f.locked }), "Lock frame"));
     },
     remove: remove2,
-    fit: () => withFrame(({ id }) => fit(id)),
+    async fit() {
+      const now = current5();
+      if (now?.frame && !await fit(now.frame.id)) toast("Nothing reaches this frame, so there is nothing to fit it to.");
+    },
+    /** The next frame clicked, or drawn, goes on with the text of this one. */
+    link() {
+      withFrame(({ id }, { section }) => {
+        ui.link = { section: section.id, frame: id };
+        setTool("link");
+        draw5();
+        toast("Click the text frame where the text goes on, or drag a new one. Escape stops.");
+      });
+    },
+    unlink: () => withFrame(({ id }) => alter((state, section) => unlinkFrame(state, section, id))),
     /** The frames of the page in use whose content is cut off at the bottom,
      * by id. */
     async cutOff() {
       const now = current5();
-      const shown3 = now ? now.frames.filter((f) => f.content.type === "blocks") : [];
-      if (!shown3.length) return /* @__PURE__ */ new Set();
-      const boxes = await pagesCanvas.boxes(shown3.flatMap((f) => f.content.blocks));
-      const low = shown3.map((f) => lowest(now.section, f, boxes));
+      if (!now || now.index < 0) return /* @__PURE__ */ new Set();
+      const shown3 = now.frames.filter((f) => showsEnd(now.section, f));
+      const low = await Promise.all(shown3.map((f) => lowest(now.section, f)));
       return new Set(shown3.filter((f, i2) => low[i2] !== null && low[i2] - (f.inset || 0) > f.rect.y + f.rect.h + 3).map((f) => f.id));
     },
     /** Starts drawing `kind`, or stops with null. */
@@ -48219,10 +49044,14 @@
       key: key2,
       holds: () => Boolean(current5()) && !ui.typing,
       section: (page3) => pageAt(page3)?.section.node.attrs || null,
-      beside: (block3) => frameOfBlock(doc3(), block3)?.frame.content.blocks || null,
+      beside(block3) {
+        const found2 = frameOfBlock(doc3(), block3);
+        return found2 && textOf2(found2.section, found2.frame);
+      },
+      onward,
       width(block3) {
-        const frame2 = frameOfBlock(doc3(), block3)?.frame;
-        return frame2 ? pt(frame2.rect.w - 2 * (frame2.inset || 0)) : null;
+        const found2 = frameOfBlock(doc3(), block3);
+        return found2 && pt(Math.min(...chainOf(found2.section.canvas, found2.frame).map(({ frame: f }) => f.rect.w - 2 * (f.inset || 0))));
       },
       figure() {
         const now = !ui.typing && current5();
@@ -48264,20 +49093,30 @@
   };
   function nameOf(section, f) {
     const kind = kindOf(section, f);
-    const words2 = f.content.type === "blocks" ? shortText(blocksOf(section, f).map(({ node }) => node.attrs.alt || liveText(node)).join(" ").trim(), 28) : "";
+    const { head: head2 } = headOf(section.canvas, f);
+    const words2 = head2.content.type === "blocks" ? shortText(blocksOf(section, head2).map(({ node }) => node.attrs.alt || liveText(node)).join(" ").trim(), 28) : "";
     return words2 || (kind === "text" ? "Empty text frame" : KINDS[kind].label);
+  }
+  function partOf(section, f) {
+    const chain = chainOf(section.canvas, f);
+    return chain.length > 1 ? `${chain.findIndex((c) => c.frame === f) + 1} of ${chain.length}` : null;
+  }
+  function pagesOf(section, f) {
+    const chain = chainOf(section.canvas, f);
+    const [first, last] = [chain[0].page + 1, chain.at(-1).page + 1];
+    return first === last ? `p. ${first}` : `p. ${first}–${last}`;
   }
   function mover(label2, title, run2, off) {
     const b = h("button", { type: "button", class: "btn-subtle btn-xs", "aria-label": title, title, disabled: off, onclick: run2 }, label2);
     b.addEventListener("mousedown", (e) => e.preventDefault());
     return b;
   }
-  function row2(now, f, { up, down, upTip, downTip, extra = null, marks = [] }) {
+  function row2(now, f, { up, down, upTip, downTip, part = null, extra = null, marks = [] }) {
     const name = nameOf(now.section, f);
     return h(
       "li",
       { class: `frame-row${f === now.frame ? " in-use" : ""}`, "data-frame": f.id },
-      h("button", { type: "button", class: "frame-name", "aria-current": f === now.frame ? "true" : null, onclick: () => frames.select(f.id) }, h("span", { class: "frame-icon", "aria-hidden": "true" }, ICONS[kindOf(now.section, f)]), h("span", { class: "frame-words" }, name), marks.map((m) => h("span", { class: "frame-mark", title: m, "aria-label": m }, "⚠"))),
+      h("button", { type: "button", class: "frame-name", "aria-current": f === now.frame ? "true" : null, onclick: () => frames.select(f.id) }, h("span", { class: "frame-icon", "aria-hidden": "true" }, ICONS[kindOf(now.section, f)]), h("span", { class: "frame-words" }, name), part && h("span", { class: "muted frame-page", title: "Its place among the linked frames that share this text" }, part), marks.map((m) => h("span", { class: "frame-mark", title: m, "aria-label": m }, "⚠"))),
       extra,
       mover("▲", `${name}: ${upTip}`, up, !up),
       mover("▼", `${name}: ${downTip}`, down, !down)
@@ -48288,6 +49127,7 @@
     return front.map(
       (f, i2) => row2(now, f, {
         up: i2 > 0 && (() => frames.layer("forward", f.id)),
+        part: partOf(now.section, f),
         down: i2 < front.length - 1 && (() => frames.layer("backward", f.id)),
         upTip: "one layer forward",
         downTip: "one layer back",
@@ -48301,19 +49141,19 @@
     const order = readingOrder(canvas2, ids);
     const pages2 = canvas2.pages.length > 1;
     return order.map(
-      ({ frame: f, page: page3 }, i2) => row2(now, f, {
+      ({ frame: f }, i2) => row2(now, f, {
         up: i2 > 0 && (() => frames.reading(-1, f.id)),
         down: i2 < order.length - 1 && (() => frames.reading(1, f.id)),
         upTip: "read earlier",
         downTip: "read later",
-        extra: pages2 ? h("span", { class: "muted frame-page" }, `p. ${page3 + 1}`) : null
+        extra: pages2 ? h("span", { class: "muted frame-page" }, pagesOf(now.section, f)) : null
       })
     );
   }
   function warnings(now, found2) {
     const name = (id) => `“${nameOf(now.section, now.frames.find((f) => f.id === id))}”`;
     const out = found2.map(({ under: under2, over }) => `${name(under2)} is drawn under ${name(over)}, whatever the layers say, because text is drawn in its reading order. Move one of them in the layers or the reading order until both agree, or apart on the page.`);
-    for (const f of now.frames) if (lists2.cut.has(f.id)) out.push(`Not all of ${name(f.id)} fits in its frame: what is below the frame’s edge is cut off. Make it larger, or press Frame › Fit height.`);
+    for (const f of now.frames) if (lists2.cut.has(f.id)) out.push(`Not all of ${name(f.id)} fits in its frame: what is below the frame’s edge is cut off. Make it larger, press Frame › Fit height, or let the text go on in another frame with Frame › Link.`);
     return out;
   }
   function draw6() {
@@ -48323,7 +49163,7 @@
     $("frame-lists").classList.toggle("btn-active", open3);
     $("frame-lists").setAttribute("aria-pressed", String(open3));
     if (!open3) return;
-    const found2 = clashes(now.frames, now.section.ids);
+    const found2 = clashes(now.frames, now.section.ids, now.section.canvas);
     const clashing = new Set(found2.flatMap(({ under: under2, over }) => [under2, over]));
     const notes = warnings(now, found2);
     const { activeElement: on_ } = document;
@@ -48417,6 +49257,14 @@
       { name: "Place and size", pri: 4, rows: [["frame-x-box", "frame-w-box"], ["frame-y-box", "frame-h-box"]] },
       { name: "Look", pri: 5, rows: [["frame-fill", "frame-line"], ["frame-line-width-box", "frame-inset-box"]] },
       {
+        name: "Linked text",
+        pri: 4,
+        items: [
+          { id: "frame-link", label: "Link", icon: "🔗", also: "chain thread text flow continue next frame", tip: "Let the text go on in another frame: press, then click that frame or drag a new one", run: () => frames.tool() === "link" ? frames.setTool(null) : frames.link() },
+          { id: "frame-unlink", label: "Unlink", icon: "⛓", also: "break chain thread text flow", tip: "End the text before this frame (or after it, for the first one). All of the text stays in the frames before", run: frames.unlink }
+        ]
+      },
+      {
         name: "Layers",
         pri: 3,
         items: [
@@ -48483,7 +49331,9 @@
       const up = where === "front" || where === "forward";
       $(`frame-layer-${where}`).disabled = !frame2 || i2 === (up ? now.frames.length - 1 : 0);
     }
-    $("frame-fit").disabled = !frame2 || frame2.content.type === "shape" || Boolean(frame2.locked);
+    $("frame-fit").disabled = !now?.ends || Boolean(frame2.locked);
+    $("frame-link").disabled = now?.kind !== "text";
+    $("frame-unlink").disabled = !now?.linked;
     $("frame-lock").disabled = !frame2;
     $("frame-lock").classList.toggle("btn-active", Boolean(frame2?.locked));
     $("frame-lock").setAttribute("aria-pressed", String(Boolean(frame2?.locked)));
@@ -48531,8 +49381,7 @@
       $(id).addEventListener("click", run2);
     }
     on("frame-tool", (kind) => {
-      for (const name of Object.keys(KINDS)) {
-        const b = $(`frame-draw-${name}`);
+      for (const [name, b] of [...Object.keys(KINDS).map((k) => [k, $(`frame-draw-${k}`)]), ["link", $("frame-link")]]) {
         if (!b) continue;
         b.classList.toggle("btn-active", name === kind);
         b.setAttribute("aria-pressed", String(name === kind));
@@ -52886,8 +53735,9 @@ ${command.tip}`;
       }
     }
   }
-  function openTemplates(group2 = null, made = showReport) {
+  function openTemplates(group2 = null, made = showReport, discard = false) {
     picker2.group = group2;
+    picker2.discard = discard;
     picker2.made = made;
     return showList();
   }
@@ -52955,7 +53805,7 @@ ${command.tip}`;
       if (v) values[input2.dataset.field] = v;
     }
     $("tpl-make").disabled = true;
-    const r = await callInOrder("template_create", picker2.group === null ? { values } : { values, add_to: picker2.group });
+    const r = await callInOrder("template_create", picker2.group === null ? { values, discard_unsaved: picker2.discard } : { values, add_to: picker2.group });
     $("tpl-make").disabled = false;
     if (r.kind === "template_problems") $("tpl-error").textContent = r.problems.join(" ");
     else if (r.kind === "error") $("tpl-error").textContent = r.message;
@@ -53410,6 +54260,10 @@ Click to open. Drag to move. Right-click for more.`,
     });
     $("btn-documents").addEventListener("click", () => showDocuments(!panel.open));
     $("documents-close").addEventListener("click", () => showDocuments(false));
+    on("undo-opened", openAnswer);
+    on("documents-changed", () => {
+      if (panel.open) reload();
+    });
     $("btn-document-new").addEventListener("click", (e) => newMenu(e.currentTarget));
     $("documents-restore").addEventListener("click", () => change2("restore_deleted"));
     $("document-list").addEventListener("keydown", onKey5);
@@ -53669,13 +54523,15 @@ Click to open. Drag to move. Right-click for more.`,
   }
   async function newDocument2() {
     await settled();
-    if (store.state && store.state.dirty && !await confirmDiscard("Start a new report? Unsaved changes in this one will be lost.")) return;
-    handleDocumentAnswer(await callInOrder("new_document"));
+    const discard = !!store.state?.dirty;
+    if (discard && !await confirmDiscard("Start a new report? Unsaved changes in this one will be lost.")) return;
+    handleDocumentAnswer(await callInOrder("new_document", { discard_unsaved: discard }));
   }
   async function openDocument2(cmd = "open_document", id = null) {
     await settled();
-    if (store.state && store.state.dirty && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
-    handleDocumentAnswer(await callInOrder(cmd, id ? { id } : {}));
+    const discard = !!store.state?.dirty;
+    if (discard && !await confirmDiscard("Open another report? Unsaved changes in this one will be lost.")) return;
+    handleDocumentAnswer(await callInOrder(cmd, { ...id && { id }, discard_unsaved: discard }));
   }
   on("open-recent", (id) => openDocument2("open_recent", id));
   on("open-recovered", (id) => openDocument2("recover", id));
@@ -53709,8 +54565,9 @@ Click to open. Drag to move. Right-click for more.`,
   }
   async function fromTemplate() {
     await settled();
-    if (store.state && store.state.dirty && !await confirmDiscard("Start a new report from a template? Unsaved changes in this one will be lost.")) return;
-    openTemplates();
+    const discard = !!store.state?.dirty;
+    if (discard && !await confirmDiscard("Start a new report from a template? Unsaved changes in this one will be lost.")) return;
+    openTemplates(null, void 0, discard);
   }
   async function unlock() {
     const btn = $("unlock-ok");
@@ -53974,7 +54831,7 @@ Click to open. Drag to move. Right-click for more.`,
       e.preventDefault();
       if (store.workspace !== "document") showWorkspace("document");
       togglePreview(true);
-    } else if ((k === "z" || k === "y") && store.workspace === "document" && !e.target.closest(".pm-editor, #page-editor, input, textarea")) {
+    } else if ((k === "z" || k === "y") && !calcHistory() && !e.target.closest(".pm-editor, #page-editor, input, textarea")) {
       e.preventDefault();
       if (k === "y" || e.shiftKey) redo();
       else undo();

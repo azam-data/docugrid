@@ -61,6 +61,8 @@ mod hidden_ops;
 mod live_ops;
 #[path = "merge_ops.rs"]
 mod merge_ops;
+#[path = "names_ops.rs"]
+mod names_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 #[path = "print_ops.rs"]
@@ -81,6 +83,8 @@ mod sql_ops;
 mod template_ops;
 #[path = "theme_ops.rs"]
 mod theme_ops;
+#[path = "timeline.rs"]
+mod timeline;
 #[path = "versions_ops.rs"]
 mod versions_ops;
 
@@ -94,7 +98,7 @@ use crate::ipc::{
     ColumnSummary, DataView, DocState, FileFormat, FileLook, ImageView, LinkedFileView, LookScope,
     MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, MergeRow, PageLook, PdfLayer, PipelineView,
     RelationshipView, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView,
-    SeriesColumn, SheetView, SourceView, TableView, TypeLook,
+    SeriesColumn, SheetView, SourceView, TableView, TypeLook, UndoneView,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
@@ -104,6 +108,7 @@ use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths
 use crate::writing::{Writing, WritingChange};
 use export_ops::{ExportOf, PdfLook};
 use safety_ops::{Changes, Draft, Stamp};
+use timeline::Copies;
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
@@ -235,16 +240,12 @@ struct OpenDoc {
     /// saved that way.
     old_master: Option<MasterKey>,
     /// Pasted text by source ID (session only).
-    pasted: BTreeMap<String, String>,
+    pasted: timeline::Pasted,
     /// SQL tables' Parquet bytes by source ID (saved as
     /// `snapshots/<name>.parquet`).
-    snapshots: BTreeMap<Id, Vec<u8>>,
-    /// SQL changes that can be undone (session only).
-    sql_undo: Vec<sql_ops::SqlUndo>,
-    /// Calc's own undo steps (session only).
-    calc_history: calc_ops::CalcHistory,
-    /// Theme changes that can be undone (session only).
-    theme_history: theme_ops::ThemeHistory,
+    snapshots: timeline::Snapshots,
+    /// The undo steps of all but text (session only).
+    timeline: timeline::Timeline,
     /// Cells copied or cut in Calc, waiting for a paste (session only).
     calc_clip: Option<docugrid_calc::CellClip>,
     /// Faces found for each non-bundled family the document names, kept
@@ -326,9 +327,7 @@ impl OpenDoc {
             old_master: None,
             pasted: BTreeMap::new(),
             snapshots: BTreeMap::new(),
-            sql_undo: Vec::new(),
-            calc_history: calc_ops::CalcHistory::default(),
-            theme_history: theme_ops::ThemeHistory::default(),
+            timeline: timeline::Timeline::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log: AgentLog::default(),
@@ -387,7 +386,7 @@ impl OpenDoc {
             if let SourceKind::Snapshot { name } = &s.kind
                 && let Some(b) = package.part(&format!("snapshots/{name}.parquet"))
             {
-                snapshots.insert(s.id.clone(), b.to_vec());
+                snapshots.insert(s.id.clone(), Arc::new(b.to_vec()));
             }
         }
         let mut calc = calc;
@@ -411,9 +410,7 @@ impl OpenDoc {
             old_master: None,
             pasted: BTreeMap::new(),
             snapshots,
-            sql_undo: Vec::new(),
-            calc_history: calc_ops::CalcHistory::default(),
-            theme_history: theme_ops::ThemeHistory::default(),
+            timeline: timeline::Timeline::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
             agent_log,
@@ -738,7 +735,25 @@ impl<H: Host> Session<H> {
     /// Handles one request.
     pub fn handle(&mut self, req: Request) -> Step {
         let scrub: Vec<PathBuf> = self.doc.external_paths();
-        let step = match self.dispatch(req) {
+        #[cfg(debug_assertions)]
+        let (exempt, name, before) = (
+            no_undo_step(&req),
+            std::mem::discriminant(&req),
+            self.marks(),
+        );
+        let step = self.dispatch(req);
+        // Rule 6: every change to the file is a step of undo. The tests run
+        // with this check.
+        #[cfg(debug_assertions)]
+        {
+            let now = self.marks();
+            let missed = before.0 == now.0 && before.1 < now.1 && before.2 == now.2;
+            debug_assert!(
+                !missed || exempt,
+                "{name:?} changed the file without an undo step"
+            );
+        }
+        let step = match step {
             Ok(step) => step,
             Err(message) => Step::Reply(Response::error(message)),
         };
@@ -755,6 +770,13 @@ impl<H: Host> Session<H> {
         }
     }
 
+    /// Which file is open, how often it was changed, and its last step.
+    #[cfg(debug_assertions)]
+    fn marks(&mut self) -> (u64, u64, u64) {
+        let doc = &mut self.doc;
+        (doc.number, doc.changes.count(), doc.last_step())
+    }
+
     #[allow(clippy::too_many_lines)]
     fn dispatch(&mut self, req: Request) -> Result<Step> {
         let reply = |r| Ok(Step::Reply(r));
@@ -766,7 +788,8 @@ impl<H: Host> Session<H> {
             }),
             Request::State => reply(Response::State(self.state())),
             Request::Document => reply(self.document_response()),
-            Request::NewDocument => {
+            Request::NewDocument { discard_unsaved } => {
+                self.check_saved(discard_unsaved)?;
                 self.doc = OpenDoc::new()?;
                 self.locked = None;
                 self.stop_engine();
@@ -784,29 +807,47 @@ impl<H: Host> Session<H> {
             Request::MoveDocument { id, group, at } => reply(self.move_document(&id, &group, at)?),
             Request::DeleteDocument { id } => reply(self.delete_document(&id)?),
             Request::AddGroup { name } => {
-                reply(self.arrange_documents(|list| list.add_group(&name))?)
+                let label = format!("Add group {name}");
+                reply(self.arrange_documents(&label, |list| list.add_group(&name))?)
             }
             Request::RenameGroup { name, to } => {
-                reply(self.arrange_documents(|list| list.rename_group(&name, &to))?)
+                let label = format!("Rename group {name}");
+                reply(self.arrange_documents(&label, |list| list.rename_group(&name, &to))?)
             }
             Request::MoveGroup { name, at } => {
-                reply(self.arrange_documents(|list| list.move_group(&name, at))?)
+                let label = format!("Move group {name}");
+                reply(self.arrange_documents(&label, |list| list.move_group(&name, at))?)
             }
             Request::DeleteGroup { name } => reply(self.delete_group(&name)?),
             Request::RestoreDeleted => reply(self.restore_deleted()?),
             Request::SetDocumentSetting { name, value } => {
                 reply(self.set_document_setting(&name, value)?)
             }
-            Request::OpenDocument => reply(self.open_document()?),
+            Request::OpenDocument { discard_unsaved } => {
+                self.check_saved(discard_unsaved)?;
+                reply(self.open_document()?)
+            }
             Request::RecentFiles => reply(self.recent_answer()),
-            Request::OpenRecent { id } => reply(self.open_recent(&id)?),
+            Request::OpenRecent {
+                id,
+                discard_unsaved,
+            } => {
+                self.check_saved(discard_unsaved)?;
+                reply(self.open_recent(&id)?)
+            }
             Request::ForgetRecent { id } => {
                 self.recent.forget(id.as_deref());
                 reply(self.recent_answer())
             }
             Request::KeepSafe => reply(self.keep_safe()?),
             Request::RecoveryCopies => reply(self.recovery_copies()),
-            Request::Recover { id } => reply(self.recover(&id)?),
+            Request::Recover {
+                id,
+                discard_unsaved,
+            } => {
+                self.check_saved(discard_unsaved)?;
+                reply(self.recover(&id)?)
+            }
             Request::DropRecovery { id } => reply(self.drop_recovery(&id)?),
             Request::Versions => reply(self.versions_answer()),
             Request::KeepVersion { name } => reply(self.keep_version(&name)?),
@@ -818,7 +859,12 @@ impl<H: Host> Session<H> {
             Request::Templates => reply(self.templates()),
             Request::TemplatePreview { id } => self.template_preview(&id),
             Request::TemplateOpen { id } => reply(self.template_open(id.as_deref())?),
-            Request::TemplateCreate { values, add_to } => {
+            Request::TemplateCreate {
+                values,
+                add_to,
+                discard_unsaved,
+            } => {
+                self.check_saved(discard_unsaved || add_to.is_some())?;
                 reply(self.template_create(&values, add_to.as_deref())?)
             }
             Request::KeepSampleFigures { tables } => reply(self.keep_sample_figures(&tables)?),
@@ -871,6 +917,7 @@ impl<H: Host> Session<H> {
             } => reply(self.add_free_layout(id, title, section.as_ref(), before)?),
             Request::AddFrame { frame } => reply(self.add_frame(*frame)?),
             Request::ChangeFrame { frame, change } => reply(self.change_frame(&frame, *change)?),
+            Request::LinkFrames { from, to } => reply(self.link_frames(&from, &to)?),
             Request::DeleteFrame { frame } => reply(self.delete_frame(&frame)?),
             Request::DeleteFramePage { section, page } => {
                 reply(self.delete_frame_page(&section, page)?)
@@ -967,51 +1014,8 @@ impl<H: Host> Session<H> {
                 keep_versions,
                 name,
             })?),
-            Request::Undo => {
-                if self.undo_theme()? {
-                    return reply(self.document_response());
-                }
-                match self.doc.calc_history.links(
-                    self.doc.package.open_id(),
-                    self.doc.history.undo_label(),
-                    self.doc.history.undo_depth(),
-                ) {
-                    Some(true) => {
-                        self.calc_undo()?;
-                        return reply(self.document_response());
-                    }
-                    Some(false) => {
-                        return Err(
-                            "this step also changed Calc, which has been edited since; undo those Calc edits first"
-                                .into(),
-                        );
-                    }
-                    None => {}
-                }
-                let doc = self.doc.package.document_mut();
-                if self.doc.history.undo(doc).map_err(|e| e.to_string())? {
-                    self.doc.changes.mark();
-                }
-                reply(self.document_response())
-            }
-            Request::Redo => {
-                if self.redo_theme()? {
-                    return reply(self.document_response());
-                }
-                if self
-                    .doc
-                    .calc_history
-                    .redo_links(self.doc.package.open_id(), self.doc.history.redo_label())
-                {
-                    self.calc_redo()?;
-                    return reply(self.document_response());
-                }
-                let doc = self.doc.package.document_mut();
-                if self.doc.history.redo(doc).map_err(|e| e.to_string())? {
-                    self.doc.changes.mark();
-                }
-                reply(self.document_response())
-            }
+            Request::Undo => reply(self.undo_or_redo(true)?),
+            Request::Redo => reply(self.undo_or_redo(false)?),
             Request::Preview {
                 max_pages,
                 hidden_layers,
@@ -1022,9 +1026,19 @@ impl<H: Host> Session<H> {
             Request::LiveLayout { accepted } => Ok(self.live_layout(accepted)),
             Request::LiveRecheck => self.live_ask(LiveCall::Recheck),
             Request::LiveSvgs { pages } => self.live_ask(LiveCall::Svgs(pages)),
-            Request::LiveCaret { page, x, y, blocks } => {
-                self.live_ask(LiveCall::Caret { page, x, y, blocks })
-            }
+            Request::LiveCaret {
+                page,
+                x,
+                y,
+                blocks,
+                area,
+            } => self.live_ask(LiveCall::Caret {
+                page,
+                x,
+                y,
+                blocks,
+                area,
+            }),
             Request::LiveSelect { from, to } => self.live_ask(LiveCall::Select {
                 from: live_ops::text_pos(from),
                 to: live_ops::text_pos(to),
@@ -1045,7 +1059,9 @@ impl<H: Host> Session<H> {
                 to: live_ops::text_pos(to),
             }),
             Request::LiveFigures { pages } => self.live_ask(LiveCall::Figures(pages)),
-            Request::LiveBlocks { blocks } => self.live_ask(LiveCall::BlockBoxes(blocks)),
+            Request::LiveBlocks { blocks, area } => {
+                self.live_ask(LiveCall::BlockBoxes(blocks, area))
+            }
             Request::LiveMarks { places } => self.live_marks(&places),
             Request::LiveHidden { pages } => Ok(self.live_hidden(pages)),
             Request::LiveChanges { pages } => Ok(self.live_changes(pages)),
@@ -1197,6 +1213,12 @@ impl<H: Host> Session<H> {
                 input,
             } => {
                 let input = parse_cell_input(&input);
+                // Rule 3: refuse a formula naming what isn't here.
+                if let docugrid_calc::CellInput::Formula(f) = &input
+                    && let Some(problem) = self.doc.calc.name_problem(f)
+                {
+                    return Err(problem);
+                }
                 self.calc_change("Typing in Calc", |c| c.set_cell(&sheet, row, col, input))?;
                 reply(Response::State(self.state()))
             }
@@ -1322,7 +1344,13 @@ impl<H: Host> Session<H> {
                     total_rows,
                 })
             }
-            Request::ChartSave { id, spec, binding } => reply(self.chart_save(id, spec, binding)?),
+            Request::ChartSave { id, spec, binding } => {
+                let what = if id.is_some() { "Change" } else { "New" };
+                let name = spec.name.as_deref().or(id.as_deref()).unwrap_or_default();
+                let label = format!("{what} chart {}", name.trim());
+                let label = label.trim_end().to_owned();
+                reply(self.file_step(&label, Copies::NoCalc, |s| s.chart_save(id, spec, binding))?)
+            }
             Request::ChartList => reply(self.chart_list()),
             Request::ChartRename { id, name } => reply(self.chart_rename(&id, &name)?),
             Request::ChartDuplicate { id } => reply(self.chart_duplicate(&id)?),
@@ -1338,56 +1366,26 @@ impl<H: Host> Session<H> {
                 header,
             } => reply(self.doc_new_table(&name, columns, rows, cells, header)?),
             Request::DataState => reply(Response::Data(self.data_view())),
-            Request::DataAddFile { format } => reply(self.data_add_file(format)?),
-            Request::DataPaste { name, text } => reply(self.data_paste(&name, text)?),
+            Request::DataAddFile { format } => {
+                reply(self.data_step("Link file", |s| s.data_add_file(format))?)
+            }
+            Request::DataPaste { name, text } => {
+                let label = format!("Paste data {}", name.trim());
+                reply(self.data_step(label.trim_end(), |s| s.data_paste(&name, text))?)
+            }
             Request::DataRemoveSource { source } => {
-                let id = Id::new(&source).map_err(|e| e.to_string())?;
-                let mut q = self.doc.queries.clone();
-                q.sources.retain(|s| s.id != id);
-                // The source's pipelines (or the view itself), then every
-                // view built on something removed.
-                let mut removed: std::collections::BTreeSet<Id> = q
-                    .pipelines
-                    .iter()
-                    .filter(|p| {
-                        p.input == PipelineInput::Source(id.clone())
-                            || (p.id == id && matches!(p.input, PipelineInput::Pipeline(_)))
-                    })
-                    .map(|p| p.id.clone())
-                    .collect();
-                loop {
-                    let more: Vec<Id> = q
-                        .pipelines
-                        .iter()
-                        .filter(|p| {
-                            !removed.contains(&p.id)
-                                && matches!(&p.input, PipelineInput::Pipeline(x) if removed.contains(x))
-                        })
-                        .map(|p| p.id.clone())
-                        .collect();
-                    if more.is_empty() {
-                        break;
-                    }
-                    removed.extend(more);
-                }
-                q.pipelines.retain(|p| !removed.contains(&p.id));
-                self.set_queries(q)?;
-                // Charts that read a removed view keep their last values.
-                self.doc.charts.bindings.retain(|_, b| {
-                    b.view
-                        .as_deref()
-                        .is_none_or(|v| !removed.iter().any(|r| r.as_str() == v))
-                });
-                self.doc.pasted.remove(id.as_str());
-                self.doc.snapshots.remove(&id);
-                reply(Response::Data(self.data_view()))
+                let label = format!("Remove {}", self.data_label(&source));
+                reply(self.data_step(&label, |s| s.data_remove_source(&source))?)
             }
             Request::DataAddView {
                 input,
                 name,
                 steps,
                 pivot,
-            } => reply(self.data_add_view(&input, &name, steps, pivot)?),
+            } => {
+                let label = format!("New view {}", name.trim());
+                reply(self.data_step(&label, |s| s.data_add_view(&input, &name, steps, pivot))?)
+            }
             Request::DataUpdateView {
                 view,
                 name,
@@ -1398,7 +1396,10 @@ impl<H: Host> Session<H> {
                 pipeline,
                 steps,
                 off,
-            } => reply(self.data_set_steps(&pipeline, steps, off)?),
+            } => {
+                let label = format!("Change the steps of {}", self.data_label(&pipeline));
+                reply(self.data_step(&label, |s| s.data_set_steps(&pipeline, steps, off))?)
+            }
             Request::DataStepsText { pipeline } => {
                 let id = Id::new(&pipeline).map_err(|e| e.to_string())?;
                 let q = &self.doc.queries;
@@ -1423,7 +1424,10 @@ impl<H: Host> Session<H> {
                     &PipelineLimits::default(),
                 )
                 .map_err(|e| e.to_string())?;
-                reply(self.data_set_steps(&pipeline, read.steps, read.off)?)
+                let label = format!("Change the steps of {}", self.data_label(&pipeline));
+                reply(self.data_step(&label, |s| {
+                    s.data_set_steps(&pipeline, read.steps, read.off)
+                })?)
             }
             Request::DataTidyStepsText { pipeline, text } => {
                 let id = Id::new(&pipeline).map_err(|e| e.to_string())?;
@@ -1449,7 +1453,10 @@ impl<H: Host> Session<H> {
                 limit,
                 upto,
             } => reply(self.data_preview(&pipeline, offset, limit, upto)?),
-            Request::DataAddCalcSource { table } => reply(self.data_add_calc_source(&table)?),
+            Request::DataAddCalcSource { table } => {
+                let label = format!("Use {table} as data");
+                reply(self.data_step(&label, |s| s.data_add_calc_source(&table))?)
+            }
             Request::DataDistinct {
                 pipeline,
                 column,
@@ -1462,9 +1469,13 @@ impl<H: Host> Session<H> {
                 one,
                 one_column,
                 kind,
-            } => reply(self.data_add_relationship(&many, &many_column, &one, &one_column, kind)?),
+            } => reply(self.data_step("Link tables", |s| {
+                s.data_add_relationship(&many, &many_column, &one, &one_column, kind)
+            })?),
             Request::DataRemoveRelationship { relationship } => {
-                reply(self.data_remove_relationship(&relationship)?)
+                reply(self.data_step("Remove link between tables", |s| {
+                    s.data_remove_relationship(&relationship)
+                })?)
             }
             Request::DataCheckRelationship {
                 many,
@@ -1501,10 +1512,14 @@ impl<H: Host> Session<H> {
                 reply(self.data_sql_run(&sql, limit, timeout_secs)?)
             }
             Request::DataRenameSource { source, name } => {
-                reply(self.data_rename_source(&source, &name)?)
+                let label = format!("Rename {}", self.data_label(&source));
+                reply(self.data_step(&label, |s| s.data_rename_source(&source, &name))?)
             }
             Request::DataSendToCalc { pipeline, table } => {
-                reply(self.send_to_calc(&pipeline, &table)?)
+                let label = format!("Send {} to Calc", self.data_label(&pipeline));
+                reply(self.file_step(&label, Copies::MaybeCalc, |s| {
+                    s.send_to_calc(&pipeline, &table)
+                })?)
             }
             Request::TrustApprove { source } => {
                 let id = Id::new(&source).map_err(|e| e.to_string())?;
@@ -1610,6 +1625,7 @@ impl<H: Host> Session<H> {
 
     /// Runs `tx` on the open document, all of it or nothing.
     fn apply_edit(&mut self, tx: Transaction) -> Result<Response> {
+        self.check_new_names(&tx.commands)?;
         let doc = self.doc.package.document_mut();
         self.doc
             .history
@@ -1638,9 +1654,11 @@ impl<H: Host> Session<H> {
             None => self.sample_tables(),
         };
         self.doc.samples = Some(samples.clone());
+        let undo_label = self.doc.next_label(true);
+        let redo_label = self.doc.next_label(false);
+        let calc_undo_label = self.doc.calc_label(true);
+        let calc_redo_label = self.doc.calc_label(false);
         let doc = &self.doc;
-        let theme_undo = doc.theme_history.undo_label(&doc.history);
-        let theme_redo = doc.theme_history.redo_label(&doc.history);
         let look = doc.theme_of(doc.document());
         let own_look = doc.document().look.clone();
         DocState {
@@ -1653,16 +1671,12 @@ impl<H: Host> Session<H> {
             recovered: doc.recovered,
             protected: doc.master.is_some(),
             keyfile: doc.master.as_ref().is_some_and(MasterKey::uses_keyfile),
-            can_undo: theme_undo.is_some() || doc.history.can_undo(),
-            can_redo: theme_redo.is_some() || doc.history.can_redo(),
-            undo_label: theme_undo
-                .or_else(|| doc.history.undo_label())
-                .map(str::to_owned),
-            redo_label: theme_redo
-                .or_else(|| doc.history.redo_label())
-                .map(str::to_owned),
-            calc_undo_label: doc.calc_history.undo_label(),
-            calc_redo_label: doc.calc_history.redo_label(),
+            can_undo: undo_label.is_some(),
+            can_redo: redo_label.is_some(),
+            undo_label,
+            redo_label,
+            calc_undo_label,
+            calc_redo_label,
             trust_pending: linked_views(&doc.trust.pending()),
             broken,
             master_pages: doc
@@ -1698,10 +1712,25 @@ impl<H: Host> Session<H> {
     }
 
     fn document_response(&mut self) -> Response {
+        self.document_after(None)
+    }
+
+    /// The whole document, after the step `undone` was undone or redone.
+    fn document_after(&mut self, undone: Option<UndoneView>) -> Response {
         Response::Document {
             document: self.doc.document().clone(),
             state: self.state(),
+            undone,
         }
+    }
+
+    /// Refuses to put another report in the open one's place while that has
+    /// changes that aren't saved, unless the caller said to lose them.
+    fn check_saved(&self, discard: bool) -> Result<()> {
+        if discard || !self.doc.changes.unsaved() {
+            return Ok(());
+        }
+        Err("The open report has changes that aren't saved. Save it first, or send discard_unsaved: true to lose them.".into())
     }
 
     /// Everything that does not resolve, in words.
@@ -2034,7 +2063,7 @@ impl<H: Host> Session<H> {
                 let part = format!("snapshots/{name}.parquet");
                 if d.package.part(&part) != Some(b.as_slice()) {
                     d.package
-                        .set_part(&part, b.clone())
+                        .set_part(&part, b.to_vec())
                         .map_err(|e| e.to_string())?;
                 }
                 keep.insert(part);
@@ -2382,13 +2411,16 @@ impl<H: Host> Session<H> {
     /// The figures in these tables are the writer's own: no reminder of
     /// them any more.
     fn keep_sample_figures(&mut self, tables: &[String]) -> Result<Response> {
-        for table in tables {
-            let mark = samples::mark(&self.doc.calc, table)
-                .ok_or_else(|| format!("there is no table named {table}"))?;
-            for (_, document) in self.doc.package.documents_mut() {
-                document.sample_data.retain(|m| *m != mark);
+        self.file_step("Keep sample figures", Copies::NoCalc, |s| {
+            for table in tables {
+                let mark = samples::mark(&s.doc.calc, table)
+                    .ok_or_else(|| format!("there is no table named {table}"))?;
+                for (_, document) in s.doc.package.documents_mut() {
+                    document.sample_data.retain(|m| *m != mark);
+                }
             }
-        }
+            Ok(())
+        })?;
         self.doc.samples = None;
         self.doc.changes.mark();
         Ok(Response::State(self.state()))
@@ -2758,6 +2790,69 @@ impl<H: Host> Session<H> {
         }
     }
 
+    /// Runs a change to the Data panel's part of the file as one undo step.
+    fn data_step(
+        &mut self,
+        label: &str,
+        change: impl FnOnce(&mut Self) -> Result<Response>,
+    ) -> Result<Response> {
+        self.file_step(label, Copies::NoCalc, change)
+    }
+
+    /// A source or view as the Data panel calls it, for the name of a step.
+    fn data_label(&self, id: &str) -> String {
+        let q = &self.doc.queries;
+        let Ok(id) = Id::new(id) else {
+            return id.to_owned();
+        };
+        q.source(&id)
+            .map_or_else(|| table_label(q, &id), |s| s.display_name.clone())
+    }
+
+    /// Removes a source or a view, and every view built on it.
+    fn data_remove_source(&mut self, source: &str) -> Result<Response> {
+        let id = Id::new(source).map_err(|e| e.to_string())?;
+        let mut q = self.doc.queries.clone();
+        q.sources.retain(|s| s.id != id);
+        // The source's pipelines (or the view itself), then every
+        // view built on something removed.
+        let mut removed: std::collections::BTreeSet<Id> = q
+            .pipelines
+            .iter()
+            .filter(|p| {
+                p.input == PipelineInput::Source(id.clone())
+                    || (p.id == id && matches!(p.input, PipelineInput::Pipeline(_)))
+            })
+            .map(|p| p.id.clone())
+            .collect();
+        loop {
+            let more: Vec<Id> = q
+                .pipelines
+                .iter()
+                .filter(|p| {
+                    !removed.contains(&p.id)
+                        && matches!(&p.input, PipelineInput::Pipeline(x) if removed.contains(x))
+                })
+                .map(|p| p.id.clone())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            removed.extend(more);
+        }
+        q.pipelines.retain(|p| !removed.contains(&p.id));
+        self.set_queries(q)?;
+        // Charts that read a removed view keep their last values.
+        self.doc.charts.bindings.retain(|_, b| {
+            b.view
+                .as_deref()
+                .is_none_or(|v| !removed.iter().any(|r| r.as_str() == v))
+        });
+        self.doc.pasted.remove(id.as_str());
+        self.doc.snapshots.remove(&id);
+        Ok(Response::Data(self.data_view()))
+    }
+
     /// Replaces a pipeline's Applied Steps (the step list or the Advanced
     /// Editor).
     fn data_set_steps(
@@ -2880,7 +2975,7 @@ impl<H: Host> Session<H> {
             return Err("there is nothing to paste".into());
         }
         let (sid, _) = self.add_source(name, SourceKind::Clipboard)?;
-        self.doc.pasted.insert(sid.to_string(), text);
+        self.doc.pasted.insert(sid.to_string(), text.into());
         Ok(Response::Data(self.data_view()))
     }
 
@@ -2952,7 +3047,7 @@ impl<H: Host> Session<H> {
                         if let Some(text) = self.doc.pasted.get(s.id.as_str()) {
                             expect_done(worker.request(&WorkerRequest::ImportText {
                                 source: s.id.clone(),
-                                text: text.clone(),
+                                text: text.to_string(),
                                 delimiter: Delimiter::Auto,
                                 header: None,
                             }))?;
@@ -3144,6 +3239,21 @@ impl<H: Host> Session<H> {
         // The views that read a document's settings come after the others,
         // once for each document.
         let own: Vec<String> = self.setting_views()?.iter().map(Id::to_string).collect();
+        // One undo step for all of it. What can't be refreshed stays as it
+        // is and doesn't take back the rest.
+        let problems = self.file_step("Refresh linked data", Copies::MaybeCalc, |s| {
+            s.refresh_tables(&own)
+        })?;
+        if problems.is_empty() {
+            Ok(Response::State(self.state()))
+        } else {
+            Err(problems.join("; "))
+        }
+    }
+
+    /// Fills all Calc tables and charts that read views, those in `own` once
+    /// for each document. Returns what went wrong.
+    fn refresh_tables(&mut self, own: &[String]) -> Result<Vec<String>> {
         let mut problems = Vec::new();
         for (table, pipeline) in self.refresh_order()? {
             if own.contains(&pipeline) {
@@ -3162,11 +3272,7 @@ impl<H: Host> Session<H> {
         self.after_calc_change();
         problems.extend(self.refresh_view_charts(|view| !own.iter().any(|v| v == view)));
         problems.extend(self.refresh_setting_rows());
-        if problems.is_empty() {
-            Ok(Response::State(self.state()))
-        } else {
-            Err(problems.join("; "))
-        }
+        Ok(problems)
     }
 }
 
@@ -3174,6 +3280,30 @@ impl<H: Host> Drop for Session<H> {
     fn drop(&mut self) {
         self.stop_engine();
     }
+}
+
+/// The requests that change the file and are no step of undo, each for its
+/// own reason. No others may be: see [`Session::handle`].
+#[cfg(debug_assertions)]
+fn no_undo_step(req: &Request) -> bool {
+    matches!(
+        req,
+        // Undo itself: a step of text turned back is no new one.
+        Request::Undo
+            | Request::Redo
+            // Whether the file has a passphrase: each is undone by the other.
+            | Request::Protect { .. }
+            | Request::Unprotect
+            // The version history is what one goes back to.
+            | Request::KeepVersion { .. }
+            | Request::DropVersions { .. }
+            // Records that a person empties for good.
+            | Request::DataSqlClearLog
+            | Request::DataSqlClearHistory
+            // A picture is in the file once an edit shows it.
+            | Request::InsertImage
+            | Request::AddImage { .. }
+    )
 }
 
 /// Owned inputs for a render that runs outside the session lock.

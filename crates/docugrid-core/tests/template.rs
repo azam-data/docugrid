@@ -323,7 +323,7 @@ fn the_shipped_examples_pass() {
         assert!(built.is_some());
         seen += 1;
     }
-    assert!(seen >= 4, "letterhead, letter, memo and report");
+    assert!(seen >= 8, "letterhead, letter, memo, reports and flyers");
 }
 
 #[cfg(feature = "schema")]
@@ -594,6 +594,10 @@ fn sample_figures_are_named_until_they_are_replaced_or_kept() {
         &json!({ "cmd": "keep_sample_figures", "tables": ["Deposits"] }),
     );
     assert_eq!(named(&mut s), json!([]));
+    call(&mut s, &json!({ "cmd": "undo" }));
+    assert_eq!(named(&mut s), json!(["Deposits"]));
+    call(&mut s, &json!({ "cmd": "redo" }));
+    assert_eq!(named(&mut s), json!([]));
 }
 
 #[test]
@@ -831,14 +835,18 @@ fn templates_are_listed_with_a_picture_of_each_and_opened_by_id() {
     assert_eq!(
         names,
         [
+            "Flyer for a product or service",
+            "Flyer for an event",
             "Formal letter",
             "Internal memo",
             "Letterhead",
-            "Quarterly report"
+            "Quarterly report",
+            "Report with a bold cover",
+            "Report with a picture cover",
         ]
         .map(Some)
     );
-    assert_eq!(listed[1]["id"], "internal-memo/internal-memo.json");
+    assert_eq!(listed[3]["id"], "internal-memo/internal-memo.json");
     let before = call(&mut s, &json!({ "cmd": "document" }));
     for t in &listed {
         let r = call(&mut s, &json!({ "cmd": "template_preview", "id": t["id"] }));
@@ -853,7 +861,7 @@ fn templates_are_listed_with_a_picture_of_each_and_opened_by_id() {
 
     let r = call(
         &mut s,
-        &json!({ "cmd": "template_open", "id": listed[0]["id"] }),
+        &json!({ "cmd": "template_open", "id": listed[2]["id"] }),
     );
     let fields = r["fields"].as_array().expect("fields");
     let address = fields.iter().find(|f| f["name"] == "recipient_address");
@@ -998,4 +1006,115 @@ fn a_template_joins_the_open_file() {
     assert_eq!(tables(&mut s), all);
     let r = call(&mut s, &json!({ "cmd": "state" }));
     assert_eq!(r["documents"], 4);
+}
+
+/// Saves every export in a folder, as the name in `.1`.
+struct Exports(std::path::PathBuf, std::sync::Arc<std::sync::Mutex<String>>);
+
+impl docugrid_core::Host for Exports {
+    fn pick_open(&mut self, _: docugrid_core::FileKind) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn pick_save(&mut self, _: docugrid_core::FileKind, _: &str) -> Option<std::path::PathBuf> {
+        Some(self.0.join(self.1.lock().expect("name").as_str()))
+    }
+    fn open_link(&mut self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// The shipped covers and flyers, with their examples filled in: what stands
+/// in a frame has room there, and each exports as PDF and as a Word copy with
+/// nothing to say about it. The files go to the folder `DOCUGRID_PDF_OUT`, if
+/// it is set: CI has veraPDF check the PDFs.
+#[test]
+fn the_covers_and_flyers_fit_their_frames_and_export() {
+    const MM: f64 = 25.4 / 72.0;
+    let scratch = tempfile::tempdir().expect("folder");
+    let out = std::env::var("DOCUGRID_PDF_OUT")
+        .map_or_else(|_| scratch.path().to_owned(), std::path::PathBuf::from);
+    let name = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let config = docugrid_core::SessionConfig {
+        crash_guard: false,
+        layout_in_app: Some(docugrid_core::layout_in_app()),
+        templates: Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates")),
+        ..Default::default()
+    };
+    let mut s = docugrid_core::Session::new(Exports(out, name.clone()), config).expect("session");
+    let mut ask = |request: &Value| -> Value {
+        let r: Value = serde_json::from_str(&s.call(&request.to_string())).expect("json");
+        assert_ne!(r["kind"], "error", "{request}: {r}");
+        r
+    };
+    for (id, pages) in [
+        ("cover-bold", 3),
+        ("cover-picture", 3),
+        ("flyer-event", 1),
+        ("flyer-service", 1),
+    ] {
+        let r = ask(&json!({ "cmd": "template_open", "id": format!("{id}/{id}.json") }));
+        let values: serde_json::Map<String, Value> = r["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .map(|f| {
+                (
+                    f["name"].as_str().expect("name").into(),
+                    f["example"].clone(),
+                )
+            })
+            .collect();
+        let make = json!({ "cmd": "template_create", "values": values, "discard_unsaved": true });
+        let r = ask(&make);
+        assert_eq!(r["state"]["broken"], json!([]), "{r}");
+        let laid = ask(&json!({ "cmd": "live_layout" }));
+        assert_eq!(
+            laid["sizes"].as_array().map(Vec::len),
+            Some(pages),
+            "{id}: {laid}"
+        );
+
+        let frames = r["document"]["sections"][0]["canvas"]["pages"][0]["frames"].clone();
+        let frames = frames.as_array().expect("frames");
+        let side = |f: &Value, key: &str| f["rect"][key].as_f64().expect("number") / 10.0;
+        for frame in frames.iter().filter(|f| f["content"]["type"] == "blocks") {
+            // Of a linked text, what is in its last frame.
+            let next = |f: &Value| {
+                let after = frames.iter().find(|n| n["content"]["from"] == f["id"]);
+                after.cloned()
+            };
+            let mut last = frame.clone();
+            while let Some(f) = next(&last) {
+                last = f;
+            }
+            let (x, y) = (side(&last, "x"), side(&last, "y"));
+            let (w, h) = (side(&last, "w"), side(&last, "h"));
+            let area = json!({ "page": 0, "left": x / MM, "right": (x + w) / MM, "top": y / MM });
+            let blocks = &frame["content"]["blocks"];
+            let r = ask(&json!({ "cmd": "live_blocks", "blocks": blocks, "area": area }));
+            let shown = r["figures"].as_array().expect("figures");
+            assert!(!shown.is_empty(), "{id}: nothing in {}", last["id"]);
+            for b in shown {
+                let foot = b["bottom"].as_f64().expect("bottom") * MM;
+                assert!(
+                    foot <= y + h + 0.05,
+                    "{id}: {} ends at {foot} mm in {}",
+                    b["block"],
+                    last["id"]
+                );
+            }
+        }
+
+        *name.lock().expect("name") = format!("template-{id}.pdf");
+        let r = ask(&json!({ "cmd": "export_pdf", "preset": "digital" }));
+        assert_eq!(r["warnings"], json!([]), "{id}: {r}");
+        *name.lock().expect("name") = format!("template-{id}.docx");
+        let r = ask(&json!({ "cmd": "export_docx" }));
+        // The contents page of a report is Word's to fill in.
+        let mut said = r["warnings"].as_array().expect("warnings").iter();
+        assert!(
+            said.all(|w| w.as_str().is_some_and(|w| w.starts_with("contents lists"))),
+            "{id}: {r}"
+        );
+    }
 }

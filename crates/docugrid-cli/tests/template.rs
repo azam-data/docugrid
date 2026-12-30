@@ -110,8 +110,8 @@ fn list_names_the_templates_beside_the_program() {
     let mut out = Vec::new();
     template::main(&args, config, &mut out).expect("listed");
     let v: serde_json::Value = serde_json::from_slice(&out).expect("json");
-    assert_eq!(v[1]["name"], "Internal memo");
-    assert_eq!(v[1]["id"], "internal-memo/internal-memo.json");
+    assert_eq!(v[3]["name"], "Internal memo");
+    assert_eq!(v[3]["id"], "internal-memo/internal-memo.json");
     let (r, out) = run(&["list"]);
     assert_eq!(r, Ok(true));
     assert!(out.contains("no templates"), "{out}");

@@ -1,9 +1,19 @@
 //! Undo/redo over atomic transactions.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::{AstError, Block, Command, Document, comments};
 
 /// Default number of undo steps kept.
 pub const DEFAULT_HISTORY_LIMIT: usize = 500;
+
+/// A number higher than any given before: which of two changes came first,
+/// also when they are not in the same [`History`].
+#[must_use]
+pub fn next_stamp() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 /// A user-level edit: one or more commands applied all-or-nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +44,8 @@ struct Entry {
     /// Commands that reverse the step, in application order.
     inverse: Vec<Command>,
     coalesce: Option<String>,
+    /// When it was made ([`next_stamp`]); undone and made again it keeps it.
+    at: u64,
 }
 
 /// Undo and redo stacks for one open document.
@@ -46,6 +58,8 @@ pub struct History {
     dropped: usize,
     /// Transactions applied since the document was opened.
     applied: u64,
+    /// When the last of them was ([`next_stamp`]).
+    changed: u64,
 }
 
 impl Default for History {
@@ -99,6 +113,7 @@ impl History {
             limit: limit.max(1),
             dropped: 0,
             applied: 0,
+            changed: 0,
         }
     }
 
@@ -114,6 +129,7 @@ impl History {
         let mut inverse = taken_back;
         self.redo.clear();
         self.applied += 1;
+        self.changed = next_stamp();
         if let (Some(key), Some(top)) = (&tx.coalesce, self.undo.last_mut())
             && top.coalesce.as_ref() == Some(key)
         {
@@ -126,6 +142,7 @@ impl History {
             label: tx.label,
             inverse,
             coalesce: tx.coalesce,
+            at: self.changed,
         });
         if self.undo.len() > self.limit {
             let excess = self.undo.len() - self.limit;
@@ -149,6 +166,7 @@ impl History {
                     label: entry.label,
                     inverse: redo,
                     coalesce: None,
+                    at: entry.at,
                 });
                 Ok(true)
             }
@@ -173,6 +191,7 @@ impl History {
                     label: entry.label,
                     inverse: undo,
                     coalesce: None,
+                    at: entry.at,
                 });
                 Ok(true)
             }
@@ -250,6 +269,32 @@ impl History {
                 _ => {}
             }
         }
+    }
+
+    /// When the step that [`Self::undo`] reverses was made.
+    #[must_use]
+    pub fn undo_at(&self) -> Option<u64> {
+        self.undo.last().map(|e| e.at)
+    }
+
+    /// When the step that [`Self::redo`] makes again was made.
+    #[must_use]
+    pub fn redo_at(&self) -> Option<u64> {
+        self.redo.last().map(|e| e.at)
+    }
+
+    /// When the last new step was made; 0 when none was.
+    #[must_use]
+    pub fn changed(&self) -> u64 {
+        self.changed
+    }
+
+    /// Forgets the steps made at `at` and before: they can't be undone any
+    /// more, as what else the one made at `at` changed can't be.
+    pub fn forget_until(&mut self, at: u64) {
+        let gone = self.undo.partition_point(|e| e.at <= at);
+        self.undo.drain(..gone);
+        self.dropped += gone;
     }
 
     /// Forgets the undone steps: something else changed since.

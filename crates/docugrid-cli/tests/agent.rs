@@ -183,10 +183,18 @@ fn work_stays_inside_the_given_folders() {
     let r = run(&mut a, &json!({"cmd":"save"}));
     assert!(message(&r).contains("--edit"), "{r}");
 
+    // Unsaved work isn't dropped for another file.
+    let r = run(
+        &mut a,
+        &with_file(json!({"cmd":"open_document"}), &d.read.join("copy.dgd")),
+    );
+    assert!(message(&r).contains("discard_unsaved"), "{r}");
+
     // Files outside the folders can't be opened, even by `..`.
     std::fs::copy(&doc, d.outside.join("secret.dgd")).unwrap();
     let sneaky = d.read.join("..").join("private").join("secret.dgd");
-    let r = run(&mut a, &with_file(json!({"cmd":"open_document"}), &sneaky));
+    let open = json!({"cmd":"open_document","discard_unsaved":true});
+    let r = run(&mut a, &with_file(open, &sneaky));
     assert!(message(&r).contains("outside"), "{r}");
     // Answers never carry the folder.
     assert!(!r.to_string().contains(&*d.outside.to_string_lossy()));
@@ -282,6 +290,85 @@ fn block_ids(a: &mut Agent, at: usize) -> Vec<String> {
         .iter()
         .map(|b| b["id"].as_str().unwrap().to_owned())
         .collect()
+}
+
+/// Text that runs from frame to frame (Phase 15).
+#[test]
+fn frames_are_linked_and_unlinked() {
+    let d = dirs();
+    let mut a = agent(&d);
+    run(&mut a, &json!({"cmd": "new_document"}));
+    add_paragraph(&mut a, "The report itself.");
+    change(
+        &mut a,
+        &json!({"cmd": "add_free_layout", "id": "flyer", "before": true}),
+    );
+    let rect = json!({"x": 200, "y": 300, "w": 800, "h": 400});
+    let frame = |id: &str, page: u8, key: &str, value: Value| {
+        let mut f = json!({"id": id, "section": "flyer", "page": page, "rect": rect});
+        f[key] = value;
+        json!({"cmd": "add_frame", "frame": f})
+    };
+    change(
+        &mut a,
+        &frame("a", 1, "blocks", json!([text("t1", "First")])),
+    );
+    change(
+        &mut a,
+        &frame("other", 1, "blocks", json!([text("t2", "Aside")])),
+    );
+    change(
+        &mut a,
+        &frame("b", 1, "blocks", json!([text("t3", "Second")])),
+    );
+    change(&mut a, &frame("band", 1, "shape", json!("rectangle")));
+    change(&mut a, &frame("c", 2, "continues", json!("b")));
+
+    let link = |from: &str, to: &str| json!({"cmd": "link_frames", "from": from, "to": to});
+    change(&mut a, &link("a", "b"));
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t3", "t2"]);
+    let frames = |a: &mut Agent| {
+        let list = run(a, &json!({"cmd": "frames"}));
+        list["sections"][0]["frames"].clone()
+    };
+    let list = frames(&mut a);
+    assert_eq!(list[0]["frame"]["content"]["blocks"], json!(["t1", "t3"]));
+    assert_eq!(
+        list[2]["frame"]["content"],
+        json!({"type": "linked", "from": "a"})
+    );
+    assert_eq!(list[2]["read"], Value::Null);
+
+    refused(&mut a, &link("a", "other"), "runs on to b already");
+    refused(&mut a, &link("c", "a"), "itself");
+    refused(&mut a, &link("c", "band"), "is a shape");
+    refused(&mut a, &link("c", "other"), "later one");
+    let blocks = json!({"blocks": [text("t9", "x")]});
+    refused(
+        &mut a,
+        &json!({"cmd": "change_frame", "frame": "c", "change": blocks}),
+        "Name a instead",
+    );
+    refused(
+        &mut a,
+        &json!({"cmd": "change_frame", "frame": "a", "change": {"page": 2}}),
+        "later one",
+    );
+
+    // The text stays as long as it has a frame.
+    change(&mut a, &json!({"cmd": "delete_frame", "frame": "a"}));
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t3", "t2"]);
+    change(
+        &mut a,
+        &json!({"cmd": "delete_frame_page", "section": "flyer", "page": 1}),
+    );
+    assert_eq!(block_ids(&mut a, 0), ["t1", "t3"]);
+    assert_eq!(
+        frames(&mut a)[0]["frame"]["content"]["blocks"],
+        json!(["t1", "t3"])
+    );
+    change(&mut a, &json!({"cmd": "delete_frame", "frame": "c"}));
+    assert!(block_ids(&mut a, 0).is_empty());
 }
 
 #[test]
@@ -528,4 +615,47 @@ fn pictures_and_sidebars_change_without_sending_their_block() {
         &json!({"cmd": "set_sidebar", "blocks": ["pic"], "look": {"width": 500}}),
         "paragraphs",
     );
+}
+
+/// Gap fix 2: a command of any kind is one step of `undo`, which says what
+/// it took back, and unsaved work is only dropped when told to.
+#[test]
+fn an_agent_takes_back_any_change_in_one_step() {
+    let d = dirs();
+    let mut a = agent(&d);
+    run(&mut a, &json!({"cmd": "new_document"}));
+    let changes = [
+        json!({"cmd": "calc_set_cells", "sheet": "Sheet1", "top": 1, "left": 1, "rows": [["Item"], ["Cash"]]}),
+        json!({"cmd": "chart_save", "spec": {"kind": "bar", "title": "T", "name": "Cash", "categories": ["a"],
+            "series": [{"name": "n", "values": [1]}]}}),
+        json!({"cmd": "data_paste", "name": "Rates", "text": "Tenor\tRate\n1M\t7"}),
+        json!({"cmd": "set_report_look", "look": {"body_size_pt": 12}}),
+        json!({"cmd": "add_document", "title": "Memo"}),
+    ];
+    for change in &changes {
+        let r = run(&mut a, change);
+        assert_ne!(kind(&r), "error", "{r}");
+    }
+    let r = run(&mut a, &json!({"cmd": "new_document"}));
+    assert!(message(&r).contains("discard_unsaved: true"), "{r}");
+    for (label, changed) in [
+        ("Add document Memo", json!(["documents", "text"])),
+        ("Report look", json!(["look"])),
+        ("Paste data Rates", json!(["data"])),
+        ("New chart Cash", json!(["calc"])),
+        ("Paste in Calc", json!(["calc"])),
+    ] {
+        let r = run(&mut a, &json!({"cmd": "undo"}));
+        assert_eq!(r["undone"], json!({"label": label, "changed": changed}));
+    }
+    let r = run(&mut a, &json!({"cmd": "undo"}));
+    assert!(
+        r["undone"].is_null() && r["state"]["can_redo"] == true,
+        "{r}"
+    );
+    let r = run(
+        &mut a,
+        &json!({"cmd": "new_document", "discard_unsaved": true}),
+    );
+    assert_eq!(kind(&r), "document", "{r}");
 }

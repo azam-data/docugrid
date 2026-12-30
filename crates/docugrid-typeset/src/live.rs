@@ -220,6 +220,33 @@ pub struct CaretBox {
     pub bottom: f64,
 }
 
+/// A part of page `page` (points from its top left): what one of several
+/// linked frames shows of their text (Phase 15). With no `bottom` it reaches
+/// down past the page's foot, where text goes that has no room.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct LiveArea {
+    pub page: usize,
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    #[serde(default)]
+    pub bottom: Option<f64>,
+}
+
+impl LiveArea {
+    /// Whether the middle of what is drawn from `left` to `right` and from
+    /// `top` to `bottom` on page `page` is in the area.
+    fn holds(&self, page: usize, (left, right): (f64, f64), (top, bottom): (f64, f64)) -> bool {
+        let (x, y) = (f64::midpoint(left, right), f64::midpoint(top, bottom));
+        page == self.page
+            && (self.left..=self.right).contains(&x)
+            && y >= self.top
+            && self.bottom.is_none_or(|end| y <= end)
+    }
+}
+
 /// One box to shade for a selection, on page `page` (points from the
 /// page's top left).
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -530,9 +557,24 @@ impl LiveLayout {
     /// that is not laid out has no box.
     #[must_use]
     pub fn block_boxes(&self, blocks: &[docugrid_ast::BlockId]) -> Vec<FigureBox> {
-        let pages = 0..self.document.as_ref().map_or(0, |d| d.pages().len());
+        self.block_boxes_in(blocks, None)
+    }
+
+    /// As [`LiveLayout::block_boxes`], of what is in `area` alone.
+    #[must_use]
+    pub fn block_boxes_in(
+        &self,
+        blocks: &[docugrid_ast::BlockId],
+        area: Option<LiveArea>,
+    ) -> Vec<FigureBox> {
+        let pages = match area {
+            Some(area) => area.page..area.page.saturating_add(1),
+            None => 0..self.document.as_ref().map_or(0, |d| d.pages().len()),
+        };
         let wanted = blocks.iter().map(docugrid_ast::BlockId::as_str).collect();
-        let boxes: Vec<_> = pages.map(|page| self.boxes_on(page, &wanted)).collect();
+        let boxes: Vec<_> = pages
+            .map(|page| self.boxes_on(page, &wanted, area))
+            .collect();
         let found = |id: &docugrid_ast::BlockId| {
             let mut on_pages = boxes.iter().filter_map(|on| on.get(id.as_str()));
             let first = on_pages.next()?;
@@ -544,8 +586,15 @@ impl LiveLayout {
     }
 
     /// The boxes on page `page` (0-based) of those of `wanted` that are on
-    /// it: of a block's picture, chart or equation, else of its text there.
-    fn boxes_on<'a>(&self, page: usize, wanted: &BTreeSet<&'a str>) -> BTreeMap<&'a str, BlockBox> {
+    /// it (and in `area`): of a block's picture, chart or equation, else of
+    /// its text there.
+    fn boxes_on<'a>(
+        &self,
+        page: usize,
+        wanted: &BTreeSet<&'a str>,
+        area: Option<LiveArea>,
+    ) -> BTreeMap<&'a str, BlockBox> {
+        let inside = |across, down| area.is_none_or(|a| a.holds(page, across, down));
         let mut boxes: BTreeMap<&str, BlockBox> = BTreeMap::new();
         let Some(p) = self.document.as_ref().and_then(|d| d.pages().get(page)) else {
             return boxes;
@@ -554,12 +603,18 @@ impl LiveLayout {
             return boxes;
         }
         for at in self.figures(page) {
+            if !inside((at.left, at.right), (at.top, at.bottom)) {
+                continue;
+            }
             if let Some(id) = wanted.get(at.block.as_str()) {
                 boxes.entry(id).or_insert(BlockBox { at, picture: true });
             }
         }
         let runs = self.runs();
         for_each_glyph(&p.frame, Transform::identity(), &mut |g| {
+            if !inside((g.left, g.right), (g.top, g.bottom)) {
+                return;
+            }
             let block = runs.run(g.span, page).and_then(|run| self.text.block(run));
             let Some(id) = block.and_then(|b| wanted.get(b.as_str())) else {
                 return;
@@ -675,8 +730,9 @@ impl LiveLayout {
     /// the markup on it.
     #[must_use]
     pub fn hit(&self, page: usize, x: f64, y: f64) -> Option<Hit> {
-        let (node, offset, distance, _) = self.nearest(page, x, y, |span| {
-            self.parts.markup_range(span.id()?, self.world.range(span)?)
+        let (node, offset, distance, _) = self.nearest(page, x, y, |g| {
+            self.parts
+                .markup_range(g.span.id()?, self.world.range(g.span)?)
         })?;
         Some(Hit {
             node,
@@ -691,12 +747,13 @@ impl LiveLayout {
     /// none.
     #[must_use]
     pub fn caret_at(&self, page: usize, x: f64, y: f64) -> Option<CaretHit> {
-        self.caret_in(page, x, y, &[])
+        self.caret_in(page, x, y, &[], None)
     }
 
     /// As [`LiveLayout::caret_at`], by the text of `blocks` alone: a click in
     /// a frame of a free-layout page stays in that frame (Phase 14). With no
-    /// blocks, all the page's text counts.
+    /// blocks, all the page's text counts; with an `area`, only what is in it:
+    /// linked frames show parts of the same blocks (Phase 15).
     #[must_use]
     pub fn caret_in(
         &self,
@@ -704,10 +761,14 @@ impl LiveLayout {
         x: f64,
         y: f64,
         blocks: &[docugrid_ast::BlockId],
+        area: Option<LiveArea>,
     ) -> Option<CaretHit> {
         let runs = self.runs();
-        let (run, offset, distance, glyph) = self.nearest(page, x, y, |span| {
-            let run = runs.run(span, page)?;
+        let (run, offset, distance, glyph) = self.nearest(page, x, y, |g| {
+            if area.is_some_and(|a| !a.holds(page, (g.left, g.right), (g.top, g.bottom))) {
+                return None;
+            }
+            let run = runs.run(g.span, page)?;
             (blocks.is_empty() || blocks.contains(self.text.block(run)?)).then_some(run)
         })?;
         let len = self.text.run_len(run)?;
@@ -999,7 +1060,7 @@ impl LiveLayout {
         page: usize,
         x: f64,
         y: f64,
-        mut accept: impl FnMut(Span) -> Option<R>,
+        mut accept: impl FnMut(&PlacedGlyph) -> Option<R>,
     ) -> Option<(R, usize, f64, NearGlyph)> {
         let frame = &self.document.as_ref()?.pages().get(page)?.frame;
         // The nearest line first, then the nearest letter on it: a click
@@ -1014,7 +1075,7 @@ impl LiveLayout {
             if best.as_ref().is_some_and(|b| b.3.rank <= rank) {
                 return;
             }
-            let Some(value) = accept(g.span) else {
+            let Some(value) = accept(&g) else {
                 return;
             };
             let middle = f64::midpoint(g.left, g.right);

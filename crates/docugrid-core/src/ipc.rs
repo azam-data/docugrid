@@ -268,9 +268,13 @@ pub enum Request {
     State,
     /// The whole document (after open, undo and redo).
     Document,
-    /// Start a new untitled document (unsaved changes are the UI's to
-    /// confirm first).
-    NewDocument,
+    /// Start a new untitled document. Refused while the open one has changes
+    /// that aren't saved, unless `discard_unsaved` is true: they are lost
+    /// then, and undo doesn't bring them back.
+    NewDocument {
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// The documents in the open file and their groups (Phase MD). They
     /// share its tables, charts and look.
     Documents,
@@ -334,13 +338,21 @@ pub enum Request {
         #[serde(default)]
         value: Option<docugrid_ast::SettingValue>,
     },
-    /// Pick a `.dgd` file and open it.
-    OpenDocument,
+    /// Pick a `.dgd` file and open it. Refused while the open one has changes
+    /// that aren't saved, unless `discard_unsaved` is true.
+    OpenDocument {
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// The reports opened or saved lately, newest first (Phase 11).
     RecentFiles,
     /// Open a report of `recent_files` by its `id`; answers like
     /// `open_document`.
-    OpenRecent { id: String },
+    OpenRecent {
+        id: String,
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// Take a report off that list, or every one without an `id`. The
     /// files themselves stay.
     ForgetRecent {
@@ -355,7 +367,11 @@ pub enum Request {
     RecoveryCopies,
     /// Open one of `recovery_copies` by its `id`; answers like
     /// `open_document`.
-    Recover { id: String },
+    Recover {
+        id: String,
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// Delete one of `recovery_copies`; answers like it.
     DropRecovery { id: String },
     /// The versions kept in the report's file (Phase WP), newest first.
@@ -364,7 +380,7 @@ pub enum Request {
     /// next save. Answers like `versions`.
     KeepVersion { name: String },
     /// Make one of `versions` the open report. The report as it was is kept
-    /// as a version first; undo steps go. Answers like `document`.
+    /// as a version first. Answers like `document`.
     RestoreVersion { id: String },
     /// Delete one of `versions`, or all of them without an `id`. Answers
     /// like `versions`.
@@ -398,12 +414,16 @@ pub enum Request {
     /// group's name, it becomes a document of the open file in that group
     /// instead (made if there is none): its tables, key figures, charts and
     /// pages join the file's, or are shared where the file has the same;
-    /// under another name where it has others by that name.
+    /// under another name where it has others by that name. Without it, the
+    /// call is refused while the open report has changes that aren't saved,
+    /// unless `discard_unsaved` is true.
     TemplateCreate {
         #[serde(default)]
         values: BTreeMap<String, String>,
         #[serde(default)]
         add_to: Option<String>,
+        #[serde(default)]
+        discard_unsaved: bool,
     },
     /// The figures in these tables, which came with a template as samples,
     /// are to stay: they are no longer in the state's
@@ -485,7 +505,8 @@ pub enum Request {
     },
     /// Put a frame on a free-layout page (Phase 14): a box with text, a
     /// picture, a chart, a table or an equation, or a drawn shape. What
-    /// doesn't fit its height is cut off, so look at it with `preview`.
+    /// doesn't fit its height is cut off, or runs on to the frame that
+    /// `continues` it, so look at it with `preview`.
     AddFrame { frame: Box<NewFrame> },
     /// Move, resize or restyle a frame, change its layer, its place in the
     /// reading order or what it holds (Phase 14). What is left out stays.
@@ -493,7 +514,16 @@ pub enum Request {
         frame: FrameId,
         change: Box<FrameChange>,
     },
-    /// Take a frame out with what it shows (Phase 14).
+    /// Let the text of one frame run on to another (Phase 15). What `to` holds
+    /// is read after it. For a new, empty frame use `add_frame`'s `continues`.
+    LinkFrames {
+        /// A frame with blocks, or the last of the frames its text runs through.
+        from: FrameId,
+        /// On the same page or a later one.
+        to: FrameId,
+    },
+    /// Take a frame out with what it shows (Phase 14). Text that runs through
+    /// other frames too stays in those.
     DeleteFrame { frame: FrameId },
     /// Take a free-layout page out with all that is on it; its section goes
     /// with its last page (Phase 14).
@@ -656,9 +686,13 @@ pub enum Request {
         #[serde(default)]
         name: Option<String>,
     },
-    /// Undo one step.
+    /// Undo the last change to the file, whatever it changed: the open
+    /// document's text, Calc, charts, look, data or the list of documents.
+    /// What was typed in another document is undone with that one open.
+    /// Answers like `document`, with what was undone in `undone`.
     Undo,
-    /// Redo one step.
+    /// Redo the last undone change. A new change means that nothing can be
+    /// redone.
     Redo,
     /// Live split preview: the first pages as SVG.
     Preview {
@@ -697,13 +731,16 @@ pub enum Request {
     LiveSvgs { pages: Vec<usize> },
     /// The page editor: where a click at (`x`, `y`) points from the top
     /// left of `page` (0-based) puts the caret. With `blocks`, by the text of
-    /// those alone: a click in a frame stays in the frame (Phase 14).
+    /// those alone: a click in a frame stays in the frame (Phase 14); with
+    /// an `area`, what is in it: one of several linked frames (Phase 15).
     LiveCaret {
         page: usize,
         x: f64,
         y: f64,
         #[serde(default)]
         blocks: Vec<docugrid_ast::BlockId>,
+        #[serde(default)]
+        area: Option<docugrid_typeset::LiveArea>,
     },
     /// The page editor: the boxes to shade between two places that
     /// `live_caret` gave.
@@ -732,8 +769,12 @@ pub enum Request {
     /// The page editor (Phase TC): where these blocks are on the pages, for
     /// the comments on a whole block. Answers `live_figures`, a box for each
     /// that is laid out: its picture, chart or equation, else its text on
-    /// the first page it is on.
-    LiveBlocks { blocks: Vec<docugrid_ast::BlockId> },
+    /// the first page it is on. With an `area`, what of them is in it.
+    LiveBlocks {
+        blocks: Vec<docugrid_ast::BlockId>,
+        #[serde(default)]
+        area: Option<docugrid_typeset::LiveArea>,
+    },
     /// The page editor (Phase 11): what does not print on these pages
     /// (0-based): spaces, the ends of paragraphs and lines, breaks.
     LiveHidden { pages: Vec<usize> },
@@ -1036,9 +1077,11 @@ pub enum Request {
         #[serde(default)]
         transpose: bool,
     },
-    /// Undo the last Calc change (with its document part, if any).
+    /// Undo the last change to Calc or a chart, with all else that it
+    /// changed. Refused when a later step changed one of those things too;
+    /// `undo` takes the steps in order.
     CalcUndo,
-    /// Redo the last undone Calc change.
+    /// Redo the last undone change to Calc or a chart.
     CalcRedo,
     /// Make a table from a range, or a blank one at the range's corner.
     CalcCreateTable {
@@ -1336,7 +1379,8 @@ pub enum Request {
     /// The function names SQL may call, for the SQL editor's completion
     /// list (part 4b-7).
     DataSqlFunctions,
-    /// Undo the last SQL change to a SQL table (part 4b-6b).
+    /// Undo the last SQL change to a SQL table (part 4b-6b). Refused when a
+    /// later step changed the data too; `undo` takes the steps in order.
     DataSqlUndo,
     /// The SQL change log.
     DataSqlLog,
@@ -1582,6 +1626,10 @@ pub struct NewFrame {
     /// Decoration, which is not read aloud.
     #[serde(default)]
     pub shape: Option<Shape>,
+    /// In place of blocks or a shape: the frame whose text runs on to this one
+    /// where it doesn't fit, on this page or an earlier one.
+    #[serde(default)]
+    pub continues: Option<FrameId>,
     #[serde(default)]
     pub look: FrameStyle,
     /// Without it, in front of all others.
@@ -1672,7 +1720,8 @@ pub struct FrameSectionView {
 pub struct FrameView {
     /// From 1.
     pub page: usize,
-    /// When it is read on its page, from 1; nothing for a shape.
+    /// When it is read on its page, from 1; nothing for a shape, or for a
+    /// frame that goes on with another's text.
     pub read: Option<usize>,
     /// Its first words, or what kind of block it shows.
     pub shows: String,
@@ -1962,6 +2011,10 @@ pub enum Response {
     Document {
         document: Document,
         state: DocState,
+        /// After `undo` and `redo`: the step that was undone or redone;
+        /// nothing when there was none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        undone: Option<UndoneView>,
     },
     /// The templates to pick from, by name.
     Templates {
@@ -2501,6 +2554,17 @@ impl Response {
             message: message.into(),
         }
     }
+}
+
+/// A step that was undone or redone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UndoneView {
+    /// What it was called, as in `undo_label`.
+    pub label: String,
+    /// What it changed: `text` (of the open document), `calc` (charts too),
+    /// `data`, `look`, `documents` (which there are and how they are
+    /// arranged) or `sample_figures`.
+    pub changed: Vec<String>,
 }
 
 /// Document chrome state.

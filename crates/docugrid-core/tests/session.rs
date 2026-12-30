@@ -820,8 +820,10 @@ fn calc_cells_pills_and_live_charts() {
     );
     assert_eq!(pills["values"], json!(["30", null, null]));
 
-    // Broken pill blocks export but not preview.
+    // Broken pill blocks export but not preview. A pill to a sheet that
+    // isn't there is refused (rule 3), so its sheet goes after it.
     let sec = first_section(&mut s);
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Missing"}));
     insert(
         &mut s,
         &sec,
@@ -830,6 +832,10 @@ fn calc_cells_pills_and_live_charts() {
             "b000000000000000000000002",
             json!([{"type":"text","text":"Profit was "},{"type":"data_pill","reference":"Missing!Z9"}]),
         ),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_delete_sheet","sheet":"Missing"}),
     );
     let state = call(&mut s, &json!({"cmd":"state"}));
     assert!(state["broken"].to_string().contains("Missing!Z9"));
@@ -2127,6 +2133,29 @@ fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
     assert_eq!(log["entries"][4]["before"], Value::Null);
     assert_eq!(log["entries"][4]["after"].as_str().unwrap().len(), 12);
 
+    // Made again and undone by the file's own redo and undo, which are in
+    // the log too. A later data step isn't taken along.
+    let r = call(&mut s, &json!({"cmd":"redo"}));
+    assert_eq!(r["undone"]["label"], "Added 1 row to targets", "{r}");
+    let read = sql(&mut s, "select count(*) from targets");
+    assert_eq!(read["rows"], json!([["3"]]), "{read}");
+    let rename = json!({"cmd":"data_rename_source","source":src["id"],"name":"Goals"});
+    assert_eq!(kind(&call(&mut s, &rename)), "data");
+    let r = call(&mut s, &json!({"cmd":"data_sql_undo"}));
+    assert!(
+        r["message"].as_str().unwrap().contains("undo that first"),
+        "{r}"
+    );
+    for _ in 0..2 {
+        call(&mut s, &json!({"cmd":"undo"}));
+    }
+    let log = call(&mut s, &json!({"cmd":"data_sql_log"}));
+    let said: Vec<&str> = log["entries"].as_array().unwrap()[..3]
+        .iter()
+        .map(|e| e["statement"].as_str().unwrap())
+        .collect();
+    assert_eq!(said, ["UNDO", "REDO", "UNDO"], "{log}");
+
     // Saved in the file: the table comes back without the pasted data.
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("tables.dgd");
@@ -2146,7 +2175,7 @@ fn sql_tables_are_changed_logged_undone_and_saved_in_the_file() {
             .as_array()
             .unwrap()
             .len(),
-        5
+        7
     );
     // Nothing to undo in a newly opened file.
     assert_eq!(
@@ -3088,9 +3117,9 @@ fn font_changes_are_undone_in_the_file_and_in_one_document() {
         );
         assert_eq!(r["state"]["undo_label"], "Document font", "{r}");
     };
-    set(&mut s, "Lora", "file");
-    set(&mut s, "Inter", "document");
-    set(&mut s, "Merriweather", "file");
+    set(&mut s, "Noto Sans Bengali", "file");
+    set(&mut s, "Noto Naskh Arabic", "document");
+    set(&mut s, "Noto Sans Math", "file");
     // The document's own font goes over the file's.
     let mut seen = Vec::new();
     for cmd in ["undo", "undo", "undo", "redo", "redo", "redo"] {
@@ -3098,7 +3127,11 @@ fn font_changes_are_undone_in_the_file_and_in_one_document() {
         let own = r["state"]["own_look"]["type"]["font"].clone();
         seen.push((font(&r), own));
     }
-    let (none, lora, inter) = (json!(null), json!("Lora"), json!("Inter"));
+    let (none, lora, inter) = (
+        json!(null),
+        json!("Noto Sans Bengali"),
+        json!("Noto Naskh Arabic"),
+    );
     let steps = [
         (inter.clone(), inter.clone()),
         (lora.clone(), none.clone()),
@@ -3769,12 +3802,27 @@ fn sparklines_follow_calc() {
     let state = call(&mut s, &json!({"cmd":"state"}));
     assert_eq!(state["broken"], json!([]));
 
-    // A reference that is lost stops the export, not the preview.
+    // A reference that is lost stops the export, not the preview. A table
+    // that isn't there is refused (rule 3), so it goes after the sparkline.
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"G"}));
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"G","top":1,"left":1,"rows":[["Amount"],["1"],["2"]]}),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"G","name":"Gone",
+                "range":{"top":1,"left":1,"bottom":3,"right":1},"header":true}),
+    );
     let lost = paragraph(
         "b2",
         json!([{"type":"sparkline","reference":"Gone[Amount]"}]),
     );
-    insert(&mut s, &sec, 1, lost);
+    assert_eq!(kind(&insert(&mut s, &sec, 1, lost)), "edited");
+    call(
+        &mut s,
+        &json!({"cmd":"calc_delete_table","table":"Gone","keep_cells":true}),
+    );
     let state = call(&mut s, &json!({"cmd":"state"}));
     assert!(
         state["broken"]
@@ -4575,7 +4623,8 @@ fn a_file_holds_several_documents() {
         (&r["state"]["title"], &r["state"]["documents"]),
         (&json!("Monthly"), &json!(2))
     );
-    assert_eq!(r["state"]["can_undo"], false);
+    // Its text has no steps yet: undo would take the document away again.
+    assert_eq!(r["state"]["undo_label"], "Add document Monthly");
     // The same block ids do no harm in another document.
     type_text(&mut s, "b1", "Monthly text");
     let section = first_section(&mut s);
@@ -4594,9 +4643,15 @@ fn a_file_holds_several_documents() {
     );
     let versions_here = call(&mut s, &json!({"cmd":"versions"}));
     assert_eq!(versions(&versions_here), []);
-    // The rename is a step of the other document's too, so it is undone there.
-    let r = call(&mut s, &json!({"cmd":"calc_undo"}));
-    assert!(r["message"].as_str().unwrap().contains("Monthly"), "{r}");
+    // The rename is a step of the other document's too: undone from here, it
+    // is undone in both.
+    let r = ok(call(&mut s, &json!({"cmd":"calc_undo"})));
+    assert!(text(&r).contains("Sales") && !text(&r).contains("Income"));
+    let r = go_to(&mut s, &second);
+    assert!(text(&r).contains("Sales") && !text(&r).contains("Income"));
+    ok(call(&mut s, &json!({"cmd":"calc_redo"})));
+    let r = go_to(&mut s, &first);
+    assert!(text(&r).contains("Income"));
     // An older text comes back with the table's new name.
     let gone =
         json!({"cmd":"edit","label":"Delete","commands":[{"op":"remove_block","block":"t1"}]});
@@ -4990,13 +5045,21 @@ fn a_document_changes_the_look_for_itself() {
         json!({"name":"Key","kind":"paragraph","text":{"italic":true,"color":"#112233"},"format":{"space_before_pt":20}})
     );
 
-    // Its undo is the document's own, whatever happened to the file's look.
+    // The changes to the file's look came later: they are undone first, in
+    // this document too, and then its own.
+    for label in ["Change a style", "Report look"] {
+        let r = ok(&mut s, json!({"cmd":"undo"}));
+        assert_eq!(r["undone"], json!({"label":label,"changed":["look"]}));
+        assert_eq!(
+            r["state"]["styles"]["key"]["text"]["color"],
+            json!("#112233")
+        );
+    }
     let r = ok(&mut s, json!({"cmd":"undo"}));
-    assert_eq!(
-        r["state"]["styles"]["key"]["text"],
-        json!({"bold":true,"italic":true})
-    );
-    ok(&mut s, json!({"cmd":"redo"}));
+    assert_eq!(r["state"]["styles"]["key"]["text"], json!({"bold":true}));
+    for _ in 0..3 {
+        ok(&mut s, json!({"cmd":"redo"}));
+    }
 
     for (refused, why) in [
         (
@@ -5036,7 +5099,10 @@ fn a_document_changes_the_look_for_itself() {
     // Back to the file's look, part by part.
     let r = ok(&mut s, json!({"cmd":"follow_file_look","style":"key"}));
     assert_eq!(r["state"]["own_look"].get("styles"), None);
-    ok(&mut s, json!({"cmd":"set_document_font","font":"Lora"}));
+    ok(
+        &mut s,
+        json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}),
+    );
     let r = ok(
         &mut s,
         json!({"cmd":"set_document_font","font":null,"scope":"document"}),
@@ -5048,7 +5114,7 @@ fn a_document_changes_the_look_for_itself() {
         r["state"].get("own_look").or(r["state"].get("file_look")),
         None
     );
-    assert_eq!(r["state"]["type_look"]["font"], "Lora");
+    assert_eq!(r["state"]["type_look"]["font"], "Noto Sans Bengali");
 
     // Set as the file has it, a style is no change.
     let house = r["state"]["styles"]["key"].clone();
@@ -5057,4 +5123,206 @@ fn a_document_changes_the_look_for_itself() {
         json!({"cmd":"save_style","id":"key","style":house,"scope":"document"}),
     );
     assert_eq!(r["state"].get("own_look"), None);
+}
+
+/// Gap fix 1 (rule 2): a live value tied to a cell keeps showing that cell
+/// when rows or columns are inserted or deleted, in one undo step with
+/// Calc, and shows as broken when its cell is deleted.
+#[test]
+fn live_values_follow_inserted_and_deleted_rows() {
+    let mut s = session();
+    for (r, v) in [(1, "100"), (2, "200")] {
+        call(
+            &mut s,
+            &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":r,"col":1,"input":v}),
+        );
+    }
+    call(
+        &mut s,
+        &json!({"cmd":"calc_define_name","name":"Second","refers_to":"Sheet1!$A$2"}),
+    );
+    let sec = first_section(&mut s);
+    let r = insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000091",
+            json!([{"type":"data_pill","reference":"Sheet1!A2"},
+                   {"type":"text","text":" "},
+                   {"type":"data_pill","reference":"Second"},
+                   {"type":"math","latex":"{{Sheet1!A2}} \\times 2"}]),
+        ),
+    );
+    assert_eq!(kind(&r), "edited", "{r}");
+    let value = |s: &mut Session<FakeHost>, reference: &str| {
+        call(s, &json!({"cmd":"resolve_pills","references":[reference]}))["values"][0].clone()
+    };
+    let doc =
+        |s: &mut Session<FakeHost>| call(s, &json!({"cmd":"document"}))["document"].to_string();
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_insert_rows","sheet":"Sheet1","at":1,"count":1}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let text = doc(&mut s);
+    assert!(
+        text.contains("\"Sheet1!A3\"") && text.contains("{{Sheet1!A3}}"),
+        "{text}"
+    );
+    assert_eq!(value(&mut s, "Sheet1!A3"), json!("200"));
+    assert_eq!(value(&mut s, "Second"), json!("200"));
+
+    // Undo and redo take the document along.
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(doc(&mut s).contains("\"Sheet1!A2\""));
+    call(&mut s, &json!({"cmd":"calc_redo"}));
+    assert!(doc(&mut s).contains("\"Sheet1!A3\""));
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_insert_columns","sheet":"Sheet1","at":1,"count":2}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    assert!(doc(&mut s).contains("\"Sheet1!C3\""));
+    assert_eq!(value(&mut s, "Sheet1!C3"), json!("200"));
+
+    // Its cell deleted: broken, never another cell's number.
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_delete_rows","sheet":"Sheet1","at":3,"count":1}),
+    );
+    assert_eq!(kind(&r), "calc_changed", "{r}");
+    let text = doc(&mut s);
+    assert!(
+        !text.contains("Sheet1!C3") && text.contains("#REF!"),
+        "{text}"
+    );
+    let state = call(&mut s, &json!({"cmd":"state"}));
+    assert!(state["broken"].to_string().contains("#REF!"), "{state}");
+    call(&mut s, &json!({"cmd":"calc_undo"}));
+    assert!(doc(&mut s).contains("\"Sheet1!C3\""));
+}
+
+/// Gap fix 3 (rule 3): a name that isn't here is refused with the ones
+/// that are, and nothing changes; a name the file already had is kept.
+#[test]
+fn wrong_names_are_refused_with_the_choices() {
+    let mut s = session();
+    call(&mut s, &json!({"cmd":"calc_add_sheet","name":"Data"}));
+    call(
+        &mut s,
+        &json!({"cmd":"calc_set_cells","sheet":"Data","top":1,"left":1,
+                "rows":[["Item","Amount"],["Cash","10"],["Loans","20"]]}),
+    );
+    call(
+        &mut s,
+        &json!({"cmd":"calc_create_table","sheet":"Data","name":"Sales",
+                "range":{"top":1,"left":1,"bottom":3,"right":2},"header":true}),
+    );
+    let sec = first_section(&mut s);
+    let blocks = |s: &mut Session<FakeHost>| {
+        call(s, &json!({"cmd":"document"}))["document"]["sections"][0]["blocks"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    let before = blocks(&mut s);
+    let refused = |s: &mut Session<FakeHost>, inlines: Value, says: &str| {
+        let r = insert(s, &sec, 0, paragraph("b000000000000000000000092", inlines));
+        assert_eq!(kind(&r), "error", "{r}");
+        assert!(r.to_string().contains(says), "{r}");
+    };
+    refused(
+        &mut s,
+        json!([{"type":"data_pill","reference":"Deposits[Amount]"}]),
+        "No table called Deposits. Tables here: Sales.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"data_pill","reference":"Sales[Nope]"}]),
+        "Table Sales has no column Nope. Its columns: Item, Amount.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"data_pill","reference":"Nowhere!A1"}]),
+        "No sheet called Nowhere. Sheets here: Sheet1, Data.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"cross_ref","target":"b000000000000000000000099"}]),
+        "No heading, table or figure has the ID b000000000000000000000099.",
+    );
+    refused(
+        &mut s,
+        json!([{"type":"text","text":"x","marks":{"font":"Nope Font"}}]),
+        "No font called Nope Font. Fonts here: ",
+    );
+    let r = insert(
+        &mut s,
+        &sec,
+        0,
+        json!({"id":"b000000000000000000000093","content":{"type":"table","table":"Nope"}}),
+    );
+    assert!(
+        r.to_string()
+            .contains("No table called Nope. Tables here: Sales."),
+        "{r}"
+    );
+    assert_eq!(blocks(&mut s), before);
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Nope Font"}),
+    );
+    assert_eq!(kind(&r), "error", "{r}");
+    assert!(r.to_string().contains("Noto Sans"), "{r}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Noto Sans Bengali"}),
+    );
+    assert_ne!(kind(&r), "error", "{r}");
+
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_set_cell","sheet":"Sheet1","row":1,"col":1,"input":"=SUM(Sales[Nope])"}),
+    );
+    assert!(
+        r.to_string().contains("Table Sales has no column Nope"),
+        "{r}"
+    );
+
+    // A name that breaks later stays editable.
+    let ok = insert(
+        &mut s,
+        &sec,
+        0,
+        paragraph(
+            "b000000000000000000000094",
+            json!([{"type":"data_pill","reference":"Sales[Amount]"}]),
+        ),
+    );
+    assert_eq!(kind(&ok), "edited", "{ok}");
+    let r = call(
+        &mut s,
+        &json!({"cmd":"calc_delete_table","table":"Sales","keep_cells":true}),
+    );
+    assert_ne!(kind(&r), "error", "{r}");
+    let typed = call(
+        &mut s,
+        &json!({"cmd":"edit","label":"Typing","commands":[{"op":"replace_block","block":
+            {"id":"b000000000000000000000094","content":{"type":"paragraph","inlines":[
+                {"type":"data_pill","reference":"Sales[Amount]"},{"type":"text","text":" more"}]}}}]}),
+    );
+    assert_eq!(kind(&typed), "edited", "{typed}");
+    let split = insert(
+        &mut s,
+        &sec,
+        1,
+        paragraph(
+            "b000000000000000000000095",
+            json!([{"type":"data_pill","reference":"Sales[Amount]"}]),
+        ),
+    );
+    assert_eq!(kind(&split), "edited", "{split}");
 }

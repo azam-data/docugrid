@@ -192,9 +192,10 @@ function changeEnd(before, after) {
   return end ? Math.max(start, end.b) : start;
 }
 
-/** Undoes the last step; `atChange` puts the cursor where it was undone
- * (on the pages), else it stays about where it was. False when nothing
- * was undone. */
+/** Undoes the last change to the file, whatever it changed; `atChange` puts
+ * the cursor where the text was undone (on the pages), else it stays about
+ * where it was. Answers 'text', or 'aside' when the open document's text
+ * stayed as it was; false when nothing was undone. */
 export async function undo(atChange = false) {
   return undoOrRedo('undo', atChange);
 }
@@ -203,20 +204,40 @@ export async function redo(atChange = false) {
   return undoOrRedo('redo', atChange);
 }
 
+/** What to tell the panels when undo changed a part of the file. */
+const PART_EVENTS = {
+  calc: ['calc-changed', 'document'],
+  data: ['data-changed'],
+  look: ['theme-changed'],
+  documents: ['documents-changed'],
+};
+
 async function undoOrRedo(kind, atChange) {
-  const calcStep = store.state && store.state.calc_undo_label;
   // Undoing a correction just made: typing goes on where it was.
   const corrected = kind === 'undo' && lastCorrection?.after === view.state.doc ? lastCorrection.caret : null;
+  const open = store.state?.document;
   const resp = await callInOrder(kind);
-  if (resp.kind === 'document') {
-    setState(resp.state);
-    setDocument(resp.document, corrected ?? (atChange ? 'change' : true));
-    // A step made with Calc (a pasted table) changed Calc too.
-    if (resp.state.calc_undo_label !== calcStep) emit('calc-changed', 'document');
-    return true;
-  }
   if (resp.kind === 'error') toast(resp.message, 'error');
-  return false;
+  if (resp.kind !== 'document') return false;
+  const step = resp.undone;
+  if (!step) {
+    // Nothing to undo: the window still shows the report as the core has it.
+    setState(resp.state);
+    setDocument(resp.document, true);
+    return false;
+  }
+  const inText = step.changed.includes('text');
+  if (resp.state.document !== open) {
+    // The step added the open document, or took it away.
+    emit('undo-opened', resp);
+  } else {
+    setState(resp.state);
+    if (inText) setDocument(resp.document, corrected ?? (atChange ? 'change' : true));
+  }
+  for (const part of step.changed) if (PART_EVENTS[part]) emit(...PART_EVENTS[part]);
+  // Nothing in the text shows it: say what it was.
+  if (!inText) toast(`${kind === 'undo' ? 'Undone' : 'Redone'}: ${step.label}`);
+  return inText ? 'text' : 'aside';
 }
 
 // ---------------------------------------------------------------- pills

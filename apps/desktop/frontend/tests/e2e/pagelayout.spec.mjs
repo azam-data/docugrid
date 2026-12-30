@@ -1,5 +1,5 @@
 // Phase 14 on the pages: free-layout pages, text around pictures, the picture
-// tools, and sidebars.
+// tools, and sidebars. Phase 15: linked frames.
 import { test, expect, coreDocument, blockTexts, fillReport } from './fixtures.mjs';
 
 // Wide enough that no group of the ribbon is folded away.
@@ -15,6 +15,16 @@ const paragraph = (id, words) => ({ id, content: { type: 'paragraph', inlines: [
 const ribbon = (page, name) => page.locator('#ribbon').getByRole('button', { name, exact: true });
 const change = (page, id, value) => page.locator(id).fill(value).then(() => page.locator(id).press('Enter'));
 
+/** Presses a tool of the Frame tab, then drags on `sheet` (millimetres). */
+async function draw(page, sheet, tool, [x, y], [right, bottom]) {
+  await page.click(tool === 'link' ? '#frame-link' : `#frame-draw-${tool}`);
+  const box = await sheet.boundingBox();
+  await page.mouse.move(box.x + x * MM, box.y + y * MM);
+  await page.mouse.down();
+  await page.mouse.move(box.x + right * MM, box.y + bottom * MM, { steps: 6 });
+  await page.mouse.up();
+}
+
 test('a cover is drawn: a text frame, a shape behind it, and undone', async ({ page, app }) => {
   await fillReport(app, page, [paragraph('p1', 'The report.')]);
   const cover = async () => (await coreDocument(app)).sections.find((s) => s.canvas);
@@ -26,21 +36,13 @@ test('a cover is drawn: a text frame, a shape behind it, and undone', async ({ p
   const sheet = page.locator('.live-page').first();
   await expect(sheet).toBeInViewport();
 
-  const draw = async (tool, [x, y], [right, bottom]) => {
-    await page.click(`#frame-draw-${tool}`);
-    const box = await sheet.boundingBox();
-    await page.mouse.move(box.x + x * MM, box.y + y * MM);
-    await page.mouse.down();
-    await page.mouse.move(box.x + right * MM, box.y + bottom * MM, { steps: 6 });
-    await page.mouse.up();
-  };
-  await draw('text', [30, 30], [110, 60]);
+  await draw(page, sheet, 'text', [30, 30], [110, 60]);
   await expect.poll(async () => (await cover()).canvas.pages[0].frames.length).toBe(1);
   await page.keyboard.type('Annual report');
   await expect.poll(async () => blockTexts(await coreDocument(app))[0]).toBe('Annual report');
   expect((await cover()).canvas.pages[0].frames[0].rect).toEqual({ x: 300, y: 300, w: 800, h: 300 });
 
-  await draw('rectangle', [20, 20], [120, 70]);
+  await draw(page, sheet, 'rectangle', [20, 20], [120, 70]);
   const kinds = async () => (await cover()).canvas.pages[0].frames.map((f) => f.content.type);
   await expect.poll(kinds).toEqual(['blocks', 'shape']);
   await page.click('#frame-layer-back');
@@ -48,6 +50,43 @@ test('a cover is drawn: a text frame, a shape behind it, and undone', async ({ p
   await expect(page.locator('#frames-reading .frame-words')).toHaveText(['Annual report']);
   await page.click('#btn-undo');
   await expect.poll(kinds).toEqual(['blocks', 'shape']);
+});
+
+test('text runs on in a linked frame, and Unlink ends it', async ({ page, app }) => {
+  await fillReport(app, page, [paragraph('p1', 'The report.')]);
+  const canvas = async () => (await coreDocument(app)).sections.find((s) => s.canvas)?.canvas;
+  const kinds = async () => (await canvas()).pages[0].frames.map((f) => f.content.type);
+  await page.click('#rtab-document-insert');
+  await ribbon(page, 'Free-layout page').click();
+  await page.locator('#pop-menu').getByRole('menuitem', { name: 'Before this section' }).click();
+  await expect.poll(async () => (await canvas())?.pages.length).toBe(1);
+  const sheet = page.locator('.live-page').first();
+
+  await draw(page, sheet, 'text', [20, 30], [90, 60]);
+  await expect.poll(kinds).toEqual(['blocks']);
+  await page.keyboard.type('One two three four five six seven eight nine ten. '.repeat(8));
+  await expect(page.locator('#frames-warnings')).toContainText('Not all', { timeout: 30_000 });
+
+  // A drag with Link pressed makes the next frame, as wide as the first.
+  await draw(page, sheet, 'link', [110, 30], [170, 100]);
+  await expect.poll(kinds).toEqual(['blocks', 'linked']);
+  const [first, second] = (await canvas()).pages[0].frames;
+  expect(second.content.from).toBe(first.id);
+  expect(second.rect.w).toBe(first.rect.w);
+  await expect(page.locator('#frames-warnings')).not.toContainText('Not all');
+  await expect(page.locator('.frame-link-mark')).toHaveText(['1 of 2', '2 of 2']);
+
+  // The text reads on from the first frame to the second.
+  const line = await app.ipc({ cmd: 'live_place', block: (await canvas()).pages[0].frames[0].content.blocks[0], slot: 'body', offset: 395 });
+  expect(line.caret.at.x).toBeGreaterThan(second.rect.x / 10 / 25.4 * 72 - 1);
+
+  const box = await sheet.boundingBox();
+  await page.mouse.click(box.x + 130 * MM, box.y + 34 * MM);
+  await page.click('#frame-unlink');
+  await expect.poll(kinds).toEqual(['blocks', 'blocks']);
+  await expect(page.locator('#frames-warnings')).toContainText('Not all');
+  await page.click('#btn-undo');
+  await expect.poll(kinds).toEqual(['blocks', 'linked']);
 });
 
 test('text goes around a picture, which is cropped, turned and bordered', async ({ page, app }) => {
