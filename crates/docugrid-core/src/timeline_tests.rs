@@ -459,14 +459,72 @@ fn each_document_keeps_the_steps_of_its_text() {
     // The cell; then not the other document, which has text of its own.
     assert_eq!(label(&mut b), "Typing in Calc");
     b.ok(json!({"cmd":"undo"}));
+    // Its document isn't taken away with that text: this one's own is next,
+    // and then there is a reason.
     let r = b.ok(json!({"cmd":"undo"}));
-    assert_eq!(r["undone"]["label"], "Add document Memo");
-    assert_eq!(b.s.doc.package.list().entries().count(), 1);
-    b.ok(json!({"cmd":"redo"}));
+    assert_eq!(r["undone"]["changed"], json!(["text"]));
+    let words = file(&mut b)["documents"].to_string();
+    assert!(!words.contains("First") && words.contains("Second"));
+    b.ok(json!({"cmd":"undo"})); // the setting that the bench made
+    let r = b.call(json!({"cmd":"undo"}));
+    let why = r["message"].as_str().unwrap();
+    assert!(
+        why.contains("The document Memo has been edited since"),
+        "{why}"
+    );
     b.ok(json!({"cmd":"switch_document","id":memo}));
-    let text = file(&mut b)["documents"].to_string();
-    assert!(text.contains("First") && text.contains("Second"));
-    assert_eq!(label(&mut b), "Insert");
+    for name in ["Insert", "Add document Memo"] {
+        assert_eq!(b.ok(json!({"cmd":"undo"}))["undone"]["label"], name);
+    }
+    assert_eq!(b.s.doc.package.list().entries().count(), 1);
+}
+
+/// A step that waits for another document's text doesn't hold up the rest.
+#[test]
+fn a_step_that_waits_for_another_document_says_so() {
+    let mut b = Bench::new();
+    let first = b.s.doc.package.open_id().to_string();
+    let table = json!({"id":"t1","content":{"type":"table","table":"Sales"}});
+    b.ok(json!({"cmd":"add_document","title":"Memo"}));
+    let memo = b.s.doc.package.open_id().to_string();
+    insert(&mut b, &table);
+    b.ok(json!({"cmd":"switch_document","id":first}));
+    insert(&mut b, &text("p1", "First"));
+    b.ok(json!({"cmd":"switch_document","id":memo}));
+    b.ok(json!({"cmd":"calc_rename_table","table":"Sales","name":"Income"}));
+    insert(&mut b, &text("p1", "Second"));
+    b.ok(json!({"cmd":"switch_document","id":first}));
+    let r = b.ok(json!({"cmd":"undo"}));
+    assert_eq!(r["undone"]["label"], "Insert");
+    b.ok(json!({"cmd":"undo"})); // the setting that the bench made
+    let r = b.call(json!({"cmd":"undo"}));
+    assert!(r["message"].as_str().unwrap().contains("Memo"), "{r}");
+    b.ok(json!({"cmd":"switch_document","id":memo}));
+    for name in ["Insert", "Rename table Sales to Income"] {
+        assert_eq!(b.ok(json!({"cmd":"undo"}))["undone"]["label"], name);
+    }
+}
+
+/// A linked file that was allowed is allowed again when its source comes
+/// back, and one that wasn't still waits.
+#[test]
+fn a_source_comes_back_as_trusted_as_it_was() {
+    for allowed in [true, false] {
+        let mut b = Bench::new();
+        b.s.host_mut().0.set_extension("csv");
+        b.ok(json!({"cmd":"data_add_file","format":"csv"}));
+        let id = b.s.doc.queries.sources.last().unwrap().id.clone();
+        if !allowed {
+            b.s.doc.trust.revoke(&id);
+        }
+        b.ok(json!({"cmd":"data_remove_source","source":id.to_string()}));
+        b.ok(json!({"cmd":"undo"}));
+        assert_eq!(b.s.doc.trust.is_allowed(&id), allowed);
+        b.ok(json!({"cmd":"undo"}));
+        assert!(b.s.doc.queries.source(&id).is_none());
+        b.ok(json!({"cmd":"redo"}));
+        assert_eq!(b.s.doc.trust.is_allowed(&id), allowed);
+    }
 }
 
 #[test]

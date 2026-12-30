@@ -313,6 +313,27 @@ impl OpenDoc {
                 other.label, step.label
             ));
         }
+        // Undoing it takes documents away: not with what was typed in them.
+        if back && let Some(list) = &step.parts.list {
+            let stays: BTreeSet<&DocumentId> = list.entries().map(|e| &e.id).collect();
+            let typed = |id: &&DocumentId| {
+                let history = if self.package.open_id() == *id {
+                    Some(&self.history)
+                } else {
+                    self.documents.known_history(id)
+                };
+                let at = history.and_then(History::undo_at);
+                at.is_some_and(|at| at > step.at)
+            };
+            let mut going = self.package.documents().map(|(id, _)| id);
+            if let Some(id) = going.find(|id| !stays.contains(id) && typed(id)) {
+                return Some(format!(
+                    "The document {} has been edited since \"{}\"; open it and undo those edits first",
+                    self.document_label(id),
+                    step.label
+                ));
+            }
+        }
         // Going back to a version took the text as a whole: what was typed
         // after it would go too.
         if let Some(text) = &step.parts.text {
@@ -365,8 +386,9 @@ impl OpenDoc {
     }
 
     /// The next step to undo (`back`) or redo with the open document in
-    /// view: the newest, or oldest undone, that can be. The error says why
-    /// there is none though there are steps.
+    /// view: the newest, or oldest undone. One that has to wait for another
+    /// document leaves the text of this one, but no older step here: the
+    /// error says what it waits for when that is all there is.
     fn next(&self, back: bool) -> Result<Option<Next>> {
         let steps = self.timeline.steps(back);
         let history = &self.history;
@@ -389,7 +411,10 @@ impl OpenDoc {
             }
             match self.blocked(n, back) {
                 None => return Ok(Some(Next::File(n))),
-                Some(reason) => why = why.or(Some(reason)),
+                Some(reason) => {
+                    why = Some(reason);
+                    break;
+                }
             }
         }
         match (text, why) {

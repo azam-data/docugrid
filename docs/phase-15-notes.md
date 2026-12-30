@@ -227,7 +227,8 @@ top of the list).
   the sign-back studio (its brush has its own undo).
 - `add_image` alone is no step: the picture is in the file once an edit shows it.
 - A step that also changed another document's text waits until later edits there are
-  undone; the message names the document. `undo` goes on with other steps meanwhile.
+  undone; the message names the document. So does adding a document that was typed in since.
+  `undo` goes on with the open document's text meanwhile.
 - Undo steps last while the file is open: a new `dgd` run starts with none.
 - After undoing data steps, Calc tables keep their numbers until the next refresh, as
   after making the steps.

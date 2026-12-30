@@ -21,7 +21,7 @@ const SALES: [(&str, &str, i64); 4] = [
     ("Q5", "Dhaka", 50),
 ];
 
-pub(crate) struct OneFile(PathBuf);
+pub(crate) struct OneFile(pub(crate) PathBuf);
 
 impl Host for OneFile {
     fn pick_open(&mut self, _: FileKind) -> Option<PathBuf> {
