@@ -211,7 +211,7 @@ fn few_tools_still_reach_every_command() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 35);
+    assert_eq!(names.len(), 37);
     for name in MAIN_COMMANDS.iter().chain([&MORE_COMMANDS, &RUN_COMMAND]) {
         assert!(names.contains(name), "{name}");
     }

@@ -219,6 +219,12 @@ fn column(calc: &CalcWorkbook, t: &TableGeometry, index: usize, samples: usize) 
     }
 }
 
+/// The columns of a table and their types.
+pub(super) fn calc_columns(calc: &CalcWorkbook, t: &TableGeometry) -> Vec<(String, &'static str)> {
+    let columns = (0..t.columns.len()).map(|i| column(calc, t, i, 0));
+    columns.map(|c| (c.name, c.kind)).collect()
+}
+
 fn table(
     calc: &CalcWorkbook,
     t: &TableGeometry,

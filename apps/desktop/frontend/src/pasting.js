@@ -1,19 +1,15 @@
-// Pasting into the report (Phase 11), in the classic editor and on the
-// pages: Ctrl+V keeps the formatting, and the Paste menu gives the other
-// ways (the report's style, text only, a picture). `paste.js` cleans what
-// was copied; this file turns its tables and pictures into the report's own
+// Pasting into the report, in the classic editor and on the pages: Ctrl+V
+// keeps the formatting, and the Paste menu gives the other ways (the report's
+// style, text only, a picture). The app core reads and cleans what was copied
+// and puts it in (its `paste` command); this file takes it from the clipboard
 // and offers to change a paste just made.
 //
 // DocuGrid can't read the clipboard by itself (the app's security policy):
 // it sees what was copied only when the person presses Ctrl+V. So the Paste
 // button asks how the next Ctrl+V should come in.
 import { $, base64Of, popMenu, show, toast } from './dom.js';
-import { absorb, on, store } from './store.js';
-import { call } from './ipc.js';
-import { cleanHtml, fillSlot, toHtml } from './paste.js';
-import { rtfPictures } from './pastertf.js';
-import { caretBox, columnWidthHere, rememberPicture, reportPaste } from './editor.js';
-import { widthPercent } from './pagemath.js';
+import { on } from './store.js';
+import { caretBox, reportPaste } from './editor.js';
 
 /** The ways to paste: [mode, menu label, what it does]. */
 const MODES = [
@@ -23,10 +19,6 @@ const MODES = [
   ['picture', 'As a picture', 'A picture of what was copied, when the other app gives one (Excel cells and charts, screenshots)'],
 ];
 const labelOf = (mode) => MODES.find((m) => m[0] === mode)[1];
-
-/** Biggest picture sent to the app core, in base64 characters: one
- * request holds 32 MB. */
-const MAX_PICTURE = 30 * 1024 * 1024;
 
 const pasting = {
   /** How the next paste comes in, chosen in the Paste menu, or null. */
@@ -67,139 +59,33 @@ export function takeMode() {
   return mode;
 }
 
-/** Makes a clip ready to go in: `{ html }` or `{ text }`, with the new
- * Calc `tables` that the HTML shows. Null, with a note, when there is
- * nothing to paste that way. */
-export async function preparePaste(clip, mode) {
-  if (mode === 'picture') return clip.image ? pictureAlone(clip.image) : refuse(clip);
-  if (mode === 'text') {
-    const text = clip.text || (clip.html ? cleanHtml(clip.html).body.textContent.trim() : '');
-    return text ? { text } : refuse(clip);
-  }
-  if (!clip.html) {
-    if (clip.text) return { text: clip.text };
-    return clip.image ? pictureAlone(clip.image) : refuse(clip);
-  }
-  const clean = cleanHtml(clip.html, { keep: mode === 'keep', embeds: true, fonts: usableFonts() });
-  const { body, tables, pictures, left } = clean;
-  // A picture copied in a web browser: its HTML is only a link to it.
-  if (clip.image && !tables.length && !body.textContent.trim()) return pictureAlone(clip.image);
-  takeRtfPictures(pictures, clip.rtf);
-  for (const p of pictures) if (!(await placePicture(p))) left.other += 1;
-  const names = tables.length ? await freeTableNames(tables.length) : [];
-  tables.forEach((t, i) => fillSlot(t.slot, 'table', { table: names[i], layout: 'fit_margin', caption: [] }));
-  tellWhatStayedOut(left);
-  if (!body.textContent.trim() && !body.querySelector('[data-kind]')) return null;
-  return { html: toHtml(body), tables: tables.map((t, i) => ({ name: names[i], header: t.header, cells: t.cells, merges: t.merges })) };
-}
-
-function refuse(clip) {
-  if (clip.files && !clip.image) toast('Only PNG and JPEG pictures can be pasted as files. Use Insert > Image, or link data files in the Data panel.');
-  else if (clip.html || clip.text) toast('The app you copied from gave no picture of it. Paste it another way, or take a screenshot and paste that.');
-  else if (clip.image) toast('What you copied is a picture, with no text in it.');
-  else toast('There is nothing to paste.');
-  return null;
-}
-
-/** The fonts the report can use: bundled, or on this PC with a licence
- * that lets them into a PDF. */
-function usableFonts() {
-  const f = store.fonts || {};
-  return new Set([...(f.families || []), ...(f.installed || []).filter((i) => i.embedding !== 'never').map((i) => i.family)]);
-}
-
-async function freeTableNames(count) {
-  const ov = await call('calc_overview');
-  if (ov.kind !== 'calc_overview') return Array.from({ length: count }, (_, i) => `Table${i + 1}`);
-  store.overview = ov;
-  const taken = new Set([...ov.tables, ...ov.names].map((t) => t.name.toLowerCase()));
-  const names = [ov.next_table_name];
-  const [, stem, first] = /^(.*?)(\d*)$/.exec(ov.next_table_name);
-  for (let n = Number(first) + 1; names.length < count; n += 1) {
-    if (!taken.has(`${stem}${n}`.toLowerCase())) names.push(`${stem}${n}`);
-  }
-  return names;
-}
-
-// ---------------------------------------------------------------- pictures
-
-/** Gives the pictures that Word's HTML only names their bytes, from the
- * RTF of the same copy. Only when both hold as many: otherwise a picture
- * could land in another's place. */
-function takeRtfPictures(pictures, rtf) {
-  const wanted = pictures.filter((p) => !p.base64);
-  if (!wanted.length || !rtf) return;
-  const found = rtfPictures(rtf);
-  if (found.length !== wanted.length) return;
-  wanted.forEach((p, i) => {
-    p.base64 = found[i] && found[i].base64;
-  });
-}
-
-/** Imports a picture and puts it where it was in the text; false (and its
- * place goes) when it can't be. */
-async function placePicture({ slot, base64, alt, width }) {
-  const asset = await importPicture(base64);
-  if (!asset) {
-    fillSlot(slot);
-    return false;
-  }
-  fillSlot(slot, 'image', imageAttrs(asset, alt, width));
-  return true;
-}
-
-async function importPicture(base64) {
-  if (!base64 || base64.length > MAX_PICTURE) return null;
-  const r = await call('add_image', { data_base64: base64 });
-  if (r.kind !== 'image') return null;
-  rememberPicture(r);
-  absorb(await call('state'));
-  return r.asset;
-}
-
-/** An image block's attributes. A `width` in the copy (screen pixels, 96 to
- * the inch) becomes a share of the column. */
-function imageAttrs(asset, alt = '', width = null) {
-  const column = columnWidthHere();
-  return { asset, alt, crop: null, width: width && column ? widthPercent(width * 0.75, column) : null, caption: [] };
-}
-
-async function pictureAlone(file) {
-  const asset = await importPicture(base64Of(new Uint8Array(await file.arrayBuffer())));
-  if (!asset) {
-    toast('The picture could not be read. Save it as a PNG or JPEG file and use Insert > Image.', 'error');
-    return null;
-  }
-  const body = document.implementation.createHTMLDocument('').createElement('div');
-  const slot = body.appendChild(body.ownerDocument.createElement('div'));
-  fillSlot(slot, 'image', imageAttrs(asset));
-  return { html: toHtml(body) };
-}
-
-const count = (n, one) => (n === 1 ? `1 ${one} was` : `${n} ${one}s were`);
-
-function tellWhatStayedOut({ web, other, tables }) {
-  const notes = [];
-  if (web) notes.push(`${count(web, 'picture')} left out: DocuGrid never downloads from the web. Copy the picture itself and paste it.`);
-  if (other) notes.push(`${count(other, 'picture')} left out because the copy did not hold it in a usable form. Copy each one by itself and paste it.`);
-  if (tables) notes.push(`${count(tables, 'table')} too big for one paste and came in as text. Link the file in the Data panel instead.`);
-  if (notes.length) toast(notes.join(' '), 'error');
+/** A clip as the core's `paste` takes it. The RTF, which can be big, goes
+ * along only when the HTML names pictures that are in there, and the picture
+ * when it may be what was copied. */
+async function clipFor(clip, mode) {
+  const { html, text, image } = clip;
+  const inRtf = /\ssrc\s*=\s*["']?(?:file|cid):/i.test(html);
+  const picture = image && (mode === 'picture' || !text);
+  return {
+    html,
+    text,
+    ...(inRtf && clip.rtf && { rtf: clip.rtf }),
+    ...(picture && { picture_base64: base64Of(new Uint8Array(await image.arrayBuffer())) }),
+  };
 }
 
 // ---------------------------------------------------------------- the paste, and changing it
 
-/** Keeps a paste just made (`done`, from `reportPaste.insert`), and offers
- * the other ways when there was more to it than text. */
-export function pasted(clip, mode, done) {
+/** Pastes `clip` where the cursor is, and offers the other ways when there
+ * was more to it than text. */
+export async function pasteHere(clip, mode) {
+  if (clip.files && !clip.image && !clip.html && !clip.text) {
+    toast('Only PNG and JPEG pictures can be pasted as files. Use Insert > Image, or link data files in the Data panel.');
+    return;
+  }
+  const done = await reportPaste.insert(clipFor(clip, mode), mode);
   pasting.last = done && clip.html ? { clip, mode, done } : null;
   showOptions();
-}
-
-/** The paste into the classic editor. */
-async function pasteHere(clip, mode) {
-  const ready = await preparePaste(clip, mode);
-  if (ready) pasted(clip, mode, reportPaste.insert(ready));
-  return ready !== null;
 }
 
 /** Takes the last paste back and pastes the same again another way. */

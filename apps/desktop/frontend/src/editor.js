@@ -1,7 +1,7 @@
 // Document workspace: the block editor (ProseMirror) kept in step with the
 // Rust document through AST commands, plus the three formatting layers:
 // A) the format strip, B) the selection bubble menu, C) the empty-line "+".
-import { Fragment } from 'prosemirror-model';
+import { Fragment, Slice } from 'prosemirror-model';
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
@@ -18,7 +18,6 @@ import { atFrameEdge, canvasPlugin } from './canvasdoc.js';
 import { addSidebar, atSidebarEdge, belowSidebar, leaveSidebar, removeSidebar, setSidebar, sidebarAt, sidebarPlugin } from './sidebardoc.js';
 import { DIVIDER } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
-import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { openEquationBox } from './equationbox.js';
@@ -33,7 +32,7 @@ import { contentsView, crossRefView, noteView, openContents, openCrossRef, openN
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { columnWidthPt, figureAfter, firstLetterLength, PLACES } from './pagemath.js';
+import { figureAfter, firstLetterLength, PLACES } from './pagemath.js';
 import { markLabel } from './steplabel.js';
 import { aligned, askedBlocks, blockSet, isAsked, kindSet, listToggled, switchMark, textPlace, wordsCleared, wordsMarked } from './restyle.js';
 
@@ -84,12 +83,11 @@ const idPlugin = new Plugin({
   },
 });
 
-/** Sends what changed since `synced` to Rust as one edit; `tables` are new
- * Calc tables that it shows (a paste), and `more` commands on what this
- * editor doesn't hold (comments), all in the same undo step. Edits one after
+/** Sends what changed since `synced` to Rust as one edit; `more` commands on
+ * what this editor doesn't hold (comments) are in the same undo step. Edits one after
  * another with the same `coalesce` are one step together. `ask` is the core's
  * named command for the edit (`restyle.js`), sent in its place. */
-function sendChanges(state, label, { tables = [], more = [], coalesce = null, ask = null } = {}) {
+function sendChanges(state, label, { more = [], coalesce = null, ask = null } = {}) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
@@ -110,10 +108,8 @@ function sendChanges(state, label, { tables = [], more = [], coalesce = null, as
     label: label || (typing ? 'Typing' : 'Edit'),
     commands: cmds,
     coalesce: typing && !label ? `typing:${cmds[0].block.id}` : coalesce,
-    ...(tables.length ? { tables } : {}),
   }).then((resp) => {
-    if (gen !== generation || !accepted(resp)) return;
-    if (tables.length) emit('calc-changed', 'document');
+    if (gen === generation) accepted(resp);
   });
   sealSoon();
 }
@@ -1600,28 +1596,37 @@ export const reportHidden = {
   },
 };
 
-/** The paste going in: its Calc tables; null between pastes. */
+/** The paste on its way to the core: the letters typed since, which go in
+ * after it. Null between pastes. */
 let pasteUnderWay = null;
+let pastes = 0;
 
-/** Phase 11: what `pasting.js` does to the report, whichever editor is on
- * show. */
+/** What `pasting.js` does to the report, whichever editor is on show. */
 export const reportPaste = {
-  /** Puts clean `html` (paste.js `toHtml`) or plain `text` in at the
-   * selection, as one undo step with the Calc `tables` it shows. Answers
-   * what `takeBack` needs. */
-  insert({ html, text, tables = [] }) {
+  /** Has the core put `clip` (the fields of its `paste` command, or a promise
+   * of them) in at the selection, as `look` says, and shows what it made of it. Answers what
+   * `takeBack` needs, or null when nothing went in. */
+  async insert(clip, look) {
+    if (pasteUnderWay) return null;
+    pasteUnderWay = { typed: '' };
     const { from, to } = view.state.selection;
-    pasteUnderWay = { tables };
-    try {
-      if (html) {
-        const roomy = endsWithRoom(html, view.state);
-        takeEmptyLine(html);
-        view.pasteHTML(roomy);
-      }
-      else view.pasteText(text);
-    } finally {
-      pasteUnderWay = null;
+    const coalesce = `paste:${(pastes += 1)}`;
+    const place = pastePlace(coalesce);
+    const [gen, sent] = [generation, view.state.doc];
+    const resp = await Promise.resolve(clip)
+      .then((fields) => callInOrder('paste', { ...fields, look, coalesce, ...place.to }))
+      .catch((e) => ({ kind: 'error', message: `This could not be pasted: ${e.message || e}` }));
+    const { typed } = pasteUnderWay;
+    pasteUnderWay = null;
+    if (resp.kind === 'pasted') await showPasted(resp, place, gen === generation && sent === view.state.doc);
+    if (typed) view.dispatch(view.state.tr.insertText(typed));
+    if (resp.kind !== 'pasted') {
+      toast(resp.message, 'error');
+      if (place.cut) await undo();
+      return null;
     }
+    if (place.taken) removeBlock(place.taken, coalesce);
+    if (resp.left_out) toast(resp.left_out.join(' '), 'error');
     return { from, to, doc: view.state.doc };
   },
   /** Whether nothing has changed since that paste. */
@@ -1637,21 +1642,77 @@ export const reportPaste = {
   focus: () => view.focus(),
 };
 
-/** On an empty line, a paste that is more than words (`html`) takes the
- * line's place instead of leaving it empty above. */
-function takeEmptyLine(html) {
-  const { $from, empty } = view.state.selection;
-  const words = /^(?:<p[^>]*>)?(?:(?!<p|<div|<h\d|<[uo]l).)*$/s.test(html);
-  if (!empty || $from.depth !== 2 || $from.parent.content.size || words) return;
-  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $from.before(2))));
+/** Where a paste goes, for the core: `to` is that part of the command, and
+ * `block` the one it goes into or after. A table or picture that is selected
+ * gives way to it afterwards (`taken`). Words selected over more than one
+ * paragraph are taken out first (`cut`), in the same undo step (`coalesce`)
+ * unless the paste makes tables. */
+function pastePlace(coalesce) {
+  const { selection } = view.state;
+  if (selection instanceof NodeSelection && selection.$from.depth === 1) {
+    const { id } = selection.node.attrs;
+    return { to: { after: id }, block: id, taken: id };
+  }
+  let cut = false;
+  if (!selection.$from.sameParent(selection.$to) || !textPlace(selection.$from)) {
+    cut = !selection.empty;
+    deleteSelection(view.state, (tr) => view.dispatch(tr.setMeta('label', 'Paste').setMeta('coalesce', coalesce)));
+  }
+  let { $from, $to } = view.state.selection;
+  if (!textPlace($from)) {
+    // Beside a table: the nearest text.
+    view.dispatch(view.state.tr.setSelection(TextSelection.near($from)));
+    ({ $from, $to } = view.state.selection);
+  }
+  const { block, slot, offset } = textPlace($from);
+  if (placeholderIds.delete(block)) {
+    // The core doesn't have this empty line yet.
+    sendChanges(view.state, 'Paste', { coalesce });
+  }
+  return { to: { at: { block, slot, start: offset, end: offset + $to.pos - $from.pos } }, block, cut };
 }
 
-/** A paste that ends with a table or picture at the end of a section gets
- * an empty paragraph after it, so typing can go on. */
-function endsWithRoom(html, state) {
-  const { $to } = state.selection;
-  const last = $to.depth < 2 || ($to.index(1) === $to.node(1).childCount - 1 && $to.pos >= $to.end(2));
-  return last && /<div [^>]*><\/div>$/.test(html) ? `${html}<p></p>` : html;
+/** Shows what a paste made: its blocks in the place of the one it went into,
+ * or after it, and the cursor at its end. `same`: this editor still shows
+ * what the core pasted into. */
+async function showPasted({ blocks, end, state }, { block, to }, same) {
+  const pos = blockPosById(block);
+  const nodes = blocks.map(blockToNode);
+  let after = null;
+  if (same && pos >= 0 && !view.state.doc.resolve(pos).parent.attrs.canvas) {
+    const { tr } = view.state;
+    const past = pos + tr.doc.nodeAt(pos).nodeSize;
+    tr.replaceWith(to.after ? past : pos, past, nodes);
+    view.dispatch(tr.setMeta('remote', true));
+    synced = snapshot(view.state.doc).map((s) => ({ ...s, blocks: s.blocks.filter((b) => !placeholderIds.has(b.id)) }));
+    absorb({ state });
+    emit('document-changed');
+    schedulePills();
+  } else {
+    await reloadDocument();
+  }
+  if (end) after = textPos({ block: end.block, slot: end.slot, offset: end.start });
+  const { doc, tr } = view.state;
+  if (after === null) {
+    // After a table or picture: the text that follows it.
+    const last = blockPosById(blocks.at(-1).id);
+    const node = doc.nodeAt(last);
+    after = node.isTextblock ? last + 1 : last + node.nodeSize;
+  }
+  view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(Math.min(after, doc.content.size)))).scrollIntoView());
+  if (blocks.some((b) => b.content.type === 'table')) emit('calc-changed', 'document');
+}
+
+function removeBlock(id, coalesce) {
+  const pos = blockPosById(id);
+  if (pos >= 0) view.dispatch(view.state.tr.delete(pos, pos + view.state.doc.nodeAt(pos).nodeSize).setMeta('label', 'Paste').setMeta('coalesce', coalesce));
+}
+
+/** Blocks dragged to another place, with IDs of their own there. */
+function withNewIds(slice) {
+  const blocks = [];
+  slice.content.forEach((node) => blocks.push('id' in node.attrs && node.type !== schema.nodes.section ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node));
+  return new Slice(Fragment.from(blocks), slice.openStart, slice.openEnd);
 }
 
 /** Where a menu opens for the cursor: on the pages or in this editor. */
@@ -1659,15 +1720,8 @@ export function caretBox() {
   return cursorRect();
 }
 
-/** The width of the text column at the cursor, in points (0: unknown). */
-export function columnWidthHere() {
-  const sec = currentSection();
-  const looks = (store.state && store.state.page_looks) || {};
-  return columnWidthPt(sec && looks[sec.node.attrs.master_page]);
-}
-
 /** Keeps an imported picture's data for this editor's own view of it. */
-export function rememberPicture(r) {
+function rememberPicture(r) {
   blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
 }
 
@@ -1878,14 +1932,25 @@ function mount(state) {
     state,
     nodeViews: trackedViews(nodeViews),
     attributes: { class: 'pm-editor', spellcheck: 'false', 'aria-label': 'Document' },
-    // A paste comes in clean (pasting.js); this is for a drop.
-    transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
-    transformPasted: (slice) => sanitizeSlice(slice, schema),
+    // What comes from outside goes through the core (`reportPaste`), never
+    // through here; this is for a table or picture dragged in the report.
+    transformPastedHTML: () => '',
+    transformPasted: withNewIds,
     // Dropped files never load in the page.
     handleDrop: (v, event, _slice, moved) => {
       if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
         event.preventDefault();
         toast('Use + Image to add pictures; dropped files are not read.');
+        return true;
+      }
+      if (!v.dragging && event.dataTransfer) {
+        // Text dragged in from another program: as a paste there.
+        event.preventDefault();
+        const to = v.posAtCoords({ left: event.clientX, top: event.clientY });
+        const [html, text] = ['text/html', 'text/plain'].map((type) => event.dataTransfer.getData(type));
+        if (!to || !(html || text)) return true;
+        v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(to.pos))));
+        reportPaste.insert({ html, text }, 'match');
         return true;
       }
       // The words selected here, dragged (with Ctrl: copied).
@@ -1895,7 +1960,13 @@ function mount(state) {
       event.preventDefault();
       return true;
     },
+    // Until a paste is in, letters wait for it and other keys do nothing.
+    handleKeyDown: (_v, event) => Boolean(pasteUnderWay) && event.key.length > 1,
     handleTextInput: (v, from, to, text) => {
+      if (pasteUnderWay) {
+        pasteUnderWay.typed += text;
+        return true;
+      }
       const before = v.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\n');
       if (text === '=' && (from === v.state.selection.$from.start() || /\s/.test(before))) {
         openValuePicker();
@@ -1924,8 +1995,7 @@ function mount(state) {
       const state = view.state.apply(tr);
       view.updateState(state);
       if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
-        if (pasteUnderWay) sendChanges(state, 'Paste', { tables: pasteUnderWay.tables });
-        else sendChanges(state, tr.getMeta('label') || markLabel(tr), { more: tr.getMeta('commands'), coalesce: tr.getMeta('coalesce'), ask: tr.getMeta('ask') });
+        sendChanges(state, tr.getMeta('label') || markLabel(tr), { more: tr.getMeta('commands'), coalesce: tr.getMeta('coalesce'), ask: tr.getMeta('ask') });
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {

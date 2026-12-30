@@ -1,22 +1,426 @@
-//! Pasting into the report (Phase 11): pictures given as bytes, and tables
-//! that become new Calc tables in the same undo step as the edit that shows
-//! them. The UI has already reduced what was on the clipboard to text,
-//! looks and picture bytes; everything is checked again here.
+//! Pasting into the report: the `paste` command of the window, `dgd` and
+//! agents. What was copied is read and cleaned by `paste/`; its tables become
+//! new Calc tables in the same undo step as the text that shows them.
 
-use docugrid_ast::Command;
+use docugrid_ast::{
+    AssetRef, Block, BlockContent, BlockId, Canvas, Command, FrameContent, Placement, TableLayout,
+    TableLines, TextSlot, Transaction,
+};
 use docugrid_calc::{CellInput, CellRange, MergeChange, edit::MAX_PASTE_CELLS};
+use docugrid_typeset::pcfonts::Embedding;
 
 use super::chart_ops::{DOC_TABLES_SHEET, place_doc_table};
+use super::find_ops::live_slot;
+use super::text_ops::{insert, place_for, unknown_block};
 use super::{Result, Session};
 use crate::host::Host;
-use crate::ipc::{PastedCell, PastedTable, Response};
+use crate::ipc::{FindPlace, PageLook, PasteLook, PastedCell, PastedTable, Response};
+use crate::paste::{self, Copied, CopiedPicture, CopiedTable, How, LeftOut, Part};
 use crate::util::base64_decode;
 
 /// Most digits a pasted number may have: more would lose some (an account
 /// number, say), so it stays text.
 const MAX_DIGITS: usize = 15;
 
+const PT_PER_MM: f64 = 72.0 / 25.4;
+
+/// What was copied, in each form that the other app gave it.
+pub(super) struct Clip {
+    pub html: Option<String>,
+    pub text: Option<String>,
+    pub rtf: Option<String>,
+    pub picture_base64: Option<String>,
+}
+
+/// Where it goes: into a text, or as blocks of its own.
+pub(super) struct PasteTo {
+    pub at: Option<FindPlace>,
+    pub after: Option<String>,
+    pub under: Option<String>,
+}
+
+/// Where that is in the document.
+enum Place {
+    /// In the words of a block.
+    Text {
+        block: Box<Block>,
+        slot: TextSlot,
+        range: std::ops::Range<usize>,
+    },
+    /// In a section, before the block of this number.
+    Between { section: usize, index: usize },
+}
+
+/// What didn't come in, in words.
+fn left_out(left: &LeftOut) -> Vec<String> {
+    let were = |n: usize, one: &str| match n {
+        1 => format!("1 {one} was"),
+        n => format!("{n} {one}s were"),
+    };
+    let mut out = Vec::new();
+    if left.web > 0 {
+        out.push(format!(
+            "{} left out: DocuGrid never downloads from the web. Copy the picture itself and \
+             paste it.",
+            were(left.web, "picture")
+        ));
+    }
+    if left.other > 0 {
+        out.push(format!(
+            "{} left out because the copy did not hold it in a usable form. Copy each one by \
+             itself and paste it.",
+            were(left.other, "picture")
+        ));
+    }
+    if left.tables > 0 {
+        out.push(format!(
+            "{} too big for one paste and came in as text. Link the file in the Data panel \
+             instead.",
+            were(left.tables, "table")
+        ));
+    }
+    out
+}
+
+/// Gives the pictures that Word's HTML only names their bytes, from the RTF
+/// of the same copy. Only when both hold as many: otherwise a picture could
+/// land in another's place.
+fn take_rtf_pictures(pictures: &mut [CopiedPicture], rtf: Option<&str>) {
+    let mut wanted: Vec<_> = pictures.iter_mut().filter(|p| p.bytes.is_none()).collect();
+    let Some(rtf) = rtf.filter(|_| !wanted.is_empty()) else {
+        return;
+    };
+    let found = paste::rtf_pictures(rtf);
+    if found.len() == wanted.len() {
+        for (picture, bytes) in wanted.iter_mut().zip(found) {
+            picture.bytes = bytes;
+        }
+    }
+}
+
+/// `canvas` with `blocks` where it showed `old`.
+fn shown_in_place(canvas: &Canvas, old: &BlockId, blocks: &[Block]) -> Canvas {
+    let mut canvas = canvas.clone();
+    for frame in canvas.pages.iter_mut().flat_map(|p| &mut p.frames) {
+        if let FrameContent::Blocks { blocks: shown } = &mut frame.content
+            && let Some(i) = shown.iter().position(|b| b == old)
+        {
+            shown.splice(i..=i, blocks.iter().map(|b| b.id.clone()));
+        }
+    }
+    canvas
+}
+
+/// The width in points of the column that a picture's width is a part of.
+fn column_pt(look: &PageLook) -> f64 {
+    let text = (look.width_mm - look.margins.left - look.margins.right).max(10.0);
+    text / f64::from(look.columns.max(1)) * PT_PER_MM
+}
+
 impl<H: Host> Session<H> {
+    /// Puts what was copied in the document, as one undo step.
+    pub(super) fn paste(
+        &mut self,
+        clip: &Clip,
+        look: PasteLook,
+        to: &PasteTo,
+        coalesce: Option<String>,
+    ) -> Result<Response> {
+        let place = self.paste_place(to)?;
+        let mut copied = self.read_clip(clip, look, &place)?;
+        take_rtf_pictures(&mut copied.pictures, clip.rtf.as_deref());
+        let master = match &place {
+            Place::Text { block, .. } => {
+                let doc = self.doc.document();
+                doc.locate(&block.id).map_or(0, |(s, _)| s)
+            }
+            Place::Between { section, .. } => *section,
+        };
+        let column = self.section_column_pt(master);
+        let names = self.free_table_names(copied.tables.len());
+        let mut blocks = Vec::new();
+        for part in std::mem::take(&mut copied.parts) {
+            let block = match part {
+                Part::Block(block) => Some(block),
+                Part::Inline(_) => None, // read_html has put it in a block
+                Part::Table(i) => paste::block(BlockContent::Table {
+                    table: names[i].clone(),
+                    layout: TableLayout::FitMargin,
+                    lines: TableLines::All,
+                    caption: Vec::new(),
+                }),
+                Part::Picture(i) => {
+                    let block = self.place_picture(&copied.pictures[i], column);
+                    copied.left.other += usize::from(block.is_none());
+                    block
+                }
+            };
+            blocks.extend(block);
+        }
+        let left_out = left_out(&copied.left);
+        if blocks.is_empty() {
+            let why = left_out.join(" ");
+            return Err(if why.is_empty() {
+                "There is nothing to paste.".into()
+            } else {
+                why
+            });
+        }
+        let tables: Vec<PastedTable> = names
+            .into_iter()
+            .zip(copied.tables)
+            .map(|(name, table)| {
+                let CopiedTable {
+                    header,
+                    cells,
+                    merges,
+                } = table;
+                PastedTable {
+                    name,
+                    cells,
+                    header,
+                    merges,
+                }
+            })
+            .collect();
+        let (commands, ids, end) = self.paste_commands(place, blocks)?;
+        if tables.is_empty() {
+            self.apply_edit(Transaction {
+                label: "Paste".into(),
+                commands,
+                coalesce,
+            })?;
+        } else {
+            self.edit_with_tables("Paste", commands, &tables)?;
+        }
+        let doc = self.doc.document();
+        Ok(Response::Pasted {
+            blocks: ids.iter().filter_map(|id| doc.block(id).cloned()).collect(),
+            end,
+            left_out,
+            state: self.state(),
+        })
+    }
+
+    fn paste_place(&self, to: &PasteTo) -> Result<Place> {
+        let doc = self.doc.document();
+        let Some(at) = &to.at else {
+            let (section, index) = place_for(doc, to.after.as_deref(), to.under.as_deref())?;
+            return Ok(Place::Between { section, index });
+        };
+        if to.after.is_some() || to.under.is_some() {
+            return Err("Give at, after or under: it goes to one place.".into());
+        }
+        let id = BlockId::new(at.block.trim()).ok();
+        let block = id
+            .and_then(|id| doc.block(&id))
+            .ok_or_else(|| unknown_block(doc, &at.block))?;
+        let found = self
+            .text_match(at)
+            .filter(|m| m.text.footnote.is_none() && block.text_at(&m.text.slot).is_some());
+        let found =
+            found.ok_or_else(|| format!("There is no text at that place in {}.", at.block))?;
+        Ok(Place::Text {
+            block: Box::new(block.clone()),
+            slot: found.text.slot,
+            range: at.start..at.end,
+        })
+    }
+
+    /// What of the clip comes in, as `look` says.
+    fn read_clip(&mut self, clip: &Clip, look: PasteLook, place: &Place) -> Result<Copied> {
+        let filled = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
+        let (html, text) = (filled(&clip.html), filled(&clip.text));
+        let as_text = |text: &str| {
+            let (marks, ends) = match place {
+                Place::Text { block, slot, range } => (block.marks_at(slot, range.start), true),
+                Place::Between { .. } => (docugrid_ast::Marks::default(), false),
+            };
+            Copied {
+                parts: paste::read_text(text, &marks, ends),
+                ..Copied::default()
+            }
+        };
+        let picture = |clip: &Clip| -> Result<Option<Copied>> {
+            let Some(data) = filled(&clip.picture_base64) else {
+                return Ok(None);
+            };
+            let bytes = base64_decode(&data).ok_or("the picture is not valid base64")?;
+            docugrid_media::import(&bytes, &docugrid_media::ImportOptions::default()).map_err(
+                |_| "The picture could not be read. Save it as a PNG or JPEG file and use Insert > Image.",
+            )?;
+            Ok(Some(Copied {
+                parts: vec![Part::Picture(0)],
+                pictures: vec![CopiedPicture {
+                    bytes: Some(bytes),
+                    alt: String::new(),
+                    width: None,
+                }],
+                ..Copied::default()
+            }))
+        };
+        match look {
+            PasteLook::Picture => picture(clip)?.ok_or_else(|| {
+                "The app you copied from gave no picture of it. Paste it another way, or take a \
+                 screenshot and paste that."
+                    .into()
+            }),
+            PasteLook::Text => {
+                let words = text.or_else(|| {
+                    let how = How {
+                        keep: false,
+                        font: &|_| false,
+                    };
+                    Some(paste::read_html(&html?, &how).words())
+                });
+                words
+                    .filter(|w| !w.trim().is_empty())
+                    .map(|w| as_text(&w))
+                    .ok_or_else(|| {
+                        if clip.picture_base64.is_some() {
+                            "What you copied is a picture, with no text in it.".into()
+                        } else {
+                            "There is nothing to paste.".into()
+                        }
+                    })
+            }
+            PasteLook::Keep | PasteLook::Match => {
+                let Some(html) = html else {
+                    if let Some(text) = text {
+                        return Ok(as_text(&text));
+                    }
+                    return picture(clip)?.ok_or_else(|| "There is nothing to paste.".into());
+                };
+                let installed: Vec<String> = self
+                    .installed()
+                    .iter()
+                    .filter(|f| f.embedding != Embedding::Never)
+                    .map(|f| f.family.clone())
+                    .collect();
+                let has = |name: &str| {
+                    docugrid_typeset::fonts::FAMILIES.contains(&name)
+                        || installed.iter().any(|f| f == name)
+                };
+                let how = How {
+                    keep: look == PasteLook::Keep,
+                    font: &has,
+                };
+                let copied = paste::read_html(&html, &how);
+                // A picture copied in a web browser: its HTML is only a link
+                // to it.
+                if copied.tables.is_empty()
+                    && copied.words().trim().is_empty()
+                    && let Some(picture) = picture(clip)?
+                {
+                    return Ok(picture);
+                }
+                Ok(copied)
+            }
+        }
+    }
+
+    /// The width of the text column in a section, in points.
+    fn section_column_pt(&self, section: usize) -> f64 {
+        let master = &self.doc.document().sections[section].master_page;
+        let page = self.doc.theme.master_pages.get(master);
+        page.map_or(0.0, |p| column_pt(&PageLook::from(p)))
+    }
+
+    fn free_table_names(&self, count: usize) -> Vec<String> {
+        let calc = &self.doc.calc;
+        let first = calc.next_table_name();
+        let stem = first.trim_end_matches(|c: char| c.is_ascii_digit());
+        let number: usize = first[stem.len()..].parse().unwrap_or(1);
+        (number..)
+            .map(|n| format!("{stem}{n}"))
+            .filter(|name| calc.check_free_name(name, None).is_ok())
+            .take(count)
+            .collect()
+    }
+
+    /// Imports a picture and makes its block; `None` when it can't be.
+    fn place_picture(&mut self, picture: &CopiedPicture, column: f64) -> Option<Block> {
+        let Response::Image(view) = self.import_image(picture.bytes.as_ref()?).ok()? else {
+            return None;
+        };
+        let width = picture.width.filter(|_| column > 0.0).map(|px| {
+            let percent = (px * 0.75 / column * 100.0).round().clamp(10.0, 100.0);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 10 to 100
+            let percent = percent as u8;
+            percent
+        });
+        paste::block(BlockContent::Image {
+            asset: AssetRef::new(view.asset).ok()?,
+            alt: picture.alt.clone(),
+            crop: None,
+            rotate: 0,
+            border: None,
+            width,
+            place: Placement::Center,
+            wrap: false,
+            caption: Vec::new(),
+        })
+    }
+
+    /// The commands that put `blocks` there, the IDs of what is then new or
+    /// changed, and where it ends.
+    fn paste_commands(
+        &mut self,
+        place: Place,
+        mut blocks: Vec<Block>,
+    ) -> Result<(Vec<Command>, Vec<BlockId>, Option<FindPlace>)> {
+        let who = self.tracked_now();
+        let doc = self.doc.document();
+        let ids = |blocks: &[Block]| blocks.iter().map(|b| b.id.clone()).collect::<Vec<_>>();
+        let (old, slot, range) = match place {
+            Place::Between { section, index } => {
+                if let Some(who) = &who {
+                    blocks.iter_mut().for_each(|b| b.track_as_new(who));
+                }
+                let section = &doc.sections[section];
+                let before = index.checked_sub(1).map(|i| section.blocks[i].id.as_str());
+                let commands = insert(section, index, before, &blocks);
+                return Ok((commands, ids(&blocks), None));
+            }
+            Place::Text { block, slot, range } => (block, slot, range),
+        };
+        let gone = || format!("There is no text at that place in {}.", old.id);
+        let (s, b) = doc.locate(&old.id).ok_or_else(gone)?;
+        let section = &doc.sections[s];
+        let room = b + 1 == section.blocks.len();
+        let made = old
+            .splice(&slot, &range, blocks, room, who.as_ref())
+            .map_err(|e| e.to_string())?
+            .ok_or_else(gone)?;
+        let mut commands = Vec::new();
+        for (index, block) in (b..).zip(&made.blocks) {
+            let block = block.clone();
+            commands.push(if block.id == old.id {
+                Command::ReplaceBlock { block }
+            } else {
+                Command::InsertBlock {
+                    section: section.id.clone(),
+                    index,
+                    block,
+                }
+            });
+        }
+        if let Some(canvas) = section.canvas.as_ref().filter(|_| made.blocks.len() > 1) {
+            commands.push(Command::SetCanvas {
+                section: section.id.clone(),
+                canvas: Some(shown_in_place(canvas, &old.id, &made.blocks)),
+            });
+        }
+        let end = made.end.map(|(block, slot, at)| FindPlace {
+            block: block.to_string(),
+            slot: live_slot(&slot),
+            footnote: None,
+            start: at,
+            end: at,
+        });
+        Ok((commands, ids(&made.blocks), end))
+    }
+
     /// Imports a picture sent as base64.
     pub(super) fn add_image(&mut self, data_base64: &str) -> Result<Response> {
         let bytes = base64_decode(data_base64).ok_or("the picture is not valid base64")?;

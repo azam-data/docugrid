@@ -13,6 +13,10 @@ const EXAMPLES: &[(&str, &str)] = &[
         r#"{"cmd":"add_text","under":"h-loans","text":"Loans are {Loans[Amount]} taka."}"#,
     ),
     (
+        "paste",
+        r#"{"cmd":"paste","under":"h-loans","html":"<p>Up <b>12%</b></p><table><tr><th>Branch<th>Loans<tr><td>Dhaka<td>1,250</table>"}"#,
+    ),
+    (
         "set_text_kind",
         r#"{"cmd":"set_text_kind","blocks":["p-loans"],"kind":"heading_2"}"#,
     ),
@@ -31,6 +35,15 @@ const EXAMPLES: &[(&str, &str)] = &[
     (
         "move_list_item",
         r#"{"cmd":"move_list_item","block":"l-steps","words":"Check the totals","inwards":true}"#,
+    ),
+    ("pivot_fields", r#"{"cmd":"pivot_fields","from":"Loans"}"#),
+    (
+        "add_pivot",
+        r#"{"cmd":"add_pivot","from":"Loans","name":"By branch","rows":["Branch"],"values":["Sum of Amount"],"totals":"grand"}"#,
+    ),
+    (
+        "change_pivot",
+        r#"{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"]}"#,
     ),
 ];
 

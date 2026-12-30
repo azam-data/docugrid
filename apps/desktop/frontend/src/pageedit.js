@@ -74,7 +74,7 @@ import {
   TABLE_LAYOUTS,
   TABLE_LINES,
 } from './editor.js';
-import { pasted, preparePaste, readClip, setPasteRunner, takeMode } from './pasting.js';
+import { pasteHere, readClip, setPasteRunner, takeMode } from './pasting.js';
 import { setCellFromPages, tableEditFromPages, mergeFromPages, dialog } from './calc.js';
 import {
   PX_PER_PT,
@@ -986,12 +986,8 @@ function onPaste(e) {
     else toast('A table cell takes text only. Click in the text to paste a picture.');
     return;
   }
-  live.keys = live.keys.then(async () => {
-    const ready = await preparePaste(clip, mode);
-    if (!ready) return;
-    const insert = () => pasted(clip, mode, reportPaste.insert(ready));
-    await editOnPage((caption) => (caption ? captionEdit(caption, 'text', clip.text.replace(/\s+/g, ' ')) : (insert(), true)), '', insert);
-  });
+  const insert = () => pasteHere(clip, mode).then(() => true);
+  live.keys = live.keys.then(() => editOnPage((caption) => (caption ? captionEdit(caption, 'text', clip.text.replace(/\s+/g, ' ')) : insert()), '', insert));
 }
 
 /** The last paste changed (`pasting.js`): like undo, after the keys before
@@ -1213,7 +1209,7 @@ async function formatOnPage(command) {
 /** Runs `edit` on the classic editor's document at the caret on the
  * pages; the pages follow. `edit` gets the caption being typed in, or
  * null for editor text. Where the pages can't edit (`edit` answers
- * false), hands over to the classic editor at the caret, types `key` there
+ * false, or a promise of it), hands over to the classic editor at the caret, types `key` there
  * when it is a letter, and runs `there` when given. */
 async function editOnPage(edit, key, there = null) {
   if (live.mode !== 'pages') return undefined;
@@ -1226,7 +1222,7 @@ async function editOnPage(edit, key, there = null) {
     if (there) there();
   };
   if (!live.follow && !(await editorTakesCaret())) return handOver();
-  if (!edit(live.caption)) return handOver();
+  if (!(await edit(live.caption))) return handOver();
   live.follow = true;
   live.goal = null;
   drawShade([]);

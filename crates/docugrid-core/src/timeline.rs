@@ -25,6 +25,7 @@ use docugrid_typeset::Theme;
 
 use super::calc_ops::Followed;
 use super::documents_ops::Follow;
+use super::safety_ops::Changes;
 use super::settings_ops::KeptRows;
 use super::{OpenDoc, Result, Session};
 use crate::host::Host;
@@ -211,6 +212,7 @@ pub(super) struct Before {
     stamp: u64,
     copies: Copies,
     placings: u64,
+    changes: Changes,
     parts: Parts,
 }
 
@@ -518,6 +520,7 @@ impl<H: Host> Session<H> {
             stamp: next_stamp(),
             copies,
             placings: doc.setting_rows.placings(),
+            changes: doc.changes,
             parts: Parts {
                 calc: (copies != Copies::NoCalc).then(|| doc.calc.snapshot()),
                 charts: Some(doc.charts.clone()),
@@ -598,6 +601,7 @@ impl<H: Host> Session<H> {
         parts.rows.take_if(|kept| Arc::ptr_eq(kept, &rows));
         let _ = self.swap_parts(&mut parts, before.placings);
         self.doc.tidy_deleted();
+        self.doc.changes = before.changes;
     }
 
     /// Puts `parts` in the file and keeps in their place what was there.

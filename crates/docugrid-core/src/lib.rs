@@ -22,6 +22,8 @@ mod docsettings;
 mod host;
 pub mod ipc;
 mod layout;
+mod paste;
+mod pivot;
 pub mod print;
 mod recent;
 mod reviews;

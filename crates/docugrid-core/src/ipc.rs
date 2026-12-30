@@ -14,7 +14,7 @@ use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, 
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
-use docugrid_pipeline::{Cardinality, PivotLayout};
+use docugrid_pipeline::{Cardinality, GroupTotals, PivotFilter, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
     Binding, Generated, HeadingSizes, LineNumbers, Margins, MasterPage, Numbering, Orientation,
@@ -26,7 +26,7 @@ use crate::sql_history::SqlRun;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
-pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: usize = 96 * 1024 * 1024;
 
 /// Most rows one data preview page may hold.
 pub const MAX_PREVIEW_ROWS: u32 = 200;
@@ -254,6 +254,23 @@ pub enum TableEdit {
     ColumnRight,
     /// The cell's column goes.
     DeleteColumn,
+}
+
+/// How a paste comes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum PasteLook {
+    /// With its fonts, sizes, colours and alignment, tables and pictures.
+    #[default]
+    Keep,
+    /// In the report's style: headings, lists, tables, pictures, bold and
+    /// italic stay.
+    Match,
+    /// Only its text.
+    Text,
+    /// As the picture that the other app gave of it.
+    Picture,
 }
 
 /// The kind of new text when `add_text` doesn't say.
@@ -502,6 +519,38 @@ pub enum Request {
         /// smaller headings in it and their text.
         #[serde(default)]
         under: Option<String>,
+    },
+    /// Put in what was copied in Word, Excel, a web page or a report: `html`,
+    /// or plain `text`. Tables become Calc tables with names of their own, and
+    /// pictures come in, in one undo step. It is cleaned first: no scripts, no
+    /// unsafe links, and nothing is fetched. Give `after` or `under` (or
+    /// neither: the end of the document). For text of your own use `add_text`.
+    Paste {
+        #[serde(default)]
+        html: Option<String>,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        look: PasteLook,
+        /// The ID of the block it comes after.
+        #[serde(default)]
+        after: Option<String>,
+        /// The ID of a heading or section: at the end of that part.
+        #[serde(default)]
+        under: Option<String>,
+        /// The same copy as RTF: Word's pictures are only in there.
+        #[serde(default)]
+        rtf: Option<String>,
+        /// A PNG or JPEG picture of it, or the picture that was copied.
+        #[serde(default)]
+        picture_base64: Option<String>,
+        /// The editor: into the text here, in place of the words from `start`
+        /// to `end`. Not with `after` or `under`.
+        #[serde(default)]
+        at: Option<FindPlace>,
+        /// As in `edit`; not used when there are tables.
+        #[serde(default)]
+        coalesce: Option<String>,
     },
     /// Make text a paragraph, callout, quote, heading or list; its words
     /// stay. Paragraphs that follow each other become one list together. A
@@ -1488,6 +1537,67 @@ pub enum Request {
         #[serde(default)]
         pivot: Option<PivotLayout>,
     },
+    /// The columns that a pivot table on a table or view can use: its own,
+    /// and those of the tables linked to it.
+    PivotFields {
+        /// A Calc table or Data view, by name.
+        from: String,
+        /// Also list the values in this column, 50 at most, to filter by.
+        #[serde(default)]
+        values_of: Option<String>,
+    },
+    /// Make a pivot table: a Data view that sums up a Calc table or another
+    /// view. The app works out the figures. `rows` and `columns` are columns
+    /// of the table, by name; `values` say what to work out, as in "Sum of
+    /// Amount", "Average of Rate" or "Count". Then `data_send_to_calc`, with its
+    /// `view`, makes a table of it for the report.
+    AddPivot {
+        /// A Calc table or Data view, by name.
+        from: String,
+        /// Its own name; left out, "Pivot of" and the table's.
+        #[serde(default)]
+        name: Option<String>,
+        /// Columns whose values become the rows.
+        #[serde(default)]
+        rows: Vec<String>,
+        /// Columns whose values become columns.
+        #[serde(default)]
+        columns: Vec<String>,
+        /// Sum, Average, Count, Distinct count, Min, Max or Median, "of" and a
+        /// column. Left out: a count of the rows.
+        #[serde(default)]
+        values: Vec<String>,
+        /// Which rows of the table count: a column and the values to `keep`,
+        /// or the document `setting` whose value to keep.
+        #[serde(default)]
+        filters: Vec<PivotFilter>,
+        /// Total rows, when there are no `columns`.
+        #[serde(default)]
+        totals: GroupTotals,
+    },
+    /// Change a pivot table; what is left out stays as it is. Charts that read
+    /// it follow; a Calc table made from it does with `refresh_all`.
+    ChangePivot {
+        /// The pivot table's name.
+        pivot: String,
+        /// Another table or view to read.
+        #[serde(default)]
+        from: Option<String>,
+        /// A new name.
+        #[serde(default)]
+        name: Option<String>,
+        /// All its rows, columns, values or filters, as in `add_pivot`.
+        #[serde(default)]
+        rows: Option<Vec<String>>,
+        #[serde(default)]
+        columns: Option<Vec<String>>,
+        #[serde(default)]
+        values: Option<Vec<String>>,
+        #[serde(default)]
+        filters: Option<Vec<PivotFilter>>,
+        #[serde(default)]
+        totals: Option<GroupTotals>,
+    },
     /// Replace a view's name, steps and pivot layout (Edit pivot). Charts
     /// that read the view are refreshed.
     DataUpdateView {
@@ -2411,6 +2521,17 @@ pub enum Response {
         blocks: Vec<Block>,
         state: DocState,
     },
+    /// What a paste put in: its blocks in the order of the document (the
+    /// first and last joined to the words beside them, with `at`).
+    Pasted {
+        blocks: Vec<Block>,
+        /// Where it ends, when that is in a text.
+        end: Option<FindPlace>,
+        /// What did not come in, and what to do about it, in words.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<String>,
+        state: DocState,
+    },
     Preview {
         pages: Vec<String>,
         page_count: usize,
@@ -2795,6 +2916,27 @@ pub enum Response {
     SentToCalc {
         table: String,
         rows: u64,
+    },
+    PivotFields {
+        fields: Vec<PivotField>,
+        /// Those in `values_of`, and whether it has more.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        values: Option<Vec<docugrid_pipeline::Value>>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
+    },
+    /// A pivot table made or changed.
+    PivotTable {
+        /// The view's ID.
+        view: String,
+        name: String,
+        /// Its name in SQL.
+        sql_name: String,
+        /// Its columns: the rows' first.
+        columns: Vec<String>,
+        /// What to know about it, in words.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
     /// Distinct values of a column, typed as pipeline values.
     Values {
@@ -3567,6 +3709,18 @@ pub struct RowsView {
     pub rows: Vec<Vec<Option<String>>>,
     pub offset: u64,
     pub total: u64,
+}
+
+/// A column that a pivot table can use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PivotField {
+    pub name: String,
+    /// Its type in the data engine, and whether that is a number.
+    pub kind: String,
+    pub number: bool,
+    /// The linked table that it comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
 }
 
 /// The shield popover.

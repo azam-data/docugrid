@@ -1,0 +1,274 @@
+//! Pivot tables without the window: how a script or an agent makes and
+//! changes one on the sample report, by the names that `outline` shows. Those
+//! that need the data engine run where it is built, as on CI.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::PathBuf;
+
+use docugrid_core::{FileKind, Host, Session, SessionConfig};
+use serde_json::{Value, json};
+
+const SAMPLE: &str = include_str!("../../../docs/samples/gaps-4-9-outline.jsonl");
+
+struct NoDialogs;
+
+impl Host for NoDialogs {
+    fn pick_open(&mut self, _: FileKind) -> Option<PathBuf> {
+        None
+    }
+    fn pick_save(&mut self, _: FileKind, _: &str) -> Option<PathBuf> {
+        None
+    }
+    fn open_link(&mut self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+type App = Session<NoDialogs>;
+
+fn call(s: &mut App, req: &Value) -> Value {
+    serde_json::from_str(&s.call(&req.to_string())).unwrap()
+}
+
+fn ok(s: &mut App, req: &Value) -> Value {
+    let r = call(s, req);
+    assert_ne!(r["kind"], "error", "{req}: {r}");
+    r
+}
+
+fn data(s: &mut App) -> Value {
+    ok(s, &json!({"cmd": "data_state"}))
+}
+
+/// The reason why `req` is refused; the Data panel must stay as it was.
+fn refused(s: &mut App, req: &Value) -> String {
+    let before = data(s);
+    let r = call(s, req);
+    assert_eq!(r["kind"], "error", "{req}: {r}");
+    assert_eq!(data(s), before, "{req}");
+    r["message"].as_str().unwrap().to_owned()
+}
+
+/// The data engine, when it is built beside the tests.
+fn engine() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let name = format!("docugrid-dataworker{}", std::env::consts::EXE_SUFFIX);
+    let engine = exe.parent()?.parent()?.join(name);
+    engine.exists().then_some(engine)
+}
+
+/// The sample report with a table of sales.
+fn sample() -> App {
+    let config = SessionConfig {
+        layout_in_app: Some(docugrid_core::layout_in_app()),
+        crash_guard: false,
+        worker_exe: engine(),
+        ..SessionConfig::default()
+    };
+    let mut s = Session::new(NoDialogs, config).unwrap();
+    for line in SAMPLE.lines() {
+        let req: Value = serde_json::from_str(line).unwrap();
+        if req["cmd"] != "save_as" && req["cmd"] != "outline" {
+            ok(&mut s, &req);
+        }
+    }
+    let html = "<table><tr><th>Branch<th>Month<th>Amount\
+        <tr><td>Dhaka<td>Jan<td>10<tr><td>Dhaka<td>Feb<td>20<tr><td>Sylhet<td>Jan<td>5</table>";
+    let r = ok(&mut s, &json!({"cmd": "paste", "html": html}));
+    let name = &r["blocks"][0]["content"]["table"];
+    ok(
+        &mut s,
+        &json!({"cmd": "calc_rename_table", "table": name, "name": "Sales"}),
+    );
+    s
+}
+
+/// What the pivot table called `name` shows.
+fn rows(s: &mut App, view: &Value) -> Value {
+    let r = ok(s, &json!({"cmd": "data_preview", "pipeline": view}));
+    json!([r["columns"], r["rows"]])
+}
+
+#[test]
+fn the_columns_to_use_are_listed_and_nothing_changes() {
+    let mut s = sample();
+    let before = data(&mut s);
+    let r = ok(&mut s, &json!({"cmd": "pivot_fields", "from": "sales"}));
+    let fields: Vec<(&Value, &Value)> = r["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (&f["name"], &f["number"]))
+        .collect();
+    assert_eq!(
+        json!(fields),
+        json!([["Branch", false], ["Month", false], ["Amount", true]])
+    );
+    assert_eq!(data(&mut s), before);
+
+    let said = refused(&mut s, &json!({"cmd": "pivot_fields", "from": "Deposits"}));
+    assert!(
+        said.starts_with("No table or view called Deposits. Here: "),
+        "{said}"
+    );
+    assert!(said.contains("Sales"), "{said}");
+    let said = refused(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Deposits", "rows": ["Branch"]}),
+    );
+    assert!(said.contains("Sales"), "{said}");
+    let said = refused(&mut s, &json!({"cmd": "change_pivot", "pivot": "Sales"}));
+    assert_eq!(
+        said,
+        "No pivot table called Sales. There are none here yet."
+    );
+}
+
+#[test]
+fn a_pivot_table_is_made_changed_and_undone_by_name() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    let before = data(&mut s);
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "By branch", "rows": ["branch"],
+            "values": ["Sum of Amount", "Count"], "totals": "grand"}),
+    );
+    assert_eq!(
+        r["columns"],
+        json!(["Branch", "Sum of Amount", "Count"]),
+        "{r}"
+    );
+    assert_eq!(r["sql_name"], "by_branch");
+    let view = r["view"].clone();
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([
+            ["Dhaka", "30", "2"],
+            ["Sylhet", "5", "1"],
+            ["Total", "35", "3"]
+        ])
+    );
+
+    // The source it needed and the view: one undo step.
+    ok(&mut s, &json!({"cmd": "undo"}));
+    assert_eq!(data(&mut s), before);
+    ok(&mut s, &json!({"cmd": "redo"}));
+
+    // What is left out stays: the rows and the sum.
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "By branch", "columns": ["Month"], "values": ["Amount"]}),
+    );
+    assert_eq!(r["columns"], json!(["Branch", "Feb", "Jan"]), "{r}");
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([["Dhaka", "20", "10"], ["Sylhet", null, "5"]])
+    );
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "by_branch", "name": "January", "columns": [],
+            "filters": [{"column": "Month", "keep": ["Jan"]}], "totals": "none"}),
+    );
+    assert_eq!((&r["name"], &r["view"]), (&json!("January"), &view));
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([["Dhaka", "10"], ["Sylhet", "5"]])
+    );
+    let layout = data(&mut s)["pipelines"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["pivot"]
+        .clone();
+    assert_eq!(
+        layout["filters"][0]["keep"],
+        json!(["Jan"]),
+        "Edit pivot opens it: {layout}"
+    );
+    ok(&mut s, &json!({"cmd": "undo"}));
+    assert_eq!(rows(&mut s, &view)[0], json!(["Branch", "Feb", "Jan"]));
+
+    // It goes into the report as a table.
+    ok(
+        &mut s,
+        &json!({"cmd": "data_send_to_calc", "pipeline": view, "table": "Branches"}),
+    );
+    let r = ok(&mut s, &json!({"cmd": "outline", "table": "Branches"}));
+    assert_eq!(r["tables"][0]["rows"], 2);
+}
+
+#[test]
+fn the_values_to_filter_by_are_listed() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    let before = data(&mut s);
+    let ask = json!({"cmd": "pivot_fields", "from": "Sales", "values_of": "branch"});
+    let r = ok(&mut s, &ask);
+    assert_eq!(r["values"], json!(["Dhaka", "Sylhet"]), "{r}");
+    assert_eq!(data(&mut s), before);
+    let ask = json!({"cmd": "pivot_fields", "from": "Sales", "values_of": "Region"});
+    assert_eq!(
+        refused(&mut s, &ask),
+        "No column called Region. Columns here: Branch, Month, Amount."
+    );
+}
+
+#[test]
+fn an_unclear_pivot_table_changes_nothing_and_lists_the_choices() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "By branch", "rows": ["Branch"]}),
+    );
+    for (req, why) in [
+        (
+            json!({"rows": ["Region"]}),
+            "No column called Region. Columns here: Branch, Month, Amount.",
+        ),
+        (
+            json!({"values": ["Total of Amount"]}),
+            "Sum, Average, Count",
+        ),
+        (
+            json!({"values": ["Average of Month"]}),
+            "doesn't hold numbers",
+        ),
+        (json!({}), "at least one column"),
+        (json!({"rows": ["Branch"], "columns": ["Branch"]}), "twice"),
+        (
+            json!({"rows": ["Branch"], "filters": [{"column": "Month", "keep": ["Mar"]}]}),
+            "Values there: Feb, Jan.",
+        ),
+        (
+            json!({"rows": ["Branch"], "filters": [{"column": "Month", "setting": "Period"}]}),
+            "No setting called Period",
+        ),
+    ] {
+        let mut req = req;
+        req["cmd"] = json!("add_pivot");
+        req["from"] = json!("Sales");
+        let said = refused(&mut s, &req);
+        assert!(said.contains(why), "{req}: {said}");
+    }
+    let said = refused(&mut s, &json!({"cmd": "change_pivot", "pivot": "By month"}));
+    assert_eq!(
+        said,
+        "No pivot table called By month. Pivot tables here: By branch."
+    );
+    let said = refused(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "By branch", "from": "By branch"}),
+    );
+    assert!(said.contains("can't read it"), "{said}");
+}

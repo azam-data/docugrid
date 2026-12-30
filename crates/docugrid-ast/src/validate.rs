@@ -64,6 +64,18 @@ fn invalid(at: impl Into<String>, reason: &'static str) -> AstError {
     }
 }
 
+impl Block {
+    /// Whether a document can hold it, but for what it refers to.
+    #[must_use]
+    pub fn is_fine(&self) -> bool {
+        let mut ctx = Ctx {
+            limits: &Limits::default(),
+            total_text: 0,
+        };
+        check_block(&mut ctx, "block", self).is_ok()
+    }
+}
+
 /// Body text: any Unicode except NUL and control characters other than tab
 /// (line breaks are `Inline::LineBreak`).
 fn check_text(ctx: &mut Ctx<'_>, at: &str, s: &str, max: usize) -> Result<(), AstError> {

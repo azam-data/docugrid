@@ -161,7 +161,7 @@ fn new_block(inlines: Vec<Inline>) -> Result<Block> {
     .map_err(|e| e.to_string())
 }
 
-fn unknown_block(doc: &Document, id: &str) -> String {
+pub(super) fn unknown_block(doc: &Document, id: &str) -> String {
     let blocks = doc.sections.iter().flat_map(|s| &s.blocks);
     let known: Vec<String> = blocks
         .filter(|b| !b.is_gone())
@@ -226,9 +226,56 @@ pub(super) fn put_in_frame(canvas: &Canvas, after: &str, new: &[BlockId]) -> Can
     canvas
 }
 
+/// Where new blocks go that a command puts `after` a block, at the end of
+/// what is `under` a heading or section, or at the document's end: the
+/// section, and the place in it.
+pub(super) fn place_for(
+    doc: &Document,
+    after: Option<&str>,
+    under: Option<&str>,
+) -> Result<(usize, usize)> {
+    let end = |section: usize| (section, doc.sections[section].blocks.len());
+    let (section, index) = match (after, under) {
+        (Some(_), Some(_)) => {
+            return Err("Give after or under, not both: it goes to one place.".into());
+        }
+        (Some(id), None) => {
+            let (s, b) = locate(doc, id)?;
+            (s, b + 1)
+        }
+        (None, None) => end(doc.sections.len() - 1),
+        (None, Some(id)) => {
+            let id = id.trim();
+            let whole = doc.sections.iter().position(|s| s.id.as_str() == id);
+            match (whole, part(doc, id)?.last()) {
+                (None, Some(last)) => {
+                    let (s, b) = locate(doc, last.id.as_str())?;
+                    (s, b + 1)
+                }
+                (whole, _) => end(whole.unwrap_or(0)),
+            }
+        }
+    };
+    if doc.sections[section].canvas.is_some()
+        && (index == 0 || (after.is_none() && under.is_none()))
+    {
+        return Err(
+            "That place is on a free-layout page. Give after: the ID of a block in the frame to \
+             put it in; frames lists them."
+                .into(),
+        );
+    }
+    Ok((section, index))
+}
+
 /// The commands that put `blocks` in `section` at `index`, after the block
 /// `after`.
-fn insert(section: &Section, index: usize, after: Option<&str>, blocks: &[Block]) -> Vec<Command> {
+pub(super) fn insert(
+    section: &Section,
+    index: usize,
+    after: Option<&str>,
+    blocks: &[Block],
+) -> Vec<Command> {
     let mut out: Vec<Command> = blocks
         .iter()
         .zip(index..)
@@ -346,37 +393,9 @@ impl<H: Host> Session<H> {
     ) -> Result<Response> {
         let who = self.tracked_now();
         let doc = self.doc.document();
-        let end = |section: usize| (section, doc.sections[section].blocks.len());
-        let (section, index) = match (after, under) {
-            (Some(_), Some(_)) => {
-                return Err("Give after or under, not both: the text goes to one place.".into());
-            }
-            (Some(id), None) => {
-                let (s, b) = locate(doc, id)?;
-                (s, b + 1)
-            }
-            (None, None) => end(doc.sections.len() - 1),
-            (None, Some(id)) => {
-                let id = id.trim();
-                let whole = doc.sections.iter().position(|s| s.id.as_str() == id);
-                match (whole, part(doc, id)?.last()) {
-                    (None, Some(last)) => {
-                        let (s, b) = locate(doc, last.id.as_str())?;
-                        (s, b + 1)
-                    }
-                    (whole, _) => end(whole.unwrap_or(0)),
-                }
-            }
-        };
+        let (section, index) = place_for(doc, after, under)?;
         let place = &doc.sections[section];
         let before = index.checked_sub(1).map(|i| place.blocks[i].id.to_string());
-        if place.canvas.is_some() && (before.is_none() || (after.is_none() && under.is_none())) {
-            return Err(
-                "That place is on a free-layout page. Give after: the ID of a block in the frame \
-                 to put the text in; frames lists them."
-                    .into(),
-            );
-        }
 
         let lines: Vec<&str> = text.trim_matches(['\r', '\n']).lines().collect();
         if lines.iter().all(|l| l.trim().is_empty()) {

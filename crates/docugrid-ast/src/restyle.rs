@@ -352,7 +352,7 @@ impl Block {
 
 /// Cuts the text runs of `inlines` so that one starts at `at`, counted as
 /// the editor does. `false` when that is inside a letter or past the end.
-fn cut_at(inlines: &mut Vec<Inline>, at: usize) -> bool {
+pub(crate) fn cut_at(inlines: &mut Vec<Inline>, at: usize) -> bool {
     let mut left = at;
     for i in 0..inlines.len() {
         if left == 0 {
@@ -402,7 +402,7 @@ impl Block {
         }
     }
 
-    fn text_at_mut(&mut self, slot: &TextSlot) -> Option<&mut Vec<Inline>> {
+    pub(crate) fn text_at_mut(&mut self, slot: &TextSlot) -> Option<&mut Vec<Inline>> {
         match (&mut self.content, slot) {
             (
                 BlockContent::Paragraph { inlines, .. } | BlockContent::Heading { inlines, .. },
@@ -506,7 +506,8 @@ impl ParagraphFormat {
     }
 
     /// Leaves out what only a paragraph can have.
-    fn for_others(self) -> Self {
+    #[must_use]
+    pub fn for_others(self) -> Self {
         Self {
             tabs: Vec::new(),
             drop_cap_lines: None,
@@ -780,7 +781,8 @@ impl Block {
 
 impl ListLook {
     /// As it is kept: only what differs from an automatic list.
-    fn clean(mut self, ordered: bool) -> Self {
+    #[must_use]
+    pub fn clean(mut self, ordered: bool) -> Self {
         if self
             .markers
             .first()

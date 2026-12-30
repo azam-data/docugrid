@@ -138,7 +138,7 @@ pub struct Pipeline {
 pub const MAX_PIPELINE_NAME_CHARS: usize = 200;
 
 /// How a pivot view was laid out in the pivot table builder.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PivotLayout {

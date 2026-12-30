@@ -67,6 +67,10 @@ mod names_ops;
 mod outline_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
+use paste_ops::{Clip, PasteTo};
+#[path = "pivot_ops.rs"]
+mod pivot_ops;
+use pivot_ops::PivotAsk;
 #[path = "print_ops.rs"]
 mod print_ops;
 #[path = "proof_ops.rs"]
@@ -917,6 +921,26 @@ impl<H: Host> Session<H> {
                 after,
                 under,
             } => reply(self.add_text(&text, kind, after.as_deref(), under.as_deref())?),
+            Request::Paste {
+                html,
+                text,
+                look,
+                after,
+                under,
+                rtf,
+                picture_base64,
+                at,
+                coalesce,
+            } => {
+                let clip = Clip {
+                    html,
+                    text,
+                    rtf,
+                    picture_base64,
+                };
+                let to = PasteTo { at, after, under };
+                reply(self.paste(&clip, look, &to, coalesce)?)
+            }
             Request::SetTextKind { blocks, kind, ids } => {
                 reply(self.set_text_kind(&blocks, kind, ids)?)
             }
@@ -1512,6 +1536,47 @@ impl<H: Host> Session<H> {
             } => {
                 let label = format!("New view {}", name.trim());
                 reply(self.data_step(&label, |s| s.data_add_view(&input, &name, steps, pivot))?)
+            }
+            Request::PivotFields { from, values_of } => {
+                reply(self.pivot_fields(&from, values_of.as_deref())?)
+            }
+            Request::AddPivot {
+                from,
+                name,
+                rows,
+                columns,
+                values,
+                filters,
+                totals,
+            } => reply(self.add_pivot(PivotAsk {
+                from: Some(from),
+                name,
+                rows: Some(rows),
+                columns: Some(columns),
+                values: Some(values),
+                filters: Some(filters),
+                totals: Some(totals),
+            })?),
+            Request::ChangePivot {
+                pivot,
+                from,
+                name,
+                rows,
+                columns,
+                values,
+                filters,
+                totals,
+            } => {
+                let ask = PivotAsk {
+                    from,
+                    name,
+                    rows,
+                    columns,
+                    values,
+                    filters,
+                    totals,
+                };
+                reply(self.change_pivot(&pivot, ask)?)
             }
             Request::DataUpdateView {
                 view,

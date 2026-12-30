@@ -50,7 +50,7 @@ impl std::str::FromStr for ToolSet {
 
 /// The commands that are tools of their own in [`ToolSet::Few`]: enough to
 /// make a report from data or a template, check it, and export it.
-pub const MAIN_COMMANDS: [&str; 33] = [
+pub const MAIN_COMMANDS: [&str; 35] = [
     "state",
     "outline",
     "document",
@@ -60,6 +60,7 @@ pub const MAIN_COMMANDS: [&str; 33] = [
     "template_open",
     "template_create",
     "add_text",
+    "paste",
     "set_text_kind",
     "format_text",
     "format_paragraphs",
@@ -75,6 +76,7 @@ pub const MAIN_COMMANDS: [&str; 33] = [
     "data_add_file",
     "data_state",
     "data_sql_run",
+    "add_pivot",
     "data_send_to_calc",
     "refresh_all",
     "chart_from_table",
@@ -152,7 +154,8 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          \"name\":\"Period\"}}}. Tables and charts of such a view are worked out for each document. \
          Write and format by name: add_text puts in a paragraph, heading or list after a block or at the end of a \
          heading's part, set_text_kind makes text one of them, format_text changes how words look, \
-         format_paragraphs how paragraphs stand, format_list and move_list_item a list. edit does all the rest, \
+         format_paragraphs how paragraphs stand, format_list and move_list_item a list. paste takes in HTML or text \
+         copied elsewhere, cleaned, with its tables as Calc tables. edit does all the rest, \
          on whole blocks. Text goes in as given, so send curly quotes and \
          dashes where you want them (AutoCorrect is only for typing). \
          find and replace work on its whole text, and \
@@ -185,6 +188,8 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          Templates: templates lists them; template_open {id} (or file, for one of your own) checks one and says \
          which fields it asks for; template_create {values: {field: text}} then makes a new report from it in \
          place of the open one, or with add_to: a group's name, a document of the open file. \
+         Pivot tables: add_pivot sums up a table by the columns you name (pivot_fields lists them), and \
+         change_pivot changes one. \
          Sample figures: a report made from a template can have some (sample_tables and sample_pivots in the \
          state). Put the real figures in those tables with calc_set_cells, then refresh_all; keep_sample_figures \
          {tables} says that some are right as they are. \
