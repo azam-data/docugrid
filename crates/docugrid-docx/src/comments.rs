@@ -121,6 +121,11 @@ impl Comments {
         }
     }
 
+    /// Whether there are comments on the whole of `block`.
+    pub(crate) fn has(&self, block: &Block) -> bool {
+        self.whole.contains_key(block.id.as_str())
+    }
+
     /// Puts the comments on the whole of `block` round what was written of it
     /// (`out` from `start` on).
     pub(crate) fn on_block(&mut self, block: &Block, out: &mut String, start: usize) {

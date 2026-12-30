@@ -101,3 +101,24 @@ These use `dgd`, beside DocuGrid in its folder, and the sample in
     still asks first, and Cancel keeps your work.
 39. In the SQL editor change a table, then Undo on the pages. The change log has a
     line UNDO.
+
+## Free-layout pages in the Word copy (session 3)
+
+40. **In real Word:** make a report with a free-layout page (a coloured band, a title on
+    it, a text frame, a picture, an ellipse and a line) and an ordinary page after it.
+    Export the Word copy and open it. Word opens it with no message about unreadable
+    content, and each thing is where it is in the PDF. The ordinary page has its header
+    and footer; the free-layout page has none.
+41. Link a text through three frames, the last on the next page, and export. In Word the
+    text runs through the three boxes. Type a few lines in the first box: the rest moves
+    on to the next ones.
+42. A frame with much text and no colour: in Word its last line is there. Give it a
+    colour and make it too low for the text, and export: the export says so, and in Word
+    the box is higher.
+43. A picture without a caption, one with a caption, one turned and with a border, a chart
+    and a table, each in a frame: all are in Word, at the right size and place. Right-click
+    a picture, **View Alt Text**: it has your alt text.
+44. A frame with a footnote and a paragraph with a large first letter: the export names
+    both, and in Word the note is in brackets.
+45. Update the contents list in Word (right-click, **Update Field**): headings in frames
+    are in it.

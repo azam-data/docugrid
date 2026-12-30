@@ -73,7 +73,7 @@ impl Writer<'_> {
         let mut inner = String::new();
         let mut height = 2.0 * inset;
         let mut done = Ok(());
-        self.in_sidebar = true;
+        self.in_box = Some("a sidebar");
         for (n, i) in run.blocks.clone().enumerate() {
             let block = edged(&blocks[i], s, n == 0, i == last);
             self.large = self.large_text(s.text, n);
@@ -85,7 +85,7 @@ impl Writer<'_> {
             self.comments.on_block(&block, &mut inner, start);
             height += self.height_mm(&block, s.text.scale(n), inner_mm);
         }
-        self.in_sidebar = false;
+        self.in_box = None;
         self.large = None;
         self.text_width_mm = outside;
         done?;
@@ -168,7 +168,7 @@ impl Writer<'_> {
 
     /// About how tall a block is with its words `scale` times as large, in a
     /// box `width_mm` wide inside.
-    fn height_mm(&self, block: &Block, scale: f64, width_mm: f64) -> f64 {
+    pub(crate) fn height_mm(&self, block: &Block, scale: f64, width_mm: f64) -> f64 {
         let typo = &self.input.theme.typography;
         let pt = |pt: f64| pt * 25.4 / 72.0;
         let size = match &block.content {

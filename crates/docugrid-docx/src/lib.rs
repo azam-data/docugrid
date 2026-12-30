@@ -21,6 +21,7 @@
 //! equation converter does not know).
 //! Nothing here reads or writes files: the caller gets bytes.
 
+mod canvas;
 mod changes;
 mod comments;
 mod group;
@@ -125,6 +126,8 @@ const EMU_PER_MM: f64 = 36_000.0;
 /// How far in the paragraph styles stand on both sides, in twips.
 const QUOTE_INSET: i64 = 567;
 const CALLOUT_INSET: i64 = 170;
+/// About how high a caption of one line is with the space round it.
+const CAPTION_MM: f64 = 8.0;
 /// The height of Noto Sans's capitals and the depth below its lines, by its
 /// size.
 const CAP_HEIGHT_EM: f64 = 0.714;
@@ -322,6 +325,8 @@ struct Writer<'a> {
     paragraph: own_styles::ParagraphLook,
     footnotes: Vec<String>,
     endnotes: Vec<String>,
+    /// How many of the endnotes are in the documents before this one.
+    endnotes_before: usize,
     /// The lists as Word numbers them, in order.
     lists: Vec<lists::WordList>,
     /// How many of them are in the documents before this one.
@@ -366,10 +371,15 @@ struct Writer<'a> {
     whole: Whole,
     /// The tables, figures and equations numbered so far.
     numbered: (u32, u32, u32),
-    /// Whether a box beside the text is being written, and how its words are
-    /// set when that is large.
-    in_sidebar: bool,
+    /// The text box being written, as a warning names it, and how its words
+    /// are set when that is large.
+    in_box: Option<&'static str>,
     large: Option<sidebars::LargeText>,
+    /// The room for a picture or chart in the free-layout frame being
+    /// written, in mm from its top.
+    frame_height_mm: Option<f64>,
+    /// The linked text boxes so far: each chain has a number in the file.
+    chains: u16,
     /// The comments of the documents written so far.
     said: Vec<Comment>,
     /// Whether they have tracked changes, and Word goes on tracking.
@@ -393,6 +403,7 @@ impl<'a> Writer<'a> {
             paragraph: own_styles::ParagraphLook::default(),
             footnotes: Vec::new(),
             endnotes: Vec::new(),
+            endnotes_before: 0,
             lists: Vec::new(),
             lists_before: 0,
             list_starts: input
@@ -424,8 +435,10 @@ impl<'a> Writer<'a> {
             place: None,
             whole,
             numbered: (0, 0, 0),
-            in_sidebar: false,
+            in_box: None,
             large: None,
+            frame_height_mm: None,
+            chains: 0,
             said: Vec::new(),
             has_changes: false,
             tracking: false,
@@ -743,11 +756,11 @@ impl<'a> Writer<'a> {
                 Inline::Footnote {
                     inlines, endnote, ..
                 } => {
-                    if self.in_sidebar {
+                    if let Some(place) = self.in_box {
                         // Word has no notes in text boxes.
-                        self.warn(
-                            "a note in a sidebar is in brackets: Word has none in a text box",
-                        );
+                        self.warn(format!(
+                            "a note in {place} is in brackets: Word has none in a text box"
+                        ));
                         let inner = self.inlines(inlines, lang);
                         let edge = |t| self.text_run(t, &Marks::default(), lang);
                         let note = format!("{}{inner}{}", edge(" ("), edge(")"));
@@ -898,6 +911,10 @@ impl<'a> Writer<'a> {
         out: &mut String,
     ) -> Option<Vec<Inline>> {
         let drop = block.drop_cap()?;
+        if self.frame_height_mm.is_some() {
+            self.warn("a large first letter in a frame is an ordinary one in the Word copy: Word has none in a text box");
+            return None;
+        }
         let mut rest = inlines.to_vec();
         let Some(Inline::Text { text, marks }) = rest.first_mut() else {
             return None;
@@ -1062,7 +1079,8 @@ impl<'a> Writer<'a> {
         width_mm: f64,
         caption: &[Inline],
     ) -> String {
-        let one_column = self.part_cols <= 1;
+        let in_frame = self.frame_height_mm.is_some();
+        let one_column = self.part_cols <= 1 && !in_frame;
         let side = block
             .content
             .wrap_side(width_mm, self.text_width_mm)
@@ -1083,6 +1101,22 @@ impl<'a> Writer<'a> {
             ),
             None => (String::new(), placement(place)),
         };
+        if in_frame {
+            // Just as high as the picture, or its foot would be cut off.
+            let spacing = |after| {
+                format!(
+                    "<w:spacing w:before=\"0\" w:after=\"{after}\" w:line=\"240\" w:lineRule=\"auto\"/><w:jc w:val=\"{jc}\"/>"
+                )
+            };
+            if caption.is_empty() {
+                let (bs, be) = self.bookmark(&block.id);
+                let props = spacing(0);
+                return format!("<w:p><w:pPr>{props}</w:pPr>{bs}{drawing}{be}</w:p>");
+            }
+            let cap = self.caption(block, caption, "Figure", false, &spacing(120));
+            let props = spacing(0);
+            return format!("<w:p><w:pPr><w:keepNext/>{props}</w:pPr>{drawing}</w:p>{cap}");
+        }
         let cap = self.caption(
             block,
             caption,
@@ -1104,30 +1138,16 @@ impl<'a> Writer<'a> {
         )
     }
 
-    /// A picture `size` mm wide and high, turned and with a border.
-    fn shaped_xml(
-        &mut self,
-        pic: &Picture,
-        size: (f64, f64),
-        Shape {
-            turned,
-            around,
-            line,
-        }: &Shape,
-        alt: &str,
-    ) -> String {
+    /// A picture `size` mm wide and high, turned and with a border, in its
+    /// line of text.
+    fn shaped_xml(&mut self, pic: &Picture, size: (f64, f64), shape: &Shape, alt: &str) -> String {
         self.drawing_id += 1;
         let id = self.drawing_id;
         let (cx, cy) = (emu(size.0), emu(size.1));
-        let svg = pic.svg.as_ref().map_or_else(String::new, |svg| {
-            format!(
-                "<a:extLst><a:ext uri=\"{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}\"><asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"{svg}\"/></a:ext></a:extLst>"
-            )
-        });
-        let alt = esc(alt);
         format!(
-            "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{around}<wp:docPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{}\">{svg}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{turned}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>{line}</pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>",
-            pic.png
+            "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{}{}</wp:inline></w:drawing></w:r>",
+            shape.around,
+            graphic(pic, size, shape, alt, (id, ""))
         )
     }
 
@@ -1178,11 +1198,29 @@ impl<'a> Writer<'a> {
         width: ChartWidth,
         caption: &[Inline],
     ) -> Result<String, DocxError> {
+        let drawn = self.drawn_chart(chart, width, caption)?;
+        Ok(drawn.map_or_else(String::new, |d| self.drawn_figure(block, &d, caption)))
+    }
+
+    /// A drawing in the text, with its caption.
+    fn drawn_figure(&mut self, block: &Block, d: &Drawn, caption: &[Inline]) -> String {
+        let drawing = self.shaped_xml(&d.pic, d.size, &d.shape, &d.alt);
+        self.figure(block, &drawing, d.room.0, caption)
+    }
+
+    /// A chart as large as it is where it is being written; `None` when there
+    /// is no such chart.
+    fn drawn_chart(
+        &mut self,
+        chart: &str,
+        width: ChartWidth,
+        caption: &[Inline],
+    ) -> Result<Option<Drawn>, DocxError> {
         let Some(spec) = self.input.charts.charts.get(chart) else {
             self.broken.insert(format!("chart {chart}"));
-            return Ok(String::new());
+            return Ok(None);
         };
-        let width_mm = match width {
+        let mut width_mm = match width {
             ChartWidth::Half => self.text_width_mm / 2.0,
             _ => self.text_width_mm,
         };
@@ -1210,8 +1248,21 @@ impl<'a> Writer<'a> {
                 .clone()
                 .unwrap_or_else(|| format!("Chart {chart}"));
         }
-        let drawing = self.picture_xml(&pic, width_mm, &alt);
-        Ok(self.figure(block, &drawing, width_mm, caption))
+        // In a frame too low for it a chart is smaller, as in the PDF.
+        if let Some(high) = self.frame_height_mm
+            && pic.aspect > 0.0
+        {
+            let below = if caption.is_empty() { 0.0 } else { CAPTION_MM };
+            width_mm = width_mm.min((high - below).max(10.0) / pic.aspect);
+        }
+        let size = (width_mm, width_mm * pic.aspect);
+        Ok(Some(Drawn {
+            pic,
+            size,
+            shape: Shape::default(),
+            alt,
+            room: size,
+        }))
     }
 
     /// A picture of the report, ready to be shown `width_mm` wide, turned by
@@ -1256,6 +1307,16 @@ impl<'a> Writer<'a> {
     }
 
     fn image(&mut self, block: &Block) -> Result<String, DocxError> {
+        let BlockContent::Image { caption, .. } = &block.content else {
+            return Ok(String::new());
+        };
+        let drawn = self.drawn_image(block)?;
+        Ok(drawn.map_or_else(String::new, |d| self.drawn_figure(block, &d, caption)))
+    }
+
+    /// A picture as large as it is where it is being written; `None` when its
+    /// file isn't there.
+    fn drawn_image(&mut self, block: &Block) -> Result<Option<Drawn>, DocxError> {
         let BlockContent::Image {
             asset,
             alt,
@@ -1266,16 +1327,16 @@ impl<'a> Writer<'a> {
             ..
         } = &block.content
         else {
-            return Ok(String::new());
+            return Ok(None);
         };
         let asset = asset.as_str();
         let room = Room {
             width: self.text_width_mm,
-            height: Some(
+            height: self.frame_height_mm.is_none().then(|| {
                 self.current
                     .as_ref()
-                    .map_or(240.0, |(_, mp)| mp.text_height_mm()),
-            ),
+                    .map_or(240.0, |(_, mp)| mp.text_height_mm())
+            }),
         };
         let shown = self
             .input
@@ -1284,7 +1345,7 @@ impl<'a> Writer<'a> {
             .and_then(|bytes| Some((bytes, PictureBox::of(&block.content, bytes, room)?)));
         let Some((bytes, size)) = shown else {
             self.broken.insert(format!("image {asset}"));
-            return Ok(String::new());
+            return Ok(None);
         };
         // Word is given it turned by quarters; the rest it turns itself.
         let (quarters, rest) = turns(*rotate);
@@ -1309,8 +1370,13 @@ impl<'a> Writer<'a> {
             (size.height, size.width)
         };
         let shape = Shape::of(&size, drawn, rest, border.as_ref());
-        let drawing = self.shaped_xml(&pic, drawn, &shape, &alt);
-        Ok(self.figure(block, &drawing, size.box_width, caption))
+        Ok(Some(Drawn {
+            pic,
+            size: drawn,
+            shape,
+            alt,
+            room: (size.box_width, size.box_height),
+        }))
     }
 
     fn table(
@@ -1327,6 +1393,7 @@ impl<'a> Writer<'a> {
         // A wide table gets a landscape page of its own, as in the PDF; not
         // one that was taken out, or the page would stay when it goes.
         if layout == TableLayout::AutoLandscape
+            && self.in_box.is_none()
             && !block.is_deleted()
             && let Some((section, mp)) = self.current.clone()
             && mp.orientation == Orientation::Portrait
@@ -1952,6 +2019,30 @@ impl<'a> Writer<'a> {
         s
     }
 
+    /// A block with its comments and tracked changes.
+    fn tracked_block(&mut self, block: &Block, out: &mut String) -> Result<(), DocxError> {
+        let start = out.len();
+        if block.content.is_text() || block.track.is_none() {
+            self.block(block, out)?;
+            self.comments.on_block(block, out, start);
+            return Ok(());
+        }
+        // A caption's own changes go with the whole block's.
+        let mut plain = vec![Block {
+            track: BlockTrack::NONE,
+            ..block.clone()
+        }];
+        docugrid_ast::accept_blocks(&mut plain);
+        for b in &mut plain {
+            b.track = block.track.clone();
+            self.block(b, out)?;
+        }
+        self.comments.on_block(block, out, start);
+        let whole = self.changes.whole(&block.track, &out[start..]);
+        out.replace_range(start.., &whole);
+        Ok(())
+    }
+
     fn body(&mut self) -> Result<String, DocxError> {
         let mut body = String::new();
         let sections = self.input.document.sections.clone();
@@ -1967,6 +2058,10 @@ impl<'a> Writer<'a> {
                 self.broken
                     .insert(format!("master page {}", section.master_page));
                 continue;
+            };
+            let mp = match &section.canvas {
+                Some(_) => canvas::bare(mp),
+                None => mp,
             };
             self.current = Some((section.clone(), mp.clone()));
             self.restart_pending = mp.restart_numbering || self.pages_restart(n);
@@ -1996,9 +2091,17 @@ impl<'a> Writer<'a> {
                 };
                 self.contents(list, None, None, &mut body);
             }
+            if let Some(canvas) = &section.canvas {
+                self.part_empty = false;
+                self.canvas(section, canvas, &mut body)?;
+                if n + 1 == count && self.has_endnotes_after() {
+                    // Not over the last page's frames.
+                    body.push_str("<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>");
+                }
+            }
             let mut in_box = 0..0;
             for (at, block) in section.blocks.iter().enumerate() {
-                if in_box.contains(&at) {
+                if section.canvas.is_some() || in_box.contains(&at) {
                     continue;
                 }
                 if let Some(c) = section.columns {
@@ -2014,25 +2117,7 @@ impl<'a> Writer<'a> {
                     in_box = at..end;
                     continue;
                 }
-                let start = body.len();
-                if block.content.is_text() || block.track.is_none() {
-                    self.block(block, &mut body)?;
-                    self.comments.on_block(block, &mut body, start);
-                } else {
-                    // A caption's own changes go with the whole block's.
-                    let mut plain = vec![Block {
-                        track: BlockTrack::NONE,
-                        ..block.clone()
-                    }];
-                    docugrid_ast::accept_blocks(&mut plain);
-                    for b in &mut plain {
-                        b.track = block.track.clone();
-                        self.block(b, &mut body)?;
-                    }
-                    self.comments.on_block(block, &mut body, start);
-                    let whole = self.changes.whole(&block.track, &body[start..]);
-                    body.replace_range(start.., &whole);
-                }
+                self.tracked_block(block, &mut body)?;
             }
             let restart = std::mem::take(&mut self.restart_pending);
             let sect = self.sect_pr(section, &mp, false, restart, true);
@@ -2134,7 +2219,7 @@ fn plain(inlines: &[Inline], data: &dyn docugrid_typeset::DocumentData) -> Strin
 
 /// What a picture's drawing says of its turn and its border; nothing for one
 /// with neither.
-#[derive(Default)]
+#[derive(Debug, Clone, Default)]
 struct Shape {
     /// The attribute of `a:xfrm`.
     turned: String,
@@ -2144,7 +2229,46 @@ struct Shape {
     line: String,
 }
 
+/// A picture or chart ready to be put on the page.
+struct Drawn {
+    pic: Picture,
+    /// The size Word is given, in mm.
+    size: (f64, f64),
+    shape: Shape,
+    alt: String,
+    /// What it takes up, turned and with its border, in mm.
+    room: (f64, f64),
+}
+
+/// A picture's own part of a drawing. `id` is the drawing's number and
+/// `crop` what of the picture is left out (`a:srcRect`).
+fn graphic(
+    pic: &Picture,
+    size: (f64, f64),
+    shape: &Shape,
+    alt: &str,
+    (id, crop): (u32, &str),
+) -> String {
+    let (cx, cy) = (emu(size.0), emu(size.1));
+    let svg = pic.svg.as_ref().map_or_else(String::new, |svg| {
+        format!(
+            "<a:extLst><a:ext uri=\"{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}\"><asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"{svg}\"/></a:ext></a:extLst>"
+        )
+    });
+    let alt = esc(alt);
+    let Shape { turned, line, .. } = shape;
+    format!(
+        "<wp:docPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"{id}\" name=\"Picture {id}\" descr=\"{alt}\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"{}\">{svg}</a:blip>{crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm{turned}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>{line}</pic:spPr></pic:pic></a:graphicData></a:graphic>",
+        pic.png
+    )
+}
+
 impl Shape {
+    /// Neither turned nor with a border.
+    fn is_plain(&self) -> bool {
+        self.turned.is_empty() && self.line.is_empty()
+    }
+
     /// `drawn`: the size Word is given; `rest`: the degrees it turns that.
     fn of(size: &PictureBox, drawn: (f64, f64), rest: i32, border: Option<&FrameLine>) -> Self {
         let mut shape = Self::default();
@@ -2387,7 +2511,7 @@ impl Writer<'_> {
         };
         let settings = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}{tracking}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:endnotePr>{notes_at}<w:numFmt w:val="lowerRoman"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{mirror}{borders}{tracking}<w:defaultTabStop w:val="720"/>{hyphens}{even}<w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:endnotePr>{notes_at}<w:numFmt w:val="lowerRoman"/><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:dispDef/></m:mathPr></w:settings>"#
         );
         let core = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

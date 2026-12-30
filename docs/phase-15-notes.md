@@ -20,7 +20,7 @@ small session after the last one; add nothing large (the download is 82.7 of
    height for it. (Done.)
 3. **15-3:** free-layout pages in the Word copy: each frame placed where it is
    on the page (text boxes, linked ones as Word's own linked text boxes, shapes
-   and pictures), in reading order.
+   and pictures), in reading order. (Done.)
 4. **15-4:** cover and flyer templates, the guide's pages, e2e tests, tidy up,
    notes for the checks session.
 
@@ -66,7 +66,6 @@ speed test (typing in a chain lays the whole text of the chain out again).
 - Frames of different widths: see **Width** above.
 - Text that doesn't fit the last frame of a chain is cut off there, as in a frame
   without links; nothing tells an agent so but `preview`.
-- The Word copy shows the text once, in reading order, as before (15-3).
 - A picture's or chart's size goes by the narrowest frame's width; one too tall for
   what is left of a frame goes to the next.
 - Text links forwards only: to the same page or a later one of its section.
@@ -123,6 +122,63 @@ run:** a real browser or Windows, the core, cli and docx tests, the speed test.
 - The guide's free-layout page says nothing of Link and Unlink yet.
 - Speed: typing in a chain lays the whole chain out again. Not measured in session 2;
   run the speed test at the phase's end.
+
+## Free-layout pages in the Word copy (session 3, 2026-12-30)
+
+All in `docugrid-docx/src/canvas.rs`; no command, file format or screen changed.
+
+- **A page** is one paragraph of no height that holds all its frames, each placed from
+  the paper's corner (`wp:anchor`, `relativeFrom="page"`), so nothing moves when text is
+  edited. They are written in the order of `Canvas::draw_plan`, as in the PDF: the
+  reading order, later ones on top. The pages have the page's background, watermark
+  and border, but no header, footer or line numbers (`bare`).
+- **Text** is a text box. **A chain:** all its text is in the first box
+  (`wps:txbx id`), the others are `wps:linkedTxbx`, also on later pages; `Writer::chains`
+  numbers them through the whole file, groups too.
+- **How high a box is:** Word cuts off what a box has no room for, and its letters may
+  take more room than ours. So a box without fill and outline grows with its text
+  (`spAutoFit`), one with them keeps its size unless the text is likely too long for it
+  (`block_height_mm`, a guess); then it is made higher, with a warning. Linked boxes can't
+  grow in Word; a warning says when the text may be too long for the chain.
+- **A picture or chart by itself,** without a caption, comment or tracked change, is a
+  picture on the page, with the frame's fill and outline as a rectangle behind it; one
+  too high for its frame is cropped at its foot, a chart gets smaller, as in the PDF.
+  Any other goes in a text box, in its line. `drawn_image` and `drawn_chart` give the size
+  for both ways, `graphic` the XML.
+- **Shapes** are Word's own, marked as decoration for screen readers. Alt text is kept.
+- **Not possible in a Word text box:** notes are in brackets and a large first letter is
+  an ordinary one, each with a warning; a wide table stays in its frame (no landscape
+  page).
+- Endnotes of a report that ends with free-layout pages start a page of their own.
+- **An older fault, put right:** two parts of `settings.xml` were in the wrong order for
+  Word's rules (`w:compat`, `m:mathPr`), in every Word copy.
+
+**Checked on the cloud machine:** all docx tests (not run since session 2; all pass), six
+new ones in `docugrid-docx/tests/canvas.rs`, clippy on docx; the test files against Word's
+published schemas (all valid; `DOCUGRID_DOCX_OUT=<folder>` writes them), and four of them
+looked at in LibreOffice. **Not run:** real Word, Windows, the core and cli tests (their
+code didn't change).
+
+### Known limits (session 3)
+
+- Nobody has opened such a file in real Word yet (hand checks 40 to 45).
+- Line breaks can differ from the PDF, so in linked frames the text may break at another
+  place.
+- Linked frames of different widths: Word fills each one's own width, the PDF goes by the
+  narrowest.
+- A picture without a caption has no number in Word, but counts here: after updating all
+  fields in Word, the numbers of later figures may be lower.
+- Programs that know no Word 2010 shapes (Word 2007, some viewers) show no text boxes or
+  shapes, as with sidebars.
+- A picture's fill and outline are a shape of their own: to move both in Word, select
+  both.
+
+### For session 4
+
+- Templates: a cover's text needs its own colour on a dark band (the heading colour of
+  the theme is dark), in the PDF as in Word. Export each template to Word once and check it.
+- The guide: free-layout pages now look the same in the Word copy; name the limits on notes
+  and large first letters in frames.
 
 ## Gap fixes 1 and 3 (session A, 2026-12-30)
 
