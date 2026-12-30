@@ -59,6 +59,12 @@ the tests: `phase-13-notes.md`.
   and two tables, with IDs that can be named (`h-loans`, `t-loans`). The tests of
   `docugrid-core/tests/outline.rs` run on it. Use or extend it for the next commands.
 
+**Checked on the cloud machine:** all tests of calc, core and cli (six fail in
+`tests/session.rs`: five need the data engine, and `pc_fonts_are_listed_used_kept_or_refused`
+fails only beside the other font test), clippy on those three, `npm test`, `npm run check`,
+and the sample run through `dgd`. **Not run:** Windows, a file with real Data views, a real
+small AI model, the speed test (typing is untouched).
+
 ### Known limits (session 1)
 
 - A column's type is told from its first 1,000 rows, and a date by its number format: a date

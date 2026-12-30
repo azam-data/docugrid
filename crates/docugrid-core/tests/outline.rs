@@ -227,15 +227,20 @@ fn what_is_not_there_is_refused_with_the_choices() {
         m.contains("Documents here: ") && m.contains("(Loan report)"),
         "{m}"
     );
-    for both in [
-        json!({"part":"results","table":"Loans"}),
-        json!({"document":before["state"]["document_id"].as_str().unwrap_or("x"),"table":"Loans"}),
-        json!({"after":"h-loans"}),
+    let open = ok(&mut s, &json!({"cmd":"outline"}))["document"]["id"].clone();
+    for (fields, why) in [
+        (json!({"part":"results","table":"Loans"}), "not for both"),
+        (
+            json!({"document":open,"table":"Loans"}),
+            "leave out document",
+        ),
+        (json!({"after":"h-loans"}), "after goes with part or table"),
     ] {
-        refused(&mut s, &both);
+        let m = refused(&mut s, &fields);
+        assert!(m.contains(why), "{m}");
     }
     refused(&mut s, &json!({"tabel":"Loans"}));
-    // It is not a change: nothing to undo but the sample's own last step.
+    // Nothing changed, the undo steps neither.
     assert_eq!(ok(&mut s, &json!({"cmd":"document"})), before);
 }
 
