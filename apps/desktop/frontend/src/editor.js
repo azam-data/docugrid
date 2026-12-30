@@ -221,7 +221,9 @@ async function undoOrRedo(kind, atChange) {
   if (resp.kind !== 'document') return false;
   const step = resp.undone;
   if (!step) {
+    // Nothing to undo: the window still shows the report as the core has it.
     setState(resp.state);
+    setDocument(resp.document, true);
     return false;
   }
   const inText = step.changed.includes('text');

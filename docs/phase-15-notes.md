@@ -349,3 +349,12 @@ undo steps in the list as without any. Not measured: through the worker, on Wind
 - **The tests that fail on the cloud machine only:** five that need the data engine (in
   `session.rs`), and `only_the_font_styles_used_are_kept`.
 - **Size:** nothing large was added in the phase; the last measured zip was 82.7 of 85 MB.
+
+### What the checks found (2026-12-30, PR #74)
+
+- **veraPDF** accepted linked frames and the four templates at the first run; the Windows
+  tests and the data engine's passed too.
+- **e2e:** 30 of 131 failed, all from one cause. With nothing to undo or redo, the window no
+  longer took the report from the core's answer (gap fix 2), and `fillReport` in
+  `fixtures.mjs` relies on that. `undoOrRedo` in `editor.js` takes it again, as before the
+  phase; no test was changed.

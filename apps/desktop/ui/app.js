@@ -20124,6 +20124,7 @@
     const step2 = resp.undone;
     if (!step2) {
       setState(resp.state);
+      setDocument(resp.document, true);
       return false;
     }
     const inText2 = step2.changed.includes("text");
