@@ -50,7 +50,7 @@ DocuGrid offers each of its commands as a tool, well over 100. Some AI apps refu
          "--export", "C:\\Reports\\Out"]
 ```
 
-The app then sees 35 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
+The app then sees 37 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
 
 ## How an agent finds its way in a report
 
@@ -76,6 +76,16 @@ These commands do what the buttons on the **Home** tab do, and the buttons use t
 - `format_list` changes a list's numbers or bullets, and `move_list_item` moves an item a level in or out.
 
 A name in braces is a live value: `"text":"Loans are {Loans[Amount]} taka."` keeps showing what the table has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for **Undo**.
+
+## How an agent pastes, and makes pivot tables
+
+- `{"cmd":"paste","under":"ID","html":"<table>…</table>"}` puts in what was copied from Word, Excel or a web page, as **Ctrl+V** does. Tables become Calc tables, and the answer says what was left out. Nothing is fetched from the web.
+- `{"cmd":"add_pivot","from":"Loans","rows":["Branch"],"values":["Sum of Amount","Count"],"totals":"grand"}` makes a pivot table by the names of the columns. The app works out the figures.
+- `{"cmd":"change_pivot","pivot":"By branch","columns":["Month"]}` changes one; what is left out stays.
+- `{"cmd":"pivot_fields","from":"Loans"}` lists the columns to use, and with `"values_of":"Branch"` the values to filter by.
+- `{"cmd":"data_send_to_calc","pipeline":"view2","table":"Totals"}`, with the `view` that `add_pivot` answered, makes a table of it for the report.
+
+A column that isn't there is refused, with the columns that are.
 
 ## What to ask for
 

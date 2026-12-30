@@ -15670,7 +15670,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "The app then sees 35 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+       "v": "The app then sees 37 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
       }
      ]
     },
@@ -15994,6 +15994,111 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "How an agent pastes, and makes pivot tables"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"paste\",\"under\":\"ID\",\"html\":\"<table>…</table>\"}"
+       },
+       {
+        "t": "text",
+        "v": " puts in what was copied from Word, Excel or a web page, as "
+       },
+       {
+        "t": "bold",
+        "v": "Ctrl+V"
+       },
+       {
+        "t": "text",
+        "v": " does. Tables become Calc tables, and the answer says what was left out. Nothing is fetched from the web."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"add_pivot\",\"from\":\"Loans\",\"rows\":[\"Branch\"],\"values\":[\"Sum of Amount\",\"Count\"],\"totals\":\"grand\"}"
+       },
+       {
+        "t": "text",
+        "v": " makes a pivot table by the names of the columns. The app works out the figures."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"change_pivot\",\"pivot\":\"By branch\",\"columns\":[\"Month\"]}"
+       },
+       {
+        "t": "text",
+        "v": " changes one; what is left out stays."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"pivot_fields\",\"from\":\"Loans\"}"
+       },
+       {
+        "t": "text",
+        "v": " lists the columns to use, and with "
+       },
+       {
+        "t": "code",
+        "v": "\"values_of\":\"Branch\""
+       },
+       {
+        "t": "text",
+        "v": " the values to filter by."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"data_send_to_calc\",\"pipeline\":\"view2\",\"table\":\"Totals\"}"
+       },
+       {
+        "t": "text",
+        "v": ", with the "
+       },
+       {
+        "t": "code",
+        "v": "view"
+       },
+       {
+        "t": "text",
+        "v": " that "
+       },
+       {
+        "t": "code",
+        "v": "add_pivot"
+       },
+       {
+        "t": "text",
+        "v": " answered, makes a table of it for the report."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A column that isn't there is refused, with the columns that are."
       }
      ]
     },

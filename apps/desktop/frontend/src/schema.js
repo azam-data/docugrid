@@ -215,7 +215,7 @@ export const schema = new Schema({
         0,
       ],
       parseDOM: [
-        // The attributes are the paste cleaner's own (paste.js).
+        // The attributes are those that `toDOM` writes; the core reads what is pasted.
         { tag: 'p', getAttrs: (dom) => ({ ...pastedLook(dom), ...pastedAlign(dom), ...oneOf(dom, 'data-style', 'style', ['callout', 'quote']) }) },
         { tag: 'blockquote', getAttrs: () => ({ style: 'quote' }) },
         { tag: 'pre' },

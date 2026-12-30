@@ -25,7 +25,7 @@ the tests: `phase-13-notes.md`.
 
 1. **Outline (gap 4, rule 4):** one short read-only answer. (Done.)
 2. **Editing, part 1 (gap 5, rule 1):** headings, lists and formatting as commands. (Done.)
-3. **Editing, part 2 (gap 5):** pasting and pivots as commands (`paste.js`, `data.js`).
+3. **Editing, part 2 (gap 5):** pasting and pivots as commands. (Done.)
 4. **Fewer commands (gap 6, rule 7):** a small, simple set for small AI models; old names
    keep working, by a written rule.
 5. **Typed numbers (gap 7, rule 5):** a warning when an agent types a figure itself.
@@ -125,11 +125,61 @@ browser (e2e), a real small AI model.
 - After making a paragraph a list with the button, the cursor goes to the start of the line, as
   before.
 
-### For session 3 (pasting and pivots)
+## Pasting and pivots (session 3, 2026-12-30)
 
-- Follow the same way: work it out in the core, let the window show it and send the command with
-  `setMeta('ask', …)`, take `text_changed` back, and add cases that both sides run.
-- `insert` in `text_ops.rs` puts blocks after a block, in its frame too; `line` reads live
-  values in braces.
-- Section breaks, page breaks, dividers, sidebars, span and pictures in the window still send
-  raw blocks (`insertBlockAfter`, `sidebardoc.js`); agents have `add_sidebar` and `set_figure`.
+- **Commands:** `paste {html | text, look, after | under}` (`rtf` and `picture_base64` for Word's
+  pictures; `at` and `coalesce` are the editor's), `add_pivot {from, name, rows, columns, values,
+  filters, totals}`, `change_pivot {pivot, …}` (what is left out stays) and `pivot_fields {from,
+  values_of}`, which only reads. `paste` and `add_pivot` are main tools of `--tools few` (now 37).
+- **Pasting, code:** `docugrid-core/src/paste/` reads the copy (`html.rs` a small forgiving HTML
+  reader, `look.rs` its CSS, `wordlists.rs` Word's lists, `rtf.rs` its pictures, `read.rs` makes
+  blocks, tables and pictures of it); `paste_ops.rs` puts them in, one undo step;
+  `docugrid-ast/src/splice.rs` puts blocks into the middle of text, tracked too. Only what the
+  reader knows gets through: no scripts, no unsafe links, nothing fetched; the file's own checks
+  follow. The window's `paste.js`, `pastestyle.js` and `pastertf.js` are gone.
+- **Pasting, window:** `pasting.js` reads the clipboard and `editor.js` (`reportPaste.insert`) sends
+  it and shows the blocks that come back. Unlike session 2's commands it waits for the core: letters
+  typed meanwhile go in after the paste.
+- **138 cases** in `docs/samples/paste-cases.json` (Word, Excel, web pages, Bangla, Arabic, tracked)
+  were made with the old window code; `docugrid-core/tests/paste.rs` runs them. 130 come out as
+  before. The 8 others are fixes: a list pasted into a paragraph leaves no empty bullet, and several
+  blocks pasted into a list while changes are tracked are tracked.
+- **Pivots, code:** `docugrid-core/src/pivot.rs` makes the steps, for these commands and for
+  templates; `pivot_ops.rs` finds tables and columns by name (linked tables' too), and refuses. A
+  Calc table that isn't in the Data panel yet is added in the same undo step. Values are written
+  as they show: "Sum of Amount", "Count". The builder in `data.js` only gathers what is in its areas.
+- **Also fixed:** a command that is refused part of the way no longer marks the file as changed.
+- **Different from before:** tables and pictures dragged in from another program now come in, not
+  only their text. The pivot builder also offers "Distinct count".
+- **Sample:** `docs/samples/gaps-4-9-paste.jsonl`, run after the outline's.
+
+**Checked on the cloud machine:** all tests of core, ast and cli (the six known ones in
+`tests/session.rs` fail here only), clippy, `npm test`, `npm run check`, the sample through `dgd`,
+and the window in jsdom (classic: words, blocks, a table, Paste options, a picture, tracked, typing
+during a paste, a pivot made and edited; pages: two paragraphs; each with undo). **The real data
+engine isn't on that machine:** pivots ran on a small stand-in for it, and the pivot tests that need
+it skip there and run on CI. **Not run:** Windows, a real browser (e2e), copies from real Word and
+Excel, the speed test (a typed key gained one check, "is a paste on its way?").
+
+### Known limits (session 3)
+
+- Pasting tables over a selection of several paragraphs, or over a selected figure, takes two undos.
+- A copy from another report is refused whole when a live value or cross-reference in it names
+  something that isn't here, as before.
+- `paste` with only `text` keeps tabs as text; a table needs `html`.
+- `data_send_to_calc` still takes the pivot's `view` ID, not its name, like the other older data
+  commands.
+- At most 50 values become columns or are listed to filter by, as before.
+- **Still raw blocks from the window** (`insertBlockAfter`, `sidebardoc.js`): page, section and column
+  breaks, dividers, sidebars, pictures and captions from Insert; tabs, borders and drop caps go as
+  `edit` with `set_block_format`. Agents have `add_sidebar`, `set_figure` and `edit` for these.
+
+### For session 4 (fewer commands)
+
+- The main set is `MAIN_COMMANDS` in `docugrid-cli/src/mcp.rs`: 35 names and the two that find and run
+  others. Counts to change with it: `main.rs`, `tests/mcp.rs`, `docs/guide/agents.md`.
+- Older names that a new command covers: `data_add_view` and `data_update_view` (pivots), `add_image`
+  (pictures in a paste), `edit` with whole blocks. They must keep working.
+- Good to make alike: how a Data view is named (`from` and `pivot` take its name, SQL name or ID;
+  `pipeline` and `view` only the ID). `find_view` in `pivot_ops.rs` does the finding.
+- Decide there whether breaks, dividers and pictures get commands of their own or one `add_…`.

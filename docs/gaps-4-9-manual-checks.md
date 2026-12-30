@@ -1,7 +1,7 @@
 # Gaps 4 to 9: checks on the owner's PC
 
-Run these on the Windows build. Checks 1 to 4 and 5 to 7 use `dgd`, beside DocuGrid in its
-folder. From 8 on they are in the window: it should look and work as before, since only what
+Run these on the Windows build. Checks 1 to 7 and 20 use `dgd`, beside DocuGrid in its
+folder. The others are in the window: it should look and work as before, since only what
 the buttons send to the app's core is new.
 
 ## The outline (session 1)
@@ -54,3 +54,37 @@ the buttons send to the app's core is new.
     paragraphs again. All of it stays in the frame.
 19. In a new, empty report choose Heading 1 before you type anything, then type: it is a
     heading, also after saving and opening again.
+
+## Pasting and pivot tables as commands (session 3)
+
+20. After check 1, copy `docs/samples/gaps-4-9-paste.jsonl` into the same folder and run it the
+    same way. The fifth line is refused ("No block called p-none"), and so is the eighth ("No
+    column called Region. Columns here: Branch, Month, Amount."). No other line is an error.
+21. Open `paste-test.dgd`: at the end of the Loans part are the heading From the branches, a red
+    line with 12% in bold and no link, two Bangla bullets, an Arabic line from the right, and the
+    table Sales. In Calc, Branch_Totals has Dhaka 30, Sylhet 5 and Total 35.
+22. **From real Word:** copy two pages with headings, bold and coloured words, a numbered list with
+    levels, a table with merged cells and a picture. Paste on the pages: all is there and looks
+    right. One **Undo** takes all of it back, the Calc table too.
+23. **From real Excel:** copy a range with formats. It comes in as a table whose numbers are numbers.
+24. After a paste, use the Paste options button: match the report's style, text only, as a
+    picture (for the Excel copy), and back to keep the formatting.
+25. Ctrl+Shift+V pastes only text. A picture copied from Paint or a screenshot comes in as a picture.
+26. Paste some words into the middle of a Bangla paragraph, a list item, a heading, a caption and a
+    table cell. The cursor stands after them; type on at once, fast: no letter is lost.
+27. Paste a Bangla text from Foxit and an Arabic one from a web page.
+28. Paste over a selection of words, over three selected paragraphs, and over a selected picture.
+29. With Track changes on, paste words, three paragraphs and a list: each shows as a change in
+    Review; reject one and accept one.
+30. Copy a part of one of your reports with a live value and a table, and paste it in the same
+    report.
+31. Drag a selected table from Word or a web page onto the report: the table comes in.
+32. Checks 22, 24 and 26 again in the classic editor (**View**).
+33. **Data > Pivot table:** Rows, Columns, two Values and a Filter with one value unticked. The
+    result is right. **Undo** takes it back in one step.
+34. **Edit pivot** opens it with the same layout. Move the Columns field out, choose Totals, save: the
+    table changes, and so does a chart made from it.
+35. A pivot table with a column of a linked table, and one with a filter that reads a document
+    setting. Edit both once.
+36. If you use an AI app: "Make a pivot table of Loans by branch with the sum of Amount and put it in
+    Calc." It is right, and it typed no figure itself.
