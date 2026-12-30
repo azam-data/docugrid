@@ -23,3 +23,16 @@ The goal: a person, a script, or a small local AI model (about 4B, offline) can 
 9. Keep one command reference, generated from the code, with a short description and one example for each command.
 
 10. Everything works offline, and the app works fully with no AI model installed.
+
+## How rule 7 is kept (2026-12-31)
+
+Not the owner's words: how the code holds to rule 7.
+
+- `crates/docugrid-cli/released-commands.txt` lists every command for agents and scripts with its
+  fields; `crates/docugrid-cli/tests/steady.rs` fails when a name or field goes, or a field becomes
+  needed. A new command gets its line when it is added (the test prints it); a new field is optional,
+  with a default that does what the command did before.
+- To rename a command, keep the old name with `#[serde(alias = "old")]` on its variant of `Request`
+  and add the pair to `RENAMED` in `crates/docugrid-cli/src/policy.rs`.
+- `dgd mcp --tools small` is the set for a small local AI model: few tools, short texts, flat inputs
+  (`SMALL_COMMANDS` in `crates/docugrid-cli/src/mcp.rs`; `tests/mcp.rs` holds it under 16 KB).

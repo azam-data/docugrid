@@ -8,7 +8,8 @@
 //!
 //! Some AI apps take only so many tools. For them, [`ToolSet::Few`] offers
 //! the main commands as tools, and two more tools that list and run all the
-//! others (Phase 13).
+//! others (Phase 13). [`ToolSet::Small`] is fewer still, with short texts and
+//! flat inputs only, for a small AI model on the PC (gap 6, rule 7).
 
 use serde_json::{Map, Value, json};
 
@@ -34,6 +35,9 @@ pub enum ToolSet {
     /// [`MAIN_COMMANDS`], with [`MORE_COMMANDS`] and [`RUN_COMMAND`] for the
     /// rest.
     Few,
+    /// [`SMALL_COMMANDS`], each with a short description and only flat
+    /// inputs, and the two tools for the rest: for a small local AI model.
+    Small,
 }
 
 impl std::str::FromStr for ToolSet {
@@ -43,14 +47,15 @@ impl std::str::FromStr for ToolSet {
         match s {
             "all" => Ok(Self::All),
             "few" => Ok(Self::Few),
-            other => Err(format!("--tools is all or few, not {other}")),
+            "small" => Ok(Self::Small),
+            other => Err(format!("--tools is all, few or small, not {other}")),
         }
     }
 }
 
 /// The commands that are tools of their own in [`ToolSet::Few`]: enough to
 /// make a report from data or a template, check it, and export it.
-pub const MAIN_COMMANDS: [&str; 35] = [
+pub const MAIN_COMMANDS: [&str; 36] = [
     "state",
     "outline",
     "document",
@@ -61,6 +66,7 @@ pub const MAIN_COMMANDS: [&str; 35] = [
     "template_create",
     "add_text",
     "paste",
+    "insert",
     "set_text_kind",
     "format_text",
     "format_paragraphs",
@@ -87,6 +93,54 @@ pub const MAIN_COMMANDS: [&str; 35] = [
     "export_pdf",
     "export_docx",
 ];
+
+/// The commands that are tools of their own in [`ToolSet::Small`]: look,
+/// write, put in, format, fill a cell, sum up, undo, save and export. Every
+/// input of these is a plain value or a list of plain values.
+pub const SMALL_COMMANDS: [&str; 13] = [
+    "outline",
+    "open_document",
+    "add_text",
+    "insert",
+    "set_text_kind",
+    "format_text",
+    "replace",
+    "undo",
+    "calc_set_cell",
+    "add_pivot",
+    "refresh_all",
+    "save",
+    "export_pdf",
+];
+
+/// Fields that only the app's window sends, left out of the tools of
+/// [`ToolSet::Small`]: the commands still take them.
+const WINDOW_FIELDS: [&str; 7] = [
+    "ids",
+    "line_after",
+    "places",
+    "at",
+    "coalesce",
+    "rtf",
+    "picture_base64",
+];
+
+/// How the instructions go with [`ToolSet::Small`], before the folders.
+const SMALL_TEXT: &str = "DocuGrid makes reports. Work in small steps, one command at a time.\n\
+     1. Look first: outline lists the headings, figures, tables and charts, by the IDs and names that the \
+     other tools take. outline {part: <heading ID>} lists the blocks under a heading, outline {table: <name>} \
+     a table's columns.\n\
+     2. Write: add_text puts in text after a block (after: its ID) or at the end of a heading's part (under: \
+     its ID); insert puts in a page break, picture, table, chart and more; set_text_kind and format_text \
+     change text; replace changes words.\n\
+     3. Never type a number that a table has. Write it as {Table[Column]} in the text, and the app works it \
+     out.\n\
+     4. When a command is refused, nothing changed. Read the message: it says what was wrong and lists the \
+     names you can use.\n\
+     5. undo takes back the last command.\n\
+     6. save, then export_pdf.\n\
+     Every other command works too: more_commands lists them, run_command {command, arguments} runs one. \
+     Tools that open or write a file take \"file\": a full path inside these folders:\n";
 
 /// The tool of [`ToolSet::Few`] that lists the other commands.
 pub const MORE_COMMANDS: &str = "more_commands";
@@ -125,8 +179,10 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
     let mut text = match set {
         ToolSet::All => String::new(),
         ToolSet::Few => FEW_TOOLS.to_owned(),
+        ToolSet::Small => SMALL_TEXT.to_owned(),
     };
-    text.push_str(
+    if set != ToolSet::Small {
+        text.push_str(
         "DocuGrid makes reports as .dgd documents and exports them to PDF and Word. \
          One file is open at a time; new_document starts one, open_document opens one. Both, and \
          template_create, refuse while the open one has changes that aren't saved: save first, or send \
@@ -275,6 +331,7 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          and signback_next_round opens that one to add what others sign later. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );
+    }
     let mut any = false;
     for (dir, level) in grants.folders() {
         any = true;
@@ -292,22 +349,137 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
     text
 }
 
-fn is_main(name: &str) -> bool {
-    MAIN_COMMANDS.contains(&name)
+/// Whether `name` is a tool of its own in `set`.
+fn is_main(set: ToolSet, name: &str) -> bool {
+    match set {
+        ToolSet::All => true,
+        ToolSet::Few => MAIN_COMMANDS.contains(&name),
+        ToolSet::Small => SMALL_COMMANDS.contains(&name),
+    }
+}
+
+/// The first sentence of a description, and its example, for
+/// [`ToolSet::Small`].
+fn small_description(c: &CommandSchema) -> String {
+    let first = first_sentence(&c.description).trim_end();
+    c.example
+        .map_or_else(|| first.to_owned(), |e| format!("{first} Example: {e}"))
+}
+
+/// `schema` (a field's) as a plain value or a list of plain values, with
+/// its definitions in `defs` put in place and the texts inside it left out;
+/// `None` when it is more than that.
+fn plain_field(schema: &Value, defs: &Value, in_list: bool) -> Option<Value> {
+    let mut out = schema.clone();
+    if let Some(name) = schema["$ref"]
+        .as_str()
+        .and_then(|r| r.strip_prefix("#/$defs/"))
+    {
+        out = plain_field(&defs[name], defs, in_list)?;
+    }
+    let obj = out.as_object_mut()?;
+    if obj.contains_key("properties") || obj.get("type").is_some_and(|t| t == "object") {
+        return None;
+    }
+    for key in ["description", "format", "minimum", "maximum", "title"] {
+        obj.remove(key);
+    }
+    if obj.get("default").is_some_and(Value::is_null) {
+        obj.remove("default");
+    }
+    // Choices of words, each with a text of its own: one list of them.
+    for key in ["oneOf", "anyOf"] {
+        let Some(all) = obj.remove(key) else { continue };
+        let parts: Vec<Value> = all
+            .as_array()?
+            .iter()
+            .map(|v| plain_field(v, defs, in_list))
+            .collect::<Option<_>>()?;
+        let mut words = Vec::new();
+        let mut null = false;
+        for part in &parts {
+            match (part.get("const"), part.get("enum"), part.get("type")) {
+                (Some(c), _, _) => words.push(c.clone()),
+                (None, Some(Value::Array(e)), _) => words.extend(e.iter().cloned()),
+                (None, None, Some(t)) if t == "null" => null = true,
+                _ => {
+                    obj.insert(key.to_owned(), Value::Array(parts));
+                    words.clear();
+                    break;
+                }
+            }
+        }
+        if !words.is_empty() {
+            obj.insert("enum".to_owned(), Value::Array(words));
+            obj.insert(
+                "type".to_owned(),
+                json!(if null {
+                    json!(["string", "null"])
+                } else {
+                    json!("string")
+                }),
+            );
+        }
+    }
+    obj.remove("$ref");
+    if let Some(items) = obj.remove("items") {
+        if in_list {
+            return None;
+        }
+        obj.insert("items".to_owned(), plain_field(&items, defs, true)?);
+    }
+    Some(out)
+}
+
+/// A tool's schema for [`ToolSet::Small`]: without [`WINDOW_FIELDS`] and
+/// fields that aren't plain values or lists of them, which the command still
+/// takes by `run_command`.
+fn small_schema(schema: &Value) -> Value {
+    let defs = schema.get("$defs").cloned().unwrap_or(Value::Null);
+    let mut out = schema.clone();
+    let Some(obj) = out.as_object_mut() else {
+        return out;
+    };
+    obj.remove("$defs");
+    let mut kept = Map::new();
+    if let Some(props) = schema["properties"].as_object() {
+        for (name, field) in props {
+            if WINDOW_FIELDS.contains(&name.as_str()) {
+                continue;
+            }
+            if let Some(mut plain) = plain_field(field, &defs, false) {
+                if let Some(text) = field.get("description") {
+                    plain["description"] =
+                        Value::from(text.as_str().unwrap_or_default().replace('\n', " "));
+                }
+                kept.insert(name.clone(), plain);
+            }
+        }
+    }
+    if let Some(required) = obj.get_mut("required").and_then(Value::as_array_mut) {
+        required.retain(|r| r.as_str().is_some_and(|r| kept.contains_key(r)));
+    }
+    obj.insert("properties".to_owned(), Value::Object(kept));
+    out
 }
 
 fn tool_list(commands: &[CommandSchema], set: ToolSet) -> Vec<Value> {
     let mut tools: Vec<Value> = commands
         .iter()
-        .filter(|c| set == ToolSet::All || is_main(c.name))
+        .filter(|c| is_main(set, c.name))
         .map(|c| {
+            let (description, input_schema) = if set == ToolSet::Small {
+                (small_description(c), small_schema(&c.input_schema))
+            } else {
+                (c.full_description(), c.input_schema.clone())
+            };
             let read_only = matches!(c.policy, Policy::Read | Policy::OpenToRead);
             let destructive = matches!(c.policy, Policy::Save | Policy::Export | Policy::Open)
                 || c.name == "new_document";
             json!({
                 "name": c.name,
-                "description": c.full_description(),
-                "inputSchema": c.input_schema,
+                "description": description,
+                "inputSchema": input_schema,
                 "annotations": {
                     "readOnlyHint": read_only,
                     "destructiveHint": !read_only && destructive,
@@ -316,7 +488,7 @@ fn tool_list(commands: &[CommandSchema], set: ToolSet) -> Vec<Value> {
             })
         })
         .collect();
-    if set == ToolSet::Few {
+    if set != ToolSet::All {
         tools.extend(general_tools());
     }
     tools
@@ -486,7 +658,7 @@ impl Server {
         let Some(name) = params.get("name").and_then(Value::as_str) else {
             return fail(id, INVALID_PARAMS, "tools/call needs a tool name");
         };
-        let general = self.set == ToolSet::Few && (name == MORE_COMMANDS || name == RUN_COMMAND);
+        let general = self.set != ToolSet::All && (name == MORE_COMMANDS || name == RUN_COMMAND);
         if !general && let Err(why) = self.check_command(name) {
             return fail(id, INVALID_PARAMS, &why);
         }
@@ -575,7 +747,7 @@ impl Server {
         let commands: Vec<Value> = self
             .commands
             .iter()
-            .filter(|c| !is_main(c.name))
+            .filter(|c| !is_main(self.set, c.name))
             .map(|c| {
                 json!({
                     "command": c.name,

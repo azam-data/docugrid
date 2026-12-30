@@ -32,13 +32,14 @@ const here = (state) => {
 };
 
 /** Puts a new box after the block at `pos` (and after the boxes beside it),
- * with the cursor in it. `text` goes in it: words for a pull quote. */
-export function addSidebar(state, pos, kind, color, text = '') {
+ * with the cursor in it. `text` goes in it: words for a pull quote. `id` is
+ * the new paragraph's, for the core's `insert`. */
+export function addSidebar(state, pos, kind, color, text = '', id = null) {
   const { doc, tr } = state;
   let at = pos + doc.nodeAt(pos).nodeSize;
   for (let next = doc.nodeAt(at); next?.attrs.sidebar && at < doc.resolve(pos).end(); next = doc.nodeAt(at)) at += next.nodeSize;
   const sidebar = cleanSidebar(newSidebar(kind, color));
-  tr.insert(at, schema.nodes.paragraph.create({ sidebar }, text ? schema.text(text) : null));
+  tr.insert(at, schema.nodes.paragraph.create({ id, sidebar }, text ? schema.text(text) : null));
   tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length));
   return tr.setMeta('label', { sidebar: 'Insert sidebar', quote: 'Insert pull quote', key_figure: 'Insert key figure' }[kind]);
 }

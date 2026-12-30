@@ -36,6 +36,10 @@ const EXAMPLES: &[(&str, &str)] = &[
         "move_list_item",
         r#"{"cmd":"move_list_item","block":"l-steps","words":"Check the totals","inwards":true}"#,
     ),
+    (
+        "insert",
+        r#"{"cmd":"insert","kind":"table","table":"Loans","after":"p-loans","caption":"Loans by branch"}"#,
+    ),
     ("pivot_fields", r#"{"cmd":"pivot_fields","from":"Loans"}"#),
     (
         "add_pivot",
@@ -44,6 +48,26 @@ const EXAMPLES: &[(&str, &str)] = &[
     (
         "change_pivot",
         r#"{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"]}"#,
+    ),
+    // Those of `--tools small` that are older (rule 9), ahead of session 7.
+    (
+        "open_document",
+        r#"{"cmd":"open_document","file":"C:\\Reports\\loans.dgd"}"#,
+    ),
+    (
+        "replace",
+        r#"{"cmd":"replace","text":"last year","with":"in 2025"}"#,
+    ),
+    ("undo", r#"{"cmd":"undo"}"#),
+    (
+        "calc_set_cell",
+        r#"{"cmd":"calc_set_cell","sheet":"Data","row":2,"col":3,"input":"=B2*2"}"#,
+    ),
+    ("refresh_all", r#"{"cmd":"refresh_all"}"#),
+    ("save", r#"{"cmd":"save"}"#),
+    (
+        "export_pdf",
+        r#"{"cmd":"export_pdf","preset":"digital","file":"C:\\Reports\\loans.pdf"}"#,
     ),
 ];
 
@@ -63,7 +87,10 @@ mod tests {
     #[test]
     fn every_example_is_a_request_of_its_command() {
         for (name, line) in EXAMPLES {
-            let request: Request = serde_json::from_str(line).unwrap();
+            // `file` is for dgd and the tools, not for the app.
+            let mut value: serde_json::Value = serde_json::from_str(line).unwrap();
+            value.as_object_mut().unwrap().remove("file");
+            let request: Request = serde_json::from_value(value).unwrap();
             assert_eq!(crate::policy::policy(&request).0, *name);
         }
     }

@@ -10,7 +10,8 @@ import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { cleanLook } from './listlook.js';
 import { atItemStart, changeList, itemMarkers, moveItemBy } from './listmodel.js';
 import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
-import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodeToBlock, nodesToInlines } from './ast.js';
+import { boxKind, insertAsk } from './insertmodel.js';
 import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
@@ -98,7 +99,7 @@ function sendChanges(state, label, { more = [], coalesce = null, ask = null } = 
   cmds.push(...more);
   if (!cmds.length) return;
   // Not for a block that the core doesn't have yet (an untouched line).
-  if (ask && isAsked(ask, cmds) && [...askedBlocks({ ...ask, ids: [] })].every((id) => known.has(id))) {
+  if (ask && isAsked(ask, cmds) && [...askedBlocks({ ...ask, ids: [] }), ...(ask.after ? [ask.after] : [])].every((id) => known.has(id))) {
     sendAsked(ask);
     return;
   }
@@ -675,19 +676,27 @@ function insertBlockAfter(node, ratio = 0) {
   insertRunner(() => insertBlockAfterNow(node), 'block');
 }
 
-function insertBlockAfterNow(node) {
+function insertBlockAfterNow(given) {
   const { state } = view;
+  const node = given.type.create({ ...given.attrs, id: newBlockId() }, given.content, given.marks);
   const b = currentBlock(state);
   let pos;
   if (b) pos = node.isTextblock ? b.pos + b.node.nodeSize : belowSidebar(state.doc, b.pos);
   else pos = state.doc.firstChild.nodeSize - 1;
+  const before = state.doc.resolve(pos).nodeBefore;
   const tr = state.tr.insert(pos, node);
+  const ids = [node.attrs.id];
   // Keep a paragraph after an embed so typing can continue.
   const after = pos + node.nodeSize;
   const $after = tr.doc.resolve(after);
-  if (!node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock)) {
-    tr.insert(after, schema.nodes.paragraph.create());
+  const lineAfter = !node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock);
+  if (lineAfter) {
+    ids.push(newBlockId());
+    tr.insert(after, schema.nodes.paragraph.create({ id: ids[1] }));
   }
+  // The core's command for it (gap 6), sent in place of the blocks.
+  const ask = before && insertAsk(nodeToBlock(node));
+  if (ask) tr.setMeta('ask', { cmd: 'insert', ...ask, after: before.attrs.id, ids, ...(lineAfter && { line_after: true }) });
   tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(after + 1, tr.doc.content.size))));
   view.dispatch(tr.scrollIntoView());
   view.focus();
@@ -927,7 +936,13 @@ export const editorCommands = {
       else {
         const { from, to } = state.selection;
         const words = kind === 'quote' && b.node.isTextblock ? state.doc.textBetween(from, to, ' ').trim() : '';
-        view.dispatch(addSidebar(state, b.pos, kind, color, words).scrollIntoView());
+        const id = newBlockId();
+        const tr = addSidebar(state, b.pos, kind, color, words, id);
+        const core = boxKind(kind);
+        // The core's command for it (gap 6): `{` in the words is the sign.
+        const text = words.replace(/\{/g, '{{');
+        if (core) tr.setMeta('ask', { cmd: 'insert', kind: core, after: b.node.attrs.id, ...(text && { text }), ...(core !== 'sidebar' && color && { color }), ids: [id] });
+        view.dispatch(tr.scrollIntoView());
         view.focus();
       }
     }, 'block'),

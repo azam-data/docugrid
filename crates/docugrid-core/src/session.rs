@@ -57,6 +57,8 @@ mod find_ops;
 mod frame_ops;
 #[path = "hidden_ops.rs"]
 mod hidden_ops;
+#[path = "insert_ops.rs"]
+mod insert_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
 #[path = "merge_ops.rs"]
@@ -750,7 +752,7 @@ impl<H: Host> Session<H> {
             std::mem::discriminant(&req),
             self.marks(),
         );
-        let step = self.dispatch(req);
+        let step = self.views_by_name(req).and_then(|req| self.dispatch(req));
         // Rule 6: every change to the file is a step of undo. The tests run
         // with this check.
         #[cfg(debug_assertions)]
@@ -940,6 +942,43 @@ impl<H: Host> Session<H> {
                 };
                 let to = PasteTo { at, after, under };
                 reply(self.paste(&clip, look, &to, coalesce)?)
+            }
+            Request::Insert {
+                kind,
+                after,
+                under,
+                picture,
+                table,
+                chart,
+                latex,
+                list,
+                title,
+                levels,
+                caption,
+                alt,
+                text,
+                color,
+                ids,
+                line_after,
+            } => {
+                let given = insert_ops::Insertion {
+                    after,
+                    under,
+                    picture,
+                    table,
+                    chart,
+                    latex,
+                    list,
+                    title,
+                    levels,
+                    caption,
+                    alt,
+                    text,
+                    color,
+                    ids,
+                    line_after,
+                };
+                reply(self.insert(kind, given)?)
             }
             Request::SetTextKind { blocks, kind, ids } => {
                 reply(self.set_text_kind(&blocks, kind, ids)?)

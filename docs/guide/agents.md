@@ -50,7 +50,11 @@ DocuGrid offers each of its commands as a tool, well over 100. Some AI apps refu
          "--export", "C:\\Reports\\Out"]
 ```
 
-The app then sees 37 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
+The app then sees 38 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit.
+
+### For a small AI model on your PC
+
+A small model, of about 4 billion parameters, reads little at a time. Use `"--tools", "small"` in place of `"few"`. It then sees 15 tools: `outline`, `open_document`, `add_text`, `insert`, `set_text_kind`, `format_text`, `replace`, `undo`, `calc_set_cell`, `add_pivot`, `refresh_all`, `save` and `export_pdf`, and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 14 KB, where `few` is about 110 KB. The other commands, and the other fields of these, still work through `run_command`.
 
 ## How an agent finds its way in a report
 
@@ -73,6 +77,7 @@ These commands do what the buttons on the **Home** tab do, and the buttons use t
 - `{"cmd":"set_text_kind","blocks":["ID"],"kind":"bullets"}` makes text that is there a heading, a list or a paragraph.
 - `{"cmd":"format_text","blocks":["ID"],"words":"net profit","bold":true}` changes how those words look; without `words`, all of the block.
 - `{"cmd":"format_paragraphs","blocks":["ID"],"align":"justify","space_after_pt":6}` sets the alignment, spacing, indents, text direction or a style of your own.
+- `{"cmd":"insert","kind":"table","table":"Loans","after":"ID","caption":"Loans by branch"}` does what the **Insert** tab does, and its buttons use it: `kind` is `page_break`, `column_break`, `divider`, `picture` (with `picture`, an asset from `add_image` or `insert_image`), `table`, `chart` (its ID or name), `equation` (with `latex`), `contents` (with `list`, `title` and `levels`), `bibliography`, `index`, `sidebar`, `pull_quote` or `key_figure` (with `text`). A field that the kind doesn't take is refused.
 - `format_list` changes a list's numbers or bullets, and `move_list_item` moves an item a level in or out.
 
 A name in braces is a live value: `"text":"Loans are {Loans[Amount]} taka."` keeps showing what the table has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for **Undo**.

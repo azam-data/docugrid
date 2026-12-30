@@ -114,7 +114,7 @@ fn words_label(c: &MarksChange) -> &'static str {
 }
 
 /// A line of new text, with what stands in braces as live values.
-fn line(text: &str) -> Result<Vec<Inline>> {
+pub(super) fn line(text: &str) -> Result<Vec<Inline>> {
     if text.chars().any(|c| c.is_control() && c != '\t') {
         return Err("The text has signs that can't be shown.".into());
     }
@@ -152,7 +152,7 @@ fn line(text: &str) -> Result<Vec<Inline>> {
 }
 
 /// An empty paragraph with a new ID, to be made what is wanted.
-fn new_block(inlines: Vec<Inline>) -> Result<Block> {
+pub(super) fn new_block(inlines: Vec<Inline>) -> Result<Block> {
     let id = BlockId::generate().map_err(|e| e.to_string())?;
     serde_json::from_value(serde_json::json!({
         "id": id,
@@ -343,7 +343,7 @@ fn join_lists(
 
 impl<H: Host> Session<H> {
     /// Runs `commands`, if any, as one step, and answers the blocks `ids`.
-    fn text_step(
+    pub(super) fn text_step(
         &mut self,
         label: &str,
         commands: Vec<Command>,

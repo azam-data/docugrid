@@ -13281,8 +13281,8 @@
   }
   function shownMarks(marks, format3, styles) {
     const { style, ...own } = marks ?? {};
-    const words2 = marksOver(own, styleOf(styles, style, "character")?.text);
-    return marksOver(words2, paragraphStyle(format3, styles)?.text);
+    const words3 = marksOver(own, styleOf(styles, style, "character")?.text);
+    return marksOver(words3, paragraphStyle(format3, styles)?.text);
   }
   var TEXT_KEYS = [...TOGGLES, "color", "highlight", "font", "size_half_pt", "script", "letter_spacing_tenths_pt"];
   var styleText = (marks) => pickKeys(marks, TEXT_KEYS);
@@ -13367,7 +13367,7 @@
       format: over(now.format, before.format, next2.format, Object.values(PARTS))
     };
   }
-  function textCss(text, words2) {
+  function textCss(text, words3) {
     const t = text ?? {};
     const css = [];
     const lines = [t.underline && "underline", t.strike && "line-through"].filter(Boolean);
@@ -13376,7 +13376,7 @@
     if (lines.length) css.push(`text-decoration: ${lines.join(" ")}`);
     if (t.small_caps) css.push("font-variant-caps: small-caps");
     if (t.color) css.push(`color: ${t.color}`);
-    if (t.highlight && words2) css.push(`background-color: ${t.highlight}`);
+    if (t.highlight && words3) css.push(`background-color: ${t.highlight}`);
     if (t.font) css.push(`font-family: ${cssFontList(t.font)}`);
     if (t.size_half_pt) css.push(`font-size: ${t.size_half_pt / 2}pt`);
     if (t.letter_spacing_tenths_pt) css.push(`letter-spacing: ${t.letter_spacing_tenths_pt / 10}pt`);
@@ -13386,9 +13386,9 @@
     const rules = [];
     const add = (selector, css) => css.length && rules.push(`#editor ${selector} { ${css.join("; ")} }`);
     for (const [id, s] of Object.entries(styles ?? {})) {
-      const words2 = s.kind === "character";
-      const at = `${words2 ? "span" : ".doc-block"}[data-own-style="${id}"]`;
-      add(at, [...textCss(s.text, words2), formatCss(s.format)].filter(Boolean));
+      const words3 = s.kind === "character";
+      const at = `${words3 ? "span" : ".doc-block"}[data-own-style="${id}"]`;
+      add(at, [...textCss(s.text, words3), formatCss(s.format)].filter(Boolean));
       if (s.align && s.align !== "start") add(`.align-start${at}`, [`text-align: ${s.align}`]);
       if (s.text?.bold) add(`${at} strong`, ["font-weight: 400"]);
       if (s.text?.italic) add(`${at} em`, ["font-style: normal"]);
@@ -14415,6 +14415,57 @@
       return true;
     });
     return [...refs2];
+  }
+
+  // src/insertmodel.js
+  var BOXES = { sidebar: "sidebar", quote: "pull_quote", key_figure: "key_figure" };
+  var boxKind = (kind) => BOXES[kind] ?? null;
+  function words(inlines = []) {
+    let out = "";
+    for (const i2 of inlines) {
+      if (i2.type === "text" && !Object.keys(i2.marks ?? {}).length && !i2.track) out += i2.text.replace(/\{/g, "{{");
+      else if (i2.type === "data_pill" && !i2.track) out += `{${i2.reference}}`;
+      else return null;
+    }
+    return out;
+  }
+  var isDivider = (format3) => JSON.stringify(format3 ?? null) === JSON.stringify(DIVIDER);
+  function insertAsk(block2) {
+    const c = block2.content;
+    const plain3 = !block2.sidebar && !block2.dir && !block2.lang && block2.span == null;
+    if (!plain3) return null;
+    const withCaption = (ask) => {
+      const caption2 = words(c.caption);
+      if (caption2 === null) return null;
+      return caption2 ? { ...ask, caption: caption2 } : ask;
+    };
+    switch (c.type) {
+      case "page_break":
+        return { kind: "page_break" };
+      case "column_break":
+        return { kind: "column_break" };
+      case "index":
+        return { kind: "index" };
+      case "bibliography":
+        return c.all ? null : { kind: "bibliography" };
+      case "equation":
+        return { kind: "equation", latex: c.latex };
+      case "contents":
+        return { kind: "contents", ...c.list && c.list !== "headings" && { list: c.list }, ...c.title != null && { title: c.title }, ...c.levels != null && { levels: c.levels } };
+      case "paragraph":
+        return isDivider(block2.format) && !c.inlines.length && (c.style ?? "normal") === "normal" && (!c.align || c.align === "start") ? { kind: "divider" } : null;
+      case "table":
+        return (c.layout ?? "fit_margin") === "fit_margin" && (c.lines ?? "all") === "all" ? withCaption({ kind: "table", table: c.table }) : null;
+      case "chart":
+        return (c.width ?? "full_margin") === "full_margin" && (c.place ?? "center") === "center" && !c.wrap ? withCaption({ kind: "chart", chart: c.chart }) : null;
+      case "image": {
+        if (c.crop || c.rotate || c.border || c.width != null || (c.place ?? "center") !== "center" || c.wrap) return null;
+        const ask = withCaption({ kind: "picture", picture: c.asset });
+        return ask && c.alt ? { ...ask, alt: c.alt } : ask;
+      }
+      default:
+        return null;
+    }
   }
 
   // src/celllook.js
@@ -17391,12 +17442,12 @@
     const { $from } = state.selection;
     return $from.depth < 2 ? null : sidebarAt(state.doc, $from.before(2));
   };
-  function addSidebar(state, pos, kind, color2, text = "") {
+  function addSidebar(state, pos, kind, color2, text = "", id = null) {
     const { doc: doc4, tr } = state;
     let at = pos + doc4.nodeAt(pos).nodeSize;
     for (let next2 = doc4.nodeAt(at); next2?.attrs.sidebar && at < doc4.resolve(pos).end(); next2 = doc4.nodeAt(at)) at += next2.nodeSize;
     const sidebar = cleanSidebar(newSidebar(kind, color2));
-    tr.insert(at, schema2.nodes.paragraph.create({ sidebar }, text ? schema2.text(text) : null));
+    tr.insert(at, schema2.nodes.paragraph.create({ id, sidebar }, text ? schema2.text(text) : null));
     tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length));
     return tr.setMeta("label", { sidebar: "Insert sidebar", quote: "Insert pull quote", key_figure: "Insert key figure" }[kind]);
   }
@@ -17931,11 +17982,11 @@
     refreshSoon();
     return { dom, ignoreMutation: () => true, destroy: () => views2.delete(body) };
   }
-  function openIndexTerm(words2, now, put5) {
+  function openIndexTerm(words3, now, put5) {
     const fields = [
-      { id: "term", label: "Listed as", value: now?.term ?? [...words2].slice(0, 100).join("") },
+      { id: "term", label: "Listed as", value: now?.term ?? [...words3].slice(0, 100).join("") },
       { id: "sub", label: "And under that, as (optional)", value: now?.sub ?? "" },
-      { id: "all", label: `Do this wherever the text says “${words2}”`, type: "checkbox", value: false }
+      { id: "all", label: `Do this wherever the text says “${words3}”`, type: "checkbox", value: false }
     ];
     if (now) fields.push({ id: "out", label: "Take it out of the index", type: "checkbox", value: false });
     dialog(
@@ -17951,7 +18002,7 @@
         }
         let places2 = [];
         if (values.all) {
-          const r = await call("find", { text: words2, match_case: false, whole_words: true });
+          const r = await call("find", { text: words3, match_case: false, whole_words: true });
           if (r.kind !== "found") {
             toast(r.message || "The report could not be searched.", "error");
             return false;
@@ -18018,8 +18069,8 @@
         numbers.fill(0, level);
         const number = numbers.slice(0, level).join(".");
         const name = look2.number_headings ? `Section ${number}` : text;
-        const words2 = look2.number_headings ? `${number} ${text}` : text;
-        if (id && text.trim()) out.push({ id, kind, name, line: `${" ".repeat(level - 1)}${cut(words2, 90)}` });
+        const words3 = look2.number_headings ? `${number} ${text}` : text;
+        if (id && text.trim()) out.push({ id, kind, name, line: `${" ".repeat(level - 1)}${cut(words3, 90)}` });
       } else if (kind) {
         counts[kind] += 1;
         const n = counts[kind];
@@ -19162,10 +19213,10 @@
   }
   function textToRunning(text, pictures3 = []) {
     const out = [];
-    let words2 = "";
+    let words3 = "";
     const flush = () => {
-      if (words2) out.push({ type: "text", text: words2 });
-      words2 = "";
+      if (words3) out.push({ type: "text", text: words3 });
+      words3 = "";
     };
     for (const piece2 of String(text || "").split(/(\{[^{}]*\})/)) {
       const part = fieldPart(piece2, pictures3);
@@ -19173,7 +19224,7 @@
         flush();
         out.push(part);
       } else {
-        words2 += piece2;
+        words3 += piece2;
       }
     }
     flush();
@@ -19418,13 +19469,13 @@
     return tr.setMeta("label", "Paragraph spacing");
   }
   function uncover(tr, node, pos, text) {
-    const words2 = [];
-    node.descendants((n) => n.isText && words2.push(n));
+    const words3 = [];
+    node.descendants((n) => n.isText && words3.push(n));
     const set3 = styleText(text);
     const keys2 = { small_caps: "small_caps", size: "size_half_pt", letter_spacing: "letter_spacing_tenths_pt" };
-    for (const mark5 of words2[0]?.marks ?? []) {
+    for (const mark5 of words3[0]?.marks ?? []) {
       const key3 = keys2[mark5.type.name] ?? mark5.type.name;
-      if (set3[key3] !== void 0 && words2.every((w) => mark5.isInSet(w.marks))) tr.removeMark(pos, pos + node.nodeSize, mark5.type);
+      if (set3[key3] !== void 0 && words3.every((w) => mark5.isInSet(w.marks))) tr.removeMark(pos, pos + node.nodeSize, mark5.type);
     }
   }
   function styleGiven(state, id, styles) {
@@ -19535,7 +19586,7 @@
     synced = live2;
     cmds.push(...more);
     if (!cmds.length) return;
-    if (ask && isAsked(ask, cmds) && [...askedBlocks({ ...ask, ids: [] })].every((id) => known2.has(id))) {
+    if (ask && isAsked(ask, cmds) && [...askedBlocks({ ...ask, ids: [] }), ...ask.after ? [ask.after] : []].every((id) => known2.has(id))) {
       sendAsked(ask);
       return;
     }
@@ -20009,18 +20060,25 @@
     if (!node.isTextblock && frameInserter(node, ratio)) return;
     insertRunner(() => insertBlockAfterNow(node), "block");
   }
-  function insertBlockAfterNow(node) {
+  function insertBlockAfterNow(given) {
     const { state } = view;
+    const node = given.type.create({ ...given.attrs, id: newBlockId() }, given.content, given.marks);
     const b = currentBlock(state);
     let pos;
     if (b) pos = node.isTextblock ? b.pos + b.node.nodeSize : belowSidebar(state.doc, b.pos);
     else pos = state.doc.firstChild.nodeSize - 1;
+    const before = state.doc.resolve(pos).nodeBefore;
     const tr = state.tr.insert(pos, node);
+    const ids = [node.attrs.id];
     const after = pos + node.nodeSize;
     const $after = tr.doc.resolve(after);
-    if (!node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock)) {
-      tr.insert(after, schema2.nodes.paragraph.create());
+    const lineAfter = !node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock);
+    if (lineAfter) {
+      ids.push(newBlockId());
+      tr.insert(after, schema2.nodes.paragraph.create({ id: ids[1] }));
     }
+    const ask = before && insertAsk(nodeToBlock(node));
+    if (ask) tr.setMeta("ask", { cmd: "insert", ...ask, after: before.attrs.id, ids, ...lineAfter && { line_after: true } });
     tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(after + 1, tr.doc.content.size))));
     view.dispatch(tr.scrollIntoView());
     view.focus();
@@ -20244,8 +20302,13 @@
         else if (b.node.attrs.sidebar) toast("Put the cursor in the paragraph that the box should stand beside.");
         else {
           const { from, to } = state.selection;
-          const words2 = kind === "quote" && b.node.isTextblock ? state.doc.textBetween(from, to, " ").trim() : "";
-          view.dispatch(addSidebar(state, b.pos, kind, color2, words2).scrollIntoView());
+          const words3 = kind === "quote" && b.node.isTextblock ? state.doc.textBetween(from, to, " ").trim() : "";
+          const id = newBlockId();
+          const tr = addSidebar(state, b.pos, kind, color2, words3, id);
+          const core = boxKind(kind);
+          const text = words3.replace(/\{/g, "{{");
+          if (core) tr.setMeta("ask", { cmd: "insert", kind: core, after: b.node.attrs.id, ...text && { text }, ...core !== "sidebar" && color2 && { color: color2 }, ids: [id] });
+          view.dispatch(tr.scrollIntoView());
           view.focus();
         }
       }, "block"),
@@ -20710,8 +20773,8 @@
     draft() {
       const [mark5] = draftKey.getState(view.state).find();
       if (!mark5) return null;
-      const { id, words: words2 } = mark5.spec;
-      if (!words2) return { from: mark5.from, block: id };
+      const { id, words: words3 } = mark5.spec;
+      if (!words3) return { from: mark5.from, block: id };
       const spots = [];
       view.state.doc.nodesBetween(mark5.from, mark5.to, (node, pos) => {
         if (!node.isTextblock) return;
@@ -20728,9 +20791,9 @@
       const [mark5] = draftKey.getState(view.state).find();
       if (!mark5) return false;
       const { doc: doc4, tr } = view.state;
-      const { words: words2 } = mark5.spec;
-      if (words2) tr.addMark(mark5.from, mark5.to, schema2.marks.comment.create({ id: comment.id }));
-      const block2 = words2 ? doc4.resolve(mark5.from).node(2).attrs.id : mark5.spec.id;
+      const { words: words3 } = mark5.spec;
+      if (words3) tr.addMark(mark5.from, mark5.to, schema2.marks.comment.create({ id: comment.id }));
+      const block2 = words3 ? doc4.resolve(mark5.from).node(2).attrs.id : mark5.spec.id;
       tr.setMeta(draftKey, DecorationSet.empty).setMeta("label", "Comment");
       view.dispatch(tr.setMeta("commands", [{ op: "add_comment", comment: { ...comment, block: block2 } }]));
       return true;
@@ -21348,8 +21411,8 @@
     const type = schema2.marks.index_term;
     const { selection } = view.state;
     const { from, to } = selection.empty && linkRange(selection.$head, type) || selection;
-    const words2 = view.state.doc.textBetween(from, to, " ", " ").trim();
-    if (!words2) {
+    const words3 = view.state.doc.textBetween(from, to, " ", " ").trim();
+    if (!words3) {
       toast("Select the words to list in the index first.");
       return;
     }
@@ -21357,7 +21420,7 @@
     view.state.doc.nodesBetween(from, to, (n) => {
       now ??= type.isInSet(n.marks)?.attrs ?? null;
     });
-    openIndexTerm(words2, now, (attrs, places2) => {
+    openIndexTerm(words3, now, (attrs, places2) => {
       const { tr } = view.state;
       const spots = reportFind.spots(places2).filter((s) => s && !s.whole);
       for (const s of [{ from, to }, ...spots]) {
@@ -28409,8 +28472,8 @@
   }
   var plain = (text) => text.toLowerCase().normalize("NFC");
   function goToRows(text, { pages: pages2, numbers, headings }) {
-    const words2 = plain(text).split(/\s+/).filter(Boolean);
-    const found2 = headings.filter(({ line }) => words2.every((w) => plain(line).includes(w))).map(({ id, line, page: page3 }) => ({ label: line, detail: page3 ? `page ${page3}` : "", block: id }));
+    const words3 = plain(text).split(/\s+/).filter(Boolean);
+    const found2 = headings.filter(({ line }) => words3.every((w) => plain(line).includes(w))).map(({ id, line, page: page3 }) => ({ label: line, detail: page3 ? `page ${page3}` : "", block: id }));
     const n = typedPage(text);
     if (n === null) return found2;
     const rows2 = numbers.flatMap((number, i2) => number === n && i2 !== n - 1 && i2 < pages2 ? [{ label: `Page ${n}`, detail: `as numbered, ${i2 + 1} of ${pages2} from the start`, page: i2 }] : []);
@@ -28609,10 +28672,10 @@
   }
   function targets() {
     const shown3 = shownList();
-    const words2 = reportComments.words();
+    const words3 = reportComments.words();
     const blocks = reportComments.blocks();
     const out = shown3.map(({ id, block: block2 }) => {
-      const mine = words2.filter((w) => w.ids.includes(id));
+      const mine = words3.filter((w) => w.ids.includes(id));
       return mine.length ? { id, from: mine[0].from, spots: mine } : { id, from: blocks.get(block2) ?? null, block: block2 };
     });
     const draft = margin.form?.id === DRAFT && reportComments.draft();
@@ -28923,14 +28986,14 @@
     const comments = b.kind === "comments" ? b.comments : [];
     pane.total = a.total || 0;
     const blocks = reportComments.blocks();
-    const words2 = /* @__PURE__ */ new Map();
-    for (const { ids, from } of reportComments.words()) for (const id of ids) if (!words2.has(id)) words2.set(id, from);
+    const words3 = /* @__PURE__ */ new Map();
+    for (const { ids, from } of reportComments.words()) for (const id of ids) if (!words3.has(id)) words3.set(id, from);
     const spots = reportFind.spots(changes2.map((c) => c.place || { block: c.block, slot: "caption" }));
     pane.items = reviewItems(
       changes2,
       comments,
       (i2) => spots[i2]?.from ?? null,
-      (c) => words2.get(c.id) ?? blocks.get(c.block) ?? null
+      (c) => words3.get(c.id) ?? blocks.get(c.block) ?? null
     );
     paint4();
   }
@@ -29230,8 +29293,8 @@
     return `${list2} spelling ${is} not checked: the ${dictionary} missing from DocuGrid's "dictionaries" folder, or damaged.`;
   }
   function ruleLabel(rule) {
-    const words2 = rule.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
-    return words2.charAt(0) + words2.slice(1).toLowerCase();
+    const words3 = rule.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+    return words3.charAt(0) + words3.slice(1).toLowerCase();
   }
   var fixLabel = (text) => text ? text : "Take it out";
   function wordsFrom(text) {
@@ -29371,7 +29434,7 @@
       "Words DocuGrid accepts in all your reports, one on each line. A word in small letters is also accepted with capitals.",
       [{ id: "words", label: "Words", type: "textarea", value: r.words.join("\n") }],
       "Save",
-      ({ words: words2 }) => askWriting("set_writing_settings", { words: wordsFrom(words2) })
+      ({ words: words3 }) => askWriting("set_writing_settings", { words: wordsFrom(words3) })
     );
     const box3 = $("cd-words");
     box3.setSelectionRange(box3.value.length, box3.value.length);
@@ -29582,18 +29645,18 @@
   }
   var sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
   function previewOf(blocks, most = 60) {
-    const words2 = [];
-    const inlines = (list2) => words2.push((list2 || []).map((i2) => i2.text ?? (i2.type === "line_break" ? " " : "…")).join(""));
+    const words3 = [];
+    const inlines = (list2) => words3.push((list2 || []).map((i2) => i2.text ?? (i2.type === "line_break" ? " " : "…")).join(""));
     const items = (list2) => list2.forEach((it) => {
       inlines(it.inlines);
       items(it.children || []);
     });
     for (const { content: c } of blocks) {
       if (c.type === "list") items(c.items);
-      else if (c.type === "equation") words2.push(c.latex);
+      else if (c.type === "equation") words3.push(c.latex);
       else inlines(c.inlines);
     }
-    const text = words2.join(" ").replace(/\s+/g, " ").trim();
+    const text = words3.join(" ").replace(/\s+/g, " ").trim();
     return text.length > most ? `${text.slice(0, most).trimEnd()}…` : text;
   }
   var hasText = (texts, name) => texts.some((t) => sameName(t.name, name));
@@ -29610,7 +29673,7 @@
   }
 
   // src/quickdoc.js
-  var words = (node, from = 0, to = node.content.size) => node.textBetween(from, to, null, (leaf) => leaf.type === schema2.nodes.line_break ? "\n" : "￼");
+  var words2 = (node, from = 0, to = node.content.size) => node.textBetween(from, to, null, (leaf) => leaf.type === schema2.nodes.line_break ? "\n" : "￼");
   function eachText(doc4, from, to, visit) {
     doc4.nodesBetween(from, to, (node, pos) => {
       if (!node.isTextblock) return true;
@@ -29641,9 +29704,9 @@
     let slice = withoutIds(selection.content(), copy2);
     let [cutFrom, cutTo] = [from, to];
     if ($from.sameParent($to) && $from.parent.isTextblock) {
-      const text = words($from.parent);
+      const text = words2($from.parent);
       const $at = doc4.resolve(at);
-      const there = $at.parent.isTextblock ? words($at.parent) : "";
+      const there = $at.parent.isTextblock ? words2($at.parent) : "";
       const put5 = moveSpaces(
         text.slice($from.parentOffset, $to.parentOffset),
         { before: text[$from.parentOffset - 1] ?? "", after: text[$to.parentOffset] ?? "" },
@@ -29672,12 +29735,12 @@
     let { from, to } = selection;
     const { $head } = selection;
     if (selection.empty && $head.parent.isTextblock) {
-      const word = wordAt2(words($head.parent), $head.parentOffset);
+      const word = wordAt2(words2($head.parent), $head.parentOffset);
       from = $head.start() + word.from;
       to = $head.start() + word.to;
     }
     const parts = [];
-    eachText(doc4, from, to, (node, pos, a, b) => parts.push({ node, pos, a, b, text: words(node, a, b) }));
+    eachText(doc4, from, to, (node, pos, a, b) => parts.push({ node, pos, a, b, text: words2(node, a, b) }));
     const next2 = nextCase(parts.map((p) => p.text).join("\n"));
     if (!next2) return false;
     for (const { node, pos, a, b, text } of parts) {
@@ -29974,7 +30037,7 @@
   }
   function initUnits() {
     const select3 = $("view-units");
-    fill(select3, UNITS.map(([value2, words2]) => h("option", { value: value2 }, words2)));
+    fill(select3, UNITS.map(([value2, words3]) => h("option", { value: value2 }, words3)));
     select3.addEventListener("change", () => askWriting("set_writing_settings", { units: select3.value }));
     on("writing-settings", ({ units }) => {
       select3.value = units;
@@ -30018,7 +30081,7 @@
   }
   var row = (...fields) => h("div", { class: "ps-row" }, fields);
   var ticks = (...fields) => h("div", { class: "ps-ticks" }, fields);
-  var heading = (words2) => h("div", { class: "ps-heading" }, words2);
+  var heading = (words3) => h("div", { class: "ps-heading" }, words3);
 
   // src/pagesetupmodel.js
   var PAPERS = [
@@ -30380,7 +30443,7 @@
     };
     const everywhere = (part) => f.tick(`all-${part}`, "On every master page of the report");
     const edges2 = edgeNames(mirrored);
-    const words2 = row(f.text("text", "Words"), f.number("size", "Size (points)"), f.color("markcolor", "Colour"));
+    const words3 = row(f.text("text", "Words"), f.number("size", "Size (points)"), f.color("markcolor", "Colour"));
     const logo = row(picture2("markpicture", "Picture"), f.number("markwidth", "Width (% of the page)"));
     const mark5 = row(f.number("strength", "Strength (%)"), f.tick("straight", "Straight, not slanted"));
     const bandLook = [f.number("bandwidth", "Width (mm)"), f.color("bandcolor", "Colour")];
@@ -30393,7 +30456,7 @@
       { class: "page-setup" },
       h("div", { class: "ps-heading" }, "Watermark"),
       row(f.pick("mark", "Show", WATERMARKS)),
-      words2,
+      words3,
       logo,
       mark5,
       ticks(everywhere("watermark")),
@@ -30410,7 +30473,7 @@
     );
     const follow4 = () => {
       const { mark: kind, band, line: style, colored, picture: photo } = f.read();
-      show(words2, kind === "words");
+      show(words3, kind === "words");
       show(logo, kind === "picture");
       show(mark5, kind !== "none");
       f.inputs.color.disabled = !colored;
@@ -48019,14 +48082,14 @@
     return searchText[id];
   }
   function searchGuide(query2) {
-    const words2 = query2.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words2.length) return [];
+    const words3 = query2.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words3.length) return [];
     const hits = [];
     for (const id of Object.keys(GUIDE.pages)) {
       const text = textOf(id);
-      if (!words2.every((w) => text.includes(w))) continue;
+      if (!words3.every((w) => text.includes(w))) continue;
       const title = GUIDE.pages[id].title.toLowerCase();
-      hits.push({ id, score: words2.filter((w) => title.includes(w)).length });
+      hits.push({ id, score: words3.filter((w) => title.includes(w)).length });
     }
     hits.sort((a, b) => b.score - a.score);
     return hits.map((x) => x.id);
@@ -48844,8 +48907,8 @@
   function nameOf(section, f) {
     const kind = kindOf(section, f);
     const { head: head2 } = headOf(section.canvas, f);
-    const words2 = head2.content.type === "blocks" ? shortText(blocksOf(section, head2).map(({ node }) => node.attrs.alt || liveText(node)).join(" ").trim(), 28) : "";
-    return words2 || (kind === "text" ? "Empty text frame" : KINDS[kind].label);
+    const words3 = head2.content.type === "blocks" ? shortText(blocksOf(section, head2).map(({ node }) => node.attrs.alt || liveText(node)).join(" ").trim(), 28) : "";
+    return words3 || (kind === "text" ? "Empty text frame" : KINDS[kind].label);
   }
   function partOf(section, f) {
     const chain = chainOf(section.canvas, f);
@@ -50969,12 +51032,12 @@
     return starts(tip2 || "") ? 6 : -1;
   }
   function findCommands(commands, typed2, panel2, most = 12) {
-    const words2 = wordsOf(typed2);
-    if (!words2.length) return [];
-    const whole3 = words2.join(" ");
+    const words3 = wordsOf(typed2);
+    if (!words3.length) return [];
+    const whole3 = words3.join(" ");
     const ranked = [];
     for (const command of commands) {
-      const ranks = words2.map((w) => wordRank(w, command));
+      const ranks = words3.map((w) => wordRank(w, command));
       if (ranks.includes(-1)) continue;
       const label2 = wordsOf(command.label).join(" ");
       const first = label2 === whole3 ? -3 : label2.startsWith(whole3) ? -1 : 0;
@@ -51201,14 +51264,14 @@ ${command.tip}`;
       row(length("start", `${start2} (${u})`), length("end", `${end} (${u})`)),
       firstLine,
       heading("Page flow"),
-      ticks(...FLOWS.map(([id, words2]) => tick(id, words2))),
+      ticks(...FLOWS.map(([id, words3]) => tick(id, words3))),
       heading("Border and shading"),
-      ticks(...borderEdges(rtl).map(([edge, words2]) => tick(`edge_${edge}`, words2))),
+      ticks(...borderEdges(rtl).map(([edge, words3]) => tick(`edge_${edge}`, words3))),
       row(pick2("border_style", "Line", BORDER_STYLES), number("border_width", "Thickness (points)"), color2("border_color", "Colour"), length("border_padding", `From the text (${u})`)),
       row(tick("shaded", "Shade it"), color2("shading", "Shading")),
       heading("Lines and words"),
       ticks(tick("no_line_numbers", "No line numbers"), tick("no_hyphenation", "Don’t hyphenate")),
-      isParagraph && row(pick2("drop_cap", "Large first letter", DROP_CAPS.map(([n, words2]) => [String(n), words2]))),
+      isParagraph && row(pick2("drop_cap", "Large first letter", DROP_CAPS.map(([n, words3]) => [String(n), words3]))),
       isParagraph && heading("Tab stops"),
       isParagraph && h("p", { class: "muted" }, `From the column’s start, in ${u}. Past the last stop, a tab goes to the next ${lengthText(12.7, unit)}. Click the ruler over the page to add a stop; drag one off it to take it away.`),
       isParagraph && tabs2.node
@@ -51250,9 +51313,9 @@ ${command.tip}`;
       `${p === now ? "✓ " : ""}${(p / 100).toFixed(p % 10 ? 2 : 1)} lines`,
       () => changeFormat((f) => withFormat(f, { line_percent: p === 100 ? void 0 : p }))
     ]);
-    const space = (id, words2) => {
+    const space = (id, words3) => {
       const { set: set3, change: change3 } = spaceToggle(format3, id);
-      return [`${set3 ? "Remove" : "Add"} space ${words2}`, () => changeFormat((f) => withFormat(f, change3))];
+      return [`${set3 ? "Remove" : "Add"} space ${words3}`, () => changeFormat((f) => withFormat(f, change3))];
     };
     popMenu(
       [
@@ -51349,10 +51412,10 @@ ${command.tip}`;
   var next = (open3) => window.setTimeout(open3, 0);
   function openStyle(id, from, scope = "file") {
     const here2 = scope === "document";
-    const words2 = from.kind === "character";
+    const words3 = from.kind === "character";
     const { inputs, text, pick: pick2, number, color: color2, tick, read } = formFields("os", formFromStyle(from));
     const fonts = fontGroups(store.fonts, from.text?.font).flatMap((g) => g.options.map((o) => [o.value, o.label]));
-    const paragraph = words2 ? null : paragraphForm(from.format);
+    const paragraph = words3 ? null : paragraphForm(from.format);
     const give = h("input", { id: "os-give", type: "checkbox", checked: true });
     const readStyle = () => {
       const spaced2 = paragraph?.read() ?? {};
@@ -51385,9 +51448,9 @@ ${command.tip}`;
       row(tick("colored", "A colour of its own"), color2("color", "Text colour")),
       row(tick("highlighted", "Highlighted"), color2("highlight", "Highlight colour")),
       ticks(tick("bold", "Bold"), tick("italic", "Italic"), tick("underline", "Underlined"), tick("strike", "Struck through"), tick("small_caps", "Small capitals")),
-      !words2 && row(pick2("align", "Alignment", ALIGNS)),
-      !words2 && h("details", { class: "own-style-format", open: from.format ? true : null }, h("summary", null, "Spacing, indents, borders and page flow"), paragraph.node),
-      !id && h("label", { class: "check-row" }, give, words2 ? " Give it to the selected words" : " Give it to the selected paragraphs"),
+      !words3 && row(pick2("align", "Alignment", ALIGNS)),
+      !words3 && h("details", { class: "own-style-format", open: from.format ? true : null }, h("summary", null, "Spacing, indents, borders and page flow"), paragraph.node),
+      !id && h("label", { class: "check-row" }, give, words3 ? " Give it to the selected words" : " Give it to the selected paragraphs"),
       id && h(
         "button",
         {
@@ -51409,7 +51472,7 @@ ${command.tip}`;
       inputs[on2].addEventListener("change", follow4);
       follow4();
     }
-    dialog(id ? "Change a style" : `New style for ${words2 ? "words" : "paragraphs"}`, form, [], id ? "Save" : "Make it", async () => {
+    dialog(id ? "Change a style" : `New style for ${words3 ? "words" : "paragraphs"}`, form, [], id ? "Save" : "Make it", async () => {
       const { style, error } = readStyle();
       if (error) {
         toast(error, "error");
@@ -51444,7 +51507,7 @@ ${command.tip}`;
     );
   }
   function openStyles() {
-    const button5 = (words2, run2, tip2) => h("button", { class: "btn-subtle", type: "button", title: tip2 ?? null, onclick: run2 }, words2);
+    const button5 = (words3, run2, tip2) => h("button", { class: "btn-subtle", type: "button", title: tip2 ?? null, onclick: run2 }, words3);
     const close7 = () => show($("modal-calc"), false);
     const own = (id) => ownStyle(store.state, id).join(", ");
     const line = ([id, style]) => h(
@@ -51607,8 +51670,8 @@ ${command.tip}`;
       h("span", { class: "ruler-indent", style: from(end), title: "Indent at the other side" }, "△"),
       ...(ruler.block.para ? f.tabs ?? [] : []).map((t) => {
         const align = t.align ?? "start";
-        const words2 = tabAligns(rtl).find(([v]) => v === align)[1];
-        const title = `${words2} tab stop, ${lengthText(t.at_tenths_mm / 10, rulerUnit())}. Drag it, or off the ruler to take it away.`;
+        const words3 = tabAligns(rtl).find(([v]) => v === align)[1];
+        const title = `${words3} tab stop, ${lengthText(t.at_tenths_mm / 10, rulerUnit())}. Drag it, or off the ruler to take it away.`;
         return h("span", { class: "ruler-tab", style: from(t.at_tenths_mm / 10), dataset: { at: t.at_tenths_mm }, title }, mark2(align, rtl));
       })
     );
@@ -51622,9 +51685,9 @@ ${command.tip}`;
       e.preventDefault();
       e.stopPropagation();
       ruler.kind = KINDS7[(KINDS7.indexOf(ruler.kind) + 1) % KINDS7.length];
-      const words2 = tabAligns(ruler.block?.rtl)[KINDS7.indexOf(ruler.kind)][1];
+      const words3 = tabAligns(ruler.block?.rtl)[KINDS7.indexOf(ruler.kind)][1];
       kind.textContent = mark2(ruler.kind, ruler.block?.rtl);
-      kind.title = `A click on the ruler adds a ${words2.toLowerCase()} stop: click to change it`;
+      kind.title = `A click on the ruler adds a ${words3.toLowerCase()} stop: click to change it`;
     });
     const scale2 = h("div", { class: "ruler-scale" });
     const el = h("div", { class: "dg-ruler across hidden", role: "toolbar", "aria-label": "Ruler" }, kind, scale2, edges(ACROSS));
@@ -51653,12 +51716,12 @@ ${command.tip}`;
     const [first] = axis.sides;
     const inward = side === first ? 1 : -1;
     const edge = side === first ? margins[side] : axis.pageSize(page3) / PT_PER_MM2 - margins[side];
-    const words2 = h("span");
-    const guide = h("div", { class: `ruler-guide ${axis === ACROSS ? "across" : "down"}` }, words2);
+    const words3 = h("span");
+    const guide = h("div", { class: `ruler-guide ${axis === ACROSS ? "across" : "down"}` }, words3);
     let margin2 = was;
     const draw10 = () => {
       guide.style[axis.from] = `${(edge + inward * (margin2 - was)) * pxPerMm}px`;
-      words2.textContent = lengthText(margin2, rulerUnit());
+      words3.textContent = lengthText(margin2, rulerUnit());
     };
     const move3 = (ev) => {
       const px2 = ev[axis.client] - e[axis.client];
@@ -51752,17 +51815,17 @@ ${command.tip}`;
     const block2 = await spacedBlock();
     const mark5 = (name) => look2?.marks.find((m) => m.type.name === name);
     const spacing = Number(mark5("letter_spacing")?.attrs.value ?? 0);
-    const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
+    const ticked = (on2, words3) => on2 ? `✓ ${words3}` : words3;
     const drop = block2?.type.name === "paragraph" ? shownFormat(block2.attrs.format, store.state?.styles)?.drop_cap_lines ?? 0 : null;
     popMenu(
       [
         [ticked(mark5("small_caps"), "Small capitals"), () => onText(() => editorCommands.smallCaps())],
         null,
-        ...LETTER_SPACINGS.map(([tenths, words2]) => [ticked(tenths === spacing, words2), () => setSpacing(tenths || null)]),
+        ...LETTER_SPACINGS.map(([tenths, words3]) => [ticked(tenths === spacing, words3), () => setSpacing(tenths || null)]),
         ["Other letter spacing…", () => otherSpacing(spacing)],
         null,
-        ...DROP_CAPS.map(([lines, words2]) => [
-          ticked(lines === drop, lines ? `Large first letter: ${words2}` : "No large first letter"),
+        ...DROP_CAPS.map(([lines, words3]) => [
+          ticked(lines === drop, lines ? `Large first letter: ${words3}` : "No large first letter"),
           drop === null ? null : () => changeFormat((f) => withFormat(f, { drop_cap_lines: lines || void 0 }))
         ])
       ],
@@ -51821,8 +51884,8 @@ ${command.tip}`;
     const { ordered, look: look2 } = here2?.node.attrs ?? { ordered: false, look: null };
     const level = here2 ? here2.path.length - 1 : 0;
     const now = here2 && markerAt(look2, ordered, level);
-    const ticked = (on2, words2) => on2 ? `✓ ${words2}` : words2;
-    const kinds = (list2) => list2.map(([marker, words2]) => [ticked(marker === now, words2), () => mark3(marker)]);
+    const ticked = (on2, words3) => on2 ? `✓ ${words3}` : words3;
+    const kinds = (list2) => list2.map(([marker, words3]) => [ticked(marker === now, words3), () => mark3(marker)]);
     const move3 = (inwards) => here2 && moveItem(here2.node, here2.path, inwards) ? () => onList(() => editorCommands.moveItem(inwards)) : null;
     const numbered = Boolean(here2) && ordered;
     popMenu(
@@ -53540,12 +53603,12 @@ ${command.tip}`;
 
   // src/detailsmodel.js
   function keywordsFrom(text) {
-    const words2 = /* @__PURE__ */ new Map();
+    const words3 = /* @__PURE__ */ new Map();
     for (const part of text.split(/[,;\n]/)) {
       const word = part.trim().replace(/\s+/g, " ");
-      if (word && !words2.has(word.toLowerCase())) words2.set(word.toLowerCase(), word);
+      if (word && !words3.has(word.toLowerCase())) words3.set(word.toLowerCase(), word);
     }
-    return [...words2.values()];
+    return [...words3.values()];
   }
   function detailCommands(title, details, values) {
     const next2 = { author: values.author.trim(), subject: values.subject.trim(), keywords: keywordsFrom(values.keywords) };

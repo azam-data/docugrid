@@ -91,6 +91,11 @@ const PRINT: &str = "printing is for people at the Windows app; agents can expor
 /// all their reports.
 const WRITING: &str = "the writing settings and the user's own dictionary are for people";
 
+/// Commands renamed since they were released (rule 7), as (old name, new
+/// name). The old name keeps working: its variant in `Request` has
+/// `#[serde(alias = "old name")]`, and `tests/steady.rs` checks both.
+pub const RENAMED: &[(&str, &str)] = &[];
+
 /// The command's name and what agents may do with it.
 #[must_use]
 // `{ .. }` on every arm, unit variants too, so a variant that gains fields
@@ -144,6 +149,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Edit { .. } => ("edit", Policy::Change),
         Request::AddText { .. } => ("add_text", Policy::Change),
         Request::Paste { .. } => ("paste", Policy::Change),
+        Request::Insert { .. } => ("insert", Policy::Change),
         Request::SetTextKind { .. } => ("set_text_kind", Policy::Change),
         Request::FormatText { .. } => ("format_text", Policy::Change),
         Request::FormatParagraphs { .. } => ("format_paragraphs", Policy::Change),
@@ -403,6 +409,7 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("edit", Policy::Change),
     ("add_text", Policy::Change),
     ("paste", Policy::Change),
+    ("insert", Policy::Change),
     ("set_text_kind", Policy::Change),
     ("format_text", Policy::Change),
     ("format_paragraphs", Policy::Change),

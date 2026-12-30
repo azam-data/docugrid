@@ -1,0 +1,197 @@
+# The commands for agents and scripts, with their fields (rule 7). A line is
+# "name: needed fields | other fields". tests/steady.rs holds the app to it:
+# - A command here keeps its name. To rename one, keep the old name working
+#   with #[serde(alias = "old")] on its variant, and add the pair to RENAMED
+#   in src/policy.rs. Don't take its line out.
+# - Its fields stay, with their meaning. A new field is optional, with a
+#   default that does what the command did before, and is added after the |.
+# - A new command gets its line here when it is added: the test prints it.
+app_info:
+state:
+outline: | after, document, part, table
+document:
+new_document: | discard_unsaved
+documents:
+switch_document: id
+add_document: title | group
+duplicate_document: id
+rename_document: id | name
+move_document: group, id | at
+delete_document: id
+add_group: name
+rename_group: name, to
+move_group: at, name
+delete_group: name
+restore_deleted:
+set_document_setting: name | value
+open_document: | discard_unsaved, file
+templates:
+template_preview: id
+template_open: | file, id
+template_create: | add_to, discard_unsaved, values
+keep_sample_figures: tables
+cancel_unlock:
+save: | file
+save_as: | file
+edit: commands, label | coalesce, tables
+add_text: text | after, kind, under
+paste: | after, at, coalesce, html, look, picture_base64, rtf, text, under
+insert: kind | after, alt, caption, chart, color, ids, latex, levels, line_after, list, picture, table, text, title, under
+set_text_kind: blocks, kind | ids
+format_text: | blocks, bold, clear, color, every, font, highlight, italic, letter_spacing_tenths_pt, link, places, script, size_half_pt, small_caps, strike, style, underline, words
+format_paragraphs: blocks | align, automatic, direction, first_line_tenths_mm, indent_end_tenths_mm, indent_start_tenths_mm, keep_together, keep_with_next, language, line_percent, page_break_before, shading, space_after_pt, space_before_pt, style
+format_list: block | continues, level, marker, start
+move_list_item: block, inwards | item, words
+seal_step:
+comments:
+saved_texts:
+citations:
+index_terms:
+frames:
+add_free_layout: id | before, section, title
+add_frame: frame
+change_frame: change, frame
+link_frames: from, to
+delete_frame: frame
+delete_frame_page: page, section
+set_figure: block, change
+add_sidebar: after, blocks | look, text
+set_sidebar: blocks | look
+insert_saved_text: name | after
+changes:
+settle_changes: accept | ids
+find: text | match_case, whole_words
+replace: text, with | at, match_case, whole_words
+count_words: | text
+proofread: | blocks, spelling_only
+spelling_suggestions: word
+undo:
+redo:
+preview: | changes, hidden_layers, max_pages, merge_row
+page_map:
+live_layout: | accepted
+live_recheck:
+live_svgs: pages
+live_caret: page, x, y | area, blocks
+live_select: from, to
+live_move: pos, step | at, goal
+live_text: from, to
+live_figures: pages
+live_blocks: blocks | area
+live_marks: places
+live_hidden: pages
+live_changes: pages
+live_proof: pages | spelling_only
+live_edit_place: block, inlines, offset, slot
+live_place: block, offset | slot
+live_cell: block, col, row
+live_end:
+export_pdf: preset | changes, file, group, hidden_layers, layers, merge, signback_marks
+export_docx: | changes, file, group, merge
+mail_merge_table: table | name_by
+signback_open_pdf: | file
+signback_state:
+signback_show_scan: scan
+signback_add_scan: | file, page
+signback_erase: scan, strokes
+signback_undo_erase: scan
+signback_remove_scan: scan
+signback_save: | accept_findings, file
+signback_next_round:
+signback_verify: | file
+resolve_pills: references
+draw_sparklines: sparklines
+check_equation: latex | draw
+fonts:
+set_document_font: | font, scope
+set_hyphenation: on | scope
+set_report_look: look | scope
+save_style: style | id, scope
+remove_style: id
+follow_file_look: | style
+set_running: master_page, part, running | pages
+set_page_setup: master_page | all_pages, new_name, section, setup
+insert_image: | file
+add_image: data_base64
+asset: name
+calc_overview:
+calc_cells: cols, left, rows, sheet, top
+calc_set_cell: col, input, row, sheet
+calc_add_sheet: name
+calc_set_sheet_hidden: hidden, sheet
+calc_referenced_by: table
+calc_set_cells: left, rows, sheet, top
+calc_clear: range, sheet
+calc_copy: range, sheet | cut
+calc_paste: left, sheet, top | mode, transpose
+calc_undo:
+calc_redo:
+calc_create_table: name, range, sheet | blank, header
+calc_impact: target
+calc_rename_sheet: name, sheet
+calc_delete_sheet: sheet
+calc_duplicate_sheet: sheet
+calc_move_sheet: by, sheet
+calc_set_sheet_color: sheet | color
+calc_rename_table: name, table
+calc_delete_table: table | keep_cells
+calc_convert_table: table
+calc_resize_table: columns, rows, table
+calc_table_edit: col, edit, row, table
+calc_define_name: name, refers_to | scope
+calc_update_name: name, new_name, refers_to
+calc_delete_name: name
+calc_locate: sheet, text
+calc_insert_rows: at, count, sheet
+calc_delete_rows: at, count, sheet
+calc_insert_columns: at, count, sheet
+calc_delete_columns: at, count, sheet
+calc_set_size: columns, from, sheet, size, to
+calc_set_hidden: columns, from, hidden, sheet, to
+calc_freeze: columns, rows, sheet
+calc_format: change, range, sheet
+calc_merge: change, range, sheet
+calc_unsupported:
+chart_render: spec
+chart_svg: id
+chart_from_table: kind, series_columns, table | category_column, skip_totals
+chart_get: id
+chart_from_view: kind, series_columns, view | category_column, skip_totals
+chart_save: spec | binding, id
+chart_list:
+chart_rename: id, name
+chart_duplicate: id
+chart_delete: id | remove_from_document
+doc_new_table: name | cells, columns, header, rows
+data_state:
+data_add_file: format | file
+data_paste: name, text
+data_remove_source: source
+data_add_view: input, name | pivot, steps
+pivot_fields: from | values_of
+add_pivot: from | columns, filters, name, rows, totals, values
+change_pivot: pivot | columns, filters, from, name, rows, totals, values
+data_update_view: name, view | pivot, steps
+data_set_steps: pipeline, steps | off
+data_steps_text: pipeline
+data_set_steps_text: pipeline, text
+data_tidy_steps_text: pipeline, text
+data_preview: pipeline | limit, offset, upto
+data_add_calc_source: table
+data_distinct: column, pipeline | steps, upto
+data_add_relationship: many, many_column, one, one_column | kind
+data_remove_relationship: relationship
+data_check_relationship: many, many_column, one, one_column
+data_join_summary: pipeline, step
+data_sql_tables:
+data_sql_functions:
+data_sql_undo:
+data_sql_log:
+data_sql_history:
+data_sql_run: sql | keep, limit, timeout_secs
+data_summary: pipeline | upto
+data_rename_source: name, source
+data_send_to_calc: pipeline, table
+refresh_all:
+security:
+agent_log:

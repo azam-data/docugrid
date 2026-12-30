@@ -21,12 +21,14 @@ USAGE
         --edit DIR    files in DIR may be opened, and documents saved there
         --export DIR  files in DIR may be opened, and PDF and Word exports
                       written there
-  dgd mcp [--tools all|few] [--read DIR]... [--edit DIR]... [--export DIR]...
+  dgd mcp [--tools all|few|small] [--read DIR]... [--edit DIR]... [--export DIR]...
       A local tool server for AI agents (Model Context Protocol over
       standard input and output; no network port is opened). Each command
       agents may use is a tool, with the same folder limits as dgd run.
-        --tools few   37 tools, for AI apps that take only so many: the main
+        --tools few   38 tools, for AI apps that take only so many: the main
                       commands, and two tools that list and run the others
+        --tools small 15 tools with short texts and flat inputs, for a small
+                      AI model on this PC; the others still work the same way
   dgd template list | check FILE | new FILE --out REPORT.dgd | schema
       Templates for letterheads, letters, memos and reports: list those
       beside the program, check one and explain every problem, make a
@@ -146,7 +148,7 @@ fn tool_set(args: &[String]) -> Result<(ToolSet, Vec<String>), String> {
     let at = 2 * pair;
     let set = args
         .get(at + 1)
-        .ok_or("--tools needs all or few")?
+        .ok_or("--tools needs all, few or small")?
         .parse()?;
     Ok((set, [&args[..at], &args[at + 2..]].concat()))
 }

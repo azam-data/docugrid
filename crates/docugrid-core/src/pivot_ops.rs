@@ -17,7 +17,7 @@ use super::outline_ops::calc_columns;
 use super::timeline::Copies;
 use super::{Result, Session, table_label};
 use crate::host::Host;
-use crate::ipc::{PivotField, Response};
+use crate::ipc::{PivotField, Request, Response};
 use crate::pivot::{
     SUMMARIES, Taken, column_name, filter_step, free_name, key_column, summing_steps,
     values_or_count,
@@ -226,6 +226,37 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
 }
 
 impl<H: Host> Session<H> {
+    /// Rule 7: the older data commands that ask for a Data view's ID take
+    /// its name or SQL name too, as `add_pivot` does; this puts the ID in
+    /// its place, and refuses a name that is no view's with the choices.
+    pub(super) fn views_by_name(&self, mut req: Request) -> Result<Request> {
+        let given = match &mut req {
+            Request::DataUpdateView { view, .. } | Request::ChartFromView { view, .. } => view,
+            Request::DataSetSteps { pipeline, .. }
+            | Request::DataStepsText { pipeline }
+            | Request::DataSetStepsText { pipeline, .. }
+            | Request::DataTidyStepsText { pipeline, .. }
+            | Request::DataPreview { pipeline, .. }
+            | Request::DataDistinct { pipeline, .. }
+            | Request::DataJoinSummary { pipeline, .. }
+            | Request::DataSummary { pipeline, .. }
+            | Request::DataSendToCalc { pipeline, .. } => pipeline,
+            _ => return Ok(req),
+        };
+        let q = &self.doc.queries;
+        if !q.pipelines.iter().any(|p| p.id.as_str() == given.as_str()) {
+            let Some(id) = self.find_view(given) else {
+                let names: Vec<String> = sql_names(q)
+                    .into_iter()
+                    .map(|(name, id)| format!("{name} ({})", id.as_str()))
+                    .collect();
+                return Err(no_such("Data view", given, "Data views here", &names));
+            };
+            *given = id.as_str().to_owned();
+        }
+        Ok(req)
+    }
+
     /// The view called `name`: by its name in the Data panel or in SQL, its
     /// ID, or the Calc table that it reads.
     fn find_view(&self, name: &str) -> Option<Id> {

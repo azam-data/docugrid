@@ -6,9 +6,10 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{
-    Align, Block, BlockId, ChartWidth, Color, Command, Crop, Direction, Document, DocumentLook,
-    Fate, FormatPart, Frame, FrameId, FrameLine, OwnStyle, Placement, Rect, SavedText, SectionId,
-    Setting, Shape, Sidebar, SidebarText, Sparkline, StyleId, Styles, TextKind,
+    Align, Block, BlockId, ChartWidth, Color, Command, ContentsList, Crop, Direction, Document,
+    DocumentLook, Fate, FormatPart, Frame, FrameId, FrameLine, OwnStyle, Placement, Rect,
+    SavedText, SectionId, Setting, Shape, Sidebar, SidebarText, Sparkline, StyleId, Styles,
+    TextKind,
 };
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
@@ -254,6 +255,34 @@ pub enum TableEdit {
     ColumnRight,
     /// The cell's column goes.
     DeleteColumn,
+}
+
+/// What `insert` puts in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum InsertKind {
+    PageBreak,
+    /// Needs a section with page columns.
+    ColumnBreak,
+    /// A line across the column: an empty paragraph with a line below it.
+    Divider,
+    /// Needs `picture`.
+    Picture,
+    /// Needs `table`.
+    Table,
+    /// Needs `chart`.
+    Chart,
+    /// Needs `latex`.
+    Equation,
+    /// A contents list; `list` says of what.
+    Contents,
+    Bibliography,
+    Index,
+    /// A box beside the block `after`, with `text` in it.
+    Sidebar,
+    PullQuote,
+    KeyFigure,
 }
 
 /// How a paste comes in.
@@ -551,6 +580,66 @@ pub enum Request {
         /// As in `edit`; not used when there are tables.
         #[serde(default)]
         coalesce: Option<String>,
+    },
+    /// Put in a page break, column break, divider line, picture, Calc table,
+    /// chart, equation, contents list, bibliography, index, sidebar, pull
+    /// quote or key figure, as the Insert tab does, in one undo step. Give
+    /// `after` (a block's ID) or `under` (a heading's or section's ID: at the
+    /// end of its part), or neither for the end of the document. Only the
+    /// fields that `kind` takes: a picture needs `picture`, a table `table`,
+    /// a chart `chart`, an equation `latex`; a sidebar, pull quote or key
+    /// figure takes `text` (each line a paragraph). Answers with the new
+    /// `blocks` and their IDs.
+    Insert {
+        kind: InsertKind,
+        /// The ID of the block it comes after.
+        #[serde(default)]
+        after: Option<String>,
+        /// The ID of a heading or section: at the end of that part.
+        #[serde(default)]
+        under: Option<String>,
+        /// For a picture: its asset, from `add_image` or `insert_image`.
+        #[serde(default)]
+        picture: Option<String>,
+        /// For a table: the Calc table's name.
+        #[serde(default)]
+        table: Option<String>,
+        /// For a chart: its ID or name.
+        #[serde(default)]
+        chart: Option<String>,
+        /// For an equation: LaTeX, such as `\frac{a}{b}`.
+        #[serde(default)]
+        latex: Option<String>,
+        /// For a contents list: headings (the default), tables or figures.
+        #[serde(default)]
+        list: Option<ContentsList>,
+        /// For a contents list: its title; left out, the report's own for
+        /// that list, and empty for none.
+        #[serde(default)]
+        title: Option<String>,
+        /// For a contents list of headings: the lowest level listed, 1 to 3.
+        #[serde(default)]
+        levels: Option<u8>,
+        /// For a picture, table or chart: the words under it.
+        #[serde(default)]
+        caption: Option<String>,
+        /// For a picture: what it shows, for readers who can't see it.
+        #[serde(default)]
+        alt: Option<String>,
+        /// For a sidebar, pull quote or key figure: its words.
+        #[serde(default)]
+        text: Option<String>,
+        /// For a pull quote or key figure: the colour of its line,
+        /// `#RRGGBB`; left out, that of headings.
+        #[serde(default)]
+        color: Option<String>,
+        /// The editor's IDs for the new blocks, in order; left out, the app
+        /// makes them.
+        #[serde(default)]
+        ids: Vec<BlockId>,
+        /// The editor's: an empty paragraph after it too, to type in.
+        #[serde(default)]
+        line_after: bool,
     },
     /// Make text a paragraph, callout, quote, heading or list; its words
     /// stay. Paragraphs that follow each other become one list together. A
@@ -1726,7 +1815,11 @@ pub enum Request {
     /// Rename a source (its display name).
     DataRenameSource { source: String, name: String },
     /// Copy a pipeline's output into a calculation table.
-    DataSendToCalc { pipeline: String, table: String },
+    DataSendToCalc {
+        /// The Data view: its ID, name or SQL name.
+        pipeline: String,
+        table: String,
+    },
     /// Approve one linked file for this session.
     TrustApprove { source: String },
     /// Approve every linked file for this session.
