@@ -1,0 +1,173 @@
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Flyer for a product or service",
+  "description": "One page that presents a product or service: a headline and a picture, three benefits, how it works in two linked columns, and whom to contact.",
+  "fields": [
+    {"name": "headline", "label": "Headline", "example": "Save a little every month", "required": true},
+    {"name": "offer", "label": "What it is, in a sentence", "example": "A savings account that you open in ten minutes.", "required": true},
+    {"name": "organisation", "label": "Organisation", "example": "Your Company Ltd", "required": true},
+    {"name": "contact", "label": "Contact", "example": "Visit any branch or write to hello@example.com", "required": true},
+    {"name": "small_print", "label": "Small print", "example": "Terms apply. Ask us for the full conditions."}
+  ],
+  "images": {"picture": "picture.svg"},
+  "theme": {
+    "typography": {"number_headings": false, "body_size_pt": 12.5, "heading_size_pt": [38, 15, 13], "heading_color": "#24523A"},
+    "master_pages": {"flyer": {"label": "Service flyer", "margins": {"top": 20, "bottom": 20, "left": 20, "right": 20}, "numbering": "none"}}
+  },
+  "document": {
+    "title": "{{headline}}",
+    "sections": [
+      {
+        "master_page": "flyer",
+        "title": "Flyer",
+        "canvas": {
+          "pages": [
+            {
+              "frames": [
+                {"id": "edge", "rect": {"x": 0, "y": 0, "w": 60, "h": 2970}, "fill": "#24523A", "content": {"type": "shape", "shape": "rectangle"}},
+                {"id": "organisation-frame", "rect": {"x": 200, "y": 180, "w": 900, "h": 100}, "content": {"type": "blocks", "blocks": ["organisation"]}},
+                {"id": "title-frame", "rect": {"x": 200, "y": 340, "w": 850, "h": 830}, "content": {"type": "blocks", "blocks": ["headline", "offer"]}},
+                {"id": "picture-frame", "rect": {"x": 1150, "y": 180, "w": 750, "h": 750}, "content": {"type": "blocks", "blocks": ["picture"]}},
+                {
+                  "id": "one-frame",
+                  "rect": {"x": 200, "y": 1290, "w": 533, "h": 460},
+                  "fill": "#EDF3EC",
+                  "inset": 50,
+                  "content": {"type": "blocks", "blocks": ["one-title", "one"]}
+                },
+                {
+                  "id": "two-frame",
+                  "rect": {"x": 783, "y": 1290, "w": 533, "h": 460},
+                  "fill": "#EDF3EC",
+                  "inset": 50,
+                  "content": {"type": "blocks", "blocks": ["two-title", "two"]}
+                },
+                {
+                  "id": "three-frame",
+                  "rect": {"x": 1366, "y": 1290, "w": 534, "h": 460},
+                  "fill": "#EDF3EC",
+                  "inset": 50,
+                  "content": {"type": "blocks", "blocks": ["three-title", "three"]}
+                },
+                {"id": "how-frame", "rect": {"x": 200, "y": 1840, "w": 800, "h": 560}, "content": {"type": "blocks", "blocks": ["how-title", "how-1", "how-2", "how-3"]}},
+                {"id": "how-more-frame", "rect": {"x": 1100, "y": 1840, "w": 800, "h": 560}, "content": {"type": "linked", "from": "how-frame"}},
+                {
+                  "id": "contact-frame",
+                  "rect": {"x": 200, "y": 2510, "w": 1700, "h": 230},
+                  "fill": "#24523A",
+                  "inset": 60,
+                  "content": {"type": "blocks", "blocks": ["contact"]}
+                },
+                {"id": "small-print-frame", "rect": {"x": 200, "y": 2780, "w": 1700, "h": 120}, "content": {"type": "blocks", "blocks": ["small-print"]}}
+              ]
+            }
+          ]
+        },
+        "blocks": [
+          {
+            "id": "organisation",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{organisation}}", "marks": {"bold": true, "color": "#24523A", "size_half_pt": 26}}]}
+          },
+          {
+            "id": "headline",
+            "format": {"space_before_pt": 0, "space_after_pt": 10},
+            "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "{{headline}}"}]}
+          },
+          {
+            "id": "offer",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{offer}}", "marks": {"size_half_pt": 32}}]}
+          },
+          {"id": "picture", "content": {"type": "image", "asset": "picture", "alt": "A drawing of four bars that grow, under a yellow sun", "width": 100}},
+          {
+            "id": "one-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 4},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "First benefit", "marks": {"color": "#24523A"}}]}
+          },
+          {
+            "id": "one",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "What the customer gains, in one or two lines."}]}
+          },
+          {
+            "id": "two-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 4},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Second benefit", "marks": {"color": "#24523A"}}]}
+          },
+          {
+            "id": "two",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Another good reason, said in plain words."}]}
+          },
+          {
+            "id": "three-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 4},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Third benefit", "marks": {"color": "#24523A"}}]}
+          },
+          {
+            "id": "three",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "What makes it easy or safe to choose."}]}
+          },
+          {
+            "id": "how-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 6},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "How it works"}]}
+          },
+          {
+            "id": "how-1",
+            "content": {
+              "type": "paragraph",
+              "inlines": [
+                {
+                  "type": "text",
+                  "text": "Start here with the first thing the customer does. This text runs through two columns that are linked: what does not fit in the first one goes on in the second, and it moves along as you type."
+                }
+              ]
+            }
+          },
+          {
+            "id": "how-2",
+            "content": {
+              "type": "paragraph",
+              "inlines": [
+                {
+                  "type": "text",
+                  "text": "Then say what happens next, how long it takes and what the customer needs to bring. Keep the sentences short, and leave out what the reader can ask you later."
+                }
+              ]
+            }
+          },
+          {
+            "id": "how-3",
+            "content": {
+              "type": "paragraph",
+              "inlines": [
+                {
+                  "type": "text",
+                  "text": "End with what the customer has when it is done, and what it costs. If there is a date to know, such as the end of an offer, put it here."
+                }
+              ]
+            }
+          },
+          {
+            "id": "contact",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {
+              "type": "paragraph",
+              "align": "center",
+              "inlines": [{"type": "text", "text": "{{contact}}", "marks": {"bold": true, "color": "#FFFFFF", "size_half_pt": 30}}]
+            }
+          },
+          {
+            "id": "small-print",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "align": "center", "inlines": [{"type": "text", "text": "{{small_print}}", "marks": {"color": "#5B6673", "size_half_pt": 18}}]}
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -36,7 +36,7 @@
 //! and sections laid out again a key.
 //!
 //! ```text
-//! typingcheck.exe [--in-process] [--styled] [--beside] [--chapters N] [--keys N]
+//! typingcheck.exe [--in-process] [--styled] [--beside] [--linked] [--chapters N] [--keys N]
 //! ```
 //!
 //! `--styled` (Phase 12) gives every paragraph a style of the report's own,
@@ -45,6 +45,10 @@
 //!
 //! `--beside` (Phase 14) puts a picture that the text goes around before each
 //! paragraph that is typed in, and a sidebar beside it.
+//!
+//! `--linked` (Phase 15) adds a free-layout section in the middle: a text of
+//! 24 paragraphs that runs through eight linked frames on four pages. The keys
+//! are typed at its start and in its middle.
 
 #![allow(clippy::print_stdout, clippy::unwrap_used, clippy::expect_used)]
 
@@ -155,11 +159,60 @@ fn put_beside(document: &mut Document, picture: &str) {
     }
 }
 
-/// The sample report, with what `--styled` and `--beside` add.
+/// The paragraphs of the text in linked frames, and those typed in.
+const LINKED: usize = 24;
+const LINKED_TYPED: [&str; 2] = ["linked-0", "linked-12"];
+
+/// Puts a free-layout section before the chapter in the middle: one text
+/// through two columns on each of four pages.
+fn put_linked(document: &mut Document) {
+    let words =
+        "This text runs through the columns of a brochure, from one linked frame to the next one. ";
+    let blocks: Vec<_> = (0..LINKED)
+        .map(|n| {
+            json!({"id": format!("linked-{n}"), "content": {"type": "paragraph", "inlines":
+                [{"type": "text", "text": words.repeat(6)}]}})
+        })
+        .collect();
+    let ids: Vec<_> = (0..LINKED).map(|n| format!("linked-{n}")).collect();
+    let frame = |n: usize| {
+        let content = match n {
+            0 => json!({"type": "blocks", "blocks": ids}),
+            _ => json!({"type": "linked", "from": format!("column-{}", n - 1)}),
+        };
+        let x = if n.is_multiple_of(2) { 200 } else { 1100 };
+        json!({"id": format!("column-{n}"), "content": content,
+            "rect": {"x": x, "y": 300, "w": 800, "h": 2300}})
+    };
+    let pages: Vec<_> = (0..4)
+        .map(|p| json!({"frames": [frame(2 * p), frame(2 * p + 1)]}))
+        .collect();
+    let master = document.sections[0].master_page.clone();
+    let section = json!({"id": "linked", "master_page": master, "title": "Linked",
+        "canvas": {"pages": pages}, "blocks": blocks});
+    let middle = document.sections.len() / 2;
+    let section = serde_json::from_value(section).unwrap();
+    document.sections.insert(middle, section);
+}
+
+/// The paragraphs that the keys are typed in: an English one, then one that
+/// gets Bangla.
+fn typed_in(chapters: usize) -> [String; 2] {
+    if flag("--linked") {
+        return LINKED_TYPED.map(str::to_owned);
+    }
+    let middle = chapters / 2;
+    [format!("c{middle}-p5"), format!("c{middle}-p6")]
+}
+
+/// The sample report, with what `--styled`, `--beside` and `--linked` add.
 fn sample(chapters: usize, names: &[String; 3]) -> (Document, Theme) {
     let mut document = report::report(chapters, names);
     if flag("--beside") {
         put_beside(&mut document, &names[0]);
+    }
+    if flag("--linked") {
+        put_linked(&mut document);
     }
     if !flag("--styled") {
         return (document, Theme::default());
@@ -222,9 +275,7 @@ fn measure(chapters: usize, keys: usize) -> Result<Report, String> {
 
     // Type in the middle of the report: an English paragraph, then a
     // Bangla one.
-    let middle = chapters / 2;
-    let english = format!("c{middle}-p5");
-    let bangla = format!("c{middle}-p6");
+    let [english, bangla] = typed_in(chapters);
     let keystrokes = ENGLISH
         .chars()
         .map(|c| (english.as_str(), c))
@@ -377,9 +428,7 @@ fn measure_worker(exe: &Path, chapters: usize, keys: usize) -> Result<Report, St
     let (pages, ..) = lay_out(first)?;
     let cold = started.elapsed();
 
-    let middle = chapters / 2;
-    let english = format!("c{middle}-p5");
-    let bangla = format!("c{middle}-p6");
+    let [english, bangla] = typed_in(chapters);
     let keystrokes = ENGLISH
         .chars()
         .map(|c| (english.as_str(), c))

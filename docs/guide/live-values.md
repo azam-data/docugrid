@@ -27,9 +27,17 @@ If the box says the reference **does not resolve to one value**, it points at mo
 
 To type an ordinary = sign, press `Esc` when the box opens.
 
+If the name is not there at all, a message lists the names you can use: *No table called Deposits. Tables here: Loans.* Nothing is put in until the name is right.
+
+## When rows and columns move
+
+A value that points at a cell follows it. Insert a row above `Summary!C2`, and the value says `Summary!C3` and shows the same number. The same goes for columns, for names, and for every document in the file.
+
+It does not follow a cell that you cut and paste elsewhere, or numbers that you sort. Name the cell, or use a table's column, when the numbers may move like that.
+
 ## When a value breaks
 
-If someone deletes the table or cell a value uses, the value shows as broken, and the top bar says how many things are **to fix before export**. The PDF cannot be made until they are fixed. See [Export or print a report](export-pdf.md).
+If someone deletes the table or cell a value uses, the value shows as broken (**#REF!** when its row or column was deleted), never as another number, and the top bar says how many things are **to fix before export**. The PDF cannot be made until they are fixed. See [Export or print a report](export-pdf.md).
 
 ## Add a small chart in the sentence
 

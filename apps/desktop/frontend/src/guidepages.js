@@ -1827,7 +1827,42 @@ export const GUIDE = {
         "t": "text",
         "v": " too."
        }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If your last change also changed text in another document of the file, and you typed there since, "
+       },
+       {
+        "t": "bold",
+        "v": "Undo"
+       },
+       {
+        "t": "text",
+        "v": " asks you to open that document first."
+       }
       ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Undo"
+      },
+      {
+       "t": "text",
+       "v": " goes back as far as when you opened the file, and up to 100 steps for changes outside the text. It does not take back a passphrase, versions you kept or deleted, or emptying the SQL history. The sign-back studio has its own "
+      },
+      {
+       "t": "bold",
+       "v": "Undo stroke"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
      ]
     }
    ]
@@ -7843,6 +7878,32 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The quickest way is to start from a ready-made one: "
+      },
+      {
+       "t": "bold",
+       "v": "From template"
+      },
+      {
+       "t": "text",
+       "v": " has two reports with a cover and two flyers. See "
+      },
+      {
+       "t": "link",
+       "v": "Start from a template",
+       "to": "templates"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
      "t": "h2",
      "c": [
       {
@@ -8256,8 +8317,123 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " to make the frame as tall as its text."
+       "v": " to make the frame as tall as its text, or link it to another frame."
       }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Let text run on in another frame"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Link two text frames, and what does not fit in the first one goes on in the second, as in the columns of a newspaper. The text moves along when you type."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Click in the frame with the text and click "
+       },
+       {
+        "t": "bold",
+        "v": "Link"
+       },
+       {
+        "t": "text",
+        "v": " on the "
+       },
+       {
+        "t": "bold",
+        "v": "Frame"
+       },
+       {
+        "t": "text",
+        "v": " tab."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click the text frame where the text goes on. Or drag to draw a new one, also on a later page."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "While you work in one of them, "
+      },
+      {
+       "t": "bold",
+       "v": "1 of 2"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "2 of 2"
+      },
+      {
+       "t": "text",
+       "v": " show on the pages, with a dashed line from one to the other. The arrow keys take you from frame to frame."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Link as many frames as you like, each time from the last one. The text can only go on in the same free-layout pages, on the same page or a later one."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Linked frames are equally wide. If you change the width or the inset of one, the others follow."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If the frame you link to has text of its own, that text comes after the text that runs in."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "If you delete one of the frames, its text goes on in the next one. Only with the last frame does the text go too."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Unlink"
+       },
+       {
+        "t": "text",
+        "v": " ends the text at the frame you are in. All the text stays in the frames up to there, and the next one is empty."
+       }
+      ]
      ]
     },
     {
@@ -8373,7 +8549,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " list says in which order a screen reader reads the page aloud, and in which order the text stands in the Word copy. Use its arrows to change it. Shapes are not read."
+       "v": " list says in which order a screen reader reads the page aloud, and in which order the frames follow each other in the Word copy. Linked frames are one item in it. Use its arrows to change it. Shapes are not read."
       }
      ]
     },
@@ -8424,11 +8600,52 @@ export const GUIDE = {
         "t": "text",
         "v": "A free-layout page has no header, footer or columns, and no page breaks."
        }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "In the Word copy"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Each frame is in the same place in Word as in the PDF, and you can type in it there. Linked frames are linked in Word too. Some things differ:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Lines can break at other words, so linked text may go on at another place. Look at the pages in Word before you send them, or send the PDF."
+       }
       ],
       [
        {
         "t": "text",
-        "v": "In the Word copy the text comes one frame after another, not where it stood. Send the PDF when the design matters."
+        "v": "A frame without a colour or an outline grows with its text. One with a colour is made higher when its text is likely too long for it, and the export says so."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A footnote in a frame stands in brackets in the text, and a large first letter is an ordinary letter. Word can't have them there. The export names both."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A wide table stays in its frame."
        }
       ]
      ]
@@ -9096,7 +9313,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "A template is a ready-made start for a letter, a memo or a report: the page design, the logo, the headings and the places to fill in. DocuGrid comes with four, in the "
+       "v": "A template is a ready-made start for a letter, a memo or a report: the page design, the logo, the headings and the places to fill in. DocuGrid comes with eight, in the "
       },
       {
        "t": "bold",
@@ -9148,7 +9365,47 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " a cover page, a contents page and numbered sections."
+        "v": " a cover page, a contents page and numbered sections, with sample figures, a chart and live values."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Report with a bold cover:"
+       },
+       {
+        "t": "text",
+        "v": " a cover on a dark colour, a contents page and numbered sections."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Report with a picture cover:"
+       },
+       {
+        "t": "text",
+        "v": " the same with a picture across the top of the cover and the main points beside the title."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Flyer for an event:"
+       },
+       {
+        "t": "text",
+        "v": " one page with the date, the place, the programme and how to sign up."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Flyer for a product or service:"
+       },
+       {
+        "t": "text",
+        "v": " one page with a headline, a picture, three benefits and how it works."
        }
       ]
      ]
@@ -9258,6 +9515,125 @@ export const GUIDE = {
        "t": "text",
        "v": " file with Notepad."
       }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Change a cover or a flyer"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The covers and flyers are free-layout pages: each thing stands in a frame of its own that you can move, resize and recolour. See "
+      },
+      {
+       "t": "link",
+       "v": "Draw a cover or a free-layout page",
+       "to": "free-layout"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Your own picture:"
+       },
+       {
+        "t": "text",
+        "v": " click the drawing's border and press "
+       },
+       {
+        "t": "code",
+        "v": "Delete"
+       },
+       {
+        "t": "text",
+        "v": ". Then click "
+       },
+       {
+        "t": "bold",
+        "v": "Picture"
+       },
+       {
+        "t": "text",
+        "v": " on the "
+       },
+       {
+        "t": "bold",
+        "v": "Frame"
+       },
+       {
+        "t": "text",
+        "v": " tab, drag where the drawing was, and pick your file."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "A long title:"
+       },
+       {
+        "t": "text",
+        "v": " text that does not fit its frame is cut off. The "
+       },
+       {
+        "t": "bold",
+        "v": "Frames"
+       },
+       {
+        "t": "text",
+        "v": " list warns you. Make the frame taller or the letters smaller."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "A cover for a report you already have:"
+       },
+       {
+        "t": "text",
+        "v": " make a report from the template, then copy your text into it. Or add the cover to your file as a document of its own ("
+       },
+       {
+        "t": "bold",
+        "v": "+ New"
+       },
+       {
+        "t": "text",
+        "v": " › "
+       },
+       {
+        "t": "bold",
+        "v": "From a template…"
+       },
+       {
+        "t": "text",
+        "v": ") and export the group as one PDF. See "
+       },
+       {
+        "t": "link",
+        "v": "Keep several documents in one file",
+        "to": "several-documents"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
      ]
     },
     {
@@ -10475,7 +10851,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " in the top bar step back through the changes to Calc and the charts, newest first. Hold the mouse over "
+       "v": " in the top bar step back through the changes to Calc and the charts, newest first, and leave your text alone. Hold the mouse over "
       },
       {
        "t": "bold",
@@ -11542,6 +11918,66 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If the name is not there at all, a message lists the names you can use: "
+      },
+      {
+       "t": "italic",
+       "v": "No table called Deposits. Tables here: Loans."
+      },
+      {
+       "t": "text",
+       "v": " Nothing is put in until the name is right."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "When rows and columns move"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A value that points at a cell follows it. Insert a row above "
+      },
+      {
+       "t": "code",
+       "v": "Summary!C2"
+      },
+      {
+       "t": "text",
+       "v": ", and the value says "
+      },
+      {
+       "t": "code",
+       "v": "Summary!C3"
+      },
+      {
+       "t": "text",
+       "v": " and shows the same number. The same goes for columns, for names, and for every document in the file."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "It does not follow a cell that you cut and paste elsewhere, or numbers that you sort. Name the cell, or use a table's column, when the numbers may move like that."
+      }
+     ]
+    },
+    {
      "t": "h2",
      "c": [
       {
@@ -11555,7 +11991,15 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "If someone deletes the table or cell a value uses, the value shows as broken, and the top bar says how many things are "
+       "v": "If someone deletes the table or cell a value uses, the value shows as broken ("
+      },
+      {
+       "t": "bold",
+       "v": "#REF!"
+      },
+      {
+       "t": "text",
+       "v": " when its row or column was deleted), never as another number, and the top bar says how many things are "
       },
       {
        "t": "bold",
@@ -14983,6 +15427,35 @@ export const GUIDE = {
       ],
       [
        {
+        "t": "bold",
+        "v": "It can't guess a name."
+       },
+       {
+        "t": "text",
+        "v": " If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Each change can be undone"
+       },
+       {
+        "t": "text",
+        "v": " in one step while it works on the report. Once it has saved, go back with "
+       },
+       {
+        "t": "link",
+        "v": "Version history",
+        "to": "files"
+       },
+       {
+        "t": "text",
+        "v": " if versions were kept."
+       }
+      ],
+      [
+       {
         "t": "text",
         "v": "Some things stay "
        },
@@ -15208,6 +15681,18 @@ export const GUIDE = {
        {
         "t": "text",
         "v": "\"Make a cover page with our logo, the title and a blue band across the top.\""
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "\"Make a flyer for our open day from the event template.\""
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "\"Let the text of the left frame go on in the right one.\""
        }
       ],
       [
@@ -15730,7 +16215,23 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ": a live value points at a table, cell or name that is no longer there, or no longer holds one value. Click the shaded value in the text and pick it again. See "
+        "v": ": a live value points at a table, cell or name that is no longer there, or no longer holds one value. With "
+       },
+       {
+        "t": "bold",
+        "v": "#REF!"
+       },
+       {
+        "t": "text",
+        "v": " in it, the row or column of its cell was deleted. "
+       },
+       {
+        "t": "bold",
+        "v": "Undo"
+       },
+       {
+        "t": "text",
+        "v": " brings it back, or click the shaded value in the text and pick it again. See "
        },
        {
         "t": "link",
@@ -15837,6 +16338,92 @@ export const GUIDE = {
         "v": ": a heading skips a level. Change it as the message says, or add the missing heading above it."
        }
       ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "\"No table called …\""
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "You typed or pasted the name of a table, column, sheet, cell name or font that is not there. The message lists those that are. Nothing was changed: correct the name and try again."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If it shows when you "
+      },
+      {
+       "t": "bold",
+       "v": "paste text from another report"
+      },
+      {
+       "t": "text",
+       "v": ", that text has live values or tables which this report does not have. Bring the table over first (see "
+      },
+      {
+       "t": "link",
+       "v": "Make tables and put them in the report",
+       "to": "calc-tables"
+      },
+      {
+       "t": "text",
+       "v": "), or paste as plain text with "
+      },
+      {
+       "t": "code",
+       "v": "Ctrl+Shift+V"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "\"Undone: …\""
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "This is not an error. "
+      },
+      {
+       "t": "bold",
+       "v": "Undo"
+      },
+      {
+       "t": "text",
+       "v": " took back something that you may not see on the page, such as a cell or a chart, and says what. "
+      },
+      {
+       "t": "bold",
+       "v": "Redo"
+      },
+      {
+       "t": "text",
+       "v": " puts it back."
+      }
      ]
     },
     {

@@ -1,6 +1,16 @@
 # Phase 15: checks on the owner's PC
 
-Run these on the Windows build. The list grows with each session.
+Run these on the Windows build.
+
+## Check these first
+
+If time is short, these ten cover what is new and most likely to go wrong:
+
+- **40, 41:** the Word copy of a free-layout page, in real Word (nobody has done this yet).
+- **46, 47, 49:** the new covers and flyers.
+- **7, 9, 16:** linked frames on the screen: link, the caret, the typing speed.
+- **28:** Undo over text, Calc, data and look, in one row.
+- **18, 21:** live values when rows are added and deleted.
 
 ## Linked frames, made by an agent (session 1)
 
@@ -122,3 +132,28 @@ These use `dgd`, beside DocuGrid in its folder, and the sample in
     both, and in Word the note is in brackets.
 45. Update the contents list in Word (right-click, **Update Field**): headings in frames
     are in it.
+
+## Covers, flyers and the guide (session 4)
+
+46. Click **From template**: eight templates show, each with a picture of its first page.
+    Pick **Report with a bold cover**, fill in the fields and click **Make document**:
+    the cover, a contents page and a numbered report. Do the same with **Report with a
+    picture cover**. Do they look good enough to send out? Say what you would change.
+47. The same with **Flyer for an event** and **Flyer for a product or service**. Each is
+    one page and nothing is cut off. In the second, type in the left column under **How it
+    works**: the text goes on in the right one.
+48. On a cover, move a coloured block, change its colour and drag the title. Undo each.
+49. Export the picture cover and the service flyer as PDF and as a Word copy, and open the
+    Word copies in real Word: the same picture, colours and places, and the white text is
+    on its dark colour.
+50. Make a cover with a long title of about 100 letters, and one in Bangla: does the title
+    stay in its frame? If not, the **Frames** list warns.
+51. In the open report, **+ New › From a template…** and pick a cover: it comes in as a
+    document of its own. Undo takes it out.
+52. Replace the drawing on the picture cover with a photo of your own, as the guide says
+    (**Start from a template**, "Change a cover or a flyer").
+53. Read the guide pages **Draw a cover or a free-layout page**, **Start from a template** and
+    "When rows and columns move" in **Put live numbers in your sentences**. Is anything
+    unclear or not as you see it on the screen?
+54. **typingcheck.exe --linked** (in the test build): types in a text that runs through
+    eight linked frames. The first report should say PASS.

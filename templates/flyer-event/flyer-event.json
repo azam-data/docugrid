@@ -1,0 +1,148 @@
+{
+  "format": "docugrid-template",
+  "version": 1,
+  "name": "Flyer for an event",
+  "description": "One page for a talk, a training day or an open day: what it is, when, where, the programme and how to sign up.",
+  "fields": [
+    {"name": "event", "label": "Name of the event", "example": "Saving for Your First Home", "required": true},
+    {"name": "tagline", "label": "One line about it", "example": "A free evening with questions and answers"},
+    {"name": "organiser", "label": "Organiser", "example": "Your Company Ltd", "required": true},
+    {"name": "date", "label": "Date", "example": "Thursday 21 January 2027", "required": true},
+    {"name": "time", "label": "Time", "example": "5:00 to 7:00 PM", "required": true},
+    {"name": "place", "label": "Place", "example": "Community Hall\n12 Main Road", "required": true, "multiline": true},
+    {"name": "audience", "label": "Who it is for", "example": "Anyone who plans to buy a home"},
+    {"name": "sign_up", "label": "How to sign up", "example": "Write to events@example.com by 14 January", "required": true}
+  ],
+  "theme": {
+    "typography": {"number_headings": false, "body_size_pt": 13, "heading_size_pt": [40, 17, 14], "heading_color": "#A23E12"},
+    "master_pages": {"flyer": {"label": "Event flyer", "margins": {"top": 20, "bottom": 20, "left": 20, "right": 20}, "numbering": "none"}}
+  },
+  "document": {
+    "title": "{{event}}",
+    "sections": [
+      {
+        "master_page": "flyer",
+        "title": "Flyer",
+        "canvas": {
+          "pages": [
+            {
+              "frames": [
+                {"id": "top", "rect": {"x": 0, "y": 0, "w": 2100, "h": 1080}, "fill": "#A23E12", "content": {"type": "shape", "shape": "rectangle"}},
+                {"id": "circle-1", "rect": {"x": 1560, "y": 60, "w": 460, "h": 460}, "fill": "#BF5524", "content": {"type": "shape", "shape": "ellipse"}},
+                {"id": "circle-2", "rect": {"x": 1380, "y": 330, "w": 240, "h": 240}, "fill": "#E8A24A", "content": {"type": "shape", "shape": "ellipse"}},
+                {"id": "organiser-frame", "rect": {"x": 200, "y": 180, "w": 1100, "h": 120}, "content": {"type": "blocks", "blocks": ["organiser"]}},
+                {"id": "title-frame", "rect": {"x": 200, "y": 400, "w": 1100, "h": 640}, "content": {"type": "blocks", "blocks": ["event", "tagline"]}},
+                {
+                  "id": "when-frame",
+                  "rect": {"x": 200, "y": 1180, "w": 533, "h": 460},
+                  "fill": "#FBEFE6",
+                  "inset": 50,
+                  "content": {"type": "blocks", "blocks": ["when-title", "when"]}
+                },
+                {
+                  "id": "where-frame",
+                  "rect": {"x": 783, "y": 1180, "w": 533, "h": 460},
+                  "fill": "#FBEFE6",
+                  "inset": 50,
+                  "content": {"type": "blocks", "blocks": ["where-title", "where"]}
+                },
+                {
+                  "id": "who-frame",
+                  "rect": {"x": 1366, "y": 1180, "w": 534, "h": 460},
+                  "fill": "#FBEFE6",
+                  "inset": 50,
+                  "content": {"type": "blocks", "blocks": ["who-title", "who"]}
+                },
+                {"id": "about-frame", "rect": {"x": 200, "y": 1760, "w": 800, "h": 760}, "content": {"type": "blocks", "blocks": ["about-title", "about", "about-more"]}},
+                {"id": "programme-frame", "rect": {"x": 1100, "y": 1760, "w": 800, "h": 760}, "content": {"type": "blocks", "blocks": ["programme-title", "programme"]}},
+                {"id": "foot", "rect": {"x": 0, "y": 2600, "w": 2100, "h": 370}, "fill": "#2B2B2B", "content": {"type": "shape", "shape": "rectangle"}},
+                {"id": "sign-up-frame", "rect": {"x": 200, "y": 2670, "w": 1700, "h": 240}, "content": {"type": "blocks", "blocks": ["sign-up"]}}
+              ]
+            }
+          ]
+        },
+        "blocks": [
+          {
+            "id": "organiser",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{organiser}}", "marks": {"bold": true, "color": "#FFFFFF", "size_half_pt": 26}}]}
+          },
+          {
+            "id": "event",
+            "format": {"space_before_pt": 0, "space_after_pt": 10},
+            "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "{{event}}", "marks": {"color": "#FFFFFF"}}]}
+          },
+          {
+            "id": "tagline",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{tagline}}", "marks": {"color": "#FBEFE6", "size_half_pt": 32}}]}
+          },
+          {
+            "id": "when-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 4},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "When", "marks": {"color": "#A23E12"}}]}
+          },
+          {
+            "id": "when",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {
+              "type": "paragraph",
+              "inlines": [{"type": "text", "text": "{{date}}", "marks": {"bold": true}}, {"type": "line_break"}, {"type": "text", "text": "{{time}}"}]
+            }
+          },
+          {
+            "id": "where-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 4},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Where", "marks": {"color": "#A23E12"}}]}
+          },
+          {"id": "where", "format": {"space_before_pt": 0, "space_after_pt": 0}, "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{place}}"}]}},
+          {
+            "id": "who-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 4},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Who it is for", "marks": {"color": "#A23E12"}}]}
+          },
+          {"id": "who", "format": {"space_before_pt": 0, "space_after_pt": 0}, "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "{{audience}}"}]}},
+          {
+            "id": "about-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 6},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "What to expect"}]}
+          },
+          {
+            "id": "about",
+            "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Say in a few sentences what people will learn or do, and why it is worth their time."}]}
+          },
+          {"id": "about-more", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Add who will speak, what to bring and whether there is a fee."}]}},
+          {
+            "id": "programme-title",
+            "format": {"space_before_pt": 0, "space_after_pt": 6},
+            "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Programme"}]}
+          },
+          {
+            "id": "programme",
+            "content": {
+              "type": "list",
+              "ordered": false,
+              "items": [
+                {"inlines": [{"type": "text", "text": "Welcome"}]},
+                {"inlines": [{"type": "text", "text": "Talk: the main topic"}]},
+                {"inlines": [{"type": "text", "text": "Questions and answers"}]},
+                {"inlines": [{"type": "text", "text": "Tea and time to meet"}]}
+              ]
+            }
+          },
+          {
+            "id": "sign-up",
+            "format": {"space_before_pt": 0, "space_after_pt": 0},
+            "content": {
+              "type": "paragraph",
+              "inlines": [
+                {"type": "text", "text": "Sign up: ", "marks": {"bold": true, "color": "#E8A24A", "size_half_pt": 32}},
+                {"type": "text", "text": "{{sign_up}}", "marks": {"color": "#FFFFFF", "size_half_pt": 32}}
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

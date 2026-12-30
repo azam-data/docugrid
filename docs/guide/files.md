@@ -53,3 +53,6 @@ Click **New** (`Ctrl+N`). You get an empty report called **Untitled report**. It
 - **Redo** (`Ctrl+Y`) puts back what you undid.
 - Hold the mouse over **Undo** to see what it will take back. When that isn't in the text, a message says what was undone.
 - A change of font, size or colour is taken back by itself, also right after typing. That goes for the **Document font** too.
+- If your last change also changed text in another document of the file, and you typed there since, **Undo** asks you to open that document first.
+
+**Undo** goes back as far as when you opened the file, and up to 100 steps for changes outside the text. It does not take back a passphrase, versions you kept or deleted, or emptying the SQL history. The sign-back studio has its own **Undo stroke**.

@@ -1,6 +1,6 @@
 // Part 6-6b: New from template asks for the fields and opens the report;
 // a template with problems lists every one. Phase 12: the list of templates
-// with their first pages, and fields of several lines.
+// with their first pages, and fields of several lines. Phase 15: covers and flyers.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +37,8 @@ test('a report is made from a template with its fields filled in', async ({ page
 
 test('a template is picked from the list, with an address of several lines', async ({ page, app }) => {
   await page.click('#btn-from-template');
-  await expect(page.locator('.tpl-card')).toHaveCount(4);
-  await expect(page.locator('.tpl-page img')).toHaveCount(4);
+  await expect(page.locator('.tpl-card')).toHaveCount(8);
+  await expect(page.locator('.tpl-page img')).toHaveCount(8);
   await page.click('.tpl-card:has-text("Internal memo")');
   await expect(page.locator('#tpl-title')).toHaveText('Internal memo');
   await page.click('#tpl-back');
@@ -53,6 +53,22 @@ test('a template is picked from the list, with an address of several lines', asy
   const doc = await coreDocument(app);
   const kinds = doc.sections[0].blocks[2].content.inlines.slice(-3).map((i) => i.text || i.type);
   expect(kinds).toEqual(['House 12, Road 5', 'line_break', 'Dhaka 1212']);
+});
+
+test('a flyer comes with its frames, its picture and linked columns', async ({ page, app }) => {
+  await page.click('#btn-from-template');
+  await page.click('.tpl-card:has-text("Flyer for a product or service")');
+  await page.fill('#tpl-f-headline', 'Open an account in ten minutes');
+  await page.fill('#tpl-f-offer', 'Bring your ID card.');
+  await page.fill('#tpl-f-organisation', 'Your Company Ltd');
+  await page.fill('#tpl-f-contact', 'Visit any branch');
+  await page.click('#tpl-make');
+  await expect(page.locator('#modal-template')).toBeHidden();
+  const doc = await coreDocument(app);
+  expect(doc.title).toBe('Open an account in ten minutes');
+  const { frames } = doc.sections[0].canvas.pages[0];
+  expect(frames.find((f) => f.id === 'how-more-frame').content).toEqual({ type: 'linked', from: 'how-frame' });
+  expect(doc.sections[0].blocks.some((b) => b.content.type === 'image')).toBe(true);
 });
 
 test('a template with mistakes lists every one and makes nothing', async ({ page, app }) => {

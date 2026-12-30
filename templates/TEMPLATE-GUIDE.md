@@ -694,3 +694,7 @@ pass the check, so they are a good starting point to copy.
 | `formal-letter` | Fields (required and optional), a logo, right-aligned date, an address of several lines (`multiline`), line breaks inside a paragraph, a signature block. |
 | `internal-memo` | A header and "Page 1 of 2" footer, headings, a numbered list and a callout. |
 | `quarterly-report` | A table with sample figures and formulas, key figures in the text, a pivot table and a chart of it. Three Master Pages: a cover with the document title, a contents page (lower-case Roman page numbers, `table_of_contents`), and the body with numbered headings, a header and a footer. |
+| `cover-bold` | A free-layout cover: coloured shapes behind text frames, white text on a dark colour, then a contents page and numbered sections. |
+| `cover-picture` | A free-layout cover with a picture from edge to edge, and a list in a frame with a fill and an inset. |
+| `flyer-event` | A one-page flyer: a large title, three cards beside each other, a list and a coloured foot. `number_headings` is off. |
+| `flyer-service` | A one-page flyer with a picture, three cards and two linked frames that share one text. |

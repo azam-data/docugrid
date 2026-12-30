@@ -7,6 +7,8 @@ This is optional. You do not need it to use DocuGrid.
 ## What an agent can and cannot do
 
 - It works **only in the folders you give it**. You decide, folder by folder, whether it may only open files there, also save reports there, or also save PDF and Word exports there.
+- **It can't guess a name.** If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are.
+- **Each change can be undone** in one step while it works on the report. Once it has saved, go back with [Version history](files.md) if versions were kept.
 - Some things stay **for people only**: passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL history and change log, and opening links. An agent that asks is refused.
 - **Everything it does is recorded in the report.** Open the report in DocuGrid and click the lock at the bottom of the left strip: the security list says **An agent used dgd on this file**, with how many commands and when.
 
@@ -54,6 +56,8 @@ The app then sees 30 tools: the commands used most, and two that find and run al
 An agent can do nearly all that the buttons do. For example:
 
 - "Make a cover page with our logo, the title and a blue band across the top."
+- "Make a flyer for our open day from the event template."
+- "Let the text of the left frame go on in the right one."
 - "Put the 42% growth as a key figure beside the first paragraph."
 - "Let the text go around the branch photo, and cut a tenth off its left side."
 

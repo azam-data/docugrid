@@ -506,10 +506,10 @@ request per phase, branches `phase-14` and `phase-15`.
   a quote in a box beside the text), in the PDF (reading order kept) and
   the Word copy. Picture tools, on the Picture tab of 13-3: crop (the file
   has a place for it, nothing in the app sets it), rotate, and a border.
-- **15 (4):** frames that link so text flows from one to the next, export
-  to PDF and Word, and templates for covers and one-page flyers, with
-  agent commands in each session. (15-1, linked frames in the file, the PDF
-  and the agent commands, is done; the split is in `phase-15-notes.md`.)
+- **15 (4):** (Done, with the fixes of gaps 1 to 3 from the check against the
+  owner's rules; see `phase-15-notes.md`.) frames that link so text flows
+  from one to the next, export to PDF and Word, and templates for covers and
+  one-page flyers, with agent commands in each session.
 
 ### Phase 16: Sign-back on any PDF (3 sessions)
 

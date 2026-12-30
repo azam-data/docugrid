@@ -1,11 +1,15 @@
 # Start from a template
 
-A template is a ready-made start for a letter, a memo or a report: the page design, the logo, the headings and the places to fill in. DocuGrid comes with four, in the **templates** folder next to the program:
+A template is a ready-made start for a letter, a memo or a report: the page design, the logo, the headings and the places to fill in. DocuGrid comes with eight, in the **templates** folder next to the program:
 
 - **Letterhead:** a blank page with your logo and address line.
 - **Formal letter:** date, recipient, subject and a signature block.
 - **Internal memo:** to, from, date and subject, then the message and the actions.
-- **Quarterly report:** a cover page, a contents page and numbered sections.
+- **Quarterly report:** a cover page, a contents page and numbered sections, with sample figures, a chart and live values.
+- **Report with a bold cover:** a cover on a dark colour, a contents page and numbered sections.
+- **Report with a picture cover:** the same with a picture across the top of the cover and the main points beside the title.
+- **Flyer for an event:** one page with the date, the place, the programme and how to sign up.
+- **Flyer for a product or service:** one page with a headline, a picture, three benefits and how it works.
 
 ## Make a report from a template
 
@@ -15,6 +19,14 @@ A template is a ready-made start for a letter, a memo or a report: the page desi
 4. Click **Make document**. The new report opens, not yet saved. Click **Save As** to keep it.
 
 Change the logo and the company name in the examples to your own before you use them: open the template's folder, put your logo file there with the same name, and change the text in the `.json` file with Notepad.
+
+## Change a cover or a flyer
+
+The covers and flyers are free-layout pages: each thing stands in a frame of its own that you can move, resize and recolour. See [Draw a cover or a free-layout page](free-layout.md).
+
+- **Your own picture:** click the drawing's border and press `Delete`. Then click **Picture** on the **Frame** tab, drag where the drawing was, and pick your file.
+- **A long title:** text that does not fit its frame is cut off. The **Frames** list warns you. Make the frame taller or the letters smaller.
+- **A cover for a report you already have:** make a report from the template, then copy your text into it. Or add the cover to your file as a document of its own (**+ New** › **From a template…**) and export the group as one PDF. See [Keep several documents in one file](several-documents.md).
 
 ## Make your own template
 

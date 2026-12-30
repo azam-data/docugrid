@@ -6,7 +6,7 @@ This page lists the messages you are most likely to see, what they mean, and wha
 
 The top bar shows this with a count when something in the report does not work out. The PDF cannot be made until each one is fixed. Open **Publish**: **Before export** lists them. Click **Go to the document** to fix them.
 
-- **Data Pill** and a name, such as *Data Pill Capital[Total]*: a live value points at a table, cell or name that is no longer there, or no longer holds one value. Click the shaded value in the text and pick it again. See [Put live numbers in your sentences](live-values.md).
+- **Data Pill** and a name, such as *Data Pill Capital[Total]*: a live value points at a table, cell or name that is no longer there, or no longer holds one value. With **#REF!** in it, the row or column of its cell was deleted. **Undo** brings it back, or click the shaded value in the text and pick it again. See [Put live numbers in your sentences](live-values.md).
 - **table** and a name: the report shows a Calc table that was deleted or renamed outside DocuGrid. Insert the table again, or delete the block.
 - **chart** and a name: the chart was deleted. Delete the block, or make the chart again.
 - **picture**: a picture's file is missing from the report. Delete it and insert it again.
@@ -14,6 +14,16 @@ The top bar shows this with a count when something in the report does not work o
 - **cross-reference**: a reference to another part of the report points at a block that was deleted. The pages show **[missing reference]** there. Double-click it to pick another.
 - **The first heading … is Heading 2. Make it Heading 1**: the report's first heading must be Heading 1. Click in that heading and pick **Heading 1** in the style box.
 - **… is Heading 3 straight after a Heading 1. Make it Heading 2**: a heading skips a level. Change it as the message says, or add the missing heading above it.
+
+## "No table called …"
+
+You typed or pasted the name of a table, column, sheet, cell name or font that is not there. The message lists those that are. Nothing was changed: correct the name and try again.
+
+If it shows when you **paste text from another report**, that text has live values or tables which this report does not have. Bring the table over first (see [Make tables and put them in the report](calc-tables.md)), or paste as plain text with `Ctrl+Shift+V`.
+
+## "Undone: …"
+
+This is not an error. **Undo** took back something that you may not see on the page, such as a cell or a chart, and says what. **Redo** puts it back.
 
 ## When the export stops
 
