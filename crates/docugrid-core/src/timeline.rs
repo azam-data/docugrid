@@ -404,19 +404,14 @@ impl OpenDoc {
             !steps.iter().any(half)
         };
         let text = text.filter(whole);
-        let mut why = None;
-        for (n, step) in steps.iter().enumerate().rev() {
-            if text.is_some_and(|at| (at > step.at) == back) {
-                break;
-            }
-            match self.blocked(n, back) {
-                None => return Ok(Some(Next::File(n))),
-                Some(reason) => {
-                    why = Some(reason);
-                    break;
-                }
-            }
-        }
+        // The last one there is the next in order.
+        let file = steps.len().checked_sub(1);
+        let file = file.filter(|n| text.is_none_or(|at| (at > steps[*n].at) != back));
+        let why = match file.map(|n| (n, self.blocked(n, back))) {
+            Some((n, None)) => return Ok(Some(Next::File(n))),
+            Some((_, why)) => why,
+            None => None,
+        };
         match (text, why) {
             (Some(_), _) => Ok(Some(Next::Text)),
             (None, Some(why)) => Err(why),
