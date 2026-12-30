@@ -1,0 +1,688 @@
+[
+  {
+    "name": "bold on some words",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans grew by "},{"type":"data_pill","reference":"Loans[Amount]"},{"type":"text","text":" this year"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",5]
+    ],
+    "window": ["switch","bold"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":5}],"bold":true},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans","marks":{"bold":true}},{"type":"text","text":" grew by "},{"type":"data_pill","reference":"Loans[Amount]"},{"type":"text","text":" this year"}]}}
+    ]
+  },
+  {
+    "name": "bold off again joins the words",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans","marks":{"bold":true}},{"type":"text","text":" grew"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",5]
+    ],
+    "window": ["switch","bold"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":5}],"bold":false},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans grew"}]}}
+    ]
+  },
+  {
+    "name": "italic over a live value, two paragraphs and a list",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Up "},{"type":"data_pill","reference":"Loans[Amount]"},{"type":"text","text":" now"}]}},
+      {"id":"h","content":{"type":"heading","level":2,"inlines":[{"type":"text","text":"Next"}]}},
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]},{"inlines":[{"type":"text","text":"three"}]}]}}
+    ],
+    "select": [
+      ["a",3],
+      ["l",2,[1]]
+    ],
+    "window": ["switch","italic"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":3,"end":8},{"block":"h","slot":"body","start":0,"end":4},{"block":"l","slot":{"item":[0]},"start":0,"end":3},{"block":"l","slot":{"item":[0,0]},"start":0,"end":3},{"block":"l","slot":{"item":[1]},"start":0,"end":2}],"italic":true},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Up "},{"type":"data_pill","reference":"Loans[Amount]"},{"type":"text","text":" now","marks":{"italic":true}}]}},
+      {"id":"h","content":{"type":"heading","level":2,"inlines":[{"type":"text","text":"Next","marks":{"italic":true}}]}},
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one","marks":{"italic":true}}],"children":[{"inlines":[{"type":"text","text":"two","marks":{"italic":true}}]}]},{"inlines":[{"type":"text","text":"th","marks":{"italic":true}},{"type":"text","text":"ree"}]}]}}
+    ]
+  },
+  {
+    "name": "Bangla words and a sign outside the basic plane",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"😀 আমাদের ঋণ বেড়েছে"}]}}
+    ],
+    "select": [
+      ["a",3],
+      ["a",9]
+    ],
+    "window": ["mark","color",{"value":"#AA0000"}],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":3,"end":9}],"color":"#AA0000"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"😀 "},{"type":"text","text":"আমাদের","marks":{"color":"#AA0000"}},{"type":"text","text":" ঋণ বেড়েছে"}]}}
+    ]
+  },
+  {
+    "name": "Arabic, underlined",
+    "blocks": [
+      {"id":"a","dir":"rtl","lang":"ar","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"نمت القروض هذا العام"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",3]
+    ],
+    "window": ["switch","underline"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":3}],"underline":true},
+    "after": [
+      {"id":"a","dir":"rtl","lang":"ar","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"نمت","marks":{"underline":true}},{"type":"text","text":" القروض هذا العام"}]}}
+    ]
+  },
+  {
+    "name": "a size in place of another",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"big","marks":{"size_half_pt":40}},{"type":"text","text":" small"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",6]
+    ],
+    "window": ["mark","size",{"value":28}],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":6}],"size_half_pt":28},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"big sm","marks":{"size_half_pt":28}},{"type":"text","text":"all"}]}}
+    ]
+  },
+  {
+    "name": "a font taken off",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one","marks":{"font":"Noto Serif","bold":true}},{"type":"text","text":" two"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",3]
+    ],
+    "window": ["mark","font",null],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":3}],"font":"none"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one","marks":{"bold":true}},{"type":"text","text":" two"}]}}
+    ]
+  },
+  {
+    "name": "raised",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"CO2"}]}}
+    ],
+    "select": [
+      ["a",2],
+      ["a",3]
+    ],
+    "window": ["mark","script",{"value":"sub"}],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":2,"end":3}],"script":"sub"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"CO"},{"type":"text","text":"2","marks":{"script":"sub"}}]}}
+    ]
+  },
+  {
+    "name": "a link",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"See the site"}]}}
+    ],
+    "select": [
+      ["a",8],
+      ["a",12]
+    ],
+    "window": ["mark","link",{"href":"https://example.com/"}],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":8,"end":12}],"link":"https://example.com/"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"See the "},{"type":"text","text":"site","marks":{"link":"https://example.com/"}}]}}
+    ]
+  },
+  {
+    "name": "all formatting off, not the link",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one","marks":{"bold":true,"color":"#123456","link":"https://example.com/"}},{"type":"text","text":" two","marks":{"italic":true,"style":"term"}}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",7]
+    ],
+    "window": ["clear"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":7}],"clear":true},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one","marks":{"link":"https://example.com/"}},{"type":"text","text":" two"}]}}
+    ]
+  },
+  {
+    "name": "the report's own style for words",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Tier 1 capital"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",6]
+    ],
+    "window": ["mark","own_style",{"id":"term"}],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":6}],"style":"term"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Tier 1","marks":{"style":"term"}},{"type":"text","text":" capital"}]}}
+    ]
+  },
+  {
+    "name": "bold, tracked",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans grew"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",5]
+    ],
+    "window": ["switch","bold"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":5}],"bold":true},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans","marks":{"bold":true,"formatted":{"author":"Author","at":"T","was":{}}}},{"type":"text","text":" grew"}]}}
+    ]
+  },
+  {
+    "name": "bold off, tracked, looks as before",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans","marks":{"bold":true,"formatted":{"author":"Author","at":"T"}}},{"type":"text","text":" grew"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",5]
+    ],
+    "window": ["switch","bold"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":5}],"bold":false},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans grew"}]}}
+    ]
+  },
+  {
+    "name": "words of one's own are new anyway",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans","marks":{"track":{"inserted":{"author":"Author","at":"T"}}}},{"type":"text","text":" grew","marks":{"track":{"inserted":{"author":"Rima","at":"T"}}}}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["a",10]
+    ],
+    "window": ["switch","bold"],
+    "ask": {"cmd":"format_text","places":[{"block":"a","slot":"body","start":0,"end":10}],"bold":true},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Loans","marks":{"bold":true,"track":{"inserted":{"author":"Author","at":"T"}}}},{"type":"text","text":" grew","marks":{"bold":true,"track":{"inserted":{"author":"Rima","at":"T"}},"formatted":{"author":"Author","at":"T","was":{}}}}]}}
+    ]
+  },
+  {
+    "name": "a paragraph made a heading",
+    "blocks": [
+      {"id":"a","format":{"space_before_pt":6},"content":{"type":"paragraph","style":"normal","align":"center","inlines":[{"type":"text","text":"Results"}]}}
+    ],
+    "select": [
+      ["a",2]
+    ],
+    "window": ["kind","h2"],
+    "ask": {"cmd":"set_text_kind","blocks":["a"],"kind":"heading_2"},
+    "after": [
+      {"id":"a","format":{"space_before_pt":6},"content":{"type":"heading","level":2,"align":"center","inlines":[{"type":"text","text":"Results"}]}}
+    ]
+  },
+  {
+    "name": "a heading keeps no tab stops",
+    "blocks": [
+      {"id":"a","format":{"tabs":[{"at_tenths_mm":300}],"drop_cap_lines":3,"space_after_pt":4},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Results"}]}}
+    ],
+    "select": [
+      ["a",2]
+    ],
+    "window": ["kind","h1"],
+    "ask": {"cmd":"set_text_kind","blocks":["a"],"kind":"heading_1"},
+    "after": [
+      {"id":"a","format":{"space_after_pt":4},"content":{"type":"heading","level":1,"inlines":[{"type":"text","text":"Results"}]}}
+    ]
+  },
+  {
+    "name": "a heading made a quote",
+    "blocks": [
+      {"id":"h","lang":"bn","content":{"type":"heading","level":3,"inlines":[{"type":"text","text":"আমাদের ঋণ বেড়েছে"}]}}
+    ],
+    "select": [
+      ["h",2]
+    ],
+    "window": ["kind","quote"],
+    "ask": {"cmd":"set_text_kind","blocks":["h"],"kind":"quote"},
+    "after": [
+      {"id":"h","lang":"bn","content":{"type":"paragraph","style":"quote","align":"start","inlines":[{"type":"text","text":"আমাদের ঋণ বেড়েছে"}]}}
+    ]
+  },
+  {
+    "name": "a paragraph out of its style",
+    "blocks": [
+      {"id":"a","format":{"style":"key","space_after_pt":3},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"x"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["kind","normal"],
+    "ask": {"cmd":"set_text_kind","blocks":["a"],"kind":"paragraph"},
+    "after": [
+      {"id":"a","format":{"space_after_pt":3},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"x"}]}}
+    ]
+  },
+  {
+    "name": "a heading, tracked",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Results"}]}}
+    ],
+    "select": [
+      ["a",2]
+    ],
+    "window": ["kind","h2"],
+    "ask": {"cmd":"set_text_kind","blocks":["a"],"kind":"heading_2"},
+    "after": [
+      {"id":"a","track":{"formatted":{"author":"Author","at":"T","was":{"as":{"type":"paragraph","style":"normal","align":"start"}}}},"content":{"type":"heading","level":2,"inlines":[{"type":"text","text":"Results"}]}}
+    ]
+  },
+  {
+    "name": "a heading again a paragraph, tracked",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","track":{"formatted":{"author":"Author","at":"T","was":{"as":{"type":"paragraph","style":"normal","align":"start"}}}},"content":{"type":"heading","level":2,"inlines":[{"type":"text","text":"Results"}]}}
+    ],
+    "select": [
+      ["a",2]
+    ],
+    "window": ["kind","normal"],
+    "ask": {"cmd":"set_text_kind","blocks":["a"],"kind":"paragraph"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"Results"}]}}
+    ]
+  },
+  {
+    "name": "a list out of its style",
+    "blocks": [
+      {"id":"l","format":{"style":"key"},"content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ],
+    "select": [
+      ["l",0,[0]]
+    ],
+    "window": ["kind","normal"],
+    "ask": {"cmd":"format_paragraphs","blocks":["l"],"style":"none"},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ]
+  },
+  {
+    "name": "a paragraph made a numbered list",
+    "blocks": [
+      {"id":"a","format":{"space_after_pt":4},"dir":"rtl","content":{"type":"paragraph","style":"callout","align":"center","inlines":[{"type":"text","text":"one "},{"type":"data_pill","reference":"Loans[Amount]"}]}}
+    ],
+    "select": [
+      ["a",2]
+    ],
+    "window": ["list",true],
+    "ask": {"cmd":"set_text_kind","blocks":["a"],"kind":"numbers"},
+    "after": [
+      {"id":"a","dir":"rtl","format":{"space_after_pt":4},"content":{"type":"list","ordered":true,"items":[{"inlines":[{"type":"text","text":"one "},{"type":"data_pill","reference":"Loans[Amount]"}]}]}}
+    ]
+  },
+  {
+    "name": "bullets made numbers",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":false,"look":{"markers":["–"]},"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]}]}}
+    ],
+    "select": [
+      ["l",0,[0]]
+    ],
+    "window": ["list",true],
+    "ask": {"cmd":"set_text_kind","blocks":["l"],"kind":"numbers"},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":true,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]}]}}
+    ]
+  },
+  {
+    "name": "a list made paragraphs",
+    "blocks": [
+      {"id":"l","format":{"space_before_pt":6,"space_after_pt":8,"indent_start_tenths_mm":50},"lang":"en","span":true,"content":{"type":"list","ordered":true,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]},{"inlines":[{"type":"text","text":"three"}]}]}}
+    ],
+    "select": [
+      ["l",0,[0]]
+    ],
+    "window": ["list",true],
+    "ask": {"cmd":"set_text_kind","blocks":["l"],"kind":"paragraph","ids":["new1","new2"]},
+    "after": [
+      {"id":"l","lang":"en","span":true,"format":{"space_before_pt":6,"indent_start_tenths_mm":50},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}},
+      {"id":"new1","lang":"en","format":{"indent_start_tenths_mm":50},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"two"}]}},
+      {"id":"new2","lang":"en","format":{"space_after_pt":8,"indent_start_tenths_mm":50},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"three"}]}}
+    ]
+  },
+  {
+    "name": "a paragraph made a list, tracked",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","track":{"inserted":{"author":"Rima","at":"T"}},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["list",false],
+    "ask": {"cmd":"set_text_kind","blocks":["a"],"kind":"bullets"},
+    "after": [
+      {"id":"a","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}],"track":{"inserted":{"author":"Rima","at":"T"}}}]}}
+    ]
+  },
+  {
+    "name": "aligned, not the list",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}},
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"two"}]}]}},
+      {"id":"h","content":{"type":"heading","level":1,"inlines":[{"type":"text","text":"three"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["h",2]
+    ],
+    "window": ["align","end"],
+    "ask": {"cmd":"format_paragraphs","blocks":["a","h"],"align":"end"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"end","inlines":[{"type":"text","text":"one"}]}},
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"two"}]}]}},
+      {"id":"h","content":{"type":"heading","level":1,"align":"end","inlines":[{"type":"text","text":"three"}]}}
+    ]
+  },
+  {
+    "name": "at the start in a style that centres",
+    "blocks": [
+      {"id":"a","format":{"style":"key"},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["align","start"],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"align":"start"},
+    "after": [
+      {"id":"a","format":{"style":"key","not_from_style":["align"]},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ]
+  },
+  {
+    "name": "aligned, tracked",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["align","justify"],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"align":"justify"},
+    "after": [
+      {"id":"a","track":{"formatted":{"author":"Author","at":"T","was":{"as":{"type":"paragraph","style":"normal","align":"start"}}}},"content":{"type":"paragraph","style":"normal","align":"justify","inlines":[{"type":"text","text":"one"}]}}
+    ]
+  },
+  {
+    "name": "line spacing on two blocks, one has it",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}},
+      {"id":"b","format":{"line_percent":150},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"two"}]}},
+      {"id":"h","content":{"type":"heading","level":1,"inlines":[{"type":"text","text":"three"}]}}
+    ],
+    "select": [
+      ["a",0],
+      ["h",1]
+    ],
+    "window": ["space",{"line_percent":150}],
+    "ask": {"cmd":"format_paragraphs","blocks":["a","h"],"line_percent":150},
+    "after": [
+      {"id":"a","format":{"line_percent":150},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}},
+      {"id":"b","format":{"line_percent":150},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"two"}]}},
+      {"id":"h","format":{"line_percent":150},"content":{"type":"heading","level":1,"inlines":[{"type":"text","text":"three"}]}}
+    ]
+  },
+  {
+    "name": "automatic spacing again",
+    "blocks": [
+      {"id":"a","format":{"space_before_pt":4,"space_after_pt":5,"line_percent":120,"keep_with_next":true},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["space",{},["space_before_pt","space_after_pt","line_percent"]],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"automatic":["space_before","space_after","line_spacing"]},
+    "after": [
+      {"id":"a","format":{"keep_with_next":true},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ]
+  },
+  {
+    "name": "no space where the style has some",
+    "blocks": [
+      {"id":"a","format":{"style":"key"},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["space",{},["space_before_pt"]],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"automatic":["space_before"]},
+    "after": [
+      {"id":"a","format":{"style":"key","not_from_style":["space_before"]},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ]
+  },
+  {
+    "name": "an indent in a style",
+    "blocks": [
+      {"id":"a","format":{"style":"key"},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["space",{"indent_start_tenths_mm":200}],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"indent_start_tenths_mm":200},
+    "after": [
+      {"id":"a","format":{"style":"key","indent_start_tenths_mm":200},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ]
+  },
+  {
+    "name": "a new page and a colour behind",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["space",{"page_break_before":true,"shading":"#aabbcc"}],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"page_break_before":true,"shading":"#AABBCC"},
+    "after": [
+      {"id":"a","format":{"page_break_before":true,"shading":"#AABBCC"},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ]
+  },
+  {
+    "name": "a style of the report's own",
+    "blocks": [
+      {"id":"h","format":{"space_before_pt":3,"page_break_before":true},"content":{"type":"heading","level":2,"inlines":[{"type":"text","text":"one","marks":{"bold":true,"italic":true}},{"type":"text","text":" two","marks":{"bold":true}}]}},
+      {"id":"l","format":{"space_after_pt":3},"content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"three"}]}]}}
+    ],
+    "select": [
+      ["h",0],
+      ["l",1,[0]]
+    ],
+    "window": ["own","key"],
+    "ask": {"cmd":"format_paragraphs","blocks":["h","l"],"style":"key"},
+    "after": [
+      {"id":"h","format":{"style":"key","page_break_before":true},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one","marks":{"italic":true}},{"type":"text","text":" two"}]}},
+      {"id":"l","format":{"style":"key"},"content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"three"}]}]}}
+    ]
+  },
+  {
+    "name": "a style, tracked",
+    "tracked": true,
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one","marks":{"bold":true}}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["own","key"],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"style":"key"},
+    "after": [
+      {"id":"a","format":{"style":"key"},"track":{"formatted":{"author":"Author","at":"T","was":{"as":{"type":"paragraph","style":"normal","align":"start"}}}},"content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one","marks":{"formatted":{"author":"Author","at":"T","was":{"bold":true}}}}]}}
+    ]
+  },
+  {
+    "name": "right to left",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["set",{"dir":"rtl"}],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"direction":"rtl"},
+    "after": [
+      {"id":"a","dir":"rtl","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ]
+  },
+  {
+    "name": "no language",
+    "blocks": [
+      {"id":"a","lang":"bn","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"আমাদের ঋণ বেড়েছে"}]}}
+    ],
+    "select": [
+      ["a",0]
+    ],
+    "window": ["set",{"lang":null}],
+    "ask": {"cmd":"format_paragraphs","blocks":["a"],"language":"none"},
+    "after": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"আমাদের ঋণ বেড়েছে"}]}}
+    ]
+  },
+  {
+    "name": "letters for the items under others",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":true,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]}]}}
+    ],
+    "select": [
+      ["l",0,[0,0]]
+    ],
+    "window": ["marker",{"marker":"a)"}],
+    "ask": {"cmd":"format_list","block":"l","marker":"a)","level":2},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"markers":["1.","a)"]},"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]}]}}
+    ]
+  },
+  {
+    "name": "numbers through all levels",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":false,"look":{"markers":["–","•"]},"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]}]}}
+    ],
+    "select": [
+      ["l",0,[0]]
+    ],
+    "window": ["marker",{"marker":"1.1"}],
+    "ask": {"cmd":"format_list","block":"l","marker":"1.1","level":1},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"markers":["1.1"]},"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]}]}}
+    ]
+  },
+  {
+    "name": "a marker at a level below one not set",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"start":4},"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}],"children":[{"inlines":[{"type":"text","text":"three"}]}]}]}]}}
+    ],
+    "select": [
+      ["l",0,[0,0,0]]
+    ],
+    "window": ["marker",{"marker":"✓"}],
+    "ask": {"cmd":"format_list","block":"l","marker":"✓","level":3},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"markers":["1.","1.","✓"],"start":4},"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}],"children":[{"inlines":[{"type":"text","text":"three"}]}]}]}]}}
+    ]
+  },
+  {
+    "name": "a paragraph made a lettered list",
+    "blocks": [
+      {"id":"a","content":{"type":"paragraph","style":"normal","align":"start","inlines":[{"type":"text","text":"one"}]}}
+    ],
+    "select": [
+      ["a",1]
+    ],
+    "window": ["marker",{"marker":"(a)"}],
+    "ask": {"cmd":"format_list","block":"a","marker":"(a)","level":1},
+    "after": [
+      {"id":"a","content":{"type":"list","ordered":true,"look":{"markers":["(a)"]},"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ]
+  },
+  {
+    "name": "numbers from 5",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"markers":["a)"],"continues":true},"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ],
+    "select": [
+      ["l",0,[0]]
+    ],
+    "window": ["marker",{"start":5}],
+    "ask": {"cmd":"format_list","block":"l","start":5},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"markers":["a)"],"start":5},"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ]
+  },
+  {
+    "name": "numbers that go on",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"start":3},"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ],
+    "select": [
+      ["l",0,[0]]
+    ],
+    "window": ["marker",{"continues":true}],
+    "ask": {"cmd":"format_list","block":"l","continues":true},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":true,"look":{"continues":true},"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ]
+  },
+  {
+    "name": "a list format, tracked",
+    "tracked": true,
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":true,"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ],
+    "select": [
+      ["l",0,[0]]
+    ],
+    "window": ["marker",{"marker":"i."}],
+    "ask": {"cmd":"format_list","block":"l","marker":"i.","level":1},
+    "after": [
+      {"id":"l","track":{"formatted":{"author":"Author","at":"T","was":{"as":{"type":"list","ordered":true}}}},"content":{"type":"list","ordered":true,"look":{"markers":["i."]},"items":[{"inlines":[{"type":"text","text":"one"}]}]}}
+    ]
+  },
+  {
+    "name": "an item in",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"under"}]}]},{"inlines":[{"type":"text","text":"two"}],"children":[{"inlines":[{"type":"text","text":"deep"}]}]},{"inlines":[{"type":"text","text":"three"}]}]}}
+    ],
+    "select": [
+      ["l",1,[1]]
+    ],
+    "window": ["move",true],
+    "ask": {"cmd":"move_list_item","block":"l","item":[1],"inwards":true},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"under"}]},{"inlines":[{"type":"text","text":"two"}],"children":[{"inlines":[{"type":"text","text":"deep"}]}]}]},{"inlines":[{"type":"text","text":"three"}]}]}}
+    ]
+  },
+  {
+    "name": "an item out takes those after it",
+    "blocks": [
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]},{"inlines":[{"type":"text","text":"three"}]},{"inlines":[{"type":"text","text":"four"}]}]},{"inlines":[{"type":"text","text":"five"}]}]}}
+    ],
+    "select": [
+      ["l",1,[0,1]]
+    ],
+    "window": ["move",false],
+    "ask": {"cmd":"move_list_item","block":"l","item":[0,1],"inwards":false},
+    "after": [
+      {"id":"l","content":{"type":"list","ordered":false,"items":[{"inlines":[{"type":"text","text":"one"}],"children":[{"inlines":[{"type":"text","text":"two"}]}]},{"inlines":[{"type":"text","text":"three"}],"children":[{"inlines":[{"type":"text","text":"four"}]}]},{"inlines":[{"type":"text","text":"five"}]}]}}
+    ]
+  }
+]

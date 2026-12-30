@@ -6,7 +6,33 @@
 
 /// Commands with a line for `dgd run` that uses them. Without `cmd`, its
 /// fields are the tool's arguments.
-const EXAMPLES: &[(&str, &str)] = &[("outline", r#"{"cmd":"outline","table":"Loans"}"#)];
+const EXAMPLES: &[(&str, &str)] = &[
+    ("outline", r#"{"cmd":"outline","table":"Loans"}"#),
+    (
+        "add_text",
+        r#"{"cmd":"add_text","under":"h-loans","text":"Loans are {Loans[Amount]} taka."}"#,
+    ),
+    (
+        "set_text_kind",
+        r#"{"cmd":"set_text_kind","blocks":["p-loans"],"kind":"heading_2"}"#,
+    ),
+    (
+        "format_text",
+        r#"{"cmd":"format_text","blocks":["p-loans"],"words":"first loan","bold":true}"#,
+    ),
+    (
+        "format_paragraphs",
+        r#"{"cmd":"format_paragraphs","blocks":["p-loans"],"align":"justify","space_after_pt":6}"#,
+    ),
+    (
+        "format_list",
+        r#"{"cmd":"format_list","block":"l-steps","marker":"a)","level":2}"#,
+    ),
+    (
+        "move_list_item",
+        r#"{"cmd":"move_list_item","block":"l-steps","words":"Check the totals","inwards":true}"#,
+    ),
+];
 
 /// The example of the command called `name`.
 #[must_use]

@@ -73,7 +73,7 @@ fn item_words(items: &[ListItem], out: &mut String) {
 }
 
 /// A block as the outline lists it; its kind is its `type` in `edit`.
-fn item(block: &Block) -> OutlineItem {
+pub(super) fn item(block: &Block) -> OutlineItem {
     let mut text = String::new();
     let (mut level, mut table, mut chart) = (None, None, None);
     let kind = match &block.content {
@@ -148,7 +148,7 @@ fn kept(section: &Section) -> impl Iterator<Item = &Block> {
 
 /// What is in the section or under the heading `id`: the heading itself
 /// first, then all up to the next one of its level or above.
-fn part<'a>(doc: &'a Document, id: &str) -> Result<Vec<&'a Block>> {
+pub(super) fn part<'a>(doc: &'a Document, id: &str) -> Result<Vec<&'a Block>> {
     if let Some(section) = doc.sections.iter().find(|s| s.id.as_str() == id) {
         return Ok(kept(section).collect());
     }

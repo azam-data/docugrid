@@ -6,9 +6,9 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{
-    Block, BlockId, ChartWidth, Color, Command, Crop, Document, DocumentLook, Fate, Frame, FrameId,
-    FrameLine, OwnStyle, Placement, Rect, SavedText, SectionId, Setting, Shape, Sidebar,
-    SidebarText, Sparkline, StyleId, Styles,
+    Align, Block, BlockId, ChartWidth, Color, Command, Crop, Direction, Document, DocumentLook,
+    Fate, FormatPart, Frame, FrameId, FrameLine, OwnStyle, Placement, Rect, SavedText, SectionId,
+    Setting, Shape, Sidebar, SidebarText, Sparkline, StyleId, Styles, TextKind,
 };
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
@@ -256,6 +256,11 @@ pub enum TableEdit {
     DeleteColumn,
 }
 
+/// The kind of new text when `add_text` doesn't say.
+const fn plain() -> TextKind {
+    TextKind::Paragraph
+}
+
 /// UI → Rust.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
@@ -479,6 +484,176 @@ pub enum Request {
         /// step. With tables, `coalesce` is not used.
         #[serde(default)]
         tables: Vec<PastedTable>,
+    },
+    /// Put new text in the open document: a paragraph, a heading or a list.
+    /// Give `after` or `under`, or neither for the end of the document. Each
+    /// line of `text` is a paragraph or a list item of its own; a heading is
+    /// one line. A table's or cell's name in braces, as `outline` shows it,
+    /// is a live value: `{Loans[Amount]}`. Never type a figure that a table
+    /// has. `{{` is a brace. Answers with the new `blocks` and their IDs.
+    AddText {
+        text: String,
+        #[serde(default = "plain")]
+        kind: TextKind,
+        /// The ID of the block it comes after.
+        #[serde(default)]
+        after: Option<String>,
+        /// The ID of a heading or section: at the end of that part.
+        #[serde(default)]
+        under: Option<String>,
+    },
+    /// Make text a paragraph, callout, quote, heading or list; its words
+    /// stay. Paragraphs that follow each other become one list together. A
+    /// list becomes a paragraph for each item, never a heading at once.
+    SetTextKind {
+        /// The IDs of the blocks.
+        blocks: Vec<String>,
+        kind: TextKind,
+        /// IDs, made up by you, for the paragraphs that a list becomes, from
+        /// the second one on; left out, the app makes them.
+        #[serde(default)]
+        ids: Vec<BlockId>,
+    },
+    /// Change how words look; what is left out stays as it is. Name `blocks`
+    /// for all their words, and `words` for only these in them. In a style of
+    /// the report's own that is bold, `bold` true makes words not bold, as
+    /// in Word; so do `italic`, `underline`, `strike` and `small_caps`.
+    FormatText {
+        /// The IDs of paragraphs, headings or lists.
+        #[serde(default)]
+        blocks: Vec<String>,
+        /// The words, as they are written there. They must be there once.
+        #[serde(default)]
+        words: Option<String>,
+        /// Every place where `words` are, not only one.
+        #[serde(default)]
+        every: bool,
+        /// In place of `blocks`: exact places, as `find` gives them.
+        #[serde(default)]
+        places: Vec<FindPlace>,
+        /// First takes all of what is below off the words, but a link.
+        #[serde(default)]
+        clear: bool,
+        #[serde(default)]
+        bold: Option<bool>,
+        #[serde(default)]
+        italic: Option<bool>,
+        #[serde(default)]
+        underline: Option<bool>,
+        #[serde(default)]
+        strike: Option<bool>,
+        #[serde(default)]
+        small_caps: Option<bool>,
+        /// `#RRGGBB`, or `none`.
+        #[serde(default)]
+        color: Option<String>,
+        /// The colour behind them: `#RRGGBB`, or `none`.
+        #[serde(default)]
+        highlight: Option<String>,
+        /// A font's name, or `none`.
+        #[serde(default)]
+        font: Option<String>,
+        /// In half points: 22 is 11 pt. 0 for the text's own size.
+        #[serde(default)]
+        size_half_pt: Option<u16>,
+        /// `super`, `sub` or `none`.
+        #[serde(default)]
+        script: Option<String>,
+        /// Room between the letters in tenths of a point, -50 to 200; 0 for
+        /// none.
+        #[serde(default)]
+        letter_spacing_tenths_pt: Option<i16>,
+        /// The name of a style for words of the report's own, or `none`.
+        #[serde(default)]
+        style: Option<String>,
+        /// `https://`, `mailto:` or `#` and a block's ID, or `none`.
+        #[serde(default)]
+        link: Option<String>,
+    },
+    /// Change how paragraphs, headings and lists stand; what is left out
+    /// stays as it is.
+    FormatParagraphs {
+        /// The IDs of the blocks.
+        blocks: Vec<String>,
+        /// The name of a paragraph style of the report's own, or `none`. A
+        /// heading becomes a paragraph in it.
+        #[serde(default)]
+        style: Option<String>,
+        /// Not for lists.
+        #[serde(default)]
+        align: Option<Align>,
+        #[serde(default)]
+        direction: Option<Direction>,
+        /// `en`, `bn`, `ar` or `none`.
+        #[serde(default)]
+        language: Option<String>,
+        /// Parts to make automatic again, or as the style has them.
+        #[serde(default)]
+        automatic: Vec<FormatPart>,
+        /// 0 to 200.
+        #[serde(default)]
+        space_before_pt: Option<u16>,
+        /// 0 to 200.
+        #[serde(default)]
+        space_after_pt: Option<u16>,
+        /// Line spacing: 100 is single, 150 is 1.5 lines; 70 to 400.
+        #[serde(default)]
+        line_percent: Option<u16>,
+        /// At the side the text starts at: 100 is 1 cm, 0 to 1000.
+        #[serde(default)]
+        indent_start_tenths_mm: Option<u16>,
+        /// At the other side, 0 to 1000.
+        #[serde(default)]
+        indent_end_tenths_mm: Option<u16>,
+        /// How much further in the first line starts, -500 to 500.
+        #[serde(default)]
+        first_line_tenths_mm: Option<i16>,
+        /// On the same page as the block after it.
+        #[serde(default)]
+        keep_with_next: Option<bool>,
+        /// All its lines on one page.
+        #[serde(default)]
+        keep_together: Option<bool>,
+        /// Starts on a new page.
+        #[serde(default)]
+        page_break_before: Option<bool>,
+        /// The colour behind it, `#RRGGBB`.
+        #[serde(default)]
+        shading: Option<String>,
+    },
+    /// Change the numbers or bullets of a list. A paragraph becomes a list
+    /// first.
+    FormatList {
+        /// The list's ID.
+        block: String,
+        /// What the first item has before it: `1.`, `a)`, `(i)`, `1.1`, or
+        /// one sign as a bullet, such as `–`.
+        #[serde(default)]
+        marker: Option<String>,
+        /// Which items `marker` is for: 1 the list's own, 2 those under
+        /// them, to 8.
+        #[serde(default)]
+        level: Option<usize>,
+        /// The first number, 1 to 9999.
+        #[serde(default)]
+        start: Option<u16>,
+        /// Goes on from the numbers of the list above.
+        #[serde(default)]
+        continues: Option<bool>,
+    },
+    /// Move an item of a list a level in, under the item above it, or out
+    /// again, with the items under it. Name it by `words` or by `item`.
+    MoveListItem {
+        /// The list's ID.
+        block: String,
+        /// Words that only this item has.
+        #[serde(default)]
+        words: Option<String>,
+        /// Its path, as in the `slot` of `find`.
+        #[serde(default)]
+        item: Vec<usize>,
+        /// `true`: a level in. `false`: a level out.
+        inwards: bool,
     },
     /// End the current typing step (the next edit starts a new one).
     SealStep,
@@ -2229,6 +2404,12 @@ pub enum Response {
         state: DocState,
     },
     Edited(DocState),
+    /// The blocks that a command for text made or changed, in the order of
+    /// the document.
+    TextChanged {
+        blocks: Vec<Block>,
+        state: DocState,
+    },
     Preview {
         pages: Vec<String>,
         page_count: usize,

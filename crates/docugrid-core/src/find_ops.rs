@@ -140,7 +140,7 @@ impl<H: Host> Session<H> {
     }
 
     /// Who changes the text now, and when, while changes are tracked.
-    fn tracked_now(&mut self) -> Option<Change> {
+    pub(super) fn tracked_now(&mut self) -> Option<Change> {
         let name = &self.writing.settings().name;
         let author = if name.is_empty() { NO_NAME } else { name };
         self.doc.document().track_changes.then(|| Change {
@@ -318,7 +318,7 @@ impl<H: Host> Session<H> {
 
     /// The reverse of [`Self::find_place`]; `None` when there is no such
     /// text (any more).
-    fn text_match(&self, p: &FindPlace) -> Option<TextMatch> {
+    pub(super) fn text_match(&self, p: &FindPlace) -> Option<TextMatch> {
         let id = BlockId::new(&p.block).ok()?;
         let inlines = slot_inlines(&self.doc.document().block(&id)?.content, &p.slot)?;
         let footnote = match p.footnote {

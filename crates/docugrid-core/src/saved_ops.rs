@@ -3,8 +3,9 @@
 //! (`save_text`, `remove_saved_text`), so undo works; this lists them and
 //! puts one in for an agent (the UI puts them in through its editor).
 
-use docugrid_ast::{BlockId, Command, FrameContent};
+use docugrid_ast::{BlockId, Command};
 
+use super::text_ops::put_in_frame;
 use super::{Result, Session};
 use crate::host::Host;
 use crate::ipc::Response;
@@ -52,17 +53,8 @@ impl<H: Host> Session<H> {
                 );
             }
             (Some(canvas), Some(after)) => {
-                let mut canvas = canvas.clone();
-                let frames = canvas.pages.iter_mut().flat_map(|p| &mut p.frames);
-                for frame in frames {
-                    if let FrameContent::Blocks { blocks: shown } = &mut frame.content
-                        && let Some(i) = shown.iter().position(|b| b.as_str() == after)
-                    {
-                        let new = blocks.iter().map(|b| b.id.clone());
-                        shown.splice(i + 1..i + 1, new);
-                    }
-                }
-                Some(canvas)
+                let new: Vec<BlockId> = blocks.iter().map(|b| b.id.clone()).collect();
+                Some(put_in_frame(canvas, after, &new))
             }
             (None, _) => None,
         };

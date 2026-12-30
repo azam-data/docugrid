@@ -339,6 +339,9 @@ export function snapshot(pmDoc) {
   return sections;
 }
 
+/** Whether `node` is `old` with only other spacing. */
+const onlySpaced = (old, node) => Boolean(old) && old.type === node.type && 'format' in node.attrs && old.type.create({ ...old.attrs, format: node.attrs.format }, old.content).eq(node);
+
 /**
  * Commands that turn `before` (what Rust holds) into `after`.
  * Unchanged blocks are skipped by node identity first, JSON second.
@@ -408,7 +411,7 @@ export function diff(before, after) {
       }
       const old = oldBlocks.get(b.id);
       if (old !== b.node && !(old && old.eq(b.node))) {
-        cmds.push({ op: 'replace_block', block: nodeToBlock(b.node) });
+        cmds.push(onlySpaced(old, b.node) ? { op: 'set_block_format', block: b.id, format: b.node.attrs.format ?? {} } : { op: 'replace_block', block: nodeToBlock(b.node) });
       }
     });
   });

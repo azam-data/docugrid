@@ -31,6 +31,7 @@ mod index;
 mod list;
 mod model;
 mod ownlook;
+mod restyle;
 mod review;
 mod settings;
 mod sidebar;
@@ -64,6 +65,7 @@ pub use model::{
     WRAP_GAP_MM, WRAP_TEXT_MM, endnote_number, image_width_mm,
 };
 pub use ownlook::{DocumentLook, StyleChange, TextPart, TypeChange};
+pub use restyle::{CantMove, ListChange, MarksChange, SpacingChange, TextKind};
 pub use review::{ReviewChange, ReviewPlace};
 pub use settings::{SETTINGS_TABLE, Setting, SettingValue, date_parts, setting};
 pub use sidebar::{Sidebar, SidebarRun, SidebarSide, SidebarText};

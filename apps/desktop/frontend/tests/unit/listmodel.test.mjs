@@ -91,7 +91,7 @@ test('a list goes no deeper than the app core takes', () => {
 });
 
 test('a format is given to a list, or makes one', () => {
-  const lettered = changeList((l, level) => withMarker(l, level, 'a)'));
+  const lettered = changeList({ marker: 'a)' });
   const listed = run(at(docOf(list('l', true, null, item('a', item('b')))), [0, 0]), lettered);
   assert.deepEqual(nodeToBlock(listed.doc.firstChild.firstChild).content.look, { markers: ['1.', 'a)'] });
   const doc = docOf({ id: 'p', content: { type: 'paragraph', inlines: [{ type: 'text', text: 'one' }] } });

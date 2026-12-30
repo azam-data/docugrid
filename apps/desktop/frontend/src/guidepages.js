@@ -15670,7 +15670,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "The app then sees 31 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+       "v": "The app then sees 35 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
       }
      ]
     },

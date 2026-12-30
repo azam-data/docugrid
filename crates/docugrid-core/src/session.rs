@@ -20,7 +20,7 @@ use dgd_vault::{
 };
 use docugrid_ast::{
     Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, FindOptions, History, Inline,
-    ListItem, Sparkline, Transaction,
+    ListItem, MarksChange, SpacingChange, Sparkline, Transaction,
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
@@ -83,6 +83,8 @@ mod signback_ops;
 mod sql_ops;
 #[path = "template_ops.rs"]
 mod template_ops;
+#[path = "text_ops.rs"]
+mod text_ops;
 #[path = "theme_ops.rs"]
 mod theme_ops;
 #[path = "timeline.rs"]
@@ -110,6 +112,7 @@ use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths
 use crate::writing::{Writing, WritingChange};
 use export_ops::{ExportOf, PdfLook};
 use safety_ops::{Changes, Draft, Stamp};
+use text_ops::{ParagraphLook, WordLook, Words};
 use timeline::Copies;
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
@@ -908,6 +911,117 @@ impl<H: Host> Session<H> {
                     coalesce,
                 })?)
             }
+            Request::AddText {
+                text,
+                kind,
+                after,
+                under,
+            } => reply(self.add_text(&text, kind, after.as_deref(), under.as_deref())?),
+            Request::SetTextKind { blocks, kind, ids } => {
+                reply(self.set_text_kind(&blocks, kind, ids)?)
+            }
+            Request::FormatText {
+                blocks,
+                words,
+                every,
+                places,
+                clear,
+                bold,
+                italic,
+                underline,
+                strike,
+                small_caps,
+                color,
+                highlight,
+                font,
+                size_half_pt,
+                script,
+                letter_spacing_tenths_pt,
+                style,
+                link,
+            } => {
+                let at = Words {
+                    blocks,
+                    words,
+                    every,
+                    places,
+                };
+                let plain = MarksChange {
+                    clear,
+                    bold,
+                    italic,
+                    underline,
+                    strike,
+                    small_caps,
+                    size_half_pt: size_half_pt.map(|n| (n > 0).then_some(n)),
+                    letter_spacing_tenths_pt: letter_spacing_tenths_pt
+                        .map(|n| (n != 0).then_some(n)),
+                    ..MarksChange::default()
+                };
+                let look = WordLook {
+                    plain,
+                    color,
+                    highlight,
+                    font,
+                    script,
+                    style,
+                    link,
+                };
+                reply(self.format_text(&at, look)?)
+            }
+            Request::FormatParagraphs {
+                blocks,
+                style,
+                align,
+                direction,
+                language,
+                automatic,
+                space_before_pt,
+                space_after_pt,
+                line_percent,
+                indent_start_tenths_mm,
+                indent_end_tenths_mm,
+                first_line_tenths_mm,
+                keep_with_next,
+                keep_together,
+                page_break_before,
+                shading,
+            } => {
+                let spacing = SpacingChange {
+                    automatic,
+                    space_before_pt,
+                    space_after_pt,
+                    line_percent,
+                    indent_start_tenths_mm,
+                    indent_end_tenths_mm,
+                    first_line_tenths_mm,
+                    keep_with_next,
+                    keep_together,
+                    page_break_before,
+                    shading,
+                };
+                let look = ParagraphLook {
+                    style,
+                    align,
+                    direction,
+                    language,
+                    spacing,
+                };
+                reply(self.format_paragraphs(&blocks, &look)?)
+            }
+            Request::FormatList {
+                block,
+                marker,
+                level,
+                start,
+                continues,
+            } => reply(self.format_list(block, marker.as_deref(), level, start, continues)?),
+            Request::MoveListItem {
+                block,
+                words,
+                item,
+                inwards,
+            } => reply(self.move_list_item(block, words.as_deref(), &item, inwards)?),
             Request::SealStep => {
                 self.doc.history.seal_step();
                 reply(Response::Ok)

@@ -4,7 +4,7 @@ import { isSpacing } from './charactermodel.js';
 import { isTerm, termLabel } from './indexmodel.js';
 import { readLook } from './listlook.js';
 import { ownFormatCss } from './ownstylesmodel.js';
-import { isStyleId, readFormat } from './paragraphmodel.js';
+import { cleanFormat, isStyleId, readFormat } from './paragraphmodel.js';
 import { readSidebar } from './sidebarmodel.js';
 import { Schema } from 'prosemirror-model';
 
@@ -42,15 +42,18 @@ const textAttrs = { ...blockAttrs, format: { default: null }, sidebar: { default
 /** What a paragraph, heading or list keeps when it becomes another of them. */
 export const keptAttrs = ({ attrs: { id, dir, lang, span, format, sidebar, track } }) => ({ id, dir, lang, span, format, sidebar, track });
 
+/** `format` without what only a paragraph can have. */
+export const forOthers = (format) => cleanFormat({ ...format, tabs: undefined, drop_cap_lines: undefined });
+
 /** The list that paragraph `node` becomes, with `content` in its one item,
  * marked as `look` says (`listlook.js`). */
 export function listOf(node, ordered, content = node.content, look = null) {
   const { nodes } = schema;
-  const { track, ...kept } = keptAttrs(node);
+  const { track, format, ...kept } = keptAttrs(node);
   const ends = track && { ...track };
   if (ends) delete ends.formatted;
   const text = nodes.item_text.create({ track: ends && Object.keys(ends).length ? ends : null }, content);
-  return nodes.list.create({ ...kept, ordered, look }, [nodes.list_item.create(null, [text])]);
+  return nodes.list.create({ ...kept, format: forOthers(format), ordered, look }, [nodes.list_item.create(null, [text])]);
 }
 
 /** The room at the start of a callout or a quote, as in app.css, in px. */
