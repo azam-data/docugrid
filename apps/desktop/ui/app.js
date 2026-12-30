@@ -46449,7 +46449,161 @@
             "c": [
               {
                 "t": "text",
-                "v": "The app then sees 37 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+                "v": "The app then sees 38 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+              }
+            ]
+          },
+          {
+            "t": "h3",
+            "c": [
+              {
+                "t": "text",
+                "v": "For a small AI model on your PC"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A small model, of about 4 billion parameters, reads little at a time. Use "
+              },
+              {
+                "t": "code",
+                "v": '"--tools", "small"'
+              },
+              {
+                "t": "text",
+                "v": " in place of "
+              },
+              {
+                "t": "code",
+                "v": '"few"'
+              },
+              {
+                "t": "text",
+                "v": ". It then sees 15 tools: "
+              },
+              {
+                "t": "code",
+                "v": "outline"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "open_document"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "add_text"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "insert"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "set_text_kind"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "format_text"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "replace"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "undo"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "calc_set_cell"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "add_pivot"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "refresh_all"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "code",
+                "v": "save"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "code",
+                "v": "export_pdf"
+              },
+              {
+                "t": "text",
+                "v": ", and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 14 KB, where "
+              },
+              {
+                "t": "code",
+                "v": "few"
+              },
+              {
+                "t": "text",
+                "v": " is about 110 KB. The other commands, and the other fields of these, still work through "
+              },
+              {
+                "t": "code",
+                "v": "run_command"
+              },
+              {
+                "t": "text",
+                "v": "."
               }
             ]
           },
@@ -46729,6 +46883,200 @@
                 {
                   "t": "text",
                   "v": " sets the alignment, spacing, indents, text direction or a style of your own."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": '{"cmd":"insert","kind":"table","table":"Loans","after":"ID","caption":"Loans by branch"}'
+                },
+                {
+                  "t": "text",
+                  "v": " does what the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Insert"
+                },
+                {
+                  "t": "text",
+                  "v": " tab does, and its buttons use it: "
+                },
+                {
+                  "t": "code",
+                  "v": "kind"
+                },
+                {
+                  "t": "text",
+                  "v": " is "
+                },
+                {
+                  "t": "code",
+                  "v": "page_break"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "column_break"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "divider"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "picture"
+                },
+                {
+                  "t": "text",
+                  "v": " (with "
+                },
+                {
+                  "t": "code",
+                  "v": "picture"
+                },
+                {
+                  "t": "text",
+                  "v": ", an asset from "
+                },
+                {
+                  "t": "code",
+                  "v": "add_image"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "code",
+                  "v": "insert_image"
+                },
+                {
+                  "t": "text",
+                  "v": "), "
+                },
+                {
+                  "t": "code",
+                  "v": "table"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "chart"
+                },
+                {
+                  "t": "text",
+                  "v": " (its ID or name), "
+                },
+                {
+                  "t": "code",
+                  "v": "equation"
+                },
+                {
+                  "t": "text",
+                  "v": " (with "
+                },
+                {
+                  "t": "code",
+                  "v": "latex"
+                },
+                {
+                  "t": "text",
+                  "v": "), "
+                },
+                {
+                  "t": "code",
+                  "v": "contents"
+                },
+                {
+                  "t": "text",
+                  "v": " (with "
+                },
+                {
+                  "t": "code",
+                  "v": "list"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "title"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": "levels"
+                },
+                {
+                  "t": "text",
+                  "v": "), "
+                },
+                {
+                  "t": "code",
+                  "v": "bibliography"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "index"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "sidebar"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": "pull_quote"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "code",
+                  "v": "key_figure"
+                },
+                {
+                  "t": "text",
+                  "v": " (with "
+                },
+                {
+                  "t": "code",
+                  "v": "text"
+                },
+                {
+                  "t": "text",
+                  "v": "). A field that the kind doesn't take is refused."
                 }
               ],
               [

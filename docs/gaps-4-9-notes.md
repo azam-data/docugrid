@@ -130,7 +130,7 @@ browser (e2e), a real small AI model.
 - **Commands:** `paste {html | text, look, after | under}` (`rtf` and `picture_base64` for Word's
   pictures; `at` and `coalesce` are the editor's), `add_pivot {from, name, rows, columns, values,
   filters, totals}`, `change_pivot {pivot, …}` (what is left out stays) and `pivot_fields {from,
-  values_of}`, which only reads. `paste` and `add_pivot` are main tools of `--tools few` (now 37).
+  values_of}`, which only reads. `paste` and `add_pivot` are main tools of `--tools few` (then 37).
 - **Pasting, code:** `docugrid-core/src/paste/` reads the copy (`html.rs` a small forgiving HTML
   reader, `look.rs` its CSS, `wordlists.rs` Word's lists, `rtf.rs` its pictures, `read.rs` makes
   blocks, tables and pictures of it); `paste_ops.rs` puts them in, one undo step;
@@ -176,10 +176,71 @@ Excel, the speed test (a typed key gained one check, "is a paste on its way?").
 
 ### For session 4 (fewer commands)
 
-- The main set is `MAIN_COMMANDS` in `docugrid-cli/src/mcp.rs`: 35 names and the two that find and run
-  others. Counts to change with it: `main.rs`, `tests/mcp.rs`, `docs/guide/agents.md`.
-- Older names that a new command covers: `data_add_view` and `data_update_view` (pivots), `add_image`
-  (pictures in a paste), `edit` with whole blocks. They must keep working.
-- Good to make alike: how a Data view is named (`from` and `pivot` take its name, SQL name or ID;
-  `pipeline` and `view` only the ID). `find_view` in `pivot_ops.rs` does the finding.
-- Decide there whether breaks, dividers and pictures get commands of their own or one `add_…`.
+Done in session 4: see below.
+
+## Fewer, simpler commands (session 4, 2026-12-31)
+
+- **`insert {kind, after | under, …}`** does all of the Insert tab in one command with flat fields:
+  `page_break`, `column_break`, `divider`, `picture` (`picture`: an asset of `add_image` or
+  `insert_image`; `caption`, `alt`), `table` (`table`, `caption`), `chart` (`chart`: its ID or name;
+  `caption`), `equation` (`latex`), `contents` (`list`, `title`, `levels`), `bibliography`, `index`,
+  `sidebar`, `pull_quote`, `key_figure` (`text`, each line a paragraph; `color` for the last two).
+  A field that the kind doesn't take is refused with the fields it takes; a wrong table or chart with
+  the names there. One undo step, tracked when changes are. What isn't text, put after a block in a
+  box, goes below the box; a divider there is in the box (as typing is); a box goes after the boxes
+  beside its block. `ids` and `line_after` (an empty paragraph after it) are the window's. A main tool
+  of `--tools few` (now 38). Code: `docugrid-core/src/insert_ops.rs`.
+- **The window:** `insertBlockAfter` and the Sidebar tab's buttons show the block at once and send
+  `insert` (`ask`, as in session 2) when `insertmodel.js` (`insertAsk`) finds a command that makes it;
+  otherwise `edit`, as before. Covered: page and column breaks, divider, picture, table, chart,
+  equation, contents, bibliography, index, sidebar, pull quote, key figure. Still `edit`: a free-layout
+  page (frames), a section break (`addSection`), a caption with marks or notes.
+- **Both sides agree:** `docs/samples/insert-cases.json`, 16 cases; `tests/unit/insertmodel.test.mjs`
+  (block to command) and `docugrid-core/tests/insert.rs` (command to block) run them.
+- **`dgd mcp --tools small`:** 15 tools (`SMALL_COMMANDS` in `docugrid-cli/src/mcp.rs`: outline,
+  open_document, add_text, insert, set_text_kind, format_text, replace, undo, calc_set_cell, add_pivot,
+  refresh_all, save, export_pdf, and the two that find and run the rest) with the first sentence of the
+  description and the example, and only flat fields: the window's fields and fields that are objects
+  (`add_pivot`'s `filters`, `export_pdf`'s `group`) are left out of the tool, and still work by
+  `run_command`. Short instructions of 6 steps. All of it is 13.6 KB; `few` is 111 KB.
+  `tests/mcp.rs` holds it under 16 KB and checks that every field is flat.
+- **Old names keep working (rule 7), by a written rule:** `docugrid-cli/released-commands.txt` lists
+  the 191 commands for agents with their fields; `docugrid-cli/tests/steady.rs` fails when a command or
+  field goes, or a field becomes needed, and prints the line for a new command. A rename keeps the old
+  name with `#[serde(alias)]` and a line in `RENAMED` (`policy.rs`). The rule is also in `CLAUDE.md`.
+- **Views by name:** the older data commands that took only a view's ID (`data_send_to_calc`,
+  `data_preview`, `data_set_steps`, `data_steps_text`, `data_set_steps_text`, `data_tidy_steps_text`,
+  `data_distinct`, `data_join_summary`, `data_summary`, `data_update_view`, `chart_from_view`) take its
+  name or SQL name too; a name that is no view's is refused with the views there
+  (`views_by_name` in `pivot_ops.rs`, before every command).
+- **Examples** (rule 9) for `insert` and the older commands of `--tools small`. The examples test
+  leaves `file` out before reading a line as a request.
+
+**Checked on the cloud machine:** all tests of core, ast and cli (the six known ones in
+`tests/session.rs` fail here only), `npm test`, `npm run check`, and the window in jsdom, classic and on
+the pages: each kind from the Insert tab is sent as `insert`, window and core hold the same blocks, one
+undo takes it out, a line after a page break at the end can be typed in, tracked; sidebar and a pull
+quote with the selected words (script `ins.mjs` in the project's `.task-notes`). **Not run:** Windows, a
+real browser (e2e), a real small AI model, pictures, charts and equations from their dialogs in jsdom.
+**Typing speed** (`typingcheck --in-process --keys 90`, release without link-time optimisation, 95
+keys in 100): 20 ms at 33 pages, 40 ms at 108; session 2 had 20 and 36, one run differs from the next
+by about that much. Session 3's paste check on each key is in these figures.
+
+### Known limits (session 4)
+
+- Still raw blocks or `edit` from the window: a section break, anything on a free-layout page, tabs,
+  borders and drop caps (`set_block_format`). Agents have `edit` and `add_free_layout` for these.
+- `insert` has no `width` or `place` for a picture or chart: `set_figure` does those after.
+- A picture needs its asset first (`add_image` or `insert_image`): two commands.
+- `add_sidebar` (blocks as JSON) stays for agents; `insert` with `text` is the simple form.
+- The small set's size is measured without the folder lines, which grow with each `--edit` folder.
+- `released-commands.txt` has only the names and fields, not their types or meaning: a field that
+  changes its meaning is not caught.
+- No preview yet for `insert` (session 6).
+
+### For session 5 (typed numbers)
+
+- New commands to cover in the warning: `add_text`, `insert` (its `caption` and `text`), `paste`,
+  `replace`, `format_text`'s words, and chart values in `chart_save`.
+- A new command or field: add its line to `released-commands.txt` (the test prints it).
+- Speed: session 4 measured it (20 and 40 ms). Keys don't go through `insert`.

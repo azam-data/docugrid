@@ -88,3 +88,29 @@ the buttons send to the app's core is new.
     setting. Edit both once.
 36. If you use an AI app: "Make a pivot table of Loans by branch with the sum of Amount and put it in
     Calc." It is right, and it typed no figure itself.
+
+## Session 4: the Insert tab and the small tool set (2026-12-31)
+
+37. **Insert > Page break**, **Column break** (in a section with page columns), **Divider**,
+    **Picture**, **Table**, **Chart**, **Equation**, **Contents**, **Reference list** and **Index**, one
+    after another, each in the middle of a paragraph's part: each comes in after that paragraph,
+    with no message, and one **Undo** takes it out again. First in the classic editor, then on the
+    pages.
+38. **Insert > Page break** after the last paragraph: the cursor goes to a new empty line after it;
+    type there. Save, close and open: the line and what you typed are there.
+39. **Sidebar**, **Pull quote** (with a few words selected first, one of them a `{`) and **Key
+    figure** from the Sidebar tab, each beside a paragraph that already has a box: the new box comes
+    after the old one. Undo each.
+40. With the cursor in a sidebar's text, **Insert > Page break**: it goes below the box. A
+    **Divider** there is in the box.
+41. **Review > Track changes** on, then put in a page break and a table: both show as changes;
+    reject one.
+42. **Insert > Chart** with a caption typed in its box: the chart comes in with the caption under
+    it, and **Undo** takes both out.
+43. If you use an AI app with `"--tools", "small"` (see the guide's page on agents): it lists 15
+    tools. Ask it "Put the Loans table after the first paragraph, with the caption Loans by branch,
+    then a page break." Both are there, and it typed no figure.
+44. In the same app, ask for a table that isn't there, such as Deposits: it says that there is
+    none and names the tables that are, and the report hasn't changed.
+45. With `"--tools", "few"`: 38 tools, `insert` among them.
+
