@@ -336,7 +336,8 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          shows one copy. \
          Sign-back: signback_open_pdf takes an exported PDF, any other PDF, or a signed one for its next round; \
          signback_add_scan checks a scan of a signed page against it (lined_up_by content is a weaker check \
-         than marks: pass its notes on), signback_save writes the signed PDF, \
+         than marks: pass its notes on), signback_save writes the signed PDF \
+         (set its accept_ options only when the person has looked at what they name), \
          and signback_next_round opens that one to add what others sign later. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );

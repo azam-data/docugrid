@@ -32,6 +32,7 @@ pub mod analyse;
 pub mod content;
 pub mod detect;
 pub mod geom;
+mod landing;
 pub mod merge;
 pub mod raster;
 pub mod reference;
@@ -40,7 +41,7 @@ pub mod scan;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub use merge::{Round, SignedPage, Verified, merge, rounds, verify};
+pub use merge::{Ready, Round, SignedPage, Verified, merge, ready, rounds, verify};
 pub use reference::Exported;
 
 /// Side of each corner mark, in millimetres. Must match
@@ -59,11 +60,23 @@ pub enum SignbackError {
     #[error("{0}")]
     Scan(String),
     #[error("{0}")]
+    /// The corner marks are not there, or what they line up does not match:
+    /// lining up by content may still work.
     Marks(String),
     #[error("{0}")]
     NoMatch(String),
+    /// The scan fits all of these pages (0-based) equally well.
+    #[error("the scan fits more than one page of this PDF equally well: pages {}. Say which page \
+             it is", numbers(.0))]
+    Alike(Vec<usize>),
     #[error("{0}")]
     Merge(String),
+}
+
+/// Page numbers as people count them.
+fn numbers(pages: &[usize]) -> String {
+    let list: Vec<String> = pages.iter().map(|p| (p + 1).to_string()).collect();
+    list.join(", ")
 }
 
 /// What a scan is to be lined up by.

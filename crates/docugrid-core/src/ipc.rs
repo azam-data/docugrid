@@ -1247,12 +1247,17 @@ pub enum Request {
     /// the PDF. `page` (1-based) skips the search for the page. The scan is
     /// lined up by the corner marks of a DocuGrid export, and by the print on
     /// the page for any other PDF, which is a weaker check (`lined_up_by`
-    /// and `notes` say so). `line_up`: `marks` or `content` picks one.
+    /// and `notes` say so). `line_up`: `marks` or `content` picks one. When
+    /// the answer is an error with `alike_pages`, ask the person which of
+    /// them it is; with `line_up`, the scan can be tried that way. `again`
+    /// tries the scan that was refused last, with no file to pick.
     SignbackAddScan {
         #[serde(default)]
         page: Option<u32>,
         #[serde(default)]
         line_up: Option<LineUpBy>,
+        #[serde(default)]
+        again: bool,
     },
     /// Step 2: clear specks from a scan's ink with brush strokes.
     SignbackErase {
@@ -1263,11 +1268,18 @@ pub enum Request {
     SignbackUndoErase { scan: u32 },
     /// Drop a scan from the studio.
     SignbackRemoveScan { scan: u32 },
-    /// Step 3: merge the ink and save the signed PDF (asks where). Pages
-    /// with tamper warnings need `accept_findings`.
+    /// Step 3: merge the ink and save the signed PDF (asks where). Say yes
+    /// only for what a person looked at: `accept_findings` for pages with
+    /// tamper warnings, `accept_weaker_check` for scans lined up by content,
+    /// `accept_signature_break` for a PDF with `digital_signatures`. Without
+    /// one that is needed, nothing is saved and the answer names it.
     SignbackSave {
         #[serde(default)]
         accept_findings: bool,
+        #[serde(default)]
+        accept_weaker_check: bool,
+        #[serde(default)]
+        accept_signature_break: bool,
     },
     /// Open the signed PDF that `signback_save` just wrote, for the next
     /// sign-back round; answers like `signback_open_pdf`.
@@ -2535,6 +2547,9 @@ pub enum Response {
     /// A failure, in words for the user.
     Error {
         message: String,
+        /// For a scan that was refused: what to try.
+        #[serde(flatten, skip_serializing_if = "Option::is_none")]
+        scan: Option<ScanHint>,
     },
     /// The answer to a dry run (rule 6): what the command would do. Nothing
     /// was changed or written.
@@ -2874,6 +2889,12 @@ pub enum Response {
         round: usize,
         /// The pages signed in the rounds before (1-based).
         signed_pages: Vec<usize>,
+        /// Digital signatures in it: readers will say that the signed PDF
+        /// was changed after them.
+        digital_signatures: usize,
+        /// That warning, in words.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
         /// Its scans, by page.
         scans: Vec<ScanInfo>,
         /// A signed PDF was saved since the last change.
@@ -3133,6 +3154,7 @@ impl Response {
     pub fn error(message: impl Into<String>) -> Self {
         Self::Error {
             message: message.into(),
+            scan: None,
         }
     }
 }
@@ -3489,6 +3511,17 @@ pub struct ReviewView {
     pub scans: usize,
     /// A signed PDF was saved since the last change.
     pub saved: bool,
+}
+
+/// How a scan that was refused may still be added, with `again`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScanHint {
+    /// It fits these pages (1-based) equally well: say which `page` it is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alike_pages: Vec<usize>,
+    /// The way to line it up that may work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_up: Option<LineUpBy>,
 }
 
 /// A scan checked against the PDF.

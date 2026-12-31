@@ -53,6 +53,10 @@ pub const MIN_MATCH: f64 = 0.55;
 /// 2 and 3 quarter turns clockwise of the page in the picture.
 const TURNS: [[usize; 4]; 4] = [[0, 1, 2, 3], [1, 3, 0, 2], [3, 2, 1, 0], [2, 0, 3, 1]];
 
+/// The largest page looked at, mm²: a little over A0. A larger one would take
+/// all the memory there is.
+const MAX_PAGE_MM2: f64 = 1.1e6;
+
 /// Lines `scan` up with a page of `pdf` in the way `by` says and checks it.
 ///
 /// # Errors
@@ -74,6 +78,18 @@ pub fn check(
         }
         None => (0..pdf.page_count()).collect(),
     };
+    let pages: Vec<usize> = pages
+        .into_iter()
+        .filter(|&p| {
+            let size = pdf.page_box(p).map(|b| b.width_mm() * b.height_mm());
+            size.is_some_and(|mm2| mm2 <= MAX_PAGE_MM2)
+        })
+        .collect();
+    if pages.is_empty() {
+        return Err(SignbackError::Pdf(
+            "the page is larger than an A0 poster, too large for sign-back".into(),
+        ));
+    }
 
     let marked = pdf.has_marks(&pages);
     if by == LineUp::Marks && !marked {
@@ -188,13 +204,17 @@ fn by_marks(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Laid, Signbac
         }
     }
     let Some((score, p, turn)) = best else {
-        return Err(SignbackError::NoMatch(
-            "the scan's shape does not fit any page of this PDF".into(),
+        return Err(SignbackError::Marks(
+            "the scan's corner marks do not fit any page of this PDF. If the corners are cut \
+             off, it can be lined up by content, which is a weaker check"
+                .into(),
         ));
     };
     if score < MIN_MATCH {
-        return Err(SignbackError::NoMatch(format!(
-            "the scan does not look like {} of this PDF (match {:.0} %)",
+        return Err(SignbackError::Marks(format!(
+            "lined up by its corner marks, the scan does not look like {} of this PDF (match \
+             {:.0} %). If the corners are cut off, it can be lined up by content, which is a \
+             weaker check",
             if pages.len() == 1 {
                 format!("page {}", p + 1)
             } else {

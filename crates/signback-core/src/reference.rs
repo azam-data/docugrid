@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hayro::hayro_interpret::InterpreterSettings;
-use hayro::hayro_syntax::Pdf;
-use hayro::hayro_syntax::page::Rotation;
+use hayro::hayro_syntax::object::dict::keys::USER_UNIT;
+use hayro::hayro_syntax::page::{Page, Rotation};
+use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{RenderCache, RenderSettings};
 
@@ -17,29 +18,28 @@ pub const PT_PER_MM: f64 = 72.0 / 25.4;
 /// Largest PDF the tool opens.
 pub const MAX_PDF_BYTES: usize = 300 * 1024 * 1024;
 
-/// Page geometry in PDF points.
+/// Size of a page as it is shown and printed, in PDF points: its crop box,
+/// after its rotation and its user unit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PageBox {
-    pub x0: f64,
-    pub y0: f64,
-    pub x1: f64,
-    pub y1: f64,
+    pub width_pt: f64,
+    pub height_pt: f64,
 }
 
 impl PageBox {
     pub fn width_mm(&self) -> f64 {
-        (self.x1 - self.x0) / PT_PER_MM
+        self.width_pt / PT_PER_MM
     }
     pub fn height_mm(&self) -> f64 {
-        (self.y1 - self.y0) / PT_PER_MM
+        self.height_pt / PT_PER_MM
     }
 
     /// Pixel size of the page drawn at `dpi`.
     pub fn pixels(&self, dpi: f64) -> (usize, usize) {
         let s = dpi / 72.0;
         (
-            ((self.x1 - self.x0) * s).floor().max(1.0) as usize,
-            ((self.y1 - self.y0) * s).floor().max(1.0) as usize,
+            (self.width_pt * s).floor().max(1.0) as usize,
+            (self.height_pt * s).floor().max(1.0) as usize,
         )
     }
 
@@ -53,10 +53,82 @@ impl PageBox {
     }
 }
 
+/// How a page's own coordinates relate to the page as it is shown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct UserSpace {
+    /// The part that is shown, in the page's own units: left, bottom, right,
+    /// top, before it is turned.
+    pub(crate) shown: [f64; 4],
+    /// Quarter turns clockwise that a reader gives the page.
+    turn: u8,
+    /// Points in one of the page's own units (`UserUnit`).
+    unit: f64,
+}
+
+impl UserSpace {
+    fn of(page: &Page<'_>) -> Self {
+        let r = page.intersected_crop_box();
+        let unit = page.raw().get::<f32>(USER_UNIT).map_or(1.0, f64::from);
+        Self {
+            shown: [r.x0, r.y0, r.x1, r.y1],
+            turn: match page.rotation() {
+                Rotation::None => 0,
+                Rotation::Horizontal => 1,
+                Rotation::Flipped => 2,
+                Rotation::FlippedHorizontal => 3,
+            },
+            unit: if unit.is_finite() && unit > 0.0 {
+                unit
+            } else {
+                1.0
+            },
+        }
+    }
+
+    fn page_box(&self) -> PageBox {
+        let [x0, y0, x1, y1] = self.shown;
+        let (w, h) = ((x1 - x0) * self.unit, (y1 - y0) * self.unit);
+        let (width_pt, height_pt) = if self.turn % 2 == 0 { (w, h) } else { (h, w) };
+        PageBox {
+            width_pt,
+            height_pt,
+        }
+    }
+
+    /// Where the spot `x_mm` from the left and `y_mm` from the top of the
+    /// page as shown is, in the page's own coordinates.
+    pub(crate) fn at(&self, x_mm: f64, y_mm: f64) -> (f64, f64) {
+        let [x0, y0, x1, y1] = self.shown;
+        let (x, y) = (x_mm * PT_PER_MM / self.unit, y_mm * PT_PER_MM / self.unit);
+        match self.turn {
+            0 => (x0 + x, y1 - y),
+            1 => (x0 + y, y0 + x),
+            2 => (x1 - x, y0 + y),
+            _ => (x1 - y, y1 - x),
+        }
+    }
+}
+
+/// What a page's content leaves behind for what is drawn after it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Leftover {
+    /// Saved graphics states (`q`) that are never restored.
+    pub(crate) saved: usize,
+    /// Restores (`Q`) of a state that was never saved. Readers skip them.
+    pub(crate) unsaved: usize,
+    /// A text object is left open.
+    pub(crate) in_text: bool,
+    /// Marked content (layers, tags) left open.
+    pub(crate) marked: usize,
+    /// The page's look depends on readers skipping such a restore: nothing
+    /// can be put around its content.
+    pub(crate) tangled: bool,
+}
+
 /// An exported PDF opened for sign-back.
 pub struct Exported {
     pdf: Pdf,
-    boxes: Vec<PageBox>,
+    spaces: Vec<UserSpace>,
     /// A page drawn so far uses a font that is not in the file.
     lacks_fonts: Arc<AtomicBool>,
 }
@@ -64,7 +136,7 @@ pub struct Exported {
 impl std::fmt::Debug for Exported {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Exported")
-            .field("pages", &self.boxes.len())
+            .field("pages", &self.spaces.len())
             .finish()
     }
 }
@@ -74,34 +146,28 @@ impl Exported {
     ///
     /// # Errors
     /// [`SignbackError::Pdf`] when the file is too big, is not a PDF hayro
-    /// can read, has no pages or has rotated pages.
+    /// can read, needs a password or has no pages.
     pub fn open(bytes: &[u8]) -> Result<Self, SignbackError> {
         if bytes.len() > MAX_PDF_BYTES {
             return Err(SignbackError::Pdf("the PDF is larger than 300 MB".into()));
         }
-        let pdf = Pdf::new(Arc::new(bytes.to_vec()))
-            .map_err(|e| SignbackError::Pdf(format!("could not read the PDF: {e:?}")))?;
-        let mut boxes = Vec::new();
-        for page in pdf.pages().iter() {
-            if !matches!(page.rotation(), Rotation::None) {
-                return Err(SignbackError::Pdf(
-                    "the PDF has rotated pages, which sign-back can't line up".into(),
-                ));
-            }
-            let r = page.intersected_crop_box();
-            boxes.push(PageBox {
-                x0: r.x0,
-                y0: r.y0,
-                x1: r.x1,
-                y1: r.y1,
-            });
-        }
-        if boxes.is_empty() {
+        let pdf = Pdf::new(Arc::new(bytes.to_vec())).map_err(|e| {
+            SignbackError::Pdf(match e {
+                LoadPdfError::Decryption(_) => {
+                    "This PDF needs a password to open. Save a copy without a password in the \
+                     program it came from, and use that one."
+                        .into()
+                }
+                LoadPdfError::Invalid => "could not read the PDF".into(),
+            })
+        })?;
+        let spaces: Vec<UserSpace> = pdf.pages().iter().map(UserSpace::of).collect();
+        if spaces.is_empty() {
             return Err(SignbackError::Pdf("the PDF has no pages".into()));
         }
         Ok(Self {
             pdf,
-            boxes,
+            spaces,
             lacks_fonts: Arc::default(),
         })
     }
@@ -113,11 +179,48 @@ impl Exported {
     }
 
     pub fn page_count(&self) -> usize {
-        self.boxes.len()
+        self.spaces.len()
     }
 
     pub fn page_box(&self, index: usize) -> Option<PageBox> {
-        self.boxes.get(index).copied()
+        self.user_space(index).map(|s| s.page_box())
+    }
+
+    pub(crate) fn user_space(&self, index: usize) -> Option<UserSpace> {
+        self.spaces.get(index).copied()
+    }
+
+    /// What the content of page `index` leaves open at its end.
+    pub(crate) fn leftover(&self, index: usize) -> Option<Leftover> {
+        let page = self.pdf.pages().get(index)?;
+        let mut left = Leftover::default();
+        // Something was drawn or set outside any saved state; and a restore
+        // was skipped after that.
+        let (mut loose, mut skipped) = (false, false);
+        let mut operations = page.operations();
+        while let Some(op) = operations.next() {
+            match &**op.operator {
+                b"q" => left.saved += 1,
+                b"Q" if left.saved > 0 => left.saved -= 1,
+                b"Q" => {
+                    left.unsaved += 1;
+                    skipped |= loose;
+                }
+                b"BMC" | b"BDC" => left.marked += 1,
+                b"EMC" => left.marked = left.marked.saturating_sub(1),
+                b"MP" | b"DP" | b"BX" | b"EX" => {}
+                name => {
+                    match name {
+                        b"BT" => left.in_text = true,
+                        b"ET" => left.in_text = false,
+                        _ => {}
+                    }
+                    loose |= left.saved == 0;
+                    left.tangled |= skipped;
+                }
+            }
+        }
+        Some(left)
     }
 
     /// Do `pages` carry the corner marks of a DocuGrid export? An export has
@@ -166,9 +269,9 @@ impl Exported {
     /// premultiplied and straight colours are the same.
     pub fn render_rgba(&self, index: usize, dpi: f64) -> Option<(usize, usize, Vec<u8>)> {
         let page = self.pdf.pages().get(index)?;
-        let pb = self.boxes[index];
-        let (w, h) = pb.pixels(dpi);
-        let scale = (dpi / 72.0) as f32;
+        let space = self.spaces[index];
+        let (w, h) = space.page_box().pixels(dpi);
+        let scale = (dpi / 72.0 * space.unit) as f32;
         let settings = RenderSettings {
             x_scale: scale,
             y_scale: scale,

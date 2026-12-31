@@ -136,7 +136,7 @@ fn the_wrong_page_is_refused() {
     let p = page(1);
     let err =
         signback_core::check_with(opened(), &shoot(&p, &FLATBED), Some(0)).expect_err("wrong page");
-    assert!(matches!(err, SignbackError::NoMatch(_)), "{err}");
+    assert!(matches!(err, SignbackError::Marks(_)), "{err}");
 }
 
 #[test]

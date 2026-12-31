@@ -47,7 +47,10 @@ fn at(c: &Check, x: f64, y: f64, off: f64) {
 
 fn refused(pdf: &[u8], scan: &[u8], page: Option<usize>) -> String {
     let e = look(pdf, scan, page).expect_err("must be refused");
-    assert!(matches!(e, SignbackError::NoMatch(_)), "{e:?}");
+    assert!(
+        matches!(e, SignbackError::NoMatch(_) | SignbackError::Alike(_)),
+        "{e:?}"
+    );
     e.to_string()
 }
 

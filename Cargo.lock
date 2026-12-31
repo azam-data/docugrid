@@ -2632,6 +2632,7 @@ dependencies = [
  "docugrid-media",
  "docugrid-renderworker",
  "docugrid-typeset",
+ "lopdf",
  "schemars 1.2.3",
  "serde",
  "serde_json",

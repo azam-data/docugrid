@@ -72,7 +72,8 @@ struct Point {
 /// Finds which of `pages` the scan shows and where it lies.
 ///
 /// # Errors
-/// [`SignbackError::NoMatch`] when no page fits, or more than one does.
+/// [`SignbackError::NoMatch`] when no page fits, [`SignbackError::Alike`]
+/// when more than one does.
 pub(crate) fn place(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Placed, SignbackError> {
     let long = |b: PageBox| b.width_mm().max(b.height_mm()) / 25.4 * DPI;
     let longest = pages
@@ -147,16 +148,11 @@ pub(crate) fn place(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Place
                 [] => (0..fits.len()).collect(),
                 _ => unbeaten,
             };
-            alike.sort_unstable_by_key(|&i| fits[i].placed.page);
-            let list: Vec<String> = alike
-                .iter()
-                .map(|&i| (fits[i].placed.page + 1).to_string())
-                .collect();
-            Err(no_match(format!(
-                "the scan fits more than one page of this PDF equally well: pages {}. Say which \
-                 page it is",
-                list.join(", ")
-            )))
+            for i in &mut alike {
+                *i = fits[*i].placed.page;
+            }
+            alike.sort_unstable();
+            Err(SignbackError::Alike(alike))
         }
     }
 }

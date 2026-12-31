@@ -25,6 +25,12 @@
 //! start of the new one, with its own record; [`verify`] follows them back
 //! to the export.
 //!
+//! **PDFs of other programs** can be put together in ways that move what is
+//! added at the end of a page, or that readers disagree on. [`ready`] looks
+//! at the file before anything is signed, and after merging the pages are
+//! drawn and compared ([`crate::landing`]): ink that isn't where it was put
+//! is an error, never a file.
+//!
 //! **Limit:** this record is a fingerprint, not a seal. Anyone with the file
 //! can rebuild it and write a new record. A PAdES digital signature is the
 //! real protection against forgery.
@@ -32,8 +38,8 @@
 use lopdf::{Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat};
 use serde::{Deserialize, Serialize};
 
-use crate::reference::PT_PER_MM;
-use crate::{Check, Ink, LinedUpBy, SignbackError, sha256_hex};
+use crate::landing;
+use crate::{Check, Exported, Ink, LinedUpBy, SignbackError, sha256_hex};
 
 /// Name of the layer that holds the signed ink of the first round.
 pub const OVERLAY_LAYER: &str = "Signed Validation Overlay";
@@ -105,17 +111,16 @@ pub fn layer_name(round: usize) -> String {
 ///
 /// # Errors
 /// [`SignbackError::Merge`] when the PDF cannot be read, is encrypted, was
-/// changed since it was signed, a page is listed twice or does not exist.
+/// changed since it was signed, a page is listed twice or does not exist, or
+/// the ink would not land where it was put.
 pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError> {
     let fail = |m: String| SignbackError::Merge(m);
     if pages.is_empty() {
         return Err(fail("there is no ink to merge".into()));
     }
-    let doc = Document::load_mem(pdf).map_err(|e| fail(format!("could not read the PDF: {e}")))?;
-    if doc.is_encrypted() || doc.trailer.get(b"Encrypt").is_ok() {
-        return Err(fail("the PDF is encrypted".into()));
-    }
-    let round = rounds(pdf)?.len() + 1;
+    let (doc, ready) = look_over(pdf)?;
+    let exported = Exported::open(pdf)?;
+    let round = ready.rounds.len() + 1;
     if round > MAX_ROUNDS {
         return Err(fail(format!(
             "this PDF was signed {MAX_ROUNDS} times, the most one PDF can be"
@@ -130,6 +135,19 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
         }
         if !page_ids.contains_key(&(p.page as u32 + 1)) {
             return Err(fail(format!("the PDF has no page {}", p.page + 1)));
+        }
+        let id = page_ids[&(p.page as u32 + 1)];
+        let same: Vec<String> = page_ids
+            .iter()
+            .filter(|(_, other)| **other == id)
+            .map(|(n, _)| n.to_string())
+            .collect();
+        if same.len() > 1 {
+            return Err(fail(format!(
+                "pages {} of this PDF are one page shown more than once, so ink on one would be \
+                 on all of them. {NEW_PDF}",
+                same.join(", ")
+            )));
         }
     }
     let catalog_id = doc
@@ -164,12 +182,26 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
         ("Type", Object::Name(b"ExtGState".to_vec())),
         ("BM", Object::Name(b"Multiply".to_vec())),
     ]));
-    let open = nd.add_object(Stream::new(Dictionary::new(), b"q\n".to_vec()));
 
     for p in pages {
         let page_id = page_ids[&(p.page as u32 + 1)];
-        let [x0, _y0, _x1, y1] = shown_box(inc.get_prev_documents(), page_id)
+        let wrap = landing::wrap(&exported, p)?;
+        let shown = shown_box(inc.get_prev_documents(), page_id)
             .ok_or_else(|| fail(format!("page {} has no MediaBox", p.page + 1)))?;
+        if shown
+            .iter()
+            .zip(wrap.shown)
+            .any(|(a, b)| (a - b).abs() > 0.01)
+        {
+            return Err(fail(format!(
+                "PDF readers don't agree on the size of page {}, so the ink could land in the \
+                 wrong place. {NEW_PDF}",
+                p.page + 1
+            )));
+        }
+        let open = inc
+            .new_document
+            .add_object(Stream::new(Dictionary::new(), wrap.open.into_bytes()));
         let image = ink_image(&mut inc.new_document, &p.ink);
         let n = p.page + 1;
         // Names of an earlier round's ink on this page stay its own.
@@ -184,13 +216,11 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
             .map_err(err)?;
         add_property(&mut inc, page_id, &oc_name, ocg).map_err(err)?;
 
-        let w = p.ink.w_mm * PT_PER_MM;
-        let h = p.ink.h_mm * PT_PER_MM;
-        let x = x0 + p.ink.x_mm * PT_PER_MM;
-        let y = y1 - (p.ink.y_mm + p.ink.h_mm) * PT_PER_MM;
+        let [a, b, c, d, e, f] = wrap.matrix;
         let ops = format!(
-            "Q\nq\n/OC /{oc_name} BDC\n/Artifact BMC\n/{gs_name} gs\n\
-             {w:.3} 0 0 {h:.3} {x:.3} {y:.3} cm\n/{img_name} Do\nEMC\nEMC\nQ\n"
+            "{}q\n/OC /{oc_name} BDC\n/Artifact BMC\n/{gs_name} gs\n\
+             {a:.4} {b:.4} {c:.4} {d:.4} {e:.4} {f:.4} cm\n/{img_name} Do\nEMC\nEMC\nQ\n",
+            wrap.close
         );
         let mut overlay = Stream::new(Dictionary::new(), ops.into_bytes());
         let _ = overlay.compress();
@@ -252,6 +282,7 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
     let mut out = Vec::with_capacity(pdf.len() + 64 * 1024);
     inc.save_to(&mut out)
         .map_err(|e| fail(format!("could not write the PDF: {e}")))?;
+    landing::landed(&exported, &out, pages)?;
     Ok(out)
 }
 
@@ -442,15 +473,96 @@ pub fn verify(signed: &[u8]) -> Result<Verified, SignbackError> {
     })
 }
 
+/// What to do about a PDF that ink can't be added to safely.
+pub(crate) const NEW_PDF: &str = "Print or save it as a new PDF in the program it came from, and \
+                                  use that one: the same scans fit it.";
+
+/// What matters to adding ink to a PDF, found by [`ready`].
+#[derive(Debug, Clone, Default)]
+pub struct Ready {
+    /// The sign-back rounds it went through before: none for an export.
+    pub rounds: Vec<Round>,
+    /// Digital signatures in the file. Adding ink changes the file, so PDF
+    /// readers will then say that it was changed after they were made.
+    pub digital_signatures: usize,
+}
+
+impl Ready {
+    /// What to tell the person before a signed PDF is saved.
+    pub fn warning(&self) -> Option<String> {
+        let (carries, they) = match self.digital_signatures {
+            0 => return None,
+            1 => ("a digital signature".to_owned(), "it was"),
+            n => (format!("{n} digital signatures"), "they were"),
+        };
+        Some(format!(
+            "This PDF carries {carries}. Adding ink changes the file, so PDF readers will say that \
+             it was changed after {they} made. The PDF you opened stays as it is; if you can, do \
+             the paper signatures first and the digital ones last."
+        ))
+    }
+}
+
+/// Looks a PDF over before its pages are signed: can ink be added to it, and
+/// what should the person know?
+///
+/// # Errors
+/// [`SignbackError::Merge`] with the reason when no ink can be added: it
+/// can't be read, is encrypted, or was signed and its record does not check
+/// out.
+pub fn ready(pdf: &[u8]) -> Result<Ready, SignbackError> {
+    look_over(pdf).map(|(_, ready)| ready)
+}
+
 /// The rounds of a PDF that is to be signed (again): none for an export.
 ///
 /// # Errors
-/// [`SignbackError::Merge`] when the PDF cannot be read, or was signed and
-/// its record does not check out.
+/// As [`ready`].
 pub fn rounds(pdf: &[u8]) -> Result<Vec<Round>, SignbackError> {
-    let doc = Document::load_mem(pdf)
-        .map_err(|e| SignbackError::Merge(format!("could not read the PDF: {e}")))?;
-    let trouble = match read_record(&doc)? {
+    ready(pdf).map(|r| r.rounds)
+}
+
+fn look_over(pdf: &[u8]) -> Result<(Document, Ready), SignbackError> {
+    let fail = |m: String| SignbackError::Merge(m);
+    let doc = Document::load_mem(pdf).map_err(|e| {
+        fail(format!(
+            "This PDF can be shown, but not added to: it could not be read in full ({e}). {NEW_PDF}"
+        ))
+    })?;
+    // One that opens without a password is decrypted as it is read.
+    if doc.encryption_state.is_some() || doc.trailer.has(b"Encrypt") {
+        return Err(fail(format!(
+            "This PDF is encrypted, which protects it from changes, so no ink can be added to it. \
+             {NEW_PDF}"
+        )));
+    }
+    if !pdf.starts_with(b"%PDF-") {
+        return Err(fail(format!(
+            "This file has something else in front of the PDF in it, so nothing can be added \
+             safely. {NEW_PDF}"
+        )));
+    }
+    let ready = Ready {
+        rounds: rounds_of(&doc, pdf)?,
+        digital_signatures: doc.objects.values().map(signatures_in).sum(),
+    };
+    Ok((doc, ready))
+}
+
+/// The digital signatures in `o`, not looking through references.
+fn signatures_in(o: &Object) -> usize {
+    match o {
+        Object::Dictionary(d) => {
+            usize::from(d.has(b"ByteRange") && d.has(b"Contents"))
+                + d.iter().map(|(_, v)| signatures_in(v)).sum::<usize>()
+        }
+        Object::Array(list) => list.iter().map(signatures_in).sum(),
+        _ => 0,
+    }
+}
+
+fn rounds_of(doc: &Document, pdf: &[u8]) -> Result<Vec<Round>, SignbackError> {
+    let trouble = match read_record(doc)? {
         Some(_) => {
             let v = verify(pdf)?;
             match v.trouble() {
@@ -458,7 +570,7 @@ pub fn rounds(pdf: &[u8]) -> Result<Vec<Round>, SignbackError> {
                 Some(t) => t,
             }
         }
-        None if layer_names(&doc).iter().any(|n| n == OVERLAY_LAYER) => {
+        None if layer_names(doc).iter().any(|n| n == OVERLAY_LAYER) => {
             "its sign-back record is gone"
         }
         None => return Ok(Vec::new()),
@@ -605,8 +717,8 @@ fn add_property(
 
 // ---- Pages and images ----------------------------------------------------
 
-/// The part of the page that is shown and printed, which the ink was placed
-/// on: its crop box, within the media box.
+/// The part of the page that is shown and printed: its crop box, within the
+/// media box. Read apart from the drawing, to see that both agree.
 fn shown_box(doc: &Document, page: ObjectId) -> Option<[f64; 4]> {
     let media = page_box(doc, page, b"MediaBox")?;
     let Some(crop) = page_box(doc, page, b"CropBox") else {

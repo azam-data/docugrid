@@ -112,3 +112,33 @@ test('Review Studio lines up scans, warns, cleans up and saves a checked copy', 
   await page.click('#sb-save');
   await expect(page.locator('#sb-record')).toContainText('Round 2, page 1', { timeout: 60_000 });
 });
+
+test('A PDF of another program: which page, and the weaker check is ticked', async ({ page, app }) => {
+  test.skip(!existsSync(sampleExe), 'signback_sample example not built');
+  execFileSync(sampleExe, [app.scratch]);
+  const file = (name) => path.join(app.scratch, name);
+  await app.workspace('publish');
+  await page.click('#subtab-signback');
+  await app.pick('open', file('other-program.pdf'));
+  await page.click('#sb-open-pdf');
+  await expect(page.locator('#sb-pdf')).toContainText('other-program.pdf');
+
+  // The PDF has the same empty form twice.
+  await app.pick('open', file('other-program-scan.png'));
+  await page.click('#sb-add-scan');
+  await expect(page.locator('#sb-busy')).toContainText('more than one page', { timeout: 60_000 });
+  await expect(page.locator('#sb-offers button')).toHaveText(['Page 3', 'Page 4']);
+  await page.click('#sb-offers button >> text=Page 4');
+  const scan = page.locator('#sb-scans .sb-scan');
+  await expect(scan).toHaveCount(1, { timeout: 60_000 });
+  await expect(scan).toContainText('Page 4');
+  await expect(scan).toContainText('lined up by its print');
+  await expect(scan).toContainText('weaker check');
+  await expect(page.locator('#sb-offers button')).toHaveCount(0);
+
+  await expect(page.locator('#sb-save')).toBeDisabled();
+  await page.check('#sb-weaker');
+  await app.pick('save', file('other-signed.pdf'));
+  await page.click('#sb-save');
+  await expect(page.locator('#sb-record')).toContainText('lined up by its print (a weaker check)', { timeout: 60_000 });
+});

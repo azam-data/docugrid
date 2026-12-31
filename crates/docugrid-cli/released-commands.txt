@@ -92,11 +92,11 @@ mail_merge_table: table | name_by
 signback_open_pdf: | dry_run, file
 signback_state:
 signback_show_scan: scan
-signback_add_scan: | dry_run, file, line_up, page
+signback_add_scan: | again, dry_run, file, line_up, page
 signback_erase: scan, strokes | dry_run
 signback_undo_erase: scan | dry_run
 signback_remove_scan: scan | dry_run
-signback_save: | accept_findings, dry_run, file
+signback_save: | accept_findings, accept_signature_break, accept_weaker_check, dry_run, file
 signback_next_round: | dry_run
 signback_verify: | file
 resolve_pills: references

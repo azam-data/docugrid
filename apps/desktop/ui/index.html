@@ -591,12 +591,13 @@
               <div class="panel-section" id="sb-step-1">
                 <span class="panel-label"><span class="sb-step-no">1</span> Load and line up</span>
                 <button id="sb-open-pdf" class="btn-primary" type="button">Open PDF…</button>
-                <div id="sb-pdf" class="muted">Open the PDF exactly as DocuGrid exported it (with corner marks), then add a scan or photo of each signed page. To add more signatures to a signed PDF, open that one.</div>
+                <div id="sb-pdf" class="muted">Open the PDF that was printed and signed, exactly as it was, then add a scan or photo of each signed page. A PDF that DocuGrid exported with corner marks gets the strongest check; any other PDF is lined up by its print. To add more signatures to a signed PDF, open that one.</div>
                 <div id="sb-reviews" class="sb-reviews"></div>
                 <label class="panel-label" for="sb-page">Page of the scan</label>
                 <select id="sb-page" disabled><option value="">Find the page for me</option></select>
                 <button id="sb-add-scan" class="btn-subtle" type="button" disabled>Add scan or photo…</button>
                 <div id="sb-busy" class="export-status" role="status"></div>
+                <div id="sb-offers" class="sb-offers"></div>
                 <div id="sb-scans" class="sb-scans"></div>
                 <div id="sb-kept" class="muted"></div>
               </div>
@@ -623,6 +624,8 @@
               <div class="panel-section" id="sb-step-3">
                 <span class="panel-label"><span class="sb-step-no">3</span> Save and seal</span>
                 <label id="sb-accept-row" class="check-row hidden"><input id="sb-accept" type="checkbox"> I have looked at the warnings on these pages</label>
+                <label id="sb-weaker-row" class="check-row hidden"><input id="sb-weaker" type="checkbox"> I have compared the ink with the paper (weaker check, without corner marks)</label>
+                <label id="sb-signature-row" class="check-row hidden"><input id="sb-signature" type="checkbox"> PDF readers may say that this PDF was changed after its digital signature</label>
                 <button id="sb-save" class="btn-primary" type="button" disabled>Save signed PDF…</button>
                 <div class="muted">The ink goes on a locked layer, “Signed Validation Overlay”, added after the PDF you opened, which stays byte for byte as it was. A SHA-256 record is written into the PDF. It shows accidental changes; it is not a digital signature.</div>
                 <div id="sb-result"></div>

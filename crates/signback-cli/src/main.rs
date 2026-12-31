@@ -3,6 +3,7 @@
 //! ```text
 //! signback check  <file.pdf> <scan.png|jpg> [--page N] [--line-up marks|content] [--ink ink.png] [--aligned aligned.png] [--json]
 //! signback merge  <file.pdf> <scan>[:N]... -o <signed.pdf> [--line-up marks|content] [--allow-findings]
+//!                 [--allow-weaker-check] [--allow-signature-break]
 //! signback verify <signed.pdf> [--json]
 //! ```
 
@@ -22,18 +23,22 @@ DocuGrid sign-back
       page, which is a weaker check. --line-up picks one.
 
   signback merge  <file.pdf> <scan>[:N] [<scan>[:N] ...] -o <signed.pdf> [--allow-findings]
+                  [--allow-weaker-check] [--allow-signature-break]
                   [--line-up marks|content]
       Checks each scan and merges its ink into the PDF on a locked layer named
       \"Signed Validation Overlay\". :N picks the page (1-based). Stops if a scan
       shows marks over or missing printed content, unless --allow-findings.
+      A scan lined up by content needs --allow-weaker-check: compare its ink
+      with the paper first (check --ink). A PDF with a digital signature needs
+      --allow-signature-break, as readers will say it was changed after that.
       Give it a signed PDF in place of the export to add another round.
 
   signback verify <signed.pdf> [--json]
       Checks the sign-back record: is the original export still intact inside
       the signed file, and was the file changed after signing?
 
-Exit codes: 0 fine, 1 error, 2 check found changes to the printed content or
-verify failed.
+Exit codes: 0 fine, 1 error, 2 check found changes to the printed content,
+merge needs one of its --allow options, or verify failed.
 ";
 
 fn main() -> ExitCode {
@@ -212,7 +217,14 @@ fn print_check(scan: &str, c: &Check) {
 
 fn merge(raw: &[String]) -> Result<ExitCode, String> {
     let a = Args::parse(raw, &["o", "output", "line-up"])?;
-    a.only(&["o", "output", "allow-findings", "line-up"])?;
+    a.only(&[
+        "o",
+        "output",
+        "allow-findings",
+        "allow-weaker-check",
+        "allow-signature-break",
+        "line-up",
+    ])?;
     let out = a
         .value("o")
         .or_else(|| a.value("output"))
@@ -231,10 +243,17 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
     }
     let pdf = read(pdf_path)?;
     let exported = Exported::open(&pdf).map_err(|e| e.to_string())?;
-    let rounds = signback_core::rounds(&pdf).map_err(|e| e.to_string())?;
+    let ready = signback_core::ready(&pdf).map_err(|e| e.to_string())?;
+    if let Some(warning) = ready.warning().filter(|_| !a.flag("allow-signature-break")) {
+        eprintln!(
+            "signback: not merged. {warning} If that is fine, run again with \
+             --allow-signature-break."
+        );
+        return Ok(ExitCode::from(2));
+    }
     let by = line_up(&a)?;
     let mut pages = Vec::new();
-    let mut blocked = false;
+    let (mut blocked, mut weaker) = (false, false);
     for s in scans {
         // "scan.jpg:2" picks page 2, unless the whole thing is a file name.
         let (path, page) = match s.rsplit_once(':') {
@@ -243,12 +262,13 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
             }
             _ => (s.as_str(), None),
         };
-        let c = signback_core::check_signed(&exported, &pdf, &rounds, &read(path)?, page, by)
+        let c = signback_core::check_signed(&exported, &pdf, &ready.rounds, &read(path)?, page, by)
             .map_err(|e| format!("{path}: {e}"))?;
         print_check(path, &c);
         if c.has_tamper_findings() {
             blocked = true;
         }
+        weaker |= c.lined_up_by == LinedUpBy::Content;
         match SignedPage::from_check(&c) {
             Some(p) => pages.push(p),
             None => return Err(format!("{path}: no ink found on page {}", c.page + 1)),
@@ -258,6 +278,14 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
         eprintln!(
             "signback: not merged, because a scan shows marks over or missing printed content. \
              Look at those places; if they are fine, run again with --allow-findings."
+        );
+        return Ok(ExitCode::from(2));
+    }
+    if weaker && !a.flag("allow-weaker-check") {
+        eprintln!(
+            "signback: not merged, because a scan was lined up by the print, a weaker check than \
+             corner marks. Compare its ink with the paper; if it is right, run again with \
+             --allow-weaker-check."
         );
         return Ok(ExitCode::from(2));
     }

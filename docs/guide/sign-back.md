@@ -2,15 +2,22 @@
 
 Some reports are printed, signed by hand and scanned back. The **Smart Sign-Back Studio** puts the signatures from the scan onto the original PDF, and warns you if anything else on the paper changed, such as a number written over by hand.
 
-It works only with PDFs exported with **Add sign-back corner marks** ticked (see [Export or print a report](export-pdf.md)). The four tiny corner squares let DocuGrid line the scan up with the PDF.
+It works best with PDFs exported with **Add sign-back corner marks** ticked (see [Export or print a report](export-pdf.md)). The four tiny corner squares let DocuGrid line the scan up with the PDF exactly.
+
+A PDF without them works too, also one that another program made, such as a letter saved from Word. DocuGrid then lines the scan up by what is printed on the page. That is a **weaker check**: compare the ink with the paper yourself before you save.
 
 ## 1. Load and line up
 
 1. Open **Publish** and click the **Smart Sign-Back Studio** tab.
-2. Click **Open PDF…** and pick the PDF exactly as DocuGrid exported it. If it was signed back before, see **More signatures later** below.
+2. Click **Open PDF…** and pick the PDF that was printed, exactly as it was. If it was signed back before, see **More signatures later** below.
 3. Click **Add scan or photo…** and pick the scan of a signed page. A phone photo works too.
 4. DocuGrid finds which page it is, straightens it, and lists it with what it found. Leave **Page of the scan** on **Find the page for me** unless it picks the wrong page.
 5. Add a scan for each signed page.
+
+If a scan can't be lined up, DocuGrid says why, and may offer buttons under the message:
+
+- **Page 3**, **Page 4** and so on: these pages look the same, such as an empty form that is in the PDF twice. Click the one that was signed.
+- **Line up by its print**: the corner marks weren't found, for example because the scanner cut the corners off. This gives the weaker check.
 
 ![The Sign-Back Studio with a signed page lined up and its ink shown](img/sign-back.jpg)
 
@@ -18,6 +25,7 @@ It works only with PDFs exported with **Add sign-back corner marks** ticked (see
 
 - **Page with ink** shows the original page with the ink from the scan on top. **Straightened scan** shows the scan itself.
 - Each scan is listed with **no warnings**, or with what DocuGrid noticed, such as a page that was **upside down** (it turns it round for you) or marks over the printed text.
+- **weaker check** beside a scan means that it was lined up by its print. Look at **Page with ink** and check that the signature sits where it is on the paper.
 - **A warning over the printed text can mean the paper was changed after printing.** Look at it closely before you go on.
 - The **Clean-up brush** removes dust and specks from the ink. Pick a **Size**, then brush over the specks. **Undo stroke** takes the last one back. The warnings stay as they were found.
 
@@ -33,10 +41,26 @@ DocuGrid keeps the review on your PC after every change: the scans, the ink and 
 
 ## 3. Save and seal
 
-1. If there are warnings, tick **I have looked at the warnings on these pages**.
+1. Tick what the studio asks about, if it asks anything.
 2. Click **Save signed PDF…** and pick a name.
 
+The studio may ask for up to three ticks:
+
+- **I have looked at the warnings on these pages**, when there are warnings.
+- **I have compared the ink with the paper**, when a scan got the weaker check.
+- **PDF readers may say that this PDF was changed after its digital signature**, when the PDF has one. Adding ink always changes the file, so sign on paper first and put the digital signature on last.
+
 The ink goes on its own locked layer in a copy of the PDF; the original pages stay exactly as they were. DocuGrid also writes a record (a SHA-256 fingerprint) into the copy.
+
+Before it saves, DocuGrid draws the signed pages and checks that the ink is where it was put and that nothing else changed. If not, it makes no signed PDF and says why.
+
+## PDFs that can't be signed back
+
+- **Encrypted PDFs**, with or without a password to open them.
+- PDFs that are put together in a way that would move the ink, or that can't be read in full. This is rare.
+- Pages with too little print to line a scan up with, when they have no corner marks.
+
+For the first two, print or save the PDF as a new PDF in the program it came from, and open that one. The same scans fit it.
 
 ## More signatures later
 

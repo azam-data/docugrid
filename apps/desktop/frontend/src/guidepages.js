@@ -14866,7 +14866,7 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "It works only with PDFs exported with "
+       "v": "It works best with PDFs exported with "
       },
       {
        "t": "bold",
@@ -14883,7 +14883,24 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": "). The four tiny corner squares let DocuGrid line the scan up with the PDF."
+       "v": "). The four tiny corner squares let DocuGrid line the scan up with the PDF exactly."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A PDF without them works too, also one that another program made, such as a letter saved from Word. DocuGrid then lines the scan up by what is printed on the page. That is a "
+      },
+      {
+       "t": "bold",
+       "v": "weaker check"
+      },
+      {
+       "t": "text",
+       "v": ": compare the ink with the paper yourself before you save."
       }
      ]
     },
@@ -14932,7 +14949,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " and pick the PDF exactly as DocuGrid exported it. If it was signed back before, see "
+        "v": " and pick the PDF that was printed, exactly as it was. If it was signed back before, see "
        },
        {
         "t": "bold",
@@ -14983,6 +15000,48 @@ export const GUIDE = {
        {
         "t": "text",
         "v": "Add a scan for each signed page."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If a scan can't be lined up, DocuGrid says why, and may offer buttons under the message:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Page 3"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Page 4"
+       },
+       {
+        "t": "text",
+        "v": " and so on: these pages look the same, such as an empty form that is in the PDF twice. Click the one that was signed."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Line up by its print"
+       },
+       {
+        "t": "text",
+        "v": ": the corner marks weren't found, for example because the scanner cut the corners off. This gives the weaker check."
        }
       ]
      ]
@@ -15042,6 +15101,24 @@ export const GUIDE = {
        {
         "t": "text",
         "v": " (it turns it round for you) or marks over the printed text."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "weaker check"
+       },
+       {
+        "t": "text",
+        "v": " beside a scan means that it was lined up by its print. Look at "
+       },
+       {
+        "t": "bold",
+        "v": "Page with ink"
+       },
+       {
+        "t": "text",
+        "v": " and check that the signature sits where it is on the paper."
        }
       ],
       [
@@ -15195,15 +15272,7 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "If there are warnings, tick "
-       },
-       {
-        "t": "bold",
-        "v": "I have looked at the warnings on these pages"
-       },
-       {
-        "t": "text",
-        "v": "."
+        "v": "Tick what the studio asks about, if it asks anything."
        }
       ],
       [
@@ -15227,7 +15296,105 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "The studio may ask for up to three ticks:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "I have looked at the warnings on these pages"
+       },
+       {
+        "t": "text",
+        "v": ", when there are warnings."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "I have compared the ink with the paper"
+       },
+       {
+        "t": "text",
+        "v": ", when a scan got the weaker check."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "PDF readers may say that this PDF was changed after its digital signature"
+       },
+       {
+        "t": "text",
+        "v": ", when the PDF has one. Adding ink always changes the file, so sign on paper first and put the digital signature on last."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
        "v": "The ink goes on its own locked layer in a copy of the PDF; the original pages stay exactly as they were. DocuGrid also writes a record (a SHA-256 fingerprint) into the copy."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Before it saves, DocuGrid draws the signed pages and checks that the ink is where it was put and that nothing else changed. If not, it makes no signed PDF and says why."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "PDFs that can't be signed back"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Encrypted PDFs"
+       },
+       {
+        "t": "text",
+        "v": ", with or without a password to open them."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "PDFs that are put together in a way that would move the ink, or that can't be read in full. This is rare."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Pages with too little print to line a scan up with, when they have no corner marks."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "For the first two, print or save the PDF as a new PDF in the program it came from, and open that one. The same scans fit it."
       }
      ]
     },

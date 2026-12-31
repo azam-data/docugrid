@@ -496,3 +496,49 @@ fn studio_refuses_bad_requests() {
     );
     assert_eq!(kind(&r), "error");
 }
+
+#[test]
+fn a_scan_without_its_corners_is_tried_another_way() {
+    let f = files();
+    let mut s = session();
+    open_pdf(&mut s, &f.pdf);
+    let again = json!({"cmd": "signback_add_scan", "again": true, "line_up": "content"});
+    assert!(message(&call(&mut s, &again)).contains("No scan was refused"));
+
+    // The scanner cut 26 mm of the picture off the left side, and two marks with it.
+    let whole = signback_core::scan::load(&std::fs::read(&f.signed_scan).unwrap()).unwrap();
+    let cut = whole.w * 26 / 210;
+    let mut rest = signback_core::raster::Rgb::new(whole.w - cut, whole.h);
+    for (to, from) in rest
+        .v
+        .chunks_mut(whole.w - cut)
+        .zip(whole.v.chunks(whole.w))
+    {
+        to.copy_from_slice(&from[cut..]);
+    }
+    let cropped = f.dir.path().join("cropped.png");
+    std::fs::write(&cropped, signback_core::scan::png(&rest)).unwrap();
+    let r = add_scan(&mut s, &cropped);
+    assert!(message(&r).contains("by content"), "{r}");
+    assert_eq!((kind(&r), &r["line_up"]), ("error", &json!("content")));
+    assert!(r.get("alike_pages").is_none(), "{r}");
+
+    // No dialog this time; and saving asks for the weaker check.
+    let asked = s.host_mut().asked.len();
+    let r = call(&mut s, &again);
+    assert_eq!(kind(&r), "signback_scan", "{r}");
+    assert_eq!(
+        (&r["lined_up_by"], &r["file_name"]),
+        (&json!("content"), &json!("cropped.png"))
+    );
+    let r = call(&mut s, &json!({"cmd": "signback_save"}));
+    assert!(message(&r).contains("accept_weaker_check"), "{r}");
+    assert_eq!(s.host_mut().asked.len(), asked);
+    let signed = f.dir.path().join("signed.pdf");
+    s.host_mut().save.push_back(signed);
+    let r = call(
+        &mut s,
+        &json!({"cmd": "signback_save", "accept_weaker_check": true}),
+    );
+    assert_eq!(kind(&r), "signback_saved", "{r}");
+}

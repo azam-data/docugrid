@@ -23758,11 +23758,11 @@
       wide: true,
       fields: (s, at) => {
         const list2 = h("div", { id: "sf-values", class: "value-list" });
-        const showValues = (values, ticked, more) => {
+        const showValues = (values, ticked2, more) => {
           fill(
             list2,
             values.map(
-              (v) => h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: ticked(v), dataset: { value: JSON.stringify(v) } }), " ", valueText(v))
+              (v) => h("label", { class: "check-row" }, h("input", { type: "checkbox", checked: ticked2(v), dataset: { value: JSON.stringify(v) } }), " ", valueText(v))
             ),
             more ? h("div", { class: "muted" }, "Only the first 50 values are listed.") : null
           );
@@ -45645,7 +45645,7 @@
             "c": [
               {
                 "t": "text",
-                "v": "It works only with PDFs exported with "
+                "v": "It works best with PDFs exported with "
               },
               {
                 "t": "bold",
@@ -45662,7 +45662,24 @@
               },
               {
                 "t": "text",
-                "v": "). The four tiny corner squares let DocuGrid line the scan up with the PDF."
+                "v": "). The four tiny corner squares let DocuGrid line the scan up with the PDF exactly."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A PDF without them works too, also one that another program made, such as a letter saved from Word. DocuGrid then lines the scan up by what is printed on the page. That is a "
+              },
+              {
+                "t": "bold",
+                "v": "weaker check"
+              },
+              {
+                "t": "text",
+                "v": ": compare the ink with the paper yourself before you save."
               }
             ]
           },
@@ -45711,7 +45728,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " and pick the PDF exactly as DocuGrid exported it. If it was signed back before, see "
+                  "v": " and pick the PDF that was printed, exactly as it was. If it was signed back before, see "
                 },
                 {
                   "t": "bold",
@@ -45762,6 +45779,48 @@
                 {
                   "t": "text",
                   "v": "Add a scan for each signed page."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "If a scan can't be lined up, DocuGrid says why, and may offer buttons under the message:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Page 3"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Page 4"
+                },
+                {
+                  "t": "text",
+                  "v": " and so on: these pages look the same, such as an empty form that is in the PDF twice. Click the one that was signed."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Line up by its print"
+                },
+                {
+                  "t": "text",
+                  "v": ": the corner marks weren't found, for example because the scanner cut the corners off. This gives the weaker check."
                 }
               ]
             ]
@@ -45821,6 +45880,24 @@
                 {
                   "t": "text",
                   "v": " (it turns it round for you) or marks over the printed text."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "weaker check"
+                },
+                {
+                  "t": "text",
+                  "v": " beside a scan means that it was lined up by its print. Look at "
+                },
+                {
+                  "t": "bold",
+                  "v": "Page with ink"
+                },
+                {
+                  "t": "text",
+                  "v": " and check that the signature sits where it is on the paper."
                 }
               ],
               [
@@ -45974,15 +46051,7 @@
               [
                 {
                   "t": "text",
-                  "v": "If there are warnings, tick "
-                },
-                {
-                  "t": "bold",
-                  "v": "I have looked at the warnings on these pages"
-                },
-                {
-                  "t": "text",
-                  "v": "."
+                  "v": "Tick what the studio asks about, if it asks anything."
                 }
               ],
               [
@@ -46006,7 +46075,105 @@
             "c": [
               {
                 "t": "text",
+                "v": "The studio may ask for up to three ticks:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "I have looked at the warnings on these pages"
+                },
+                {
+                  "t": "text",
+                  "v": ", when there are warnings."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "I have compared the ink with the paper"
+                },
+                {
+                  "t": "text",
+                  "v": ", when a scan got the weaker check."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "PDF readers may say that this PDF was changed after its digital signature"
+                },
+                {
+                  "t": "text",
+                  "v": ", when the PDF has one. Adding ink always changes the file, so sign on paper first and put the digital signature on last."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
                 "v": "The ink goes on its own locked layer in a copy of the PDF; the original pages stay exactly as they were. DocuGrid also writes a record (a SHA-256 fingerprint) into the copy."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Before it saves, DocuGrid draws the signed pages and checks that the ink is where it was put and that nothing else changed. If not, it makes no signed PDF and says why."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "PDFs that can't be signed back"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Encrypted PDFs"
+                },
+                {
+                  "t": "text",
+                  "v": ", with or without a password to open them."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "PDFs that are put together in a way that would move the ink, or that can't be read in full. This is rare."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Pages with too little print to line a scan up with, when they have no corner marks."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "For the first two, print or save the PDF as a new PDF in the program it came from, and open that one. The same scans fit it."
               }
             ]
           },
@@ -52344,17 +52511,17 @@ ${command.tip}`;
     const block2 = await spacedBlock();
     const mark5 = (name) => look2?.marks.find((m) => m.type.name === name);
     const spacing = Number(mark5("letter_spacing")?.attrs.value ?? 0);
-    const ticked = (on2, words3) => on2 ? `✓ ${words3}` : words3;
+    const ticked2 = (on2, words3) => on2 ? `✓ ${words3}` : words3;
     const drop = block2?.type.name === "paragraph" ? shownFormat(block2.attrs.format, store.state?.styles)?.drop_cap_lines ?? 0 : null;
     popMenu(
       [
-        [ticked(mark5("small_caps"), "Small capitals"), () => onText(() => editorCommands.smallCaps())],
+        [ticked2(mark5("small_caps"), "Small capitals"), () => onText(() => editorCommands.smallCaps())],
         null,
-        ...LETTER_SPACINGS.map(([tenths, words3]) => [ticked(tenths === spacing, words3), () => setSpacing(tenths || null)]),
+        ...LETTER_SPACINGS.map(([tenths, words3]) => [ticked2(tenths === spacing, words3), () => setSpacing(tenths || null)]),
         ["Other letter spacing…", () => otherSpacing(spacing)],
         null,
         ...DROP_CAPS.map(([lines, words3]) => [
-          ticked(lines === drop, lines ? `Large first letter: ${words3}` : "No large first letter"),
+          ticked2(lines === drop, lines ? `Large first letter: ${words3}` : "No large first letter"),
           drop === null ? null : () => changeFormat((f) => withFormat(f, { drop_cap_lines: lines || void 0 }))
         ])
       ],
@@ -52413,8 +52580,8 @@ ${command.tip}`;
     const { ordered, look: look2 } = here2?.node.attrs ?? { ordered: false, look: null };
     const level = here2 ? here2.path.length - 1 : 0;
     const now = here2 && markerAt(look2, ordered, level);
-    const ticked = (on2, words3) => on2 ? `✓ ${words3}` : words3;
-    const kinds = (list2) => list2.map(([marker, words3]) => [ticked(marker === now, words3), () => mark3(marker)]);
+    const ticked2 = (on2, words3) => on2 ? `✓ ${words3}` : words3;
+    const kinds = (list2) => list2.map(([marker, words3]) => [ticked2(marker === now, words3), () => mark3(marker)]);
     const move3 = (inwards) => here2 && moveItem(here2.node, here2.path, inwards) ? () => onList(() => editorCommands.moveItem(inwards)) : null;
     const numbered = Boolean(here2) && ordered;
     popMenu(
@@ -52424,7 +52591,7 @@ ${command.tip}`;
         ...kinds(BULLETS),
         ["Other…", () => otherMarker(now || "(a)")],
         null,
-        [ticked(look2?.continues, "Continue the list above"), numbered ? () => onList(() => editorCommands.changeList({ continues: !look2?.continues })) : null, "Its numbers go on from the last list above with the same kind of numbers"],
+        [ticked2(look2?.continues, "Continue the list above"), numbered ? () => onList(() => editorCommands.changeList({ continues: !look2?.continues })) : null, "Its numbers go on from the last list above with the same kind of numbers"],
         [look2?.start ? `✓ Start at ${look2.start}…` : "Start at…", numbered ? () => startAt(look2) : null],
         null,
         ["Move the item in", move3(true), "Under the item above it (Tab at the start of the item)"],
@@ -52840,6 +53007,30 @@ ${command.tip}`;
     new MutationObserver(() => visible() && schedule2(0)).observe($("doc-outline"), { attributes: true, attributeFilter: ["class"] });
   }
 
+  // src/signbackmodel.js
+  var isWeaker = (scan) => scan.lined_up_by === "content";
+  function linedUpText(scan) {
+    return isWeaker(scan) ? "lined up by its print" : `${scan.marks_found} of 4 marks`;
+  }
+  function ticksNeeded(scans, pdf) {
+    return {
+      findings: scans.some((s) => s.tamper),
+      weaker: scans.some(isWeaker),
+      signature: Boolean(pdf && pdf.digital_signatures)
+    };
+  }
+  function allTicked(needed, ticked2) {
+    return Object.keys(needed).every((k) => !needed[k] || ticked2[k]);
+  }
+  function offers(refusal, page3) {
+    const out = (refusal.alike_pages || []).map((n) => ({ text: `Page ${n}`, args: { page: n, again: true } }));
+    if (refusal.line_up === "content") {
+      const args = { line_up: "content", again: true };
+      out.push({ text: "Line up by its print", args: page3 ? { ...args, page: page3 } : args });
+    }
+    return out;
+  }
+
   // src/signback.js
   var studio = {
     pdf: null,
@@ -52855,6 +53046,11 @@ ${command.tip}`;
     busy: false
   };
   var urls = [];
+  var TICKS = { findings: "sb-accept", weaker: "sb-weaker", signature: "sb-signature" };
+  var ticked = () => Object.fromEntries(Object.entries(TICKS).map(([what, id]) => [what, $(id).checked]));
+  var untick = () => Object.values(TICKS).forEach((id) => {
+    $(id).checked = false;
+  });
   function selectedScan() {
     return studio.scans.find((s) => s.scan === studio.selected) || null;
   }
@@ -52890,13 +53086,15 @@ ${command.tip}`;
     if (!canBrush) $("sb-brush").checked = false;
     $("sb-brush-size").disabled = !canBrush;
     $("sb-undo").disabled = !s || !s.edits || studio.busy;
-    const tamper = studio.scans.some((x) => x.tamper);
-    show($("sb-accept-row"), tamper);
-    if (!tamper) $("sb-accept").checked = false;
+    const needed = ticksNeeded(studio.scans, studio.scans.length ? studio.pdf : null);
+    for (const [what, id] of Object.entries(TICKS)) {
+      show($(`${id}-row`), needed[what]);
+      if (!needed[what]) $(id).checked = false;
+    }
     const anyInk = studio.scans.some((x) => x.has_ink);
-    $("sb-save").disabled = studio.busy || !anyInk || tamper && !$("sb-accept").checked;
+    $("sb-save").disabled = studio.busy || !anyInk || !allTicked(needed, ticked());
     $("sb-verify").disabled = studio.busy;
-    for (const b of document.querySelectorAll("#sb-reviews button, #sb-next-round")) b.disabled = studio.busy;
+    for (const b of document.querySelectorAll("#sb-reviews button, #sb-next-round, #sb-offers button")) b.disabled = studio.busy;
     const sheet2 = document.querySelector("#sb-canvas .sb-sheet");
     if (sheet2) sheet2.classList.toggle("brushing", $("sb-brush").checked);
   }
@@ -52907,6 +53105,7 @@ ${command.tip}`;
     if (tamper) out.push(h("span", { class: "sb-badge warn" }, `${tamper} warning${tamper === 1 ? "" : "s"}`));
     if (touch) out.push(h("span", { class: "sb-badge look" }, `${touch} to look at`));
     if (!s.findings.length) out.push(h("span", { class: "sb-badge ok" }, "no warnings"));
+    if (isWeaker(s)) out.push(h("span", { class: "sb-badge look", title: "Lined up by what is printed on the page, not by corner marks. Compare the ink with the paper." }, "weaker check"));
     if (!s.has_ink) out.push(h("span", { class: "sb-badge look" }, "no ink"));
     return out;
   }
@@ -52938,7 +53137,7 @@ ${command.tip}`;
             h(
               "div",
               { class: "muted" },
-              `Page ${s.page}${turnText(s.quarter_turns)} · ${Math.round(s.match_score * 100)} % match · ${s.marks_found} of 4 marks`
+              `Page ${s.page}${turnText(s.quarter_turns)} · ${Math.round(s.match_score * 100)} % match · ${linedUpText(s)}`
             ),
             h("div", null, scanBadges(s))
           ),
@@ -52999,7 +53198,7 @@ ${command.tip}`;
           "div",
           { class: "empty-state" },
           h("strong", null, studio.pdf ? "No scan yet" : "No PDF yet"),
-          h("div", { class: "muted" }, studio.pdf ? "Add a scan or photo of a signed page." : "Open the exported PDF and add a scan or photo of a signed page.")
+          h("div", { class: "muted" }, studio.pdf ? "Add a scan or photo of a signed page." : "Open the PDF that was printed and add a scan or photo of a signed page.")
         )
       );
       sync();
@@ -53126,18 +53325,20 @@ ${command.tip}`;
     studio.pdf = r;
     studio.scans = r.scans;
     studio.kept = r.kept;
+    offer(null);
     const saved = "A signed PDF of these scans has been saved. Open it above to add the signatures of a next round.";
     fill($("sb-result"), r.saved ? h("div", { class: "muted" }, saved) : null);
     fill(
       $("sb-pdf"),
       h("div", { class: "sb-scan-name" }, r.file_name),
       h("div", null, `${r.pages} page${r.pages === 1 ? "" : "s"} · ${kb(r.size_bytes)} · SHA-256 ${r.sha256.slice(0, 12)}…`),
-      r.round > 1 ? h("div", { id: "sb-round" }, roundText(r)) : null
+      r.round > 1 ? h("div", { id: "sb-round" }, roundText(r)) : null,
+      r.warning ? h("div", { class: "preview-warning", id: "sb-pdf-warning" }, r.warning) : null
     );
     const pages2 = [h("option", { value: "" }, "Find the page for me")];
     for (let i2 = 1; i2 <= r.pages; i2 += 1) pages2.push(h("option", { value: String(i2) }, `Page ${i2}`));
     fill($("sb-page"), pages2);
-    $("sb-accept").checked = false;
+    untick();
     if (r.scans.length) toast(`Your review is back, with ${scanCount(r.scans.length)}.`);
     if (r.lost) {
       const them = r.lost === 1 ? "1 scan could not be brought back. Add it again." : `${r.lost} scans could not be brought back. Add them again.`;
@@ -53183,9 +53384,17 @@ ${command.tip}`;
     const r = await call("signback_reviews");
     if (r.kind === "signback_reviews") drawReviews(r.reviews);
   }
-  async function addScan() {
+  function offer(refusal) {
+    const list2 = refusal ? offers(refusal, Number($("sb-page").value) || null) : [];
+    fill(
+      $("sb-offers"),
+      list2.length && refusal.alike_pages ? h("span", { class: "panel-label" }, "Which page is it?") : null,
+      list2.map(({ text, args }) => h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => addScan(args) }, text))
+    );
+  }
+  async function addScan(another) {
     const pageValue = $("sb-page").value;
-    const args = pageValue ? { page: Number(pageValue) } : {};
+    const args = another || (pageValue ? { page: Number(pageValue) } : {});
     setBusy("Lining up the scan and looking for ink…");
     const r = await call("signback_add_scan", args);
     setBusy("");
@@ -53193,8 +53402,11 @@ ${command.tip}`;
     if (r.kind !== "signback_scan") {
       toast(r.message || "The scan could not be checked.", "error");
       $("sb-busy").textContent = r.message || "The scan could not be checked.";
+      offer(r);
       return;
     }
+    offer(null);
+    untick();
     studio.scans.push(r);
     studio.scans.sort((a, b) => a.page - b.page);
     studio.kept = r.kept;
@@ -53226,7 +53438,7 @@ ${command.tip}`;
       lines.push(
         `${rec.rounds > 1 ? `Round ${p.round}, page` : "Page"} ${p.page}: scan ${p.scan_sha256}`,
         `  ink ${p.ink_sha256}`,
-        `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? "" : "s"}, ${p.ink_edits} brush stroke${p.ink_edits === 1 ? "" : "s"}`
+        `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? "" : "s"}, ${isWeaker(p) ? "lined up by its print (a weaker check), " : ""}${p.ink_edits} brush stroke${p.ink_edits === 1 ? "" : "s"}`
       );
     }
     return lines.join("\n");
@@ -53235,8 +53447,8 @@ ${command.tip}`;
     const again = rec.updates_after_original - rec.rounds;
     const line = (ok, yes, no) => h("div", { class: ok ? "ok-line" : "preview-warning" }, ok ? `✓ ${yes}` : no);
     return [
-      line(rec.original_intact, "The original export is intact, byte for byte.", "The original export has changed."),
-      line(rec.original_readable, "The original export still opens on its own.", "The original export no longer opens on its own."),
+      line(rec.original_intact, "The original PDF is intact, byte for byte.", "The original PDF has changed."),
+      line(rec.original_readable, "The original PDF still opens on its own.", "The original PDF no longer opens on its own."),
       line(
         again === 0,
         "Nothing was saved over the signed copy.",
@@ -53248,7 +53460,11 @@ ${command.tip}`;
   }
   async function save() {
     setBusy("Merging the ink and checking the signed PDF…");
-    const r = await call("signback_save", { accept_findings: $("sb-accept").checked });
+    const r = await call("signback_save", {
+      accept_findings: $("sb-accept").checked,
+      accept_weaker_check: $("sb-weaker").checked,
+      accept_signature_break: $("sb-signature").checked
+    });
     setBusy("");
     if (r.kind === "cancelled") return;
     if (r.kind !== "signback_saved") {
@@ -53296,11 +53512,11 @@ ${command.tip}`;
   }
   function initSignback() {
     $("sb-open-pdf").addEventListener("click", () => openPdf("signback_open_pdf"));
-    $("sb-add-scan").addEventListener("click", addScan);
+    $("sb-add-scan").addEventListener("click", () => addScan());
     $("sb-undo").addEventListener("click", undoStroke);
     $("sb-save").addEventListener("click", save);
     $("sb-verify").addEventListener("click", verify);
-    $("sb-accept").addEventListener("change", sync);
+    for (const id of Object.values(TICKS)) $(id).addEventListener("change", sync);
     $("sb-brush").addEventListener("change", sync);
     for (const r of document.querySelectorAll('input[name="sb-view"]')) {
       r.addEventListener("change", () => {

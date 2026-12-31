@@ -1,5 +1,5 @@
 // Smart Sign-Back Review Studio (Publish ▸ Smart Sign-Back Studio).
-// Three steps: load the exported PDF and line up scans of its signed pages,
+// Three steps: load the PDF that was printed and line up scans of its signed pages,
 // look at the ink and the warnings (and brush away specks), then save the
 // signed PDF with its SHA-256 record. That PDF can be signed again, in a
 // next round, with the same three steps. Rust does all the work; this page
@@ -8,6 +8,7 @@
 import { call } from './ipc.js';
 import { $, h, fill, show, base64Url, toast } from './dom.js';
 import { whenLabel } from './recentmodel.js';
+import { isWeaker, linedUpText, allTicked, offers, ticksNeeded } from './signbackmodel.js';
 
 const studio = {
   pdf: null, // { file_name, pages, size_bytes, sha256, round, signed_pages }
@@ -19,6 +20,14 @@ const studio = {
   busy: false,
 };
 let urls = [];
+
+/** The ticks before saving: what each is for, its row and its box. */
+const TICKS = { findings: 'sb-accept', weaker: 'sb-weaker', signature: 'sb-signature' };
+const ticked = () => Object.fromEntries(Object.entries(TICKS).map(([what, id]) => [what, $(id).checked]));
+/** A tick is for what was there when it was set. */
+const untick = () => Object.values(TICKS).forEach((id) => {
+  $(id).checked = false;
+});
 
 function selectedScan() {
   return studio.scans.find((s) => s.scan === studio.selected) || null;
@@ -62,13 +71,15 @@ function sync() {
   if (!canBrush) $('sb-brush').checked = false;
   $('sb-brush-size').disabled = !canBrush;
   $('sb-undo').disabled = !s || !s.edits || studio.busy;
-  const tamper = studio.scans.some((x) => x.tamper);
-  show($('sb-accept-row'), tamper);
-  if (!tamper) $('sb-accept').checked = false;
+  const needed = ticksNeeded(studio.scans, studio.scans.length ? studio.pdf : null);
+  for (const [what, id] of Object.entries(TICKS)) {
+    show($(`${id}-row`), needed[what]);
+    if (!needed[what]) $(id).checked = false;
+  }
   const anyInk = studio.scans.some((x) => x.has_ink);
-  $('sb-save').disabled = studio.busy || !anyInk || (tamper && !$('sb-accept').checked);
+  $('sb-save').disabled = studio.busy || !anyInk || !allTicked(needed, ticked());
   $('sb-verify').disabled = studio.busy;
-  for (const b of document.querySelectorAll('#sb-reviews button, #sb-next-round')) b.disabled = studio.busy;
+  for (const b of document.querySelectorAll('#sb-reviews button, #sb-next-round, #sb-offers button')) b.disabled = studio.busy;
   const sheet = document.querySelector('#sb-canvas .sb-sheet');
   if (sheet) sheet.classList.toggle('brushing', $('sb-brush').checked);
 }
@@ -80,6 +91,7 @@ function scanBadges(s) {
   if (tamper) out.push(h('span', { class: 'sb-badge warn' }, `${tamper} warning${tamper === 1 ? '' : 's'}`));
   if (touch) out.push(h('span', { class: 'sb-badge look' }, `${touch} to look at`));
   if (!s.findings.length) out.push(h('span', { class: 'sb-badge ok' }, 'no warnings'));
+  if (isWeaker(s)) out.push(h('span', { class: 'sb-badge look', title: 'Lined up by what is printed on the page, not by corner marks. Compare the ink with the paper.' }, 'weaker check'));
   if (!s.has_ink) out.push(h('span', { class: 'sb-badge look' }, 'no ink'));
   return out;
 }
@@ -116,7 +128,7 @@ function renderScans() {
           h(
             'div',
             { class: 'muted' },
-            `Page ${s.page}${turnText(s.quarter_turns)} · ${Math.round(s.match_score * 100)} % match · ${s.marks_found} of 4 marks`,
+            `Page ${s.page}${turnText(s.quarter_turns)} · ${Math.round(s.match_score * 100)} % match · ${linedUpText(s)}`,
           ),
           h('div', null, scanBadges(s)),
         ),
@@ -179,7 +191,7 @@ function renderSheet() {
         'div',
         { class: 'empty-state' },
         h('strong', null, studio.pdf ? 'No scan yet' : 'No PDF yet'),
-        h('div', { class: 'muted' }, studio.pdf ? 'Add a scan or photo of a signed page.' : 'Open the exported PDF and add a scan or photo of a signed page.'),
+        h('div', { class: 'muted' }, studio.pdf ? 'Add a scan or photo of a signed page.' : 'Open the PDF that was printed and add a scan or photo of a signed page.'),
       ),
     );
     sync();
@@ -320,6 +332,7 @@ async function openPdf(cmd, args) {
   studio.pdf = r;
   studio.scans = r.scans;
   studio.kept = r.kept;
+  offer(null);
   const saved = 'A signed PDF of these scans has been saved. Open it above to add the signatures of a next round.';
   fill($('sb-result'), r.saved ? h('div', { class: 'muted' }, saved) : null);
   fill(
@@ -327,11 +340,12 @@ async function openPdf(cmd, args) {
     h('div', { class: 'sb-scan-name' }, r.file_name),
     h('div', null, `${r.pages} page${r.pages === 1 ? '' : 's'} · ${kb(r.size_bytes)} · SHA-256 ${r.sha256.slice(0, 12)}…`),
     r.round > 1 ? h('div', { id: 'sb-round' }, roundText(r)) : null,
+    r.warning ? h('div', { class: 'preview-warning', id: 'sb-pdf-warning' }, r.warning) : null,
   );
   const pages = [h('option', { value: '' }, 'Find the page for me')];
   for (let i = 1; i <= r.pages; i += 1) pages.push(h('option', { value: String(i) }, `Page ${i}`));
   fill($('sb-page'), pages);
-  $('sb-accept').checked = false;
+  untick();
   if (r.scans.length) toast(`Your review is back, with ${scanCount(r.scans.length)}.`);
   if (r.lost) {
     const them = r.lost === 1 ? '1 scan could not be brought back. Add it again.' : `${r.lost} scans could not be brought back. Add them again.`;
@@ -385,9 +399,20 @@ export async function refreshReviews() {
   if (r.kind === 'signback_reviews') drawReviews(r.reviews);
 }
 
-async function addScan() {
+/** Offers what may still work for a scan that was refused; none clears it. */
+function offer(refusal) {
+  const list = refusal ? offers(refusal, Number($('sb-page').value) || null) : [];
+  fill(
+    $('sb-offers'),
+    list.length && refusal.alike_pages ? h('span', { class: 'panel-label' }, 'Which page is it?') : null,
+    list.map(({ text, args }) => h('button', { class: 'btn-subtle btn-xs', type: 'button', onclick: () => addScan(args) }, text)),
+  );
+}
+
+/** Adds a scan: one to pick now, or the one refused last, another way. */
+async function addScan(another) {
   const pageValue = $('sb-page').value;
-  const args = pageValue ? { page: Number(pageValue) } : {};
+  const args = another || (pageValue ? { page: Number(pageValue) } : {});
   setBusy('Lining up the scan and looking for ink…');
   const r = await call('signback_add_scan', args);
   setBusy('');
@@ -395,8 +420,11 @@ async function addScan() {
   if (r.kind !== 'signback_scan') {
     toast(r.message || 'The scan could not be checked.', 'error');
     $('sb-busy').textContent = r.message || 'The scan could not be checked.';
+    offer(r);
     return;
   }
+  offer(null);
+  untick();
   studio.scans.push(r);
   studio.scans.sort((a, b) => a.page - b.page);
   studio.kept = r.kept;
@@ -431,7 +459,7 @@ function recordText(rec) {
     lines.push(
       `${rec.rounds > 1 ? `Round ${p.round}, page` : 'Page'} ${p.page}: scan ${p.scan_sha256}`,
       `  ink ${p.ink_sha256}`,
-      `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? '' : 's'}, ${p.ink_edits} brush stroke${p.ink_edits === 1 ? '' : 's'}`,
+      `  match ${Math.round(p.match_score * 100)} %, ${p.findings} finding${p.findings === 1 ? '' : 's'}, ${isWeaker(p) ? 'lined up by its print (a weaker check), ' : ''}${p.ink_edits} brush stroke${p.ink_edits === 1 ? '' : 's'}`,
     );
   }
   return lines.join('\n');
@@ -441,8 +469,8 @@ function recordChecks(rec) {
   const again = rec.updates_after_original - rec.rounds;
   const line = (ok, yes, no) => h('div', { class: ok ? 'ok-line' : 'preview-warning' }, ok ? `✓ ${yes}` : no);
   return [
-    line(rec.original_intact, 'The original export is intact, byte for byte.', 'The original export has changed.'),
-    line(rec.original_readable, 'The original export still opens on its own.', 'The original export no longer opens on its own.'),
+    line(rec.original_intact, 'The original PDF is intact, byte for byte.', 'The original PDF has changed.'),
+    line(rec.original_readable, 'The original PDF still opens on its own.', 'The original PDF no longer opens on its own.'),
     line(
       again === 0,
       'Nothing was saved over the signed copy.',
@@ -455,7 +483,11 @@ function recordChecks(rec) {
 
 async function save() {
   setBusy('Merging the ink and checking the signed PDF…');
-  const r = await call('signback_save', { accept_findings: $('sb-accept').checked });
+  const r = await call('signback_save', {
+    accept_findings: $('sb-accept').checked,
+    accept_weaker_check: $('sb-weaker').checked,
+    accept_signature_break: $('sb-signature').checked,
+  });
   setBusy('');
   if (r.kind === 'cancelled') return;
   if (r.kind !== 'signback_saved') {
@@ -505,11 +537,11 @@ async function verify() {
 
 export function initSignback() {
   $('sb-open-pdf').addEventListener('click', () => openPdf('signback_open_pdf'));
-  $('sb-add-scan').addEventListener('click', addScan);
+  $('sb-add-scan').addEventListener('click', () => addScan());
   $('sb-undo').addEventListener('click', undoStroke);
   $('sb-save').addEventListener('click', save);
   $('sb-verify').addEventListener('click', verify);
-  $('sb-accept').addEventListener('change', sync);
+  for (const id of Object.values(TICKS)) $(id).addEventListener('change', sync);
   $('sb-brush').addEventListener('change', sync);
   for (const r of document.querySelectorAll('input[name="sb-view"]')) {
     r.addEventListener('change', () => {
