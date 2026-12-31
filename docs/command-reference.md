@@ -2022,9 +2022,10 @@ Sign-back Review Studio, step 1: pick the exported PDF that was printed and sign
 
 ### signback_add_scan
 
-Step 1: pick a scan or photo of a signed page and check it against the PDF. `page` (1-based) skips the search for the page.
+Step 1: pick a scan or photo of a signed page and check it against the PDF. `page` (1-based) skips the search for the page. The scan is lined up by the corner marks of a DocuGrid export, and by the print on the page for any other PDF, which is a weaker check (`lined_up_by` and `notes` say so). `line_up`: `marks` or `content` picks one.
 
 - `file` (text): Full path of the file to open, inside a folder this agent was given.
+- `line_up` (`marks`, `content`)
 - `page` (whole number)
 
 ```json
