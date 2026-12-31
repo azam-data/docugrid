@@ -38,6 +38,9 @@ USAGE
       dgd template --help.
   dgd schema
       A JSON Schema for every command's fields, as JSON.
+  dgd reference
+      Every command to read, as Markdown: what it does, its fields and an
+      example.
   dgd commands
       Lists every command as JSON: its name, what it does (read, change,
       open, save, export) and whether agents may use it.
@@ -200,6 +203,10 @@ fn command() -> ExitCode {
                 "{}",
                 serde_json::to_string_pretty(&schema_json()).unwrap_or_default()
             );
+            Ok(())
+        }
+        Some("reference") => {
+            print!("{}", docugrid_cli::reference::reference());
             Ok(())
         }
         Some("commands") => {

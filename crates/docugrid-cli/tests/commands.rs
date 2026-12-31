@@ -159,7 +159,7 @@ fn try_case(case: &Value, example: &Value, policy: Policy) -> Result<Vec<String>
         let why = said["message"].as_str().unwrap_or_default();
         let lacks = [
             "cannot load DuckDB",
-            "data engine is missing",
+            "data engine is not available",
             "The dictionary for this word",
         ];
         case["needs"].is_string() && lacks.iter().any(|l| why.contains(l))

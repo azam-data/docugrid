@@ -7,7 +7,7 @@ This is optional. You do not need it to use DocuGrid.
 ## What an agent can and cannot do
 
 - It works **only in the folders you give it**. You decide, folder by folder, whether it may only open files there, also save reports there, or also save PDF and Word exports there.
-- **It can't guess a name.** If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are.
+- **It can't guess a name.** If it asks for a table, column, sheet, chart or font that isn't there, nothing changes and it gets the list of those that are.
 - **It can look before it reads.** One command, `outline`, gives it a short list of the headings, tables, columns and charts, so even a small AI model on your own PC can find its way in a long report.
 - **It can say first what a command would do**, in plain words, without doing it. Ask it to "try out" a change.
 - **Each change can be undone** in one step while it works on the report. Once it has saved, go back with [Version history](files.md) if versions were kept.
@@ -55,7 +55,7 @@ The app then sees 38 tools: the commands used most, and two that find and run al
 
 ### For a small AI model on your PC
 
-A small model, of about 4 billion parameters, reads little at a time. Use `"--tools", "small"` in place of `"few"`. It then sees 15 tools: `outline`, `open_document`, `add_text`, `insert`, `set_text_kind`, `format_text`, `replace`, `undo`, `calc_set_cell`, `add_pivot`, `refresh_all`, `save` and `export_pdf`, and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 15 KB, where `few` is about 110 KB. The other commands, and the other fields of these, still work through `run_command`.
+A small model, of about 4 billion parameters, reads little at a time. Use `"--tools", "small"` in place of `"few"`. It then sees 15 tools: `outline`, `open_document`, `add_text`, `insert`, `set_text_kind`, `format_text`, `replace`, `undo`, `calc_set_cell`, `add_pivot`, `refresh_all`, `save` and `export_pdf`, and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 15 KB, where `few` is about 115 KB. The other commands, and the other fields of these, still work through `run_command`.
 
 ## How an agent finds its way in a report
 
@@ -68,7 +68,7 @@ This part is for whoever writes a script or sets up a small AI model. `outline` 
 
 The names and IDs in the answer are the ones that all other commands take. If there is more than fits, `left_out` says how much, and how to ask for it. A live value shows as what it reads, such as `{Loans[Amount]}`, so that nobody copies its number by hand.
 
-Put such lines in a file and give it to `dgd run`, or use the same names as tools with `dgd mcp`. `dgd schema` lists every command.
+Put such lines in a file and give it to `dgd run`, or use the same names as tools with `dgd mcp`. `dgd reference` prints a page with every command: what it does, its fields and an example. `dgd schema` gives the same for a program to read.
 
 ## How an agent writes and formats text
 

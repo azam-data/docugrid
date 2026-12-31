@@ -30,7 +30,7 @@ the tests: `phase-13-notes.md`.
 5. **Typed numbers (gap 7, rule 5):** a warning when an agent types a figure itself. (Done.)
 6. **Previews (gap 8, rule 6):** each command says what it will do first. (Done.)
 7. **Tests and examples (gap 9, rules 8 and 9):** the missing tests, one example for each
-   command.
+   command. (Done.)
 
 ## The outline (session 1, 2026-12-30)
 
@@ -325,10 +325,49 @@ is refused as a dry run only when the command is. On 1,500 paragraphs and 50,000
 - `chart_from_table` only answers with a chart, so its dry run says that nothing would change; `chart_save` puts it in.
 - The window has no button for it: people see a change at once and undo it.
 
-### For session 7 (tests and examples)
+## Tests and examples (session 7, 2026-12-31)
 
-- `the_examples_run_dry` in `tests/dry_run.rs` runs each example first dry, then for real, on the outline sample. It is
-  a base for the missing tests: with an example for every command that runs on the sample, all are covered.
-- `examples.rs` has 19 examples. The examples test can then ask for one for each command for agents.
+- **Examples:** `docugrid-cli/examples.jsonl`, one line for each of the 189 commands for agents, in the order of
+  `COMMANDS`. All use names of the outline sample. `examples.rs` reads it; its test asks for one for each.
+- **Tests:** `docugrid-cli/tests/commands.rs` runs each example on the sample, by the lines of `commands.jsonl`
+  beside it (the format is at the top of the `.rs`): what is done before it, what must be so after it, that its
+  dry run says something and changes nothing, that `undo` (or what `back` says) takes it back, and what 105
+  wrong names are told. About 11 s. A command that only looks must change nothing. The lines can later grade
+  an AI model: `then` checks the report, however it was reached.
+- **Command reference:** `docs/command-reference.md`, made by `dgd reference` (`reference.rs`) from the schemas and
+  examples; `tests/reference.rs` fails when it is out of date.
+- **What the tests found, and is fixed:**
+  - Some 60 commands refused a wrong sheet, table, document, group, chart, picture, style, Master Page, frame,
+    saved text, link, source, scan or template without saying which there are (rule 3). They now list them, in one
+    place: `Session::check_known` (`known_ops.rs`), before the command runs. Columns of charts and mail merge, SQL
+    and the Steps Editor list theirs too.
+  - `data_remove_source` did nothing, and said so to nobody, for a name that isn't here or a view straight on a
+    source. It refuses both. `calc_referenced_by` refuses an unknown table.
+  - `data_add_view`, `data_add_relationship` and `data_check_relationship` take a view's name, as the others do.
+  - The dry run of a change to a frame said "1 entries → 1 entries"; it now says what changes (`difference.rs`).
 
-- A full `target` folder fills the cloud machine (59 GB): build with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
+**Checked on the cloud machine:** all tests of calc, pipeline, core and cli (the five of `tests/session.rs` that need
+the data engine fail here only), clippy on those four, `npm test` and `npm run check`. **Not run here:** 13 cases that
+need the data engine (`chart_from_view`, `add_pivot`, `change_pivot`, `data_preview`, `data_distinct`,
+`data_check_relationship`, `data_join_summary`, `data_send_to_calc`, `data_summary`, `data_sql_run`, `_undo`, `_log`,
+`_history`) and `spelling_suggestions`, which needs the dictionaries. On CI they must run: there a case that can't is
+a failure. Typing is untouched: no speed test.
+
+### Known limits (session 7)
+
+- After an export, a sign-back step or a picture brought in, `undo` takes back the change before it, because these
+  change nothing in the report. `commands.jsonl` says so under `back`.
+- `data_add_relationship` takes a column that isn't there: the columns are known to the data engine only.
+  `data_check_relationship` tells.
+- The `live_` commands of the page editor answer with nothing, or with "no longer in the document", for a block that
+  isn't there; `resolve_pills` gives no value, and `proofread` finds nothing, for a name that isn't there.
+
+### For the checks and merge
+
+- Open the one pull request of `gaps-4-9` and run the full checks. `tests/commands.rs` may fail there first in the 14
+  cases above, which were written from the tests beside them and never ran: the answer is likely a value in
+  `commands.jsonl` to put right (a number's form such as `3751.5`, a name in `/columns`), but look whether the
+  command is at fault before changing the line.
+- `docugrid-cli` has five of our own crates more as dev-dependencies (for the sign-back sample). No new package.
+- A full `target` folder fills the cloud machine (59 GB): build with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`,
+  in every shell; without them all is built a second time.

@@ -148,3 +148,15 @@ These need an AI app with DocuGrid's tools (the guide's page on agents).
 57. "Add a sentence with {Loans[Amount]} in it", with a Loans table of several rows: it is told that this is several
     cells, and uses one cell or a sum instead.
 58. The list of what agents did, under the shield, has none of what was only tried out.
+
+## Session 7: wrong names, and the command reference (2026-12-31)
+
+59. In a command prompt, run `"C:\path\to\DocuGrid\dgd.exe" reference > C:\dgtest\commands.md` and open the file:
+    each command has a description and an example.
+60. In an AI app with DocuGrid's tools: "Rename the sheet Budget to Plan", with no such sheet. It says that there is
+    none and names the sheets that are there. The same with a chart, a document of the file and a template.
+61. In the window, in the Data panel: remove a source, then a view made on another view. Both go, as before.
+62. In the window: rename, copy, colour, hide and delete a sheet; rename and delete a table, a named cell, a chart,
+    a document and a group. All work as before, with no message.
+63. In an AI app: "Try out, without doing it, making the first frame on the cover twice as wide." It says the old and
+    the new width.

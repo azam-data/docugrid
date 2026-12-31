@@ -15432,7 +15432,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are."
+        "v": " If it asks for a table, column, sheet, chart or font that isn't there, nothing changes and it gets the list of those that are."
        }
       ],
       [
@@ -15451,6 +15451,16 @@ export const GUIDE = {
        {
         "t": "text",
         "v": ", gives it a short list of the headings, tables, columns and charts, so even a small AI model on your own PC can find its way in a long report."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "It can say first what a command would do"
+       },
+       {
+        "t": "text",
+        "v": ", in plain words, without doing it. Ask it to \"try out\" a change."
        }
       ],
       [
@@ -15808,7 +15818,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ", and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 14 KB, where "
+       "v": ", and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 15 KB, where "
       },
       {
        "t": "code",
@@ -15816,7 +15826,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": " is about 110 KB. The other commands, and the other fields of these, still work through "
+       "v": " is about 115 KB. The other commands, and the other fields of these, still work through "
       },
       {
        "t": "code",
@@ -15949,11 +15959,19 @@ export const GUIDE = {
       },
       {
        "t": "code",
+       "v": "dgd reference"
+      },
+      {
+       "t": "text",
+       "v": " prints a page with every command: what it does, its fields and an example. "
+      },
+      {
+       "t": "code",
        "v": "dgd schema"
       },
       {
        "t": "text",
-       "v": " lists every command."
+       "v": " gives the same for a program to read."
       }
      ]
     },
@@ -16351,6 +16369,57 @@ export const GUIDE = {
        "t": "text",
        "v": "."
       }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "What a command would do"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Put "
+      },
+      {
+       "t": "code",
+       "v": "\"dry_run\": true"
+      },
+      {
+       "t": "text",
+       "v": " beside the fields of any command that changes, opens, saves or exports something. The answer says in plain words what it would do, and nothing happens, in the report or outside it:"
+      }
+     ]
+    },
+    {
+     "t": "pre",
+     "v": "{\"cmd\":\"insert\",\"kind\":\"table\",\"table\":\"Loans\",\"after\":\"p-loans\",\"dry_run\":true}"
+    },
+    {
+     "t": "pre",
+     "v": "{\"kind\":\"dry_run\",\"would\":[\"Add a table of Loans after the paragraph \\\"The first loan was…\\\" (p-loans).\"],\"note\":\"This was a dry run: nothing was changed or written. Send the same command without dry_run to do it.\"}"
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "It is refused as the command itself would be, with the same message, such as a table that isn't there."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "For a save or an export it names the file and says whether one is there already. An export is not made, so a fault that only shows while the file is made isn't told ahead."
+       }
+      ]
      ]
     },
     {

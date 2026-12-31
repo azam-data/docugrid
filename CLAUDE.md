@@ -36,3 +36,14 @@ Not the owner's words: how the code holds to rule 7.
   and add the pair to `RENAMED` in `crates/docugrid-cli/src/policy.rs`.
 - `dgd mcp --tools small` is the set for a small local AI model: few tools, short texts, flat inputs
   (`SMALL_COMMANDS` in `crates/docugrid-cli/src/mcp.rs`; `tests/mcp.rs` holds it under 16 KB).
+
+## How rules 3, 8 and 9 are kept (2026-12-31)
+
+Not the owner's words either.
+
+- A new command gets a line in `crates/docugrid-cli/examples.jsonl` (its example) and one in
+  `crates/docugrid-cli/tests/commands.jsonl` (what the example does to the sample report, how it is taken
+  back, and what a wrong name is told). Tests fail for a command that lacks either.
+- `docs/command-reference.md` is made by `dgd reference`; a test fails when it is out of date.
+- A command that names one thing of the file gets its arm in `Session::check_known`
+  (`crates/docugrid-core/src/known_ops.rs`), so that a wrong name is refused with those that are here.
