@@ -371,8 +371,9 @@ pub(crate) fn figures(text: &str) -> Vec<Figure> {
             continue;
         }
         let start = i;
-        let mut parts = vec![start..text.number_end(start)];
-        let mut end = parts[0].end;
+        let mut end = text.number_end(start);
+        let mut parts: Vec<Range<usize>> = Vec::new();
+        parts.push(start..end);
         let mut mixed = false;
         // Dates, times, ratios and ranges are one: 2026-12-31, 10:30, 5-7%.
         while let Some(c) = text.at(end)
