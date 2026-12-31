@@ -133,8 +133,10 @@ const SMALL_TEXT: &str = "DocuGrid makes reports. Work in small steps, one comma
      2. Write: add_text puts in text after a block (after: its ID) or at the end of a heading's part (under: \
      its ID); insert puts in a page break, picture, table, chart and more; set_text_kind and format_text \
      change text; replace changes words.\n\
-     3. Never type a number that a table has. Write it as {Table[Column]} in the text, and the app works it \
-     out.\n\
+     3. Never type or work out a figure yourself. Put it, or its formula, in a cell with calc_set_cell and \
+     write that cell in the text as a live value: {Sheet1!B2}, or {Name} for a named cell. An answer with a \
+     warning did what you asked, and says which figure you typed: undo it and do it this way, or keep it if \
+     your user gave it to you.\n\
      4. When a command is refused, nothing changed. Read the message: it says what was wrong and lists the \
      names you can use.\n\
      5. undo takes back the last command.\n\
@@ -191,6 +193,9 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          column types and a few values, by the names and IDs that the other commands take; outline {part: <ID of a \
          heading or section>} lists the blocks in it, outline {table} all of a table's columns. document gives the \
          whole text, which can be long. \
+         DocuGrid calculates, never you: put a figure or its formula in a Calc cell and write the cell in the text \
+         as a live value. An answer with a warning did what you asked, but names figures you typed that no table \
+         has; keep those only if your user gave them to you. \
          undo takes back the last change to the file, whatever it was (text, Calc, a chart, data, the look, the \
          list of documents), one step for each command, and says in undone what that was; redo makes it again. \
          A file can hold several documents that share its tables, charts and look, such as a monthly and a \

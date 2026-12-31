@@ -73,6 +73,25 @@ impl Host for CliHost {
     }
 }
 
+/// An answer to an agent: the app's own, with a warning ahead of it where
+/// there is one.
+#[derive(Debug, serde::Serialize)]
+struct Answer {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+    #[serde(flatten)]
+    response: Response,
+}
+
+impl From<Response> for Answer {
+    fn from(response: Response) -> Self {
+        Self {
+            warning: None,
+            response,
+        }
+    }
+}
+
 /// A headless DocuGrid session driven by an agent.
 #[derive(Debug)]
 pub struct Agent {
@@ -123,12 +142,13 @@ impl Agent {
             Ok(r) => r,
             Err(e) => return error_json(&format!("invalid request: {e}")),
         };
-        let response = self.run(request, file);
-        serde_json::to_string(&response).unwrap_or_else(|_| error_json("internal error"))
+        let answer = self.run(request, file);
+        serde_json::to_string(&answer).unwrap_or_else(|_| error_json("internal error"))
     }
 
-    /// Handles one parsed request.
-    pub fn run(&mut self, request: Request, file: Option<PathBuf>) -> Response {
+    /// Handles one parsed request. An answer to a command that typed figures
+    /// itself has a warning with it (rule 5).
+    fn run(&mut self, request: Request, file: Option<PathBuf>) -> Answer {
         let (name, policy) = policy(&request);
         let detail = match &request {
             Request::Edit { label, .. } => label.clone(),
@@ -139,8 +159,12 @@ impl Agent {
                 self.session
                     .record_agent_action(TOOL, name, AgentOutcome::Refused, &message);
             }
-            return Response::error(message);
+            return Response::error(message).into();
         }
+        // Only `Change` puts words of the agent's own in the file.
+        let typed = (policy == Policy::Change)
+            .then(|| self.session.typed_before(&request))
+            .flatten();
         // A save is noted first, so the note is inside the file it writes.
         let noted_first = policy == Policy::Save;
         if noted_first {
@@ -179,14 +203,31 @@ impl Agent {
         }
         if noted_first {
             if outcome == AgentOutcome::Done {
-                return response;
+                return response.into();
             }
             self.session.forget_last_agent_action();
+        }
+        let typed = typed
+            .filter(|_| outcome == AgentOutcome::Done)
+            .and_then(|before| self.session.typed_since(&before));
+        if let Some(typed) = &typed {
+            // How many, not which: the log has nothing of the text.
+            let figures = match typed.count {
+                1 => "1 figure typed by hand".to_owned(),
+                n => format!("{n} figures typed by hand"),
+            };
+            note = match note.as_str() {
+                "" => figures,
+                label => format!("{figures}: {label}"),
+            };
         }
         if policy.logged() {
             self.session.record_agent_action(TOOL, name, outcome, &note);
         }
-        response
+        Answer {
+            warning: typed.map(|t| t.warning),
+            response,
+        }
     }
 
     fn check(&mut self, name: &str, policy: Policy, file: Option<&PathBuf>) -> Result<(), String> {

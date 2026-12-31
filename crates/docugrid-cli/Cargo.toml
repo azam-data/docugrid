@@ -16,6 +16,7 @@ path = "src/main.rs"
 docugrid-core = { path = "../docugrid-core", features = ["schema"] }
 dgd-dataworker = { path = "../dgd-dataworker" }
 docugrid-renderworker = { path = "../docugrid-renderworker" }
+serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
 

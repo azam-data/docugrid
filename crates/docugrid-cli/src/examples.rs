@@ -10,7 +10,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("outline", r#"{"cmd":"outline","table":"Loans"}"#),
     (
         "add_text",
-        r#"{"cmd":"add_text","under":"h-loans","text":"Loans are {Loans[Amount]} taka."}"#,
+        r#"{"cmd":"add_text","under":"h-loans","text":"Loans are {TotalLoans} taka."}"#,
     ),
     (
         "paste",

@@ -114,3 +114,17 @@ the buttons send to the app's core is new.
     none and names the tables that are, and the report hasn't changed.
 45. With `"--tools", "few"`: 38 tools, `insert` among them.
 
+
+## Session 5: typed figures (2026-12-31)
+
+46. If you use an AI app: "Add a sentence that loans grew 42%." The sentence comes in, and the AI
+    says that the figure is typed by hand and in no table. Ask it to do it the right way: it puts the
+    figure or its formula in Calc and a live value in the sentence.
+47. In the same app: "Add a sentence with the total of the Loans table." It writes a live value, or a
+    figure that the table has, with no warning.
+48. In the same app: "Make a bar chart of 12, 15 and 19 called Test." The chart is made, and the AI
+    says that its values are typed.
+49. Save that report and open it in DocuGrid. The list of what agents did, under the shield, says
+    "1 figure typed by hand" beside the first change, and doesn't show the figure.
+50. Type "grew 42%" in the window yourself, and make a chart with values of your own: no warning,
+    and nothing in that list.

@@ -2629,6 +2629,7 @@ dependencies = [
  "docugrid-core",
  "docugrid-renderworker",
  "schemars 1.2.3",
+ "serde",
  "serde_json",
  "tempfile",
 ]

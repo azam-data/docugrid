@@ -16325,15 +16325,23 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "A name in braces is a live value: "
+       "v": "A cell in braces, by its name or its place, is a live value: "
       },
       {
        "t": "code",
-       "v": "\"text\":\"Loans are {Loans[Amount]} taka.\""
+       "v": "\"text\":\"Loans are {TotalLoans} taka.\""
       },
       {
        "t": "text",
-       "v": " keeps showing what the table has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for "
+       "v": " or "
+      },
+      {
+       "t": "code",
+       "v": "{Data!C2}"
+      },
+      {
+       "t": "text",
+       "v": " keeps showing what the cell has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for "
       },
       {
        "t": "bold",
@@ -16342,6 +16350,110 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "When an agent types a figure itself"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid works figures out, an AI model shouldn't. So when a command of an agent or a script puts a figure in the report by hand, such as \"grew 42%\", the command still runs, but its answer begins with a "
+      },
+      {
+       "t": "code",
+       "v": "warning"
+      },
+      {
+       "t": "text",
+       "v": ". It names the figures and says how to do it instead: put the number or its formula in a Calc cell, and write that cell in the text as a live value."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "No warning"
+       },
+       {
+        "t": "text",
+        "v": " for a figure that the file's tables, cells, settings or live charts have, also rounded (12.4% for 0.12418), or that was in the report already."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "No warning"
+       },
+       {
+        "t": "text",
+        "v": " for ordinary numbers: dates, years, times and periods, numbers of tables, sections and rules, and counts up to ten."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Charts too:"
+       },
+       {
+        "t": "text",
+        "v": " "
+       },
+       {
+        "t": "code",
+        "v": "chart_save"
+       },
+       {
+        "t": "text",
+        "v": " with values that no table has is warned of. So is a number typed over a formula in Calc with "
+       },
+       {
+        "t": "code",
+        "v": "calc_set_cell"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "calc_set_cells"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "For you:"
+       },
+       {
+        "t": "text",
+        "v": " the list of what agents did, under the shield, notes how many figures a command typed. What you type in the window yourself never gives a warning."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Numbers that an agent puts in Calc cells count as data, so look at those too."
       }
      ]
     },

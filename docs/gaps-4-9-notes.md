@@ -27,8 +27,8 @@ the tests: `phase-13-notes.md`.
 2. **Editing, part 1 (gap 5, rule 1):** headings, lists and formatting as commands. (Done.)
 3. **Editing, part 2 (gap 5):** pasting and pivots as commands. (Done.)
 4. **Fewer commands (gap 6, rule 7):** a small, simple set for small AI models; old names
-   keep working, by a written rule.
-5. **Typed numbers (gap 7, rule 5):** a warning when an agent types a figure itself.
+   keep working, by a written rule. (Done.)
+5. **Typed numbers (gap 7, rule 5):** a warning when an agent types a figure itself. (Done.)
 6. **Previews (gap 8, rule 6):** each command says what it will do first.
 7. **Tests and examples (gap 9, rules 8 and 9):** the missing tests, one example for each
    command.
@@ -240,7 +240,53 @@ by about that much. Session 3's paste check on each key is in these figures.
 
 ### For session 5 (typed numbers)
 
-- New commands to cover in the warning: `add_text`, `insert` (its `caption` and `text`), `paste`,
-  `replace`, `format_text`'s words, and chart values in `chart_save`.
-- A new command or field: add its line to `released-commands.txt` (the test prints it).
-- Speed: session 4 measured it (20 and 40 ms). Keys don't go through `insert`.
+Done in session 5: see below.
+
+## Typed figures (session 5, 2026-12-31)
+
+- **What an agent sees:** when its command puts a figure in the report by hand, the command runs and the
+  answer begins with `warning`: which figures (five at most), and what to do instead (a Calc cell and a
+  live value; for a chart, `chart_from_table` and a binding). No new command or field, never a refusal.
+- **All commands are covered, new ones too:** `Agent::run` (`docugrid-cli/src/agent.rs`) asks the session
+  before and after each `Change` command (`typed_before`, `typed_since` in
+  `docugrid-core/src/typed_ops.rs`) and compares: text, captions, notes, titles, alt texts, saved texts,
+  headers, footers and watermarks of all documents, chart titles, and the values of charts without a
+  binding. Commands that only bring text back are left out by name (`brings_back`: undo, redo,
+  `settle_changes`, a template…). A new one of that sort goes in that list.
+- **The window is not touched:** it calls the session itself, so a person's typing is never warned of and a
+  key does nothing more than before (no speed test needed).
+- **What is a figure** (`docugrid-core/src/figures.rs`, with its cases as tests): a number with a
+  percentage, currency or scale (`42%`, `Tk 5`, `3 crore`; Bangla and Arabic digits too), and any other
+  number above ten. **Ordinary, no warning:** dates, years, times, periods (`90-day`), counts up to ten,
+  numbers of tables, sections, rules and lists (`Table 12`, `IFRS 16`, `3.2 Loans`), codes, phone numbers
+  and addresses. In doubt it is left out, so that a warning is rare enough to be believed.
+- **Also no warning:** a figure that was in the report or its charts before the command (so each is warned
+  of once), and one that the file's data has: any Calc cell, a document setting, a chart with a binding.
+  Rounded counts from three digits on (`12.4%` for 0.12418); with fewer the cell must show it so.
+- **A number typed over a formula** with `calc_set_cell` or `calc_set_cells` is warned of too.
+- **The agent log** notes how many figures a command typed ("2 figures typed by hand"), never which.
+- **Instructions of `dgd mcp`** say it for all three sets. The small set's told `{Table[Column]}`, which is a
+  broken live value for a table of more than one row; it, the text of `add_text` and its example now
+  show a cell (`{Data!C2}`, `{TotalLoans}`).
+
+**Checked on the cloud machine:** all tests of calc, core, ast and cli (the six known ones in `tests/session.rs` fail here only), clippy on
+those four, `npm test`, `npm run check`; `docugrid-cli/tests/typed.rs` runs each way to put words in on
+the outline sample. A command takes about 1 s on a report of 1,500 paragraphs with 50,000 cells in a build
+without optimisation, most of it this check. **Not run:** Windows, a real AI model.
+
+### Known limits (session 5)
+
+- A number that an agent works out itself and types into a Calc cell (not over a formula) counts as data.
+- Data views that aren't in Calc aren't looked in (that needs the data engine): a right figure from one is
+  warned of. Numbers in equations and figures in words ("forty-two") aren't seen.
+- A made-up figure that happens to be in some cell, or was in the text, gets no warning.
+- Figures that are true but not in the file, such as a rule's 100% minimum, are warned of: the warning says
+  to keep a figure that the user gave.
+- `add_text` still takes `{Loans[Amount]}` for a table of several rows, and it shows as broken (rule 3).
+
+### For session 6 (previews)
+
+- `typed_before` and `typed_since` compare the file before and after a command. A preview that runs the
+  command on a copy can give the same warning ahead of it.
+- `insert` has no preview yet (session 4). `Answer` in `agent.rs` is where something can go beside every
+  answer.

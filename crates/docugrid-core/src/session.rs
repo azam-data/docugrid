@@ -95,8 +95,12 @@ mod text_ops;
 mod theme_ops;
 #[path = "timeline.rs"]
 mod timeline;
+#[path = "typed_ops.rs"]
+mod typed_ops;
 #[path = "versions_ops.rs"]
 mod versions_ops;
+
+pub use typed_ops::{TypedBefore, TypedFigures};
 
 use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
 

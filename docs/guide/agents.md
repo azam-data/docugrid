@@ -80,7 +80,18 @@ These commands do what the buttons on the **Home** tab do, and the buttons use t
 - `{"cmd":"insert","kind":"table","table":"Loans","after":"ID","caption":"Loans by branch"}` does what the **Insert** tab does, and its buttons use it: `kind` is `page_break`, `column_break`, `divider`, `picture` (with `picture`, an asset from `add_image` or `insert_image`), `table`, `chart` (its ID or name), `equation` (with `latex`), `contents` (with `list`, `title` and `levels`), `bibliography`, `index`, `sidebar`, `pull_quote` or `key_figure` (with `text`). A field that the kind doesn't take is refused.
 - `format_list` changes a list's numbers or bullets, and `move_list_item` moves an item a level in or out.
 
-A name in braces is a live value: `"text":"Loans are {Loans[Amount]} taka."` keeps showing what the table has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for **Undo**.
+A cell in braces, by its name or its place, is a live value: `"text":"Loans are {TotalLoans} taka."` or `{Data!C2}` keeps showing what the cell has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for **Undo**.
+
+## When an agent types a figure itself
+
+DocuGrid works figures out, an AI model shouldn't. So when a command of an agent or a script puts a figure in the report by hand, such as "grew 42%", the command still runs, but its answer begins with a `warning`. It names the figures and says how to do it instead: put the number or its formula in a Calc cell, and write that cell in the text as a live value.
+
+- **No warning** for a figure that the file's tables, cells, settings or live charts have, also rounded (12.4% for 0.12418), or that was in the report already.
+- **No warning** for ordinary numbers: dates, years, times and periods, numbers of tables, sections and rules, and counts up to ten.
+- **Charts too:** `chart_save` with values that no table has is warned of. So is a number typed over a formula in Calc with `calc_set_cell` or `calc_set_cells`.
+- **For you:** the list of what agents did, under the shield, notes how many figures a command typed. What you type in the window yourself never gives a warning.
+
+Numbers that an agent puts in Calc cells count as data, so look at those too.
 
 ## How an agent pastes, and makes pivot tables
 

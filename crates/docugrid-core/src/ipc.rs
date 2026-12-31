@@ -534,9 +534,9 @@ pub enum Request {
     /// Put new text in the open document: a paragraph, a heading or a list.
     /// Give `after` or `under`, or neither for the end of the document. Each
     /// line of `text` is a paragraph or a list item of its own; a heading is
-    /// one line. A table's or cell's name in braces, as `outline` shows it,
-    /// is a live value: `{Loans[Amount]}`. Never type a figure that a table
-    /// has. `{{` is a brace. Answers with the new `blocks` and their IDs.
+    /// one line. A cell in braces is a live value: `{Data!C2}`, or the name of
+    /// a named cell, `{TotalLoans}`. Never type a figure that the app can work
+    /// out. `{{` is a brace. Answers with the new `blocks` and their IDs.
     AddText {
         text: String,
         #[serde(default = "plain")]

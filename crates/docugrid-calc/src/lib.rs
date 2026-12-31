@@ -920,6 +920,24 @@ impl CalcWorkbook {
         })
     }
 
+    /// Every cell that holds a number or text, as its sheet, row, column and
+    /// value.
+    pub fn filled(&self) -> impl Iterator<Item = (&str, i32, i32, CalcValue)> {
+        let sheets = self.model.workbook.worksheets.iter();
+        sheets
+            .filter(|s| s.name != META_SHEET)
+            .flat_map(move |sheet| {
+                let name = sheet.name.as_str();
+                let cells = sheet.sheet_data.cells();
+                cells.filter_map(move |(row, col, _)| match self.value(name, row, col) {
+                    Ok(v @ (CalcValue::Number(_) | CalcValue::Text(_))) => {
+                        Some((name, row, col, v))
+                    }
+                    _ => None,
+                })
+            })
+    }
+
     /// The value as the cell's number format shows it.
     pub fn formatted(&self, sheet: &str, row: i32, col: i32) -> Result<String> {
         let index = self.sheet_index(sheet)?;
