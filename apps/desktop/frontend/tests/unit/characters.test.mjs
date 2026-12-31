@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cssSpacing, isSpacing, spacingFrom } from '../../src/charactermodel.js';
+import { isSpacing, spacingFrom } from '../../src/charactermodel.js';
 import { cleanFormat, formatFromForm, formFromFormat } from '../../src/paragraphmodel.js';
-import { applyStyle } from '../../src/pastestyle.js';
 import { SYMBOLS, symbolFace, UNSEEN, withRecent } from '../../src/symbolmodel.js';
 
 test('letter spacing is kept in tenths of a point, within its limits', () => {
@@ -12,14 +11,6 @@ test('letter spacing is kept in tenths of a point, within its limits', () => {
   assert.equal(spacingFrom('wide'), undefined);
   assert.equal(isSpacing('-50'), true);
   assert.equal(isSpacing(0), false);
-  assert.equal(cssSpacing('2px'), 15);
-  assert.equal(cssSpacing('normal'), null);
-});
-
-test('a paste keeps raised text, small capitals and letter spacing', () => {
-  const look = {};
-  applyStyle(look, 'vertical-align: super; font-variant: small-caps; letter-spacing: .5pt');
-  assert.deepEqual(look, { script: 'super', smallCaps: true, spacing: 5 });
 });
 
 test('a large first letter is 2 to 6 lines', () => {

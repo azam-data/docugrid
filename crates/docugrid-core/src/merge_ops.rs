@@ -257,9 +257,9 @@ impl<H: Host> Session<H> {
         let named = match name_by {
             None => 0,
             Some(by) => {
-                let by = by.to_lowercase();
-                let at = t.columns.iter().position(|c| c.to_lowercase() == by);
-                at.ok_or_else(|| format!("{} has no column {by}.", t.name))?
+                let wanted = by.to_lowercase();
+                let at = t.columns.iter().position(|c| c.to_lowercase() == wanted);
+                at.ok_or_else(|| super::calc_ops::no_column(&t.name, by, &t.columns))?
             }
         };
         let mut rows = Vec::new();

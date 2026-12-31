@@ -15432,7 +15432,35 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are."
+        "v": " If it asks for a table, column, sheet, chart or font that isn't there, nothing changes and it gets the list of those that are."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "It can look before it reads."
+       },
+       {
+        "t": "text",
+        "v": " One command, "
+       },
+       {
+        "t": "code",
+        "v": "outline"
+       },
+       {
+        "t": "text",
+        "v": ", gives it a short list of the headings, tables, columns and charts, so even a small AI model on your own PC can find its way in a long report."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "It can say first what a command would do"
+       },
+       {
+        "t": "text",
+        "v": ", in plain words, without doing it. Ask it to \"try out\" a change."
        }
       ],
       [
@@ -15652,7 +15680,954 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "The app then sees 30 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+       "v": "The app then sees 38 tools: the commands used most, and two that find and run all the others. The agent can still do everything, with the same limits, but it may need a step more for the rarer things. Leave the option out if your app has no such limit."
+      }
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "For a small AI model on your PC"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A small model, of about 4 billion parameters, reads little at a time. Use "
+      },
+      {
+       "t": "code",
+       "v": "\"--tools\", \"small\""
+      },
+      {
+       "t": "text",
+       "v": " in place of "
+      },
+      {
+       "t": "code",
+       "v": "\"few\""
+      },
+      {
+       "t": "text",
+       "v": ". It then sees 15 tools: "
+      },
+      {
+       "t": "code",
+       "v": "outline"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "open_document"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "add_text"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "insert"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "set_text_kind"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "format_text"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "replace"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "undo"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "calc_set_cell"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "add_pivot"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "refresh_all"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "code",
+       "v": "save"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "code",
+       "v": "export_pdf"
+      },
+      {
+       "t": "text",
+       "v": ", and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 15 KB, where "
+      },
+      {
+       "t": "code",
+       "v": "few"
+      },
+      {
+       "t": "text",
+       "v": " is about 115 KB. The other commands, and the other fields of these, still work through "
+      },
+      {
+       "t": "code",
+       "v": "run_command"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "How an agent finds its way in a report"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "This part is for whoever writes a script or sets up a small AI model. "
+      },
+      {
+       "t": "code",
+       "v": "outline"
+      },
+      {
+       "t": "text",
+       "v": " changes nothing and answers in one short piece, however long the report is:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"outline\"}"
+       },
+       {
+        "t": "text",
+        "v": " gives the open document's sections, headings and figures, and the file's tables, with each column's type and a few of its values, its named cells, charts and Data views. If the file has more documents, it names those too."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"outline\",\"part\":\"ID\"}"
+       },
+       {
+        "t": "text",
+        "v": ", with the ID of a heading or section, lists each paragraph, table and picture in it by its first words."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"outline\",\"table\":\"Loans\"}"
+       },
+       {
+        "t": "text",
+        "v": " gives all the columns of one table."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"outline\",\"document\":\"ID\"}"
+       },
+       {
+        "t": "text",
+        "v": " looks at another document of the file without opening it."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The names and IDs in the answer are the ones that all other commands take. If there is more than fits, "
+      },
+      {
+       "t": "code",
+       "v": "left_out"
+      },
+      {
+       "t": "text",
+       "v": " says how much, and how to ask for it. A live value shows as what it reads, such as "
+      },
+      {
+       "t": "code",
+       "v": "{Loans[Amount]}"
+      },
+      {
+       "t": "text",
+       "v": ", so that nobody copies its number by hand."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Put such lines in a file and give it to "
+      },
+      {
+       "t": "code",
+       "v": "dgd run"
+      },
+      {
+       "t": "text",
+       "v": ", or use the same names as tools with "
+      },
+      {
+       "t": "code",
+       "v": "dgd mcp"
+      },
+      {
+       "t": "text",
+       "v": ". "
+      },
+      {
+       "t": "code",
+       "v": "dgd reference"
+      },
+      {
+       "t": "text",
+       "v": " prints a page with every command: what it does, its fields and an example. "
+      },
+      {
+       "t": "code",
+       "v": "dgd schema"
+      },
+      {
+       "t": "text",
+       "v": " gives the same for a program to read."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "How an agent writes and formats text"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "These commands do what the buttons on the "
+      },
+      {
+       "t": "bold",
+       "v": "Home"
+      },
+      {
+       "t": "text",
+       "v": " tab do, and the buttons use them too. A place is always an ID from the outline, never a number of lines or letters:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"add_text\",\"under\":\"ID\",\"kind\":\"heading_2\",\"text\":\"Results\"}"
+       },
+       {
+        "t": "text",
+        "v": " puts a heading at the end of the part under a heading. With "
+       },
+       {
+        "t": "code",
+        "v": "after"
+       },
+       {
+        "t": "text",
+        "v": " it comes right after a block. "
+       },
+       {
+        "t": "code",
+        "v": "kind"
+       },
+       {
+        "t": "text",
+        "v": " can be "
+       },
+       {
+        "t": "code",
+        "v": "paragraph"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "callout"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "quote"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "heading_1"
+       },
+       {
+        "t": "text",
+        "v": " to "
+       },
+       {
+        "t": "code",
+        "v": "heading_6"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "bullets"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "numbers"
+       },
+       {
+        "t": "text",
+        "v": "; each line of a list's text is an item."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"set_text_kind\",\"blocks\":[\"ID\"],\"kind\":\"bullets\"}"
+       },
+       {
+        "t": "text",
+        "v": " makes text that is there a heading, a list or a paragraph."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"format_text\",\"blocks\":[\"ID\"],\"words\":\"net profit\",\"bold\":true}"
+       },
+       {
+        "t": "text",
+        "v": " changes how those words look; without "
+       },
+       {
+        "t": "code",
+        "v": "words"
+       },
+       {
+        "t": "text",
+        "v": ", all of the block."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"format_paragraphs\",\"blocks\":[\"ID\"],\"align\":\"justify\",\"space_after_pt\":6}"
+       },
+       {
+        "t": "text",
+        "v": " sets the alignment, spacing, indents, text direction or a style of your own."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"insert\",\"kind\":\"table\",\"table\":\"Loans\",\"after\":\"ID\",\"caption\":\"Loans by branch\"}"
+       },
+       {
+        "t": "text",
+        "v": " does what the "
+       },
+       {
+        "t": "bold",
+        "v": "Insert"
+       },
+       {
+        "t": "text",
+        "v": " tab does, and its buttons use it: "
+       },
+       {
+        "t": "code",
+        "v": "kind"
+       },
+       {
+        "t": "text",
+        "v": " is "
+       },
+       {
+        "t": "code",
+        "v": "page_break"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "column_break"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "divider"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "picture"
+       },
+       {
+        "t": "text",
+        "v": " (with "
+       },
+       {
+        "t": "code",
+        "v": "picture"
+       },
+       {
+        "t": "text",
+        "v": ", an asset from "
+       },
+       {
+        "t": "code",
+        "v": "add_image"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "insert_image"
+       },
+       {
+        "t": "text",
+        "v": "), "
+       },
+       {
+        "t": "code",
+        "v": "table"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "chart"
+       },
+       {
+        "t": "text",
+        "v": " (its ID or name), "
+       },
+       {
+        "t": "code",
+        "v": "equation"
+       },
+       {
+        "t": "text",
+        "v": " (with "
+       },
+       {
+        "t": "code",
+        "v": "latex"
+       },
+       {
+        "t": "text",
+        "v": "), "
+       },
+       {
+        "t": "code",
+        "v": "contents"
+       },
+       {
+        "t": "text",
+        "v": " (with "
+       },
+       {
+        "t": "code",
+        "v": "list"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "title"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "levels"
+       },
+       {
+        "t": "text",
+        "v": "), "
+       },
+       {
+        "t": "code",
+        "v": "bibliography"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "index"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "sidebar"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "pull_quote"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "key_figure"
+       },
+       {
+        "t": "text",
+        "v": " (with "
+       },
+       {
+        "t": "code",
+        "v": "text"
+       },
+       {
+        "t": "text",
+        "v": "). A field that the kind doesn't take is refused."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "format_list"
+       },
+       {
+        "t": "text",
+        "v": " changes a list's numbers or bullets, and "
+       },
+       {
+        "t": "code",
+        "v": "move_list_item"
+       },
+       {
+        "t": "text",
+        "v": " moves an item a level in or out."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A cell in braces, by its name or its place, is a live value: "
+      },
+      {
+       "t": "code",
+       "v": "\"text\":\"Loans are {TotalLoans} taka.\""
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "code",
+       "v": "{Data!C2}"
+      },
+      {
+       "t": "text",
+       "v": " keeps showing what the cell has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for "
+      },
+      {
+       "t": "bold",
+       "v": "Undo"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "What a command would do"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Put "
+      },
+      {
+       "t": "code",
+       "v": "\"dry_run\": true"
+      },
+      {
+       "t": "text",
+       "v": " beside the fields of any command that changes, opens, saves or exports something. The answer says in plain words what it would do, and nothing happens, in the report or outside it:"
+      }
+     ]
+    },
+    {
+     "t": "pre",
+     "v": "{\"cmd\":\"insert\",\"kind\":\"table\",\"table\":\"Loans\",\"after\":\"p-loans\",\"dry_run\":true}"
+    },
+    {
+     "t": "pre",
+     "v": "{\"kind\":\"dry_run\",\"would\":[\"Add a table of Loans after the paragraph \\\"The first loan was…\\\" (p-loans).\"],\"note\":\"This was a dry run: nothing was changed or written. Send the same command without dry_run to do it.\"}"
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "It is refused as the command itself would be, with the same message, such as a table that isn't there."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "For a save or an export it names the file and says whether one is there already. An export is not made, so a fault that only shows while the file is made isn't told ahead."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "When an agent types a figure itself"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid works figures out, an AI model shouldn't. So when a command of an agent or a script puts a figure in the report by hand, such as \"grew 42%\", the command still runs, but its answer begins with a "
+      },
+      {
+       "t": "code",
+       "v": "warning"
+      },
+      {
+       "t": "text",
+       "v": ". It names the figures and says how to do it instead: put the number or its formula in a Calc cell, and write that cell in the text as a live value."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "No warning"
+       },
+       {
+        "t": "text",
+        "v": " for a figure that the file's tables, cells, settings or live charts have, also rounded (12.4% for 0.12418), or that was in the report already."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "No warning"
+       },
+       {
+        "t": "text",
+        "v": " for ordinary numbers: dates, years, times and periods, numbers of tables, sections and rules, and counts up to ten."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Charts too:"
+       },
+       {
+        "t": "text",
+        "v": " "
+       },
+       {
+        "t": "code",
+        "v": "chart_save"
+       },
+       {
+        "t": "text",
+        "v": " with values that no table has is warned of. So is a number typed over a formula in Calc with "
+       },
+       {
+        "t": "code",
+        "v": "calc_set_cell"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "calc_set_cells"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "For you:"
+       },
+       {
+        "t": "text",
+        "v": " the list of what agents did, under the shield, notes how many figures a command typed. What you type in the window yourself never gives a warning."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Numbers that an agent puts in Calc cells count as data, so look at those too."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "How an agent pastes, and makes pivot tables"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"paste\",\"under\":\"ID\",\"html\":\"<table>…</table>\"}"
+       },
+       {
+        "t": "text",
+        "v": " puts in what was copied from Word, Excel or a web page, as "
+       },
+       {
+        "t": "bold",
+        "v": "Ctrl+V"
+       },
+       {
+        "t": "text",
+        "v": " does. Tables become Calc tables, and the answer says what was left out. Nothing is fetched from the web."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"add_pivot\",\"from\":\"Loans\",\"rows\":[\"Branch\"],\"values\":[\"Sum of Amount\",\"Count\"],\"totals\":\"grand\"}"
+       },
+       {
+        "t": "text",
+        "v": " makes a pivot table by the names of the columns. The app works out the figures."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"change_pivot\",\"pivot\":\"By branch\",\"columns\":[\"Month\"]}"
+       },
+       {
+        "t": "text",
+        "v": " changes one; what is left out stays."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"pivot_fields\",\"from\":\"Loans\"}"
+       },
+       {
+        "t": "text",
+        "v": " lists the columns to use, and with "
+       },
+       {
+        "t": "code",
+        "v": "\"values_of\":\"Branch\""
+       },
+       {
+        "t": "text",
+        "v": " the values to filter by."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"data_send_to_calc\",\"pipeline\":\"view2\",\"table\":\"Totals\"}"
+       },
+       {
+        "t": "text",
+        "v": ", with the "
+       },
+       {
+        "t": "code",
+        "v": "view"
+       },
+       {
+        "t": "text",
+        "v": " that "
+       },
+       {
+        "t": "code",
+        "v": "add_pivot"
+       },
+       {
+        "t": "text",
+        "v": " answered, makes a table of it for the report."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A column that isn't there is refused, with the columns that are."
       }
      ]
     },

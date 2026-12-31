@@ -4,7 +4,7 @@
 // for what a list looks like are `listlook.js`'s.
 import { Fragment } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
-import { isNumber, markerAt, markerText, MAX_LEVELS } from './listlook.js';
+import { cleanLook, isNumber, markerAt, markerText, MAX_LEVELS, withMarker } from './listlook.js';
 import { listOf, schema } from './schema.js';
 
 /** What stands before each item of the document's lists, as
@@ -115,6 +115,7 @@ export const moveItemBy = (inwards) => (state, dispatch) => {
     const offset = state.selection.$from.parentOffset;
     const tr = state.tr.replaceWith(here.pos, here.pos + here.node.nodeSize, next.node);
     tr.setSelection(TextSelection.create(tr.doc, here.pos + itemTextAt(next.node, next.path) + offset));
+    tr.setMeta('ask', { cmd: 'move_list_item', block: here.node.attrs.id, item: here.path, inwards });
     dispatch(tr.setMeta('label', 'List level').scrollIntoView());
   }
   return true;
@@ -123,24 +124,34 @@ export const moveItemBy = (inwards) => (state, dispatch) => {
 /** Whether the cursor is at the start of a list item, where Tab moves it. */
 export const atItemStart = ({ selection: { $from, empty } }) => empty && $from.parent.type === schema.nodes.item_text && $from.parentOffset === 0;
 
-/** A command that marks the cursor's list as `change({ ordered, look },
- * level)` says; a paragraph or heading becomes a list first. */
-export const changeList = (change) => (state, dispatch) => {
+/** `{ ordered, look }` of a list, marked as `to` says: `{ marker }` before
+ * the items at `level`, or numbered from `{ start }` or `{ continues }`. */
+function markedAs({ ordered, look }, level, { marker, ...from }) {
+  if (marker) return withMarker({ ordered, look }, level, marker);
+  return { ordered: true, look: cleanLook({ markers: ordered ? look?.markers : [], ...from }, true) };
+}
+
+/** A command that marks the cursor's list as `to` says (`markedAs`), at its
+ * item's level; a paragraph or heading becomes a list first. */
+export const changeList = (to) => (state, dispatch) => {
   const { tr, selection } = state;
   const here = listHere(state);
+  const level = Math.max(here?.path.length ?? 1, 1) - 1;
+  const asked = (id) => tr.setMeta('ask', { cmd: 'format_list', block: id, ...to, ...(to.marker && { level: level + 1 }) }).setMeta('label', 'List format');
   if (here) {
-    const { ordered, look } = change(here.node.attrs, Math.max(here.path.length, 1) - 1);
-    if (dispatch) dispatch(tr.setNodeMarkup(here.pos, null, { ...here.node.attrs, ordered, look }).setMeta('label', 'List format'));
+    const { ordered, look } = markedAs(here.node.attrs, level, to);
+    tr.setNodeMarkup(here.pos, null, { ...here.node.attrs, ordered, look });
+    if (dispatch) dispatch(asked(here.node.attrs.id));
     return true;
   }
   const { $from } = selection;
   if ($from.depth !== 2 || !$from.parent.isTextblock) return false;
-  const { ordered, look } = change({ ordered: false, look: null }, 0);
+  const { ordered, look } = markedAs({ ordered: false, look: null }, 0, to);
   if (dispatch) {
     const pos = $from.before();
     tr.replaceWith(pos, $from.after(), listOf($from.parent, ordered, $from.parent.content, look));
     tr.setSelection(TextSelection.create(tr.doc, pos + 3 + $from.parentOffset));
-    dispatch(tr.setMeta('label', 'List format'));
+    dispatch(asked($from.parent.attrs.id));
   }
   return true;
 };

@@ -445,6 +445,14 @@ fn text_mut<'a>(block: &'a mut Block, text: &TextRef) -> Option<&'a mut Vec<Inli
     }
 }
 
+impl Block {
+    /// Calls `visit` with each text of the block, in reading order: none
+    /// when it was taken out.
+    pub fn texts<'a>(&'a self, mut visit: impl FnMut(TextRef, &'a [Inline])) {
+        block_texts(self, &mut visit);
+    }
+}
+
 impl Document {
     /// Calls `visit` with each text of the report, in reading order (a
     /// footnote's text comes after the text it belongs to).

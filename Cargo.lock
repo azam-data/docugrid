@@ -2626,10 +2626,16 @@ name = "docugrid-cli"
 version = "0.0.1"
 dependencies = [
  "dgd-dataworker",
+ "docugrid-ast",
+ "docugrid-charts",
  "docugrid-core",
+ "docugrid-media",
  "docugrid-renderworker",
+ "docugrid-typeset",
  "schemars 1.2.3",
+ "serde",
  "serde_json",
+ "signback-core",
  "tempfile",
 ]
 

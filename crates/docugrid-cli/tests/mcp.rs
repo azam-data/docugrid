@@ -211,7 +211,7 @@ fn few_tools_still_reach_every_command() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 30);
+    assert_eq!(names.len(), 38);
     for name in MAIN_COMMANDS.iter().chain([&MORE_COMMANDS, &RUN_COMMAND]) {
         assert!(names.contains(name), "{name}");
     }
@@ -259,6 +259,83 @@ fn few_tools_still_reach_every_command() {
     let mut s = server(&d);
     let r = send(&mut s, 2, "tools/call", &json!({"name":RUN_COMMAND}));
     assert_eq!(r["error"]["code"], -32602);
+}
+
+/// Whether `schema` (a field's) is a plain value, or a list of plain values,
+/// with the definitions in `defs`.
+fn is_flat(schema: &Value, defs: &Value, in_list: bool) -> bool {
+    if schema.get("properties").is_some() || schema["type"] == "object" {
+        return false;
+    }
+    if let Some(name) = schema["$ref"]
+        .as_str()
+        .and_then(|r| r.strip_prefix("#/$defs/"))
+    {
+        return is_flat(&defs[name], defs, in_list);
+    }
+    for key in ["anyOf", "oneOf", "allOf"] {
+        if let Some(all) = schema[key].as_array()
+            && !all.iter().all(|v| is_flat(v, defs, in_list))
+        {
+            return false;
+        }
+    }
+    match schema.get("items") {
+        Some(items) => !in_list && is_flat(items, defs, true),
+        None => true,
+    }
+}
+
+/// `--tools small`: few tools, short texts, flat inputs; the rest still works.
+#[test]
+fn small_tools_are_few_short_and_flat() {
+    use docugrid_cli::mcp::{MORE_COMMANDS, RUN_COMMAND, SMALL_COMMANDS};
+    let d = dirs();
+    let mut s = server_with(&d, ToolSet::Small);
+    let init = send(&mut s, 1, "initialize", &json!({}));
+    let text = init["result"]["instructions"].as_str().unwrap().to_owned();
+    assert!(text.starts_with("DocuGrid makes reports. Work in small steps"));
+    let tools = s.tools().to_vec();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), SMALL_COMMANDS.len() + 2);
+    for name in SMALL_COMMANDS.iter().chain([&MORE_COMMANDS, &RUN_COMMAND]) {
+        assert!(names.contains(name), "{name}");
+    }
+    // All that a small model reads before it starts.
+    let size = serde_json::to_string(&tools).unwrap().len() + text.len();
+    assert!(size < 16_000, "{size} bytes");
+    // run_command's arguments are those of the command it runs.
+    for tool in tools.iter().filter(|t| t["name"] != RUN_COMMAND) {
+        let schema = &tool["inputSchema"];
+        let props = schema["properties"].as_object().unwrap();
+        for (field, value) in props {
+            assert!(
+                is_flat(value, &schema["$defs"], false),
+                "{} {field}: {value}",
+                tool["name"]
+            );
+        }
+        assert!(
+            !props.contains_key("ids") && !props.contains_key("places"),
+            "{}",
+            tool["name"]
+        );
+        let description = tool["description"].as_str().unwrap();
+        assert!(description.len() < 400, "{}: {description}", tool["name"]);
+    }
+    // A tool, and a command without one, by run_command.
+    let (o, err) = call(&mut s, "outline", &json!({}));
+    assert!(!err && o["kind"] == "outline", "{o}");
+    let (words, err) = call(
+        &mut s,
+        RUN_COMMAND,
+        &json!({"command":"count_words","arguments":{"text":"one two"}}),
+    );
+    assert!(!err && words["kind"] != "error", "{words}");
+    let (list, _) = call(&mut s, MORE_COMMANDS, &json!({}));
+    let list = list["commands"].as_array().unwrap();
+    assert!(list.iter().all(|c| c["command"] != "insert"));
+    assert!(list.iter().any(|c| c["command"] == "paste"));
 }
 
 #[test]

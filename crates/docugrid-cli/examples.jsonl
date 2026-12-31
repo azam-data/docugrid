@@ -1,0 +1,189 @@
+{"cmd":"app_info"}
+{"cmd":"state"}
+{"cmd":"outline","table":"Loans"}
+{"cmd":"document"}
+{"cmd":"new_document","discard_unsaved":true}
+{"cmd":"documents"}
+{"cmd":"switch_document","id":"main"}
+{"cmd":"add_document","title":"Deposit report","group":"Monthly"}
+{"cmd":"duplicate_document","id":"main"}
+{"cmd":"rename_document","id":"main","name":"Cover letter"}
+{"cmd":"move_document","id":"main","group":"Monthly","at":0}
+{"cmd":"delete_document","id":"main"}
+{"cmd":"add_group","name":"Quarterly"}
+{"cmd":"rename_group","name":"Monthly","to":"Every month"}
+{"cmd":"move_group","name":"Monthly","at":0}
+{"cmd":"delete_group","name":"Documents"}
+{"cmd":"restore_deleted"}
+{"cmd":"set_document_setting","name":"Period","value":{"type":"text","value":"June 2026"}}
+{"cmd":"open_document","file":"C:\\Reports\\loans.dgd"}
+{"cmd":"templates"}
+{"cmd":"template_preview","id":"internal-memo/internal-memo.json"}
+{"cmd":"template_open","id":"internal-memo/internal-memo.json"}
+{"cmd":"template_create","discard_unsaved":true,"values":{"to":"All branches","from":"Treasury","date":"31 December 2026","subject":"Loans in June"}}
+{"cmd":"keep_sample_figures","tables":["Deposits"]}
+{"cmd":"cancel_unlock"}
+{"cmd":"save"}
+{"cmd":"save_as","file":"C:\\Reports\\loans.dgd"}
+{"cmd":"edit","label":"Take out the list","commands":[{"op":"remove_block","block":"l-deposits"}]}
+{"cmd":"add_text","under":"h-loans","text":"Loans are {TotalLoans} taka."}
+{"cmd":"paste","under":"h-loans","html":"<p>Up <b>12%</b></p><table><tr><th>Branch<th>Loans<tr><td>Dhaka<td>1,250</table>"}
+{"cmd":"insert","kind":"table","table":"Loans","after":"p-loans","caption":"Loans by branch"}
+{"cmd":"set_text_kind","blocks":["p-loans"],"kind":"heading_2"}
+{"cmd":"format_text","blocks":["p-loans"],"words":"first loan","bold":true}
+{"cmd":"format_paragraphs","blocks":["p-loans"],"align":"justify","space_after_pt":6}
+{"cmd":"format_list","block":"l-deposits","marker":"a)"}
+{"cmd":"move_list_item","block":"l-deposits","words":"Term deposits","inwards":true}
+{"cmd":"seal_step"}
+{"cmd":"comments"}
+{"cmd":"saved_texts"}
+{"cmd":"citations"}
+{"cmd":"index_terms"}
+{"cmd":"frames"}
+{"cmd":"add_free_layout","id":"flyer","title":"Flyer"}
+{"cmd":"add_frame","frame":{"id":"f-note","section":"flyer","page":1,"rect":{"x":2000,"y":3000,"w":8000,"h":4000},"blocks":[{"id":"p-note","content":{"type":"paragraph","inlines":[{"type":"text","text":"Open until six."}]}}]}}
+{"cmd":"change_frame","frame":"f-note","change":{"rect":{"x":2000,"y":3000,"w":12000,"h":5000}}}
+{"cmd":"link_frames","from":"f-note","to":"f-next"}
+{"cmd":"delete_frame","frame":"f-note"}
+{"cmd":"delete_frame_page","section":"flyer","page":1}
+{"cmd":"set_figure","block":"c-loans","change":{"chart_width":"half","place":"right","wrap":true}}
+{"cmd":"add_sidebar","after":"p-loans","blocks":[{"id":"p-side","content":{"type":"paragraph","inlines":[{"type":"text","text":"Two branches lend."}]}}],"text":"quote"}
+{"cmd":"set_sidebar","blocks":["p-side"],"look":{"width":600,"side":"left"}}
+{"cmd":"insert_saved_text","name":"Disclaimer","after":"p-dhaka"}
+{"cmd":"changes"}
+{"cmd":"settle_changes","accept":true}
+{"cmd":"find","text":"two"}
+{"cmd":"replace","text":"two loans","with":"a branch"}
+{"cmd":"count_words"}
+{"cmd":"proofread","blocks":["p-dhaka"]}
+{"cmd":"spelling_suggestions","word":"recieve"}
+{"cmd":"undo"}
+{"cmd":"redo"}
+{"cmd":"preview","max_pages":1}
+{"cmd":"page_map"}
+{"cmd":"live_layout"}
+{"cmd":"live_recheck"}
+{"cmd":"live_svgs","pages":[1]}
+{"cmd":"live_caret","page":1,"x":100,"y":100}
+{"cmd":"live_select","from":{"run":1,"offset":0},"to":{"run":1,"offset":5}}
+{"cmd":"live_move","pos":{"run":1,"offset":0},"step":"right"}
+{"cmd":"live_text","from":{"run":1,"offset":0},"to":{"run":1,"offset":5}}
+{"cmd":"live_figures","pages":[0,1]}
+{"cmd":"live_blocks","blocks":["p-loans"]}
+{"cmd":"live_marks","places":[{"block":"p-dhaka","start":0,"end":5}]}
+{"cmd":"live_hidden","pages":[1]}
+{"cmd":"live_changes","pages":[1]}
+{"cmd":"live_proof","pages":[1]}
+{"cmd":"live_edit_place","block":"p-dhaka","inlines":[0],"offset":3,"slot":"body"}
+{"cmd":"live_place","block":"p-dhaka","offset":5}
+{"cmd":"live_cell","block":"t-loans","row":1,"col":2}
+{"cmd":"live_end"}
+{"cmd":"export_pdf","preset":"digital","file":"C:\\Reports\\loans.pdf"}
+{"cmd":"export_docx","file":"C:\\Reports\\loans.docx"}
+{"cmd":"mail_merge_table","table":"Loans","name_by":"Branch"}
+{"cmd":"signback_open_pdf","file":"C:\\Reports\\loans.pdf"}
+{"cmd":"signback_state"}
+{"cmd":"signback_show_scan","scan":1}
+{"cmd":"signback_add_scan","file":"C:\\Reports\\page1.png"}
+{"cmd":"signback_erase","scan":1,"strokes":[{"points":[[30,200],[40,200]],"radius_mm":3}]}
+{"cmd":"signback_undo_erase","scan":1}
+{"cmd":"signback_remove_scan","scan":1}
+{"cmd":"signback_save","file":"C:\\Reports\\loans-signed.pdf"}
+{"cmd":"signback_next_round"}
+{"cmd":"signback_verify","file":"C:\\Reports\\loans-signed.pdf"}
+{"cmd":"resolve_pills","references":["FirstLoan","Data!C3"]}
+{"cmd":"draw_sparklines","sparklines":[{"reference":"Loans[Amount]","style":"bars"}]}
+{"cmd":"check_equation","latex":"\\frac{a}{b}"}
+{"cmd":"fonts"}
+{"cmd":"set_document_font","font":"Noto Sans Bengali"}
+{"cmd":"set_hyphenation","on":true}
+{"cmd":"set_report_look","look":{"body_size_pt":12,"number_headings":true}}
+{"cmd":"save_style","style":{"name":"Remark","text":{"italic":true}}}
+{"cmd":"remove_style","id":"remark"}
+{"cmd":"follow_file_look"}
+{"cmd":"set_running","master_page":"report-body","part":"footer","running":{"center":[{"type":"text","text":"Page "},{"type":"page_number"}]}}
+{"cmd":"set_page_setup","master_page":"report-body","setup":{"paper":"letter","orientation":"landscape"}}
+{"cmd":"insert_image","file":"C:\\Reports\\logo.png"}
+{"cmd":"add_image","data_base64":"PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSIyMCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjIwIiBmaWxsPSIjMDA1YTljIi8+PC9zdmc+"}
+{"cmd":"asset","name":"a94243c46403d2cf9d40a7460086ac9f5e6d76be190f5ed61d645b1195cbb865.svg"}
+{"cmd":"calc_overview"}
+{"cmd":"calc_cells","sheet":"Data","top":1,"left":1,"rows":4,"cols":3}
+{"cmd":"calc_set_cell","sheet":"Data","row":2,"col":3,"input":"=B2*2"}
+{"cmd":"calc_add_sheet","name":"Rates"}
+{"cmd":"calc_set_sheet_hidden","sheet":"Sheet1","hidden":true}
+{"cmd":"calc_referenced_by","table":"Loans"}
+{"cmd":"calc_set_cells","sheet":"Sheet1","top":1,"left":1,"rows":[["Month","Rate"],["June","0.09"]]}
+{"cmd":"calc_clear","sheet":"Data","range":{"top":4,"left":1,"bottom":4,"right":6}}
+{"cmd":"calc_copy","sheet":"Data","range":{"top":1,"left":1,"bottom":2,"right":3}}
+{"cmd":"calc_paste","sheet":"Sheet1","top":1,"left":1,"mode":"values"}
+{"cmd":"calc_undo"}
+{"cmd":"calc_redo"}
+{"cmd":"calc_create_table","sheet":"Sheet1","name":"Rates","range":{"top":1,"left":1,"bottom":2,"right":2},"header":true}
+{"cmd":"calc_impact","target":{"type":"table","name":"Loans"}}
+{"cmd":"calc_rename_sheet","sheet":"Data","name":"Numbers"}
+{"cmd":"calc_delete_sheet","sheet":"Sheet1"}
+{"cmd":"calc_duplicate_sheet","sheet":"Data"}
+{"cmd":"calc_move_sheet","sheet":"Data","by":-1}
+{"cmd":"calc_set_sheet_color","sheet":"Data","color":"#005A9C"}
+{"cmd":"calc_rename_table","table":"Deposit_Summary","name":"Deposits"}
+{"cmd":"calc_delete_table","table":"Deposit_Summary","keep_cells":true}
+{"cmd":"calc_convert_table","table":"Deposit_Summary"}
+{"cmd":"calc_resize_table","table":"Loans","rows":5,"columns":6}
+{"cmd":"calc_table_edit","table":"Loans","row":1,"col":0,"edit":"row_below"}
+{"cmd":"calc_define_name","name":"TotalLoans","refers_to":"Data!J3"}
+{"cmd":"calc_update_name","name":"FirstLoan","new_name":"SecondLoan","refers_to":"Data!C3"}
+{"cmd":"calc_delete_name","name":"FirstLoan"}
+{"cmd":"calc_locate","sheet":"Data","text":"Loans"}
+{"cmd":"calc_insert_rows","sheet":"Data","at":3,"count":1}
+{"cmd":"calc_delete_rows","sheet":"Data","at":3,"count":1}
+{"cmd":"calc_insert_columns","sheet":"Data","at":8,"count":1}
+{"cmd":"calc_delete_columns","sheet":"Data","at":7,"count":1}
+{"cmd":"calc_set_size","sheet":"Data","columns":true,"from":1,"to":2,"size":120}
+{"cmd":"calc_set_hidden","sheet":"Data","columns":true,"from":5,"to":6,"hidden":true}
+{"cmd":"calc_freeze","sheet":"Data","rows":1,"columns":1}
+{"cmd":"calc_format","sheet":"Data","range":{"top":2,"left":3,"bottom":4,"right":3},"change":{"type":"decimals","value":1}}
+{"cmd":"calc_merge","sheet":"Sheet1","range":{"top":1,"left":1,"bottom":1,"right":3},"change":"center"}
+{"cmd":"calc_unsupported"}
+{"cmd":"chart_render","spec":{"kind":"bar","title":"Loans by branch","categories":["Dhaka","Khulna"],"series":[{"name":"Amount","values":[1250.5,980]}]}}
+{"cmd":"chart_svg","id":"chart1"}
+{"cmd":"chart_from_table","table":"Loans","kind":"bar","category_column":"Branch","series_columns":[{"column":"Amount"}]}
+{"cmd":"chart_get","id":"chart1"}
+{"cmd":"chart_from_view","view":"view1","kind":"bar","category_column":"Branch","series_columns":[{"column":"Amount"}]}
+{"cmd":"chart_save","spec":{"kind":"bar","title":"Loans by branch","categories":["Dhaka","Khulna"],"series":[{"name":"Amount","values":[1250.5,980]}]},"binding":{"table":"Loans","category_column":"Branch","series_columns":["Amount"]}}
+{"cmd":"chart_list"}
+{"cmd":"chart_rename","id":"chart1","name":"Branches"}
+{"cmd":"chart_duplicate","id":"chart1"}
+{"cmd":"chart_delete","id":"chart1","remove_from_document":true}
+{"cmd":"doc_new_table","name":"Rates","cells":[["Month","Rate"],["June","0.09"]],"header":true}
+{"cmd":"data_state"}
+{"cmd":"data_add_file","format":"csv","file":"C:\\Reports\\branches.csv"}
+{"cmd":"data_paste","name":"Branches","text":"Branch\tCity\nDhaka\tDhaka\nKhulna\tKhulna\n"}
+{"cmd":"data_remove_source","source":"src1"}
+{"cmd":"data_add_view","input":"view1","name":"Large loans","steps":[{"op":"filter","condition":{"kind":"compare","op":"gt","left":{"kind":"column","name":"Amount"},"right":{"kind":"literal","value":1000}}}]}
+{"cmd":"pivot_fields","from":"Loans"}
+{"cmd":"add_pivot","from":"Loans","name":"By branch","rows":["Branch"],"values":["Sum of Amount"],"totals":"grand"}
+{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"]}
+{"cmd":"data_update_view","view":"view2","name":"First loans","steps":[{"op":"limit","count":2}]}
+{"cmd":"data_set_steps","pipeline":"view1","steps":[{"op":"sort","by":[{"column":"Amount","descending":true}]}]}
+{"cmd":"data_steps_text","pipeline":"view1"}
+{"cmd":"data_set_steps_text","pipeline":"view1","text":"limit 2;"}
+{"cmd":"data_tidy_steps_text","pipeline":"view1","text":"limit   2;"}
+{"cmd":"data_preview","pipeline":"view1","limit":2}
+{"cmd":"data_add_calc_source","table":"Loans"}
+{"cmd":"data_distinct","pipeline":"view1","column":"Branch"}
+{"cmd":"data_add_relationship","many":"view1","many_column":"Branch","one":"view2","one_column":"Branch"}
+{"cmd":"data_remove_relationship","relationship":"link1"}
+{"cmd":"data_check_relationship","many":"view1","many_column":"Branch","one":"view2","one_column":"Branch"}
+{"cmd":"data_join_summary","pipeline":"view1","step":0}
+{"cmd":"data_sql_tables"}
+{"cmd":"data_sql_functions"}
+{"cmd":"data_sql_undo"}
+{"cmd":"data_sql_log"}
+{"cmd":"data_sql_history"}
+{"cmd":"data_sql_run","sql":"SELECT Branch, sum(Amount) AS Total FROM calc_loans GROUP BY Branch ORDER BY Branch"}
+{"cmd":"data_summary","pipeline":"view1"}
+{"cmd":"data_rename_source","source":"src1","name":"Loan book"}
+{"cmd":"data_send_to_calc","pipeline":"view1","table":"Loan_List"}
+{"cmd":"refresh_all"}
+{"cmd":"security"}
+{"cmd":"agent_log"}

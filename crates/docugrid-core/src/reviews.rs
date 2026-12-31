@@ -31,6 +31,7 @@ const REVIEW_FILE: &str = "review.json";
 const REVIEW_VERSION: u32 = 1;
 
 /// A scan in the studio.
+#[derive(Clone)]
 pub(crate) struct ReviewScan {
     /// The studio's number for it, in this session only.
     pub(crate) id: u32,

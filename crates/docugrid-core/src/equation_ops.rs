@@ -28,6 +28,19 @@ fn answer(result: Result<Option<String>, String>) -> Response {
 }
 
 impl<H: Host> Session<H> {
+    /// Why `latex` can't be read as an equation of its own line, or `None`.
+    pub(super) fn equation_problem(&mut self, latex: &str) -> Option<String> {
+        let data = self.doc.resolved();
+        let resolve = |r: &str| {
+            data.value(r)
+                .map(str::to_owned)
+                .or_else(|| docugrid_calc::is_pill_reference(r).then(|| "0".to_owned()))
+        };
+        EquationDrawing::new(latex, EquationPlace::OwnLine, &resolve)
+            .err()
+            .map(|e| e.to_string())
+    }
+
     /// Reads `latex` and, where `draw` says how, draws it.
     pub(super) fn check_equation(&mut self, latex: &str, draw: Option<EquationPlace>) -> Step {
         let data = self.doc.resolved();

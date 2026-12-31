@@ -415,10 +415,13 @@ impl Walker {
         } else if self.ctes.contains(&lower) {
             Ok(())
         } else {
-            refuse(format!(
-                "There's no Data view called {}. The SQL names of your views are listed above the editor.",
-                id.value
-            ))
+            let views: Vec<&str> = self.views.iter().map(String::as_str).take(20).collect();
+            let here = match (views.is_empty(), self.views.len() - views.len()) {
+                (true, _) => "There are none here yet.".to_owned(),
+                (_, 0) => format!("The SQL names here: {}.", views.join(", ")),
+                (_, more) => format!("The SQL names here: {}, and {more} more.", views.join(", ")),
+            };
+            refuse(format!("There's no Data view called {}. {here}", id.value))
         }
     }
 

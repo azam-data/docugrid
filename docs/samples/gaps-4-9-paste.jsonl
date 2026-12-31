@@ -1,0 +1,13 @@
+{"cmd": "open_document", "file": "outline-test.dgd"}
+{"cmd": "paste", "under": "h-loans", "html": "<h2>From the branches</h2><p style='color:#c00000'>Up <b>12%</b> <a href='javascript:alert(1)'>here</a></p><ul><li>ঢাকা</li><li>সিলেট</li></ul><p dir='rtl'>مرحبا</p><script>alert(1)</script><img src='https://example.com/a.png'>"}
+{"cmd": "paste", "under": "h-loans", "html": "<table><tr><th>Branch<th>Month<th>Amount<tr><td>Dhaka<td>Jan<td>10<tr><td>Dhaka<td>Feb<td>20<tr><td>Sylhet<td>Jan<td>5</table>"}
+{"cmd": "calc_rename_table", "table": "Table1", "name": "Sales"}
+{"cmd": "paste", "after": "p-none", "text": "Lost"}
+{"cmd": "pivot_fields", "from": "Sales"}
+{"cmd": "add_pivot", "from": "Sales", "name": "By branch", "rows": ["Branch"], "values": ["Sum of Amount", "Count"], "totals": "grand"}
+{"cmd": "add_pivot", "from": "Sales", "rows": ["Region"]}
+{"cmd": "change_pivot", "pivot": "By branch", "columns": ["Month"], "values": ["Sum of Amount"]}
+{"cmd": "undo"}
+{"cmd": "data_send_to_calc", "pipeline": "view2", "table": "Branch_Totals"}
+{"cmd": "save_as", "file": "paste-test.dgd"}
+{"cmd": "outline"}

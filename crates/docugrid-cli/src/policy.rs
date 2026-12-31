@@ -48,6 +48,13 @@ impl Policy {
         !matches!(self, Self::Read | Self::OpenToRead)
     }
 
+    /// Whether it can say what it would do without doing it (rule 6): all
+    /// but those that only look.
+    #[must_use]
+    pub fn takes_dry_run(self) -> bool {
+        self.logged() && !matches!(self, Self::PeopleOnly(_))
+    }
+
     /// Whether it may name a `"file"`.
     #[must_use]
     pub fn takes_file(self) -> bool {
@@ -91,6 +98,11 @@ const PRINT: &str = "printing is for people at the Windows app; agents can expor
 /// all their reports.
 const WRITING: &str = "the writing settings and the user's own dictionary are for people";
 
+/// Commands renamed since they were released (rule 7), as (old name, new
+/// name). The old name keeps working: its variant in `Request` has
+/// `#[serde(alias = "old name")]`, and `tests/steady.rs` checks both.
+pub const RENAMED: &[(&str, &str)] = &[];
+
 /// The command's name and what agents may do with it.
 #[must_use]
 // `{ .. }` on every arm, unit variants too, so a variant that gains fields
@@ -100,6 +112,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
     match request {
         Request::AppInfo { .. } => ("app_info", Policy::Read),
         Request::State { .. } => ("state", Policy::Read),
+        Request::Outline { .. } => ("outline", Policy::Read),
         Request::Document { .. } => ("document", Policy::Read),
         Request::NewDocument { .. } => ("new_document", Policy::Change),
         Request::Documents { .. } => ("documents", Policy::Read),
@@ -141,6 +154,14 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::Save { .. } => ("save", Policy::Save),
         Request::SaveAs { .. } => ("save_as", Policy::Save),
         Request::Edit { .. } => ("edit", Policy::Change),
+        Request::AddText { .. } => ("add_text", Policy::Change),
+        Request::Paste { .. } => ("paste", Policy::Change),
+        Request::Insert { .. } => ("insert", Policy::Change),
+        Request::SetTextKind { .. } => ("set_text_kind", Policy::Change),
+        Request::FormatText { .. } => ("format_text", Policy::Change),
+        Request::FormatParagraphs { .. } => ("format_paragraphs", Policy::Change),
+        Request::FormatList { .. } => ("format_list", Policy::Change),
+        Request::MoveListItem { .. } => ("move_list_item", Policy::Change),
         Request::SealStep { .. } => ("seal_step", Policy::Read),
         Request::Comments => ("comments", Policy::Read),
         Request::SavedTexts { .. } => ("saved_texts", Policy::Read),
@@ -280,6 +301,9 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::DataPaste { .. } => ("data_paste", Policy::Change),
         Request::DataRemoveSource { .. } => ("data_remove_source", Policy::Change),
         Request::DataAddView { .. } => ("data_add_view", Policy::Change),
+        Request::PivotFields { .. } => ("pivot_fields", Policy::Read),
+        Request::AddPivot { .. } => ("add_pivot", Policy::Change),
+        Request::ChangePivot { .. } => ("change_pivot", Policy::Change),
         Request::DataUpdateView { .. } => ("data_update_view", Policy::Change),
         Request::DataSetSteps { .. } => ("data_set_steps", Policy::Change),
         Request::DataStepsText { .. } => ("data_steps_text", Policy::Read),
@@ -348,6 +372,7 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
 pub const COMMANDS: &[(&str, Policy)] = &[
     ("app_info", Policy::Read),
     ("state", Policy::Read),
+    ("outline", Policy::Read),
     ("document", Policy::Read),
     ("new_document", Policy::Change),
     ("documents", Policy::Read),
@@ -389,6 +414,14 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("save", Policy::Save),
     ("save_as", Policy::Save),
     ("edit", Policy::Change),
+    ("add_text", Policy::Change),
+    ("paste", Policy::Change),
+    ("insert", Policy::Change),
+    ("set_text_kind", Policy::Change),
+    ("format_text", Policy::Change),
+    ("format_paragraphs", Policy::Change),
+    ("format_list", Policy::Change),
+    ("move_list_item", Policy::Change),
     ("seal_step", Policy::Read),
     ("comments", Policy::Read),
     ("saved_texts", Policy::Read),
@@ -528,6 +561,9 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("data_paste", Policy::Change),
     ("data_remove_source", Policy::Change),
     ("data_add_view", Policy::Change),
+    ("pivot_fields", Policy::Read),
+    ("add_pivot", Policy::Change),
+    ("change_pivot", Policy::Change),
     ("data_update_view", Policy::Change),
     ("data_set_steps", Policy::Change),
     ("data_steps_text", Policy::Read),

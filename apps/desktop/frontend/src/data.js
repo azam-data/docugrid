@@ -7,7 +7,7 @@ import { detectedType, sampleValues, pickedSteps } from './pickcols.js';
 import { sqlEditor } from './sqledit.js';
 import { formatSql, tablesIn } from './sqltext.js';
 import { settingNames } from './settingsmodel.js';
-import { checkText, relatedNames, relatedSteps, suggestPair, usableLinks } from './relations.js';
+import { checkText, relatedNames, suggestPair, usableLinks } from './relations.js';
 
 const data = {
   view: null, // DataView
@@ -980,8 +980,7 @@ function pipelineLabel(p) {
   return s ? s.display_name : p.input;
 }
 
-const NUMERIC = /INT|DOUBLE|DECIMAL|FLOAT|NUMERIC|REAL/i;
-const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', min: 'Min', max: 'Max', median: 'Median' };
+const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', count_distinct: 'Distinct count', min: 'Min', max: 'Max', median: 'Median' };
 // Each area has a letter and a colour: the field list's buttons and the
 // area boxes share them, so a field name keeps the room.
 const AREAS = [
@@ -999,24 +998,14 @@ function areaButton(key, title, letter, field, run) {
 
 const areaBadge = (key, letter) => h('span', { class: `pb-area-badge pb-area-${key}`, 'aria-hidden': 'true' }, letter);
 
-/** "Sum of Amount", "Count". */
+/** "Sum of Amount", "Count": also how `add_pivot` reads them. */
 const summaryLabel = (v) => (v.fn === 'count' && !v.column ? 'Count' : `${SUMMARY_LABELS[v.fn]} of ${v.column}`);
-
-/** A name not yet in `taken` (compared as DuckDB does, ignoring case). */
-function freeName(name, taken) {
-  const has = (n) => taken.has(n.toLowerCase());
-  let out = name;
-  for (let i = 2; has(out); i += 1) out = `${name} (${i})`;
-  taken.add(out.toLowerCase());
-  return out;
-}
 
 /**
  * Pivot table builder, like Excel's field list: pick a source, then put its
- * fields in Filters, Rows, Columns and Values (several in each). It makes a
- * new named view on that source, so the source itself stays as it is; the
- * view holds ordinary steps (Filter, Group or Pivot, Sort). A template's
- * pivot tables are made of the same steps by template/pivot.rs in core.
+ * fields in Filters, Rows, Columns and Values (several in each). The core's
+ * `add_pivot` makes a new named view on that source of it, so the source
+ * itself stays as it is; this only gathers what is in the areas.
  */
 /** The view `id` and every view built on it (a pivot cannot read itself). */
 function viewAndDependents(id) {
@@ -1062,9 +1051,7 @@ async function pivotBuilder(edit = null) {
     return;
   }
   const start = editing ? editing.input : data.pipeline || choices[0].id;
-  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], types: [], related: new Map(), filters: [], rows: [], cols: [], values: [] };
-  // Fields of linked tables (part 4b-7d) come in through Related columns steps.
-  const linkSteps = (columns) => relatedSteps(columns, pb.related);
+  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], filters: [], rows: [], cols: [], values: [] };
   // The saved layout, applied once the source's fields are known.
   let layout = editing ? editing.pivot : null;
   const sourceSel = h(
@@ -1077,7 +1064,16 @@ async function pivotBuilder(edit = null) {
   const fieldList = h('div', { id: 'pb-fields', class: 'pb-fields' });
   const boxes = Object.fromEntries(AREAS.map(([key]) => [key, h('div', { id: `pb-${key}`, class: 'pb-chips' })]));
   const totals = choice('pb-totals', TOTALS, 'grand', 'Totals');
-  const p0 = () => data.view.pipelines.find((p) => p.id === pb.source);
+  // The values in a field, ticked where `keep` has them (all without it).
+  const listValues = async (item, keep = null) => {
+    const r = await call('pivot_fields', { from: pb.source, values_of: item.column });
+    if (r.kind !== 'pivot_fields') return r.message || 'Could not list the values.';
+    const kept = keep && new Set(keep.map((v) => JSON.stringify(v)));
+    item.values = r.values;
+    item.more = !!r.more;
+    item.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !kept || kept.has(k)));
+    return null;
+  };
 
   const inArea = (key, column) => pb[key].some((x) => x.column === column);
   const add = async (key, column) => {
@@ -1086,20 +1082,16 @@ async function pivotBuilder(edit = null) {
     if (key === 'rows') pb.cols = pb.cols.filter((x) => x.column !== column);
     if (key === 'cols') pb.rows = pb.rows.filter((x) => x.column !== column);
     if (key === 'values') {
-      const numeric = NUMERIC.test(pb.types[pb.fields.indexOf(column)] || '');
-      pb.values.push({ column, fn: numeric ? 'sum' : 'count' });
+      pb.values.push({ column, fn: pb.fields.find((f) => f.name === column).number ? 'sum' : 'count' });
     } else if (key === 'filters') {
       const f = { column, values: null, ticked: new Set(), more: false };
       pb.filters.push(f);
       draw();
-      const r = await call('data_distinct', { pipeline: pb.source, column, steps: linkSteps([column]) });
-      if (r.kind !== 'values') {
-        toast(r.message || 'Could not list the values.', 'error');
+      const failed = await listValues(f);
+      if (failed) {
+        toast(failed, 'error');
         return;
       }
-      f.values = r.values;
-      f.more = r.more;
-      f.ticked = new Set(r.values.map((v) => JSON.stringify(v)));
     } else {
       pb[key].push({ column });
     }
@@ -1187,15 +1179,13 @@ async function pivotBuilder(edit = null) {
     fill(
       fieldList,
       pb.fields.length ? null : h('div', { class: 'muted' }, 'This source has no columns.'),
-      pb.fields.map((c, i) => [
+      pb.fields.map(({ name: c, kind, table }, i) => [
         // A heading before the first field of each linked table.
-        pb.related.has(c) && (i === 0 || !pb.related.has(pb.fields[i - 1]) || pb.related.get(pb.fields[i - 1]).link !== pb.related.get(c).link)
-          ? h('div', { class: 'pb-group' }, `From ${pb.related.get(c).table} (linked)`)
-          : null,
+        table && table !== pb.fields[i - 1]?.table ? h('div', { class: 'pb-group' }, `From ${table} (linked)`) : null,
         h(
           'div',
           { class: 'pb-field', 'data-field': c },
-          h('span', { class: 'pb-field-name', title: pb.types[i] }, c),
+          h('span', { class: 'pb-field-name', title: kind }, c),
           h(
             'span',
             { class: 'pb-field-actions' },
@@ -1211,31 +1201,16 @@ async function pivotBuilder(edit = null) {
   }
 
   async function loadFields() {
-    const p = p0();
+    const p = data.view.pipelines.find((x) => x.id === pb.source);
     if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
-    Object.assign(pb, { fields: [], types: [], related: new Map(), filters: [], rows: [], cols: [], values: [] });
+    Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [] });
     draw();
-    const r = await call('data_preview', { pipeline: pb.source, offset: 0, limit: 1 });
-    if (r.kind !== 'rows') {
+    const r = await call('pivot_fields', { from: pb.source });
+    if (r.kind !== 'pivot_fields') {
       fill(fieldList, h('div', { class: 'preview-warning' }, r.message || 'This source could not be read.'));
       return;
     }
-    pb.fields = r.columns.slice();
-    pb.types = r.types.slice();
-    const taken = new Set(pb.fields.map((c) => c.toLowerCase()));
-    for (const l of usableLinks(data.view, pb.source, r.columns)) {
-      const o = await call('data_preview', { pipeline: l.other, offset: 0, limit: 1 });
-      if (o.kind !== 'rows') continue;
-      const table = inputName({ pipeline: l.other });
-      // The other table's key is the same as the column here: left out.
-      const keep = o.columns.map((c, i) => [c, i]).filter(([c]) => c.toLowerCase() !== l.otherColumn.toLowerCase());
-      const names = relatedNames(table, keep.map(([c]) => c), taken);
-      keep.forEach(([c, i], k) => {
-        pb.fields.push(names[k]);
-        pb.types.push(o.types[i]);
-        pb.related.set(names[k], { link: l.link, reverse: l.reverse, column: c, table });
-      });
-    }
+    pb.fields = r.fields;
     if (layout) {
       const saved = layout;
       layout = null;
@@ -1246,7 +1221,7 @@ async function pivotBuilder(edit = null) {
 
   /** Puts a saved layout back in the areas; fields the source no longer has are left out. */
   async function applyLayout(saved) {
-    const has = (c) => pb.fields.includes(c);
+    const has = (c) => pb.fields.some((f) => f.name === c);
     const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
     pb.rows = saved.rows.filter(has).map((column) => ({ column }));
     pb.cols = saved.columns.filter(has).map((column) => ({ column }));
@@ -1255,12 +1230,7 @@ async function pivotBuilder(edit = null) {
     for (const f of saved.filters.filter((x) => has(x.column))) {
       const item = { column: f.column, values: null, ticked: new Set(), more: false, setting: f.setting };
       pb.filters.push(item);
-      const r = await call('data_distinct', { pipeline: pb.source, column: f.column, steps: linkSteps([f.column]) });
-      if (r.kind !== 'values') continue;
-      item.values = r.values;
-      item.more = r.more;
-      const keep = f.keep.length ? new Set(f.keep.map((v) => JSON.stringify(v))) : null;
-      item.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !keep || keep.has(k)));
+      await listValues(item, f.keep.length ? f.keep : null);
     }
     if (gone.length) toast(`The source no longer has ${[...new Set(gone)].join(', ')}, so ${gone.length === 1 ? 'it was' : 'they were'} left out.`);
   }
@@ -1296,97 +1266,38 @@ async function pivotBuilder(edit = null) {
     }
     const rows = pb.rows.map((x) => x.column);
     const cols = pb.cols.map((x) => x.column);
-    const values = pb.values.length ? pb.values : [{ column: null, fn: 'count' }];
     if (!rows.length && !cols.length && !pb.values.length) {
       toast('Put at least one field in Rows, Columns or Values.', 'error');
       return;
     }
-    // Linked tables' fields first, so every later step can read them.
-    const steps = linkSteps([...rows, ...cols, ...pb.filters.map((f) => f.column), ...pb.values.map((v) => v.column).filter(Boolean)]);
+    const filters = [];
     for (const f of pb.filters) {
       if (f.setting) {
-        steps.push({ op: 'filter', condition: { kind: 'compare', left: col(f.column), op: 'eq', right: settingValue(f.setting) } });
+        filters.push({ column: f.column, setting: f.setting });
         continue;
       }
       if (!f.values) {
         toast(`The values of ${f.column} are still loading.`, 'error');
         return;
       }
-      if (f.ticked.size === f.values.length && !f.more) continue;
       if (!f.ticked.size) {
         toast(`Tick at least one value of ${f.column} to keep, or remove it from Filters.`, 'error');
         return;
       }
-      steps.push({ op: 'filter', condition: { kind: 'in', expr: col(f.column), values: [...f.ticked].map((k) => JSON.parse(k)) } });
+      // Nothing to keep by name: every value, those not listed too.
+      const all = f.ticked.size === f.values.length && !f.more;
+      filters.push({ column: f.column, keep: all ? [] : [...f.ticked].map((k) => JSON.parse(k)) });
     }
-    const taken = new Set(rows.map((r) => r.toLowerCase()));
-    if (cols.length) {
-      let key = cols[0];
-      if (cols.length > 1) {
-        key = freeName('Pivot key', new Set(pb.fields.map((c) => c.toLowerCase())));
-        const args = [];
-        cols.forEach((c, i) => {
-          if (i) args.push({ kind: 'literal', value: ' · ' });
-          args.push({ kind: 'call', function: 'to_text', args: [col(c)] });
-        });
-        steps.push({ op: 'calculated_column', name: key, expr: { kind: 'call', function: 'concat', args } });
-      }
-      const r = await call('data_distinct', { pipeline: pb.source, column: key, steps });
-      if (r.kind !== 'values') {
-        toast(r.message || 'Could not list the column values.', 'error');
-        return;
-      }
-      if (!r.values.length) {
-        toast('No rows are left to make columns from.', 'error');
-        return;
-      }
-      if (r.more) toast('Only the first 50 values become columns.');
-      const names = values.map((v) => r.values.map((x) => freeName(values.length > 1 ? `${valueText(x)} · ${summaryLabel(v)}` : valueText(x), taken)));
-      const [first, ...rest] = values;
-      const step = { op: 'pivot', rows, pivot_column: key, values: r.values.map((x, i) => ({ value: x, as: names[0][i] })), function: first.fn };
-      if (first.column) step.column = first.column;
-      if (rest.length) {
-        step.measures = rest.map((v, j) => {
-          const m = { function: v.fn, names: names[j + 1] };
-          if (v.column) m.column = v.column;
-          return m;
-        });
-      }
-      steps.push(step);
-    } else {
-      const aggregates = values.map((v) => {
-        const a = { name: freeName(summaryLabel(v), taken), function: v.fn };
-        if (v.column) a.column = v.column;
-        return a;
-      });
-      const step = { op: 'group', by: rows, aggregates };
-      if (totals.value !== 'none' && rows.length) step.totals = totals.value;
-      steps.push(step);
-    }
-    if (rows.length && (cols.length || totals.value === 'none')) steps.push({ op: 'sort', by: rows.map((c) => ({ column: c, descending: false })) });
-    // Kept with the view so Edit pivot can open it again.
-    const pivot = {
-      filters: pb.filters.map((f) => (f.setting ? { column: f.column, setting: f.setting } : { column: f.column, keep: f.ticked.size === f.values.length && !f.more ? [] : [...f.ticked].map((k) => JSON.parse(k)) })),
-      rows,
-      columns: cols,
-      values: pb.values.map((v) => (v.column ? { column: v.column, function: v.fn } : { function: v.fn })),
-      totals: totals.value,
-    };
-    const r = editing
-      ? await callInOrder('data_update_view', { view: editing.id, name, steps, pivot })
-      : await callInOrder('data_add_view', { input: pb.source, name, steps, pivot });
-    if (r.kind === 'error') {
+    const ask = { from: pb.source, name, rows, columns: cols, values: pb.values.map(summaryLabel), filters, totals: totals.value };
+    const r = editing ? await callInOrder('change_pivot', { pivot: editing.id, ...ask }) : await callInOrder('add_pivot', ask);
+    if (r.kind !== 'pivot_table') {
       toast(r.message, 'error');
-      if (editing && r.message.startsWith('The pivot was saved')) {
-        close();
-        loadData();
-        emit('charts-changed');
-      }
       return;
     }
+    for (const note of r.notes || []) toast(note);
     close();
-    const id = editing ? editing.id : r.pipelines[r.pipelines.length - 1].id;
-    data.view = r;
+    const id = r.view;
+    data.view = await call('data_state');
     data.pipeline = id;
     data.offset = 0;
     data.upto = null;
@@ -1402,10 +1313,8 @@ async function pivotBuilder(edit = null) {
     }
     if (thenChart) {
       // Labels from the first Rows field, a series for every other column.
-      const out = await call('data_preview', { pipeline: id, offset: 0, limit: 1 });
-      const columns = out.kind === 'rows' ? out.columns : [];
-      const category = rows.find((c) => columns.includes(c)) || '';
-      emit('new-chart', { view: id, name, category, values: columns.filter((c) => !rows.includes(c)) });
+      const category = rows.find((c) => r.columns.includes(c)) || '';
+      emit('new-chart', { view: id, name, category, values: r.columns.filter((c) => !rows.includes(c)) });
     }
   }
 

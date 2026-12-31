@@ -20,7 +20,7 @@ use dgd_vault::{
 };
 use docugrid_ast::{
     Block, BlockContent, Command, DEFAULT_HISTORY_LIMIT, Document, FindOptions, History, Inline,
-    ListItem, Sparkline, Transaction,
+    ListItem, MarksChange, SpacingChange, Sparkline, Transaction,
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
@@ -45,6 +45,8 @@ mod cite_ops;
 mod data_ops;
 #[path = "documents_ops.rs"]
 mod documents_ops;
+#[path = "dry_run.rs"]
+mod dry_run;
 #[path = "equation_ops.rs"]
 mod equation_ops;
 #[path = "export_ops.rs"]
@@ -57,14 +59,24 @@ mod find_ops;
 mod frame_ops;
 #[path = "hidden_ops.rs"]
 mod hidden_ops;
+#[path = "insert_ops.rs"]
+mod insert_ops;
 #[path = "live_ops.rs"]
 mod live_ops;
 #[path = "merge_ops.rs"]
 mod merge_ops;
 #[path = "names_ops.rs"]
 mod names_ops;
+#[path = "outline_ops.rs"]
+mod outline_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
+use paste_ops::{Clip, PasteTo};
+#[path = "pivot_ops.rs"]
+mod pivot_ops;
+use pivot_ops::PivotAsk;
+#[path = "known_ops.rs"]
+mod known_ops;
 #[path = "print_ops.rs"]
 mod print_ops;
 #[path = "proof_ops.rs"]
@@ -81,12 +93,20 @@ mod signback_ops;
 mod sql_ops;
 #[path = "template_ops.rs"]
 mod template_ops;
+#[path = "text_ops.rs"]
+mod text_ops;
 #[path = "theme_ops.rs"]
 mod theme_ops;
 #[path = "timeline.rs"]
 mod timeline;
+#[path = "told.rs"]
+mod told;
+#[path = "typed_ops.rs"]
+mod typed_ops;
 #[path = "versions_ops.rs"]
 mod versions_ops;
+
+pub use typed_ops::{TypedBefore, TypedFigures};
 
 use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
 
@@ -106,13 +126,18 @@ use crate::samples::{self, Samples};
 use crate::sql_history::SqlHistory;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
+use calc_ops::no_column;
 use export_ops::{ExportOf, PdfLook};
 use safety_ops::{Changes, Draft, Stamp};
+use text_ops::{ParagraphLook, WordLook, Words};
 use timeline::Copies;
 
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
 const WORKBOOK_CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The step of a figure or formula typed into cells.
+const TYPING: &str = "Typing in Calc";
 
 /// Most cells one `calc_cells` call may ask for.
 const MAX_GRID_CELLS: i64 = 20_000;
@@ -599,6 +624,8 @@ pub struct Session<H: Host> {
     writing: Writing,
     /// The spellchecker and the words ignored until the app closes.
     speller: proof_ops::Speller,
+    /// A dry run is on: nothing is written ([`Self::dry_run`]).
+    trying: Option<dry_run::Trying>,
     /// Stands in for the data engine.
     #[cfg(test)]
     test_engine: Option<TestEngine>,
@@ -654,6 +681,7 @@ impl<H: Host> Session<H> {
             data_revision: 0,
             installed: None,
             pending_template: None,
+            trying: None,
         })
     }
 
@@ -741,7 +769,10 @@ impl<H: Host> Session<H> {
             std::mem::discriminant(&req),
             self.marks(),
         );
-        let step = self.dispatch(req);
+        let step = self
+            .check_known(&req)
+            .and_then(|()| self.views_by_name(req))
+            .and_then(|req| self.dispatch(req));
         // Rule 6: every change to the file is a step of undo. The tests run
         // with this check.
         #[cfg(debug_assertions)]
@@ -796,6 +827,17 @@ impl<H: Host> Session<H> {
                 reply(self.document_response())
             }
             Request::Documents => reply(self.documents_answer()),
+            Request::Outline {
+                document,
+                part,
+                table,
+                after,
+            } => reply(self.outline(
+                document.as_deref(),
+                part.as_deref(),
+                table.as_deref(),
+                after.as_deref(),
+            )?),
             Request::SwitchDocument { id } => reply(self.switch_document(&id)?),
             Request::AddDocument { title, group } => {
                 reply(self.add_document(&title, group.as_deref())?)
@@ -895,6 +937,174 @@ impl<H: Host> Session<H> {
                     coalesce,
                 })?)
             }
+            Request::AddText {
+                text,
+                kind,
+                after,
+                under,
+            } => reply(self.add_text(&text, kind, after.as_deref(), under.as_deref())?),
+            Request::Paste {
+                html,
+                text,
+                look,
+                after,
+                under,
+                rtf,
+                picture_base64,
+                at,
+                coalesce,
+            } => {
+                let clip = Clip {
+                    html,
+                    text,
+                    rtf,
+                    picture_base64,
+                };
+                let to = PasteTo { at, after, under };
+                reply(self.paste(&clip, look, &to, coalesce)?)
+            }
+            Request::Insert {
+                kind,
+                after,
+                under,
+                picture,
+                table,
+                chart,
+                latex,
+                list,
+                title,
+                levels,
+                caption,
+                alt,
+                text,
+                color,
+                ids,
+                line_after,
+            } => {
+                let given = insert_ops::Insertion {
+                    after,
+                    under,
+                    picture,
+                    table,
+                    chart,
+                    latex,
+                    list,
+                    title,
+                    levels,
+                    caption,
+                    alt,
+                    text,
+                    color,
+                    ids,
+                    line_after,
+                };
+                reply(self.insert(kind, given)?)
+            }
+            Request::SetTextKind { blocks, kind, ids } => {
+                reply(self.set_text_kind(&blocks, kind, ids)?)
+            }
+            Request::FormatText {
+                blocks,
+                words,
+                every,
+                places,
+                clear,
+                bold,
+                italic,
+                underline,
+                strike,
+                small_caps,
+                color,
+                highlight,
+                font,
+                size_half_pt,
+                script,
+                letter_spacing_tenths_pt,
+                style,
+                link,
+            } => {
+                let at = Words {
+                    blocks,
+                    words,
+                    every,
+                    places,
+                };
+                let plain = MarksChange {
+                    clear,
+                    bold,
+                    italic,
+                    underline,
+                    strike,
+                    small_caps,
+                    size_half_pt: size_half_pt.map(|n| (n > 0).then_some(n)),
+                    letter_spacing_tenths_pt: letter_spacing_tenths_pt
+                        .map(|n| (n != 0).then_some(n)),
+                    ..MarksChange::default()
+                };
+                let look = WordLook {
+                    plain,
+                    color,
+                    highlight,
+                    font,
+                    script,
+                    style,
+                    link,
+                };
+                reply(self.format_text(&at, look)?)
+            }
+            Request::FormatParagraphs {
+                blocks,
+                style,
+                align,
+                direction,
+                language,
+                automatic,
+                space_before_pt,
+                space_after_pt,
+                line_percent,
+                indent_start_tenths_mm,
+                indent_end_tenths_mm,
+                first_line_tenths_mm,
+                keep_with_next,
+                keep_together,
+                page_break_before,
+                shading,
+            } => {
+                let spacing = SpacingChange {
+                    automatic,
+                    space_before_pt,
+                    space_after_pt,
+                    line_percent,
+                    indent_start_tenths_mm,
+                    indent_end_tenths_mm,
+                    first_line_tenths_mm,
+                    keep_with_next,
+                    keep_together,
+                    page_break_before,
+                    shading,
+                };
+                let look = ParagraphLook {
+                    style,
+                    align,
+                    direction,
+                    language,
+                    spacing,
+                };
+                reply(self.format_paragraphs(&blocks, &look)?)
+            }
+            Request::FormatList {
+                block,
+                marker,
+                level,
+                start,
+                continues,
+            } => reply(self.format_list(block, marker.as_deref(), level, start, continues)?),
+            Request::MoveListItem {
+                block,
+                words,
+                item,
+                inwards,
+            } => reply(self.move_list_item(block, words.as_deref(), &item, inwards)?),
             Request::SealStep => {
                 self.doc.history.seal_step();
                 reply(Response::Ok)
@@ -1219,7 +1429,7 @@ impl<H: Host> Session<H> {
                 {
                     return Err(problem);
                 }
-                self.calc_change("Typing in Calc", |c| c.set_cell(&sheet, row, col, input))?;
+                self.calc_change(TYPING, |c| c.set_cell(&sheet, row, col, input))?;
                 reply(Response::State(self.state()))
             }
             Request::CalcAddSheet { name } => {
@@ -1385,6 +1595,47 @@ impl<H: Host> Session<H> {
             } => {
                 let label = format!("New view {}", name.trim());
                 reply(self.data_step(&label, |s| s.data_add_view(&input, &name, steps, pivot))?)
+            }
+            Request::PivotFields { from, values_of } => {
+                reply(self.pivot_fields(&from, values_of.as_deref())?)
+            }
+            Request::AddPivot {
+                from,
+                name,
+                rows,
+                columns,
+                values,
+                filters,
+                totals,
+            } => reply(self.add_pivot(PivotAsk {
+                from: Some(from),
+                name,
+                rows: Some(rows),
+                columns: Some(columns),
+                values: Some(values),
+                filters: Some(filters),
+                totals: Some(totals),
+            })?),
+            Request::ChangePivot {
+                pivot,
+                from,
+                name,
+                rows,
+                columns,
+                values,
+                filters,
+                totals,
+            } => {
+                let ask = PivotAsk {
+                    from,
+                    name,
+                    rows,
+                    columns,
+                    values,
+                    filters,
+                    totals,
+                };
+                reply(self.change_pivot(&pivot, ask)?)
             }
             Request::DataUpdateView {
                 view,
@@ -1919,7 +2170,7 @@ impl<H: Host> Session<H> {
             (Some(p), false) => p.clone(),
             _ => {
                 let suggested = format!("{}.dgd", safe_file_stem(&self.doc.document().title));
-                match self.host.pick_save(FileKind::Document, &suggested) {
+                match self.pick_save(FileKind::Document, &suggested) {
                     Some(p) => p,
                     None => return Ok(Response::Cancelled),
                 }
@@ -1940,7 +2191,12 @@ impl<H: Host> Session<H> {
             Some(m) => Protection::Encrypted(m),
             None => Protection::None,
         };
-        dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
+        match &mut self.trying {
+            Some(trying) => trying.file(&path),
+            None => {
+                dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
+            }
+        }
         self.recent.add(&path);
         self.doc.now_saved(path);
         self.doc.history.seal_step();
@@ -2813,6 +3069,11 @@ impl<H: Host> Session<H> {
     fn data_remove_source(&mut self, source: &str) -> Result<Response> {
         let id = Id::new(source).map_err(|e| e.to_string())?;
         let mut q = self.doc.queries.clone();
+        if let Some(PipelineInput::Source(from)) = q.pipeline(&id).map(|p| &p.input) {
+            return Err(format!(
+                "{source} comes straight from the source {from}. Remove {from}, and it goes too."
+            ));
+        }
         q.sources.retain(|s| s.id != id);
         // The source's pipelines (or the view itself), then every
         // view built on something removed.
@@ -3532,7 +3793,7 @@ pub(crate) fn fill_from_table(
             .columns
             .iter()
             .position(|x| x.to_lowercase() == lower)
-            .ok_or_else(|| format!("{} has no column {cat}", b.table))?;
+            .ok_or_else(|| no_column(&t.name, cat, &t.columns))?;
         let col = t.left_col + i32::try_from(c).unwrap_or(0);
         spec.categories = (0..t.rows)
             .filter(|r| keep(usize::try_from(*r).unwrap_or(0)))
@@ -3605,7 +3866,7 @@ fn fill_from_rows(rows: &Rows, b: &ChartBinding, spec: &mut ChartSpec) -> Result
         rows.columns
             .iter()
             .position(|c| c.to_lowercase() == lower)
-            .ok_or_else(|| format!("the view has no column {name}"))
+            .ok_or_else(|| no_column("The view", name, &rows.columns))
     };
     let is_total = |r: &Vec<Cell>| {
         r.iter()

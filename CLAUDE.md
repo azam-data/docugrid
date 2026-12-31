@@ -23,3 +23,27 @@ The goal: a person, a script, or a small local AI model (about 4B, offline) can 
 9. Keep one command reference, generated from the code, with a short description and one example for each command.
 
 10. Everything works offline, and the app works fully with no AI model installed.
+
+## How rule 7 is kept (2026-12-31)
+
+Not the owner's words: how the code holds to rule 7.
+
+- `crates/docugrid-cli/released-commands.txt` lists every command for agents and scripts with its
+  fields; `crates/docugrid-cli/tests/steady.rs` fails when a name or field goes, or a field becomes
+  needed. A new command gets its line when it is added (the test prints it); a new field is optional,
+  with a default that does what the command did before.
+- To rename a command, keep the old name with `#[serde(alias = "old")]` on its variant of `Request`
+  and add the pair to `RENAMED` in `crates/docugrid-cli/src/policy.rs`.
+- `dgd mcp --tools small` is the set for a small local AI model: few tools, short texts, flat inputs
+  (`SMALL_COMMANDS` in `crates/docugrid-cli/src/mcp.rs`; `tests/mcp.rs` holds it under 16 KB).
+
+## How rules 3, 8 and 9 are kept (2026-12-31)
+
+Not the owner's words either.
+
+- A new command gets a line in `crates/docugrid-cli/examples.jsonl` (its example) and one in
+  `crates/docugrid-cli/tests/commands.jsonl` (what the example does to the sample report, how it is taken
+  back, and what a wrong name is told). Tests fail for a command that lacks either.
+- `docs/command-reference.md` is made by `dgd reference`; a test fails when it is out of date.
+- A command that names one thing of the file gets its arm in `Session::check_known`
+  (`crates/docugrid-core/src/known_ops.rs`), so that a wrong name is refused with those that are here.

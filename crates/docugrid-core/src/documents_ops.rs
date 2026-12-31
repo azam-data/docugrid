@@ -31,6 +31,7 @@ const MAX_DELETED: usize = 20;
 
 /// What one delete, or one document added and undone, took away (session
 /// only).
+#[derive(Clone)]
 struct Deleted {
     /// The document or group, as the panel called it; `None` when undoing or
     /// redoing a step took it away, so that brings it back.
@@ -47,7 +48,7 @@ impl Deleted {
 }
 
 /// What the session knows of the documents beside their text.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Documents {
     /// The undo steps of those that are not the open one.
     elsewhere: BTreeMap<DocumentId, History>,

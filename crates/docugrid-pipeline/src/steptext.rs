@@ -1166,9 +1166,16 @@ impl<'a> Reader<'a> {
             .find(|(n, _)| n.eq_ignore_ascii_case(c.as_str()))
             .map(|(_, i)| Input::Pipeline(i.clone()))
             .ok_or_else(|| {
+                let here: Vec<&str> = self
+                    .names
+                    .iter()
+                    .map(|(n, _)| n.as_str())
+                    .take(20)
+                    .collect();
                 format!(
-                    "there is no Data view called {:?}; use the names the SQL editor lists",
-                    c.as_str()
+                    "there is no Data view called {:?}; the names here: {}",
+                    c.as_str(),
+                    here.join(", ")
                 )
             })
     }

@@ -797,7 +797,10 @@ impl CalcWorkbook {
             .columns
             .iter()
             .position(|x| x.to_lowercase() == lower)
-            .ok_or_else(|| CalcError::Table(format!("{table} has no column {column}")))?;
+            .ok_or_else(|| {
+                let here = choices("Its columns", &t.columns, "It has no columns.");
+                CalcError::Table(format!("{table} has no column {column}. {here}"))
+            })?;
         let col = t.left_col + i32::try_from(c).unwrap_or(0);
         let mut out = Vec::with_capacity(usize::try_from(t.rows).unwrap_or(0));
         for r in 0..t.rows {
@@ -918,6 +921,24 @@ impl CalcWorkbook {
             CellValue::Number(n) => CalcValue::Number(n),
             CellValue::Boolean(b) => CalcValue::Bool(b),
         })
+    }
+
+    /// Every cell that holds a number or text, as its sheet, row, column and
+    /// value.
+    pub fn filled(&self) -> impl Iterator<Item = (&str, i32, i32, CalcValue)> {
+        let sheets = self.model.workbook.worksheets.iter();
+        sheets
+            .filter(|s| s.name != META_SHEET)
+            .flat_map(move |sheet| {
+                let name = sheet.name.as_str();
+                let cells = sheet.sheet_data.cells();
+                cells.filter_map(move |(row, col, _)| match self.value(name, row, col) {
+                    Ok(v @ (CalcValue::Number(_) | CalcValue::Text(_))) => {
+                        Some((name, row, col, v))
+                    }
+                    _ => None,
+                })
+            })
     }
 
     /// The value as the cell's number format shows it.

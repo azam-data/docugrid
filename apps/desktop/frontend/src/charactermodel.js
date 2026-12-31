@@ -25,8 +25,3 @@ export function spacingFrom(points) {
   return isSpacing(tenths) ? tenths : undefined;
 }
 
-/** A CSS `letter-spacing` in tenths of a point, or null. */
-export function cssSpacing(value) {
-  const m = /^(-?[\d.]+)(pt|px)$/.exec(String(value).trim().toLowerCase());
-  return (m && spacingFrom(Number(m[1]) * (m[2] === 'px' ? 0.75 : 1))) || null;
-}

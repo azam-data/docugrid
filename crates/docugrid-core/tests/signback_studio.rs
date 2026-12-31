@@ -178,6 +178,22 @@ fn studio_lines_up_cleans_saves_and_verifies() {
     let r = call(&mut s, &json!({"cmd": "signback_add_scan", "page": 3}));
     assert_eq!(kind(&r), "error");
 
+    // What the commands would do, without doing it (rule 6): all below is as
+    // it would be without these.
+    let mut would = |req: Value| {
+        let (said, _) = s.dry_run(serde_json::from_value(req).unwrap());
+        serde_json::to_value(said).unwrap()["would"][0].clone()
+    };
+    let brush = json!({"points": [[50.0, 50.0], [90.0, 90.0]], "radius_mm": 3.0});
+    assert_eq!(
+        would(json!({"cmd": "signback_erase", "scan": id2, "strokes": [brush]})),
+        format!("Clear ink from scan {id2}, of page 2, with 1 stroke of the brush.")
+    );
+    assert_eq!(
+        would(json!({"cmd": "signback_remove_scan", "scan": id2})),
+        format!("Take scan {id2}, of page 2, out of the sign-back studio.")
+    );
+
     // Step 2: brush over the middle of page 2's ink, then take it back.
     let ink = &two["ink"];
     let cx = ink["x_mm"].as_f64().unwrap() + ink["w_mm"].as_f64().unwrap() / 2.0;

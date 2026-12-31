@@ -1,7 +1,7 @@
 // Unit tests for table links (part 4b-7d). Run with `node --test tests/unit`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ancestors, checkText, relatedNames, relatedSteps, suggestPair, usableLinks } from '../../src/relations.js';
+import { ancestors, checkText, relatedNames, suggestPair, usableLinks } from '../../src/relations.js';
 
 const view = {
   pipelines: [
@@ -33,20 +33,6 @@ test('linked columns keep their names unless taken', () => {
   const taken = new Set(['region', 'amount']);
   assert.deepEqual(relatedNames('Customers', ['Region', 'Name', 'name'], taken), ['Customers Region', 'Name', 'Customers name']);
   assert.ok(taken.has('customers region'));
-});
-
-test('one Related columns step per link, with each field once', () => {
-  const fields = new Map([
-    ['Region', { link: 'link1', reverse: false, column: 'Region' }],
-    ['Customers Name', { link: 'link1', reverse: false, column: 'Name' }],
-    ['Size', { link: 'link2', reverse: true, column: 'Size' }],
-  ]);
-  const steps = relatedSteps(['Amount', 'Region', 'Size', 'Region', 'Customers Name'], fields);
-  assert.deepEqual(steps, [
-    { op: 'related', relationship: 'link1', columns: [{ column: 'Region', as: 'Region' }, { column: 'Name', as: 'Customers Name' }] },
-    { op: 'related', relationship: 'link2', reverse: true, columns: [{ column: 'Size', as: 'Size' }] },
-  ]);
-  assert.deepEqual(relatedSteps(['Amount'], fields), []);
 });
 
 test('the suggested pair is a shared, ID-like column', () => {

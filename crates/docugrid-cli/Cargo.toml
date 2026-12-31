@@ -16,10 +16,17 @@ path = "src/main.rs"
 docugrid-core = { path = "../docugrid-core", features = ["schema"] }
 dgd-dataworker = { path = "../dgd-dataworker" }
 docugrid-renderworker = { path = "../docugrid-renderworker" }
+serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
 
 [dev-dependencies]
+# For the sample PDF and scans of the sign-back tests.
+docugrid-ast = { path = "../docugrid-ast" }
+docugrid-charts = { path = "../docugrid-charts" }
+docugrid-media = { path = "../docugrid-media" }
+docugrid-typeset = { path = "../docugrid-typeset" }
+signback-core = { path = "../signback-core" }
 tempfile.workspace = true
 
 [lints]

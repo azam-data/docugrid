@@ -8,23 +8,15 @@ import { editorCommands, editorView, formatSelection } from './editor.js';
 import { focusDocument, pagesText } from './pageedit.js';
 import { formFields, heading, row, ticks } from './pageform.js';
 import { BORDER_STYLES, borderEdges, DROP_CAPS, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
-import { formatToShow, shownFormat } from './ownstylesmodel.js';
+import { shownFormat } from './ownstylesmodel.js';
+import { spaced, textBlocks } from './restyle.js';
 import { schema } from './schema.js';
 import { store } from './store.js';
 import { lengthInput, readLength, windowUnit } from './units.js';
 import { lengthText, unitName } from './unitsmodel.js';
 
 /** The selected blocks that can be spaced, as `{ node, pos }`. */
-export function selectedBlocks() {
-  const { doc, selection } = editorView().state;
-  const blocks = [];
-  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
-    if (node.type === schema.nodes.section) return true;
-    if (node.type.spec.attrs?.format) blocks.push({ node, pos });
-    return false;
-  });
-  return blocks;
-}
+export const selectedBlocks = () => textBlocks(editorView().state);
 
 /** Gives each selected block the format that `change` makes of the one it
  * shows; what its style gives it stays the style's. */
@@ -35,13 +27,8 @@ export function changeFormat(change) {
   }
   formatSelection(() => {
     const view = editorView();
-    const { tr } = view.state;
-    const styles = store.state?.styles;
-    for (const { node, pos } of selectedBlocks()) {
-      const { format } = node.attrs;
-      tr.setNodeAttribute(pos, 'format', formatToShow(change(shownFormat(format, styles)), format, styles));
-    }
-    if (tr.docChanged) view.dispatch(tr.setMeta('label', 'Paragraph spacing'));
+    const tr = spaced(view.state, change, store.state?.styles);
+    if (tr.docChanged) view.dispatch(tr);
   });
 }
 

@@ -1,0 +1,853 @@
+//! Pivot tables by name (rule 1): the commands that the pivot table builder,
+//! `dgd` and agents share. A pivot table is a named view on another table or
+//! view; `pivot.rs` makes its steps. This finds the table and its columns,
+//! those of linked tables too, and refuses with the valid choices.
+
+use std::collections::BTreeSet;
+
+use docugrid_ast::setting;
+use docugrid_pipeline::sql::sql_names;
+use docugrid_pipeline::{
+    Aggregate, Cardinality, ColumnName, DataQueries, GroupTotals, Id, Input as PipelineInput,
+    JoinColumn, Pipeline, PivotFilter, PivotLayout, PivotSummary, SourceKind, Step, Value,
+};
+
+use super::calc_ops::no_such;
+use super::outline_ops::calc_columns;
+use super::timeline::Copies;
+use super::{Result, Session, table_label};
+use crate::host::Host;
+use crate::ipc::{PivotField, Request, Response};
+use crate::pivot::{
+    SUMMARIES, Taken, column_name, filter_step, free_name, key_column, summing_steps,
+    values_or_count,
+};
+
+/// What a pivot table is to be; what is `None` stays as it is.
+#[derive(Default)]
+pub(super) struct PivotAsk {
+    pub from: Option<String>,
+    pub name: Option<String>,
+    pub rows: Option<Vec<String>>,
+    pub columns: Option<Vec<String>>,
+    pub values: Option<Vec<String>>,
+    pub filters: Option<Vec<PivotFilter>>,
+    pub totals: Option<GroupTotals>,
+}
+
+/// A column that a pivot table can use.
+#[derive(Clone)]
+struct Field {
+    name: ColumnName,
+    kind: String,
+    /// Of a linked table: which, through which link, and its column there.
+    linked: Option<Linked>,
+}
+
+#[derive(Clone)]
+struct Linked {
+    table: String,
+    link: Id,
+    /// Read from the "one" side.
+    reverse: bool,
+    column: ColumnName,
+}
+
+/// A link that a table can read another through.
+struct Usable {
+    link: Id,
+    reverse: bool,
+    other: Id,
+    other_column: ColumnName,
+}
+
+fn is_number(kind: &str) -> bool {
+    let kind = kind.to_uppercase();
+    ["INT", "DOUBLE", "DECIMAL", "FLOAT", "NUMERIC", "REAL"]
+        .iter()
+        .any(|k| kind.contains(k))
+}
+
+fn shown(v: &Value) -> String {
+    match v {
+        Value::Null(()) => String::new(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => n.to_string(),
+        Value::Text(t) => t.clone(),
+        Value::Date(d) => d.date.clone(),
+    }
+}
+
+/// `id` and the views it is built on, nearest first.
+fn built_on(q: &DataQueries, id: &Id) -> Vec<Id> {
+    let mut out = Vec::new();
+    let mut next = Some(id.clone());
+    while let Some(id) = next.filter(|id| !out.contains(id)) {
+        next = match q.pipeline(&id).map(|p| &p.input) {
+            Some(PipelineInput::Pipeline(p)) => Some(p.clone()),
+            _ => None,
+        };
+        out.push(id);
+    }
+    out
+}
+
+/// The links that a table with these `columns` can read through: those whose
+/// "many" side is the table or what it is built on, and one-to-one links
+/// from either side.
+fn usable_links(q: &DataQueries, id: &Id, columns: &[String]) -> Vec<Usable> {
+    let chain = built_on(q, id);
+    let has = |c: &ColumnName| columns.iter().any(|x| x.eq_ignore_ascii_case(c.as_str()));
+    let links = q.relationships.iter().filter_map(|r| {
+        let reverse = !(chain.contains(&r.many) && has(&r.many_column));
+        if reverse
+            && !(r.kind == Cardinality::OneToOne && chain.contains(&r.one) && has(&r.one_column))
+        {
+            return None;
+        }
+        let (other, other_column) = if reverse {
+            (&r.many, &r.many_column)
+        } else {
+            (&r.one, &r.one_column)
+        };
+        Some(Usable {
+            link: r.id.clone(),
+            reverse,
+            other: other.clone(),
+            other_column: other_column.clone(),
+        })
+    });
+    links.collect()
+}
+
+/// The Related columns steps that bring in the linked fields in `used`: one
+/// for each link, in the order in which they first come.
+fn related_steps(used: &[&ColumnName], fields: &[Field]) -> Vec<Step> {
+    let mut out: Vec<Step> = Vec::new();
+    for name in used {
+        let field = fields.iter().find(|f| f.name == **name);
+        let Some(linked) = field.and_then(|f| f.linked.as_ref()) else {
+            continue;
+        };
+        let new = JoinColumn {
+            column: linked.column.clone(),
+            alias: (*name).clone(),
+        };
+        let there = out.iter_mut().find_map(|s| match s {
+            Step::Related {
+                relationship,
+                reverse,
+                columns,
+            } if *relationship == linked.link && *reverse == linked.reverse => Some(columns),
+            _ => None,
+        });
+        match there {
+            Some(columns) if columns.iter().any(|c| c.alias == **name) => {}
+            Some(columns) => columns.push(new),
+            None => out.push(Step::Related {
+                relationship: linked.link.clone(),
+                reverse: linked.reverse,
+                columns: vec![new],
+            }),
+        }
+    }
+    out
+}
+
+fn find<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
+    let lower = name.trim().to_lowercase();
+    fields
+        .iter()
+        .find(|f| f.name.as_str().to_lowercase() == lower)
+        .ok_or_else(|| {
+            let names: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
+            no_such("column", name.trim(), "Columns here", &names)
+        })
+}
+
+/// Reads "Sum of Amount", "Count" (of the rows), or only a column: its sum
+/// when it holds numbers, else how many there are.
+fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
+    let text = text.trim();
+    let lower = text.to_lowercase();
+    if lower == "count" {
+        return Ok(PivotSummary {
+            column: None,
+            function: Aggregate::Count,
+        });
+    }
+    let split = lower.find(" of ").map(|at| (&lower[..at], at + 4));
+    let known = split.and_then(|(words, at)| {
+        let named = SUMMARIES
+            .iter()
+            .find(|(_, w)| w.to_lowercase() == words.trim());
+        named.map(|(function, _)| (*function, at))
+    });
+    let known = known.filter(|(_, at)| text.is_char_boundary(*at));
+    let of = known.and_then(|(_, at)| find(fields, &text[at..]).ok());
+    let alone = find(fields, text).ok().filter(|_| of.is_none());
+    if let Some(field) = alone {
+        let function = if is_number(&field.kind) {
+            Aggregate::Sum
+        } else {
+            Aggregate::Count
+        };
+        return Ok(PivotSummary {
+            column: Some(field.name.clone()),
+            function,
+        });
+    }
+    let Some((function, at)) = known else {
+        let words: Vec<&str> = SUMMARIES.iter().map(|(_, w)| *w).collect();
+        let names: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
+        return Err(format!(
+            "{text} is no summary here. Write one of {}, then \u{201c}of\u{201d} and a column, or \
+             Count alone. Columns here: {}.",
+            words.join(", "),
+            names.join(", ")
+        ));
+    };
+    let field = find(fields, &text[at..])?;
+    let any = matches!(
+        function,
+        Aggregate::Count | Aggregate::CountDistinct | Aggregate::Min | Aggregate::Max
+    );
+    if !any && !is_number(&field.kind) {
+        return Err(format!(
+            "{text}: {} doesn't hold numbers. Use Count of {}.",
+            field.name, field.name
+        ));
+    }
+    Ok(PivotSummary {
+        column: Some(field.name.clone()),
+        function,
+    })
+}
+
+impl<H: Host> Session<H> {
+    /// Rule 7: the older data commands that ask for a Data view's ID take
+    /// its name or SQL name too, as `add_pivot` does; this puts the ID in
+    /// its place, and refuses a name that is no view's with the choices.
+    pub(super) fn views_by_name(&self, mut req: Request) -> Result<Request> {
+        let given: Vec<&mut String> = match &mut req {
+            Request::DataUpdateView { view, .. } | Request::ChartFromView { view, .. } => {
+                vec![view]
+            }
+            Request::DataAddView { input, .. } => vec![input],
+            Request::DataAddRelationship { many, one, .. }
+            | Request::DataCheckRelationship { many, one, .. } => vec![many, one],
+            Request::DataSetSteps { pipeline, .. }
+            | Request::DataStepsText { pipeline }
+            | Request::DataSetStepsText { pipeline, .. }
+            | Request::DataTidyStepsText { pipeline, .. }
+            | Request::DataPreview { pipeline, .. }
+            | Request::DataDistinct { pipeline, .. }
+            | Request::DataJoinSummary { pipeline, .. }
+            | Request::DataSummary { pipeline, .. }
+            | Request::DataSendToCalc { pipeline, .. } => vec![pipeline],
+            _ => return Ok(req),
+        };
+        let q = &self.doc.queries;
+        for given in given {
+            if q.pipelines.iter().any(|p| p.id.as_str() == given.as_str()) {
+                continue;
+            }
+            let Some(id) = self.find_view(given) else {
+                let names: Vec<String> = sql_names(q)
+                    .into_iter()
+                    .map(|(name, id)| format!("{name} ({})", id.as_str()))
+                    .collect();
+                return Err(no_such("Data view", given, "Data views here", &names));
+            };
+            id.as_str().clone_into(given);
+        }
+        Ok(req)
+    }
+
+    /// The view called `name`: by its name in the Data panel or in SQL, its
+    /// ID, or the Calc table that it reads.
+    fn find_view(&self, name: &str) -> Option<Id> {
+        let q = &self.doc.queries;
+        let name = name.trim();
+        let lower = name.to_lowercase();
+        let of_table = |p: &Pipeline| {
+            let PipelineInput::Source(s) = &p.input else {
+                return false;
+            };
+            matches!(q.source(s).map(|s| &s.kind), Some(SourceKind::CalcTable { table })
+                if table.to_lowercase() == lower)
+        };
+        let all = || q.pipelines.iter();
+        all()
+            .find(|p| p.id.as_str() == name)
+            .map(|p| p.id.clone())
+            .or_else(|| {
+                let sql = sql_names(q).into_iter();
+                sql.filter(|(n, _)| *n == lower).map(|(_, id)| id).next()
+            })
+            .or_else(|| {
+                all()
+                    .find(|p| table_label(q, &p.id).to_lowercase() == lower)
+                    .or_else(|| all().find(|p| of_table(p)))
+                    .map(|p| p.id.clone())
+            })
+    }
+
+    /// The same, for what a pivot table reads: a Calc table that the Data
+    /// panel doesn't have yet becomes a source there.
+    fn pivot_source(&mut self, name: &str) -> Result<Id> {
+        if let Some(id) = self.find_view(name) {
+            return Ok(id);
+        }
+        if let Some(table) = self.doc.calc.table(name.trim()).map(|t| t.name.clone()) {
+            self.data_add_calc_source(&table)?;
+            return self
+                .find_view(&table)
+                .ok_or_else(|| format!("{table} could not be read."));
+        }
+        Err(self.no_source(name))
+    }
+
+    /// Says that there is no table or view called `name`, and which there are.
+    fn no_source(&self, name: &str) -> String {
+        let q = &self.doc.queries;
+        let mut names: Vec<String> = q.pipelines.iter().map(|p| table_label(q, &p.id)).collect();
+        names.extend(self.doc.calc.tables().map(|t| t.name.clone()));
+        no_such("table or view", name.trim(), "Here", &names)
+    }
+
+    /// The columns of a view and their types.
+    fn view_columns(&mut self, id: &Id) -> Result<(Vec<String>, Vec<String>)> {
+        match self.data_preview(id.as_str(), 0, 1, None)? {
+            Response::Rows(r) => Ok((r.columns, r.types)),
+            _ => Err("This source could not be read.".into()),
+        }
+    }
+
+    /// The columns that a pivot table on `source` can use: its own, then
+    /// those of the tables linked to it, with names that are free here.
+    fn fields_of(&mut self, source: &Id) -> Result<Vec<Field>> {
+        let (columns, types) = self.view_columns(source)?;
+        let mut taken: Taken = columns.iter().map(|c| c.to_lowercase()).collect();
+        let mut out = Vec::new();
+        for (name, kind) in columns.iter().zip(types) {
+            out.push(Field {
+                name: column_name(name)?,
+                kind,
+                linked: None,
+            });
+        }
+        for link in usable_links(&self.doc.queries, source, &columns) {
+            let Ok((columns, types)) = self.view_columns(&link.other) else {
+                continue;
+            };
+            let table = table_label(&self.doc.queries, &link.other);
+            for (column, kind) in columns.into_iter().zip(types) {
+                // The other table's key is the same as the column here.
+                if column.eq_ignore_ascii_case(link.other_column.as_str()) {
+                    continue;
+                }
+                let name = if taken.contains(&column.to_lowercase()) {
+                    free_name(&format!("{table} {column}"), &mut taken)
+                } else {
+                    free_name(&column, &mut taken)
+                };
+                out.push(Field {
+                    name: column_name(&name)?,
+                    kind,
+                    linked: Some(Linked {
+                        table: table.clone(),
+                        link: link.link.clone(),
+                        reverse: link.reverse,
+                        column: column_name(&column)?,
+                    }),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The columns to use and, when asked, the values in one of them.
+    pub(super) fn pivot_fields(&mut self, from: &str, values_of: Option<&str>) -> Result<Response> {
+        let Some(id) = self.find_view(from) else {
+            // A Calc table that is no source yet: add_pivot makes it one.
+            let table = self.doc.calc.table(from.trim());
+            let table = table.ok_or_else(|| self.no_source(from))?;
+            if values_of.is_some() {
+                return self.on_trial(|s| {
+                    s.pivot_source(from)?;
+                    s.pivot_fields(from, values_of)
+                });
+            }
+            let columns = calc_columns(&self.doc.calc, table);
+            let field = |(name, kind): (String, &str)| PivotField {
+                number: kind == "number",
+                name,
+                kind: kind.to_owned(),
+                table: None,
+            };
+            return Ok(Response::PivotFields {
+                fields: columns.into_iter().map(field).collect(),
+                values: None,
+                more: false,
+            });
+        };
+        let fields = self.fields_of(&id)?;
+        let (values, more) = match values_of {
+            Some(column) => {
+                let column = find(&fields, column)?.name.clone();
+                let (values, more) =
+                    self.values_in(&id, &column, related_steps(&[&column], &fields))?;
+                (Some(values), more)
+            }
+            None => (None, false),
+        };
+        Ok(Response::PivotFields {
+            fields: fields.into_iter().map(PivotField::from).collect(),
+            values,
+            more,
+        })
+    }
+
+    /// What `look` finds; the changes that it makes for that are taken back.
+    fn on_trial<T>(&mut self, look: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let mut found = None;
+        let _: Result<()> = self.file_step("", Copies::NoCalc, |s| {
+            found = Some(look(s));
+            Err(String::new())
+        });
+        found.unwrap_or_else(|| Err("This source could not be read.".into()))
+    }
+
+    pub(super) fn add_pivot(&mut self, ask: PivotAsk) -> Result<Response> {
+        let name = ask.name.as_deref().unwrap_or("").trim().to_owned();
+        let label = format!("New pivot table {name}");
+        self.file_step(label.trim_end(), Copies::NoCalc, |s| {
+            let source = s.pivot_source(ask.from.as_deref().unwrap_or(""))?;
+            let q = &s.doc.queries;
+            let name = if name.is_empty() {
+                let mut taken = q
+                    .pipelines
+                    .iter()
+                    .map(|p| table_label(q, &p.id).to_lowercase());
+                let mut taken: BTreeSet<String> = taken.by_ref().collect();
+                free_name(&format!("Pivot of {}", table_label(q, &source)), &mut taken)
+            } else {
+                name
+            };
+            let id = s.next_data_id("view")?;
+            s.put_pivot(&id, source, name, &ask, PivotLayout::default())
+        })
+    }
+
+    pub(super) fn change_pivot(&mut self, pivot: &str, ask: PivotAsk) -> Result<Response> {
+        let id = self.find_view(pivot);
+        let q = &self.doc.queries;
+        let old = id
+            .and_then(|id| q.pipeline(&id))
+            .filter(|p| p.pivot.is_some());
+        let Some(old) = old.cloned() else {
+            let pivots = q.pipelines.iter().filter(|p| p.pivot.is_some());
+            let names: Vec<String> = pivots.map(|p| table_label(q, &p.id)).collect();
+            return Err(no_such(
+                "pivot table",
+                pivot.trim(),
+                "Pivot tables here",
+                &names,
+            ));
+        };
+        let was = table_label(q, &old.id);
+        self.file_step(&format!("Change {was}"), Copies::NoCalc, |s| {
+            let source = match (&ask.from, &old.input) {
+                (Some(from), _) => s.pivot_source(from)?,
+                (None, PipelineInput::Pipeline(input)) => input.clone(),
+                (None, PipelineInput::Source(_)) => {
+                    return Err(format!("{was} reads no table. Give from."));
+                }
+            };
+            if s.behind(&source).views.contains(&old.id) {
+                return Err(format!(
+                    "{} is made from {was}, so {was} can't read it.",
+                    table_label(&s.doc.queries, &source)
+                ));
+            }
+            let name = ask.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+            let name = name.map_or(was, str::to_owned);
+            let layout = old.pivot.unwrap_or_default();
+            s.put_pivot(&old.id, source, name, &ask, layout)
+        })
+    }
+
+    /// Makes the view `id` the pivot table that `ask` says, or changes it;
+    /// what `ask` leaves out is as in `was`.
+    fn put_pivot(
+        &mut self,
+        id: &Id,
+        source: Id,
+        name: String,
+        ask: &PivotAsk,
+        was: PivotLayout,
+    ) -> Result<Response> {
+        let fields = self.fields_of(&source)?;
+        let mut notes = Vec::new();
+        let mut layout = read_layout(ask, was, &fields, &mut notes)?;
+        let names = layout.rows.iter().chain(&layout.columns);
+        let names = names.chain(layout.filters.iter().map(|f| &f.column));
+        let used: Vec<&ColumnName> = names
+            .chain(layout.values.iter().filter_map(|v| v.column.as_ref()))
+            .collect();
+        // Linked tables' fields first, so every later step can read them.
+        let mut steps = related_steps(&used, &fields);
+        for f in &mut layout.filters {
+            self.check_filter(&source, f, &fields)?;
+            steps.extend(filter_step(f));
+        }
+        let values = values_or_count(&layout.values);
+        let (summed, columns) = if layout.columns.is_empty() {
+            summing_steps(&layout.rows, None, &values, layout.totals)?
+        } else {
+            let all: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
+            let key = key_column(&layout.columns, &all, &mut steps)?;
+            let (found, more) = self.values_in(&source, &key, steps.clone())?;
+            if found.is_empty() {
+                return Err("No rows are left to make columns from.".into());
+            }
+            if more {
+                notes.push(format!(
+                    "Only the first {} values become columns.",
+                    found.len()
+                ));
+            }
+            let found: Vec<(String, Value)> = found.into_iter().map(|v| (shown(&v), v)).collect();
+            summing_steps(&layout.rows, Some((key, &found)), &values, layout.totals)?
+        };
+        steps.extend(summed);
+        let mut q = self.doc.queries.clone();
+        let new = Pipeline {
+            id: id.clone(),
+            input: PipelineInput::Pipeline(source),
+            steps,
+            off: Vec::new(),
+            name: Some(name.chars().filter(|c| !c.is_control()).collect()),
+            pivot: Some(layout),
+        };
+        match q.pipelines.iter_mut().find(|p| p.id == *id) {
+            Some(old) => *old = new,
+            None => q.pipelines.push(new),
+        }
+        self.set_queries(q)?;
+        // A chart that no longer fits keeps its last values.
+        notes.extend(self.refresh_view_charts(|v| v == id.as_str()));
+        let q = &self.doc.queries;
+        let sql = sql_names(q).into_iter().find(|(_, view)| view == id);
+        Ok(Response::PivotTable {
+            view: id.to_string(),
+            name: table_label(q, id),
+            sql_name: sql.map(|(name, _)| name).unwrap_or_default(),
+            columns,
+            notes,
+        })
+    }
+
+    /// The values in a column, at most 50, and whether there are more.
+    fn values_in(
+        &mut self,
+        view: &Id,
+        column: &ColumnName,
+        before: Vec<Step>,
+    ) -> Result<(Vec<Value>, bool)> {
+        match self.data_distinct(view.as_str(), column.as_str(), None, before)? {
+            Response::Values { values, more } => Ok((values, more)),
+            _ => Err("Could not list the values.".into()),
+        }
+    }
+
+    /// Sees to it that a filter keeps something that is there: a setting, or
+    /// values, each as the column has it (2025 the number, not the text).
+    fn check_filter(&mut self, source: &Id, f: &mut PivotFilter, fields: &[Field]) -> Result<()> {
+        if let Some(name) = &f.setting {
+            let settings = &self.doc.document().settings;
+            let Some(found) = setting(settings, name.as_str()) else {
+                let names: Vec<String> = settings.iter().map(|s| s.name.to_string()).collect();
+                return Err(no_such("setting", name.as_str(), "Settings here", &names));
+            };
+            if !f.keep.is_empty() {
+                return Err(format!("Give keep or setting for {}, not both.", f.column));
+            }
+            f.setting = Some(column_name(&found.name.to_string())?);
+            return Ok(());
+        }
+        if f.keep.is_empty() {
+            return Ok(());
+        }
+        let (there, more) =
+            self.values_in(source, &f.column, related_steps(&[&f.column], fields))?;
+        for v in &mut f.keep {
+            if let Some(same) = there.iter().find(|t| shown(t) == shown(v)) {
+                *v = same.clone();
+            } else if !more {
+                let names: Vec<String> = there.iter().map(shown).collect();
+                let kind = format!("value of {}", f.column);
+                return Err(no_such(&kind, &shown(v), "Values there", &names));
+            }
+        }
+        if !more && there.iter().all(|t| f.keep.contains(t)) {
+            f.keep.clear(); // it keeps all
+        }
+        Ok(())
+    }
+}
+
+/// The layout asked for, with the names as the columns have them. A column
+/// that a saved layout has and the source no longer has is left out, with a
+/// note.
+fn read_layout(
+    ask: &PivotAsk,
+    was: PivotLayout,
+    fields: &[Field],
+    notes: &mut Vec<String>,
+) -> Result<PivotLayout> {
+    let mut gone: Vec<String> = Vec::new();
+    let mut there = |c: &ColumnName| {
+        let found = find(fields, c.as_str()).is_ok();
+        if !found && !gone.contains(&c.to_string()) {
+            gone.push(c.to_string());
+        }
+        found
+    };
+    let named = |names: &Vec<String>| -> Result<Vec<ColumnName>> {
+        names
+            .iter()
+            .map(|n| Ok(find(fields, n)?.name.clone()))
+            .collect()
+    };
+    let rows = match &ask.rows {
+        Some(rows) => named(rows)?,
+        None => was.rows.into_iter().filter(&mut there).collect(),
+    };
+    let columns = match &ask.columns {
+        Some(columns) => named(columns)?,
+        None => was.columns.into_iter().filter(&mut there).collect(),
+    };
+    let values = match &ask.values {
+        Some(values) => values
+            .iter()
+            .map(|v| read_summary(v, fields))
+            .collect::<Result<_>>()?,
+        None => {
+            let kept = was.values.into_iter();
+            kept.filter(|v| v.column.as_ref().is_none_or(&mut there))
+                .collect()
+        }
+    };
+    let filters = match &ask.filters {
+        Some(filters) => filters
+            .iter()
+            .map(|f| {
+                Ok(PivotFilter {
+                    column: find(fields, f.column.as_str())?.name.clone(),
+                    ..f.clone()
+                })
+            })
+            .collect::<Result<_>>()?,
+        None => was
+            .filters
+            .into_iter()
+            .filter(|f| there(&f.column))
+            .collect(),
+    };
+    let layout = PivotLayout {
+        filters,
+        rows,
+        columns,
+        values,
+        totals: ask.totals.unwrap_or(was.totals),
+    };
+    if !gone.is_empty() {
+        notes.push(format!(
+            "The source no longer has {}, so {} left out.",
+            gone.join(", "),
+            if gone.len() == 1 {
+                "it was"
+            } else {
+                "they were"
+            }
+        ));
+    }
+    if layout.rows.is_empty() && layout.columns.is_empty() && layout.values.is_empty() {
+        return Err("Name at least one column in rows, columns or values.".into());
+    }
+    let both: Vec<&ColumnName> = layout.rows.iter().chain(&layout.columns).collect();
+    let twice = both
+        .iter()
+        .enumerate()
+        .find(|(i, c)| both[..*i].contains(c));
+    if let Some((_, c)) = twice {
+        return Err(format!(
+            "{c} is there twice. A column is in rows or in columns, once."
+        ));
+    }
+    Ok(layout)
+}
+
+impl From<Field> for PivotField {
+    fn from(f: Field) -> Self {
+        Self {
+            number: is_number(&f.kind),
+            name: f.name.to_string(),
+            kind: f.kind,
+            table: f.linked.map(|l| l.table),
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn fields() -> Vec<Field> {
+        let field = |name: &str, kind: &str| Field {
+            name: column_name(name).unwrap(),
+            kind: kind.into(),
+            linked: None,
+        };
+        let mut all = vec![
+            field("Branch", "VARCHAR"),
+            field("Month", "VARCHAR"),
+            field("Amount", "DOUBLE"),
+            field("Rate of return", "DECIMAL(9,2)"),
+            field("Sum of Rates", "DOUBLE"),
+        ];
+        all.push(Field {
+            linked: Some(Linked {
+                table: "Regions".into(),
+                link: Id::new("link1").unwrap(),
+                reverse: false,
+                column: column_name("Name").unwrap(),
+            }),
+            ..field("Region", "VARCHAR")
+        });
+        all
+    }
+
+    fn names(all: &[&str]) -> Option<Vec<String>> {
+        Some(all.iter().map(|s| (*s).to_owned()).collect())
+    }
+
+    #[test]
+    fn a_summary_is_read_as_people_write_it() {
+        let read = |t: &str| {
+            let v = read_summary(t, &fields())?;
+            Ok::<_, String>((v.function, v.column.map(|c| c.to_string())))
+        };
+        for (text, function, column) in [
+            ("Sum of Amount", Aggregate::Sum, Some("Amount")),
+            ("average of amount", Aggregate::Average, Some("Amount")),
+            (
+                "Distinct count of Branch",
+                Aggregate::CountDistinct,
+                Some("Branch"),
+            ),
+            ("Amount", Aggregate::Sum, Some("Amount")),
+            ("branch", Aggregate::Count, Some("Branch")),
+            ("Rate of return", Aggregate::Sum, Some("Rate of return")),
+            (
+                "Max of Rate of return",
+                Aggregate::Max,
+                Some("Rate of return"),
+            ),
+            ("Count", Aggregate::Count, None),
+            // Made by another pivot table.
+            ("Sum of Rates", Aggregate::Sum, Some("Sum of Rates")),
+            ("Max of Sum of Rates", Aggregate::Max, Some("Sum of Rates")),
+        ] {
+            assert_eq!(
+                read(text),
+                Ok((function, column.map(str::to_owned))),
+                "{text}"
+            );
+        }
+        for (text, why) in [
+            ("Total of Amount", "Sum, Average, Count"),
+            (
+                "Sum of Deposits",
+                "No column called Deposits. Columns here: Branch, Month",
+            ),
+            ("Sum of Branch", "doesn't hold numbers"),
+            ("Sum", "is no summary here"),
+        ] {
+            let said = read(text).unwrap_err();
+            assert!(said.contains(why), "{text}: {said}");
+        }
+    }
+
+    #[test]
+    fn a_layout_takes_only_columns_that_are_there() {
+        let mut notes = Vec::new();
+        let ask = PivotAsk {
+            rows: names(&["branch"]),
+            values: names(&["Amount"]),
+            ..PivotAsk::default()
+        };
+        let made = read_layout(&ask, PivotLayout::default(), &fields(), &mut notes).unwrap();
+        assert_eq!(made.rows[0].as_str(), "Branch");
+        // A change keeps the rest, but for what the source no longer has.
+        let was = PivotLayout {
+            rows: vec![column_name("Branch").unwrap(), column_name("Old").unwrap()],
+            totals: GroupTotals::Grand,
+            ..made
+        };
+        let ask = PivotAsk {
+            columns: names(&["Month"]),
+            ..PivotAsk::default()
+        };
+        let made = read_layout(&ask, was.clone(), &fields(), &mut notes).unwrap();
+        assert_eq!(
+            (made.rows.len(), made.columns.len(), made.totals),
+            (1, 1, GroupTotals::Grand)
+        );
+        assert_eq!(notes, ["The source no longer has Old, so it was left out."]);
+
+        for (ask, why) in [
+            (
+                PivotAsk {
+                    rows: names(&["Nope"]),
+                    ..PivotAsk::default()
+                },
+                "No column called Nope. Columns here: Branch",
+            ),
+            (
+                PivotAsk {
+                    columns: names(&["Branch"]),
+                    ..PivotAsk::default()
+                },
+                "Branch is there twice",
+            ),
+            (
+                PivotAsk {
+                    rows: names(&[]),
+                    values: names(&[]),
+                    ..PivotAsk::default()
+                },
+                "at least one column",
+            ),
+        ] {
+            let said = read_layout(&ask, was.clone(), &fields(), &mut notes).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
+    }
+
+    #[test]
+    fn linked_columns_come_in_first() {
+        let all = fields();
+        let (region, amount) = (&all[5].name, &all[2].name);
+        let steps = related_steps(&[amount, region, region], &all);
+        assert_eq!(
+            serde_json::to_value(&steps).unwrap(),
+            serde_json::json!([{"op": "related", "relationship": "link1",
+                "columns": [{"column": "Name", "as": "Region"}]}])
+        );
+    }
+}

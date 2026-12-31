@@ -478,7 +478,7 @@ fn frames_are_drawn_moved_filled_and_taken_out() {
     refused(
         &mut a,
         &json!({"cmd": "delete_frame", "frame": "none"}),
-        "no frame none",
+        "No frame called none. Frames here: ",
     );
     refused(
         &mut a,

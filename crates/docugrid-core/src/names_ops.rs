@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 
 use docugrid_ast::{Block, BlockContent, BlockId, Command, Inline, ListItem};
+use docugrid_calc::CellRange;
 use docugrid_typeset::fonts::{FAMILIES, MATH_FAMILY};
 
 use super::calc_ops::no_such;
@@ -168,6 +169,54 @@ impl<H: Host> Session<H> {
         }
         if let Some(font) = incoming.fonts.iter().next() {
             self.check_font(font)?;
+        }
+        Ok(())
+    }
+
+    /// Refuses `blocks` when a live value in them stands for several cells,
+    /// which would show as broken. For the commands that take live values in
+    /// braces.
+    pub(super) fn one_value_each(&self, blocks: &[Block]) -> Result<()> {
+        let mut names = Names::default();
+        let texts = blocks
+            .iter()
+            .filter(|b| !matches!(b.content, BlockContent::Equation { .. }));
+        texts.for_each(|b| names.add(b));
+        let calc = &self.doc.calc;
+        for r in &names.refs {
+            let column = r.strip_suffix(']').and_then(|r| r.split_once('['));
+            let column = column.and_then(|(table, column)| {
+                let table = calc.table(table)?;
+                table
+                    .columns
+                    .iter()
+                    .find(|c| c.eq_ignore_ascii_case(column))?;
+                Some((table, column))
+            });
+            let (cells, first) = if let Some((t, column)) = column {
+                let at = t
+                    .columns
+                    .iter()
+                    .position(|c| c.eq_ignore_ascii_case(column));
+                let left = t.left_col + at.and_then(|i| i32::try_from(i).ok()).unwrap_or(0);
+                let first = CellRange::cell(t.header_row + 1, left).a1();
+                (i64::from(t.rows), format!("{}!{first}", t.sheet))
+            } else if let Some(l) = calc.locate("", r) {
+                let r = l.range;
+                let cells = i64::from(r.bottom - r.top + 1) * i64::from(r.right - r.left + 1);
+                (
+                    cells,
+                    format!("{}!{}", l.sheet, CellRange::cell(r.top, r.left).a1()),
+                )
+            } else {
+                continue;
+            };
+            if cells > 1 {
+                return Err(format!(
+                    "{{{r}}} is {cells} cells, and a live value is one. Write one of them, such as \
+                     {{{first}}}, or put a formula such as =SUM({r}) in a cell and write that cell."
+                ));
+            }
         }
         Ok(())
     }

@@ -52,28 +52,6 @@ export function relatedNames(table, columns, taken) {
   return columns.map((c) => (taken.has(c.toLowerCase()) ? free(`${table} ${c}`) : free(c)));
 }
 
-/**
- * Related columns steps for the fields used: `fields` maps a name to
- * { link, reverse, column }; names not in it are the table's own. One step
- * per link, in the order the links first appear.
- */
-export function relatedSteps(used, fields) {
-  const steps = new Map();
-  for (const name of used) {
-    const f = fields.get(name);
-    if (!f) continue;
-    const key = `${f.link}:${f.reverse ? 1 : 0}`;
-    if (!steps.has(key)) {
-      const step = { op: 'related', relationship: f.link, columns: [] };
-      if (f.reverse) step.reverse = true;
-      steps.set(key, step);
-    }
-    const step = steps.get(key);
-    if (!step.columns.some((c) => c.as === name)) step.columns.push({ column: f.column, as: name });
-  }
-  return [...steps.values()];
-}
-
 /** The column pair to suggest for two tables: same name, an ID-like one first. */
 export function suggestPair(left, right) {
   const lower = new Map(right.map((c) => [c.toLowerCase(), c]));

@@ -1,0 +1,16 @@
+{"cmd": "new_document"}
+{"cmd": "add_document", "title": "Loan report", "group": "Monthly"}
+{"cmd": "calc_add_sheet", "name": "Data"}
+{"cmd": "calc_set_cells", "sheet": "Data", "top": 1, "left": 1, "rows": [["Branch", "Opened", "Amount", "Active", "Code", "Note"], ["Dhaka", "45000", "1250.5", "TRUE", "7", ""], ["Khulna", "45120", "980", "FALSE", "K-2", ""], ["Dhaka", "45300", "=C2*2", "TRUE", "9", ""]]}
+{"cmd": "calc_format", "sheet": "Data", "range": {"top": 2, "left": 2, "bottom": 4, "right": 2}, "change": {"type": "number_format", "value": "date"}}
+{"cmd": "calc_create_table", "sheet": "Data", "name": "Loans", "range": {"top": 1, "left": 1, "bottom": 4, "right": 6}, "header": true}
+{"cmd": "calc_set_cells", "sheet": "Data", "top": 1, "left": 9, "rows": [["Product", "Total"], ["Current", "400"], ["Term", "=SUM(Loans[Amount])"]]}
+{"cmd": "calc_create_table", "sheet": "Data", "name": "Deposit_Summary", "range": {"top": 1, "left": 9, "bottom": 3, "right": 10}, "header": true}
+{"cmd": "calc_define_name", "name": "FirstLoan", "refers_to": "Data!C2"}
+{"cmd": "chart_save", "spec": {"kind": "bar", "title": "Loans by branch", "categories": ["Dhaka", "Khulna"], "series": [{"name": "Amount", "values": [1250.5, 980]}]}}
+{"cmd": "edit", "label": "Add the results", "commands": [{"op": "insert_section", "index": 1, "section": {"id": "results", "master_page": "report-body", "title": "Results", "blocks": [{"id": "h-loans", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Loans"}]}}, {"id": "p-loans", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "The first loan was "}, {"type": "data_pill", "reference": "FirstLoan"}, {"type": "text", "text": " taka, and all of them were opened at the two branches named below."}]}}, {"id": "t-loans", "content": {"type": "table", "table": "Loans", "caption": [{"type": "text", "text": "Loans by branch"}]}}, {"id": "h-dhaka", "content": {"type": "heading", "level": 2, "inlines": [{"type": "text", "text": "Dhaka"}]}}, {"id": "p-dhaka", "content": {"type": "paragraph", "inlines": [{"type": "text", "text": "Dhaka has two loans."}]}}, {"id": "h-deposits", "content": {"type": "heading", "level": 1, "inlines": [{"type": "text", "text": "Deposits"}]}}, {"id": "l-deposits", "content": {"type": "list", "ordered": false, "items": [{"inlines": [{"type": "text", "text": "Current accounts"}]}, {"inlines": [{"type": "text", "text": "Term deposits"}]}]}}]}}]}
+{"cmd": "save_as", "file": "outline-test.dgd"}
+{"cmd": "outline"}
+{"cmd": "outline", "part": "h-loans"}
+{"cmd": "outline", "table": "Deposits"}
+{"cmd": "outline", "table": "Deposit_Summary"}

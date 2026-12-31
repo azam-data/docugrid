@@ -1,24 +1,24 @@
 // Document workspace: the block editor (ProseMirror) kept in step with the
 // Rust document through AST commands, plus the three formatting layers:
 // A) the format strip, B) the selection bubble menu, C) the empty-line "+".
-import { Fragment } from 'prosemirror-model';
+import { Fragment, Slice } from 'prosemirror-model';
 import { EditorState, Plugin, PluginKey, TextSelection, NodeSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { baseKeymap, toggleMark, setBlockType, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
+import { baseKeymap, chainCommands, exitCode, splitBlockAs, deleteSelection } from 'prosemirror-commands';
 import { inputRules, InputRule } from 'prosemirror-inputrules';
 import { cleanLook } from './listlook.js';
-import { atItemStart, changeList, flatItems, itemMarkers, moveItemBy } from './listmodel.js';
+import { atItemStart, changeList, itemMarkers, moveItemBy } from './listmodel.js';
 import { schema, isSafeLink, keptAttrs, listOf, trackAttrs, COLOR_RE } from './schema.js';
-import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodesToInlines } from './ast.js';
+import { blockToNode, docToNode, snapshot, diff, collectPills, lookOfMarks, newBlockId, newSectionId, nodeToBlock, nodesToInlines } from './ast.js';
+import { boxKind, insertAsk } from './insertmodel.js';
 import { applyLook, spansIn } from './celllook.js';
 import { isDeleted, isGone, liveText, passGone, tracked, untracked, withoutDeleted } from './trackmodel.js';
 import { trackingBy } from './tracking.js';
 import { atFrameEdge, canvasPlugin } from './canvasdoc.js';
 import { addSidebar, atSidebarEdge, belowSidebar, leaveSidebar, removeSidebar, setSidebar, sidebarAt, sidebarPlugin } from './sidebardoc.js';
-import { DIVIDER, listPart } from './paragraphmodel.js';
+import { DIVIDER } from './paragraphmodel.js';
 import { planMove, runEnd, shortText } from './outlinemodel.js';
-import { sanitizeHtml, sanitizeSlice } from './paste.js';
 import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { openEquationBox } from './equationbox.js';
@@ -26,15 +26,16 @@ import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
 import { openSparkline, sparklineView } from './sparklines.js';
-import { alignAttrs, paragraphStyle, shownAlign, shownMarks, withoutStyle } from './ownstylesmodel.js';
+import { paragraphStyle, shownAlign, shownMarks } from './ownstylesmodel.js';
 import { indexView, openIndexTerm } from './indexing.js';
 import { crossRefTargets } from './notesmodel.js';
 import { contentsView, crossRefView, noteView, openContents, openCrossRef, openNote } from './notes.js';
 import { bibliographyView, citationView, openBibliography, openCitation } from './citations.js';
 import { sectionView, repaintSheets, setPageMap, currentPageMap, pageGap, schedulePageLayout } from './sheets.js';
 import { sectionBreaks } from './pagelook.js';
-import { columnWidthPt, figureAfter, firstLetterLength, PLACES } from './pagemath.js';
+import { figureAfter, firstLetterLength, PLACES } from './pagemath.js';
 import { markLabel } from './steplabel.js';
+import { aligned, askedBlocks, blockSet, isAsked, kindSet, listToggled, switchMark, textPlace, wordsCleared, wordsMarked } from './restyle.js';
 
 let view = null;
 let synced = []; // snapshot of what Rust holds
@@ -83,38 +84,84 @@ const idPlugin = new Plugin({
   },
 });
 
-/** Sends what changed since `synced` to Rust as one edit; `tables` are new
- * Calc tables that it shows (a paste), and `more` commands on what this
- * editor doesn't hold (comments), all in the same undo step. Edits one after
- * another with the same `coalesce` are one step together. */
-function sendChanges(state, label, { tables = [], more = [], coalesce = null } = {}) {
+/** Sends what changed since `synced` to Rust as one edit; `more` commands on
+ * what this editor doesn't hold (comments) are in the same undo step. Edits one after
+ * another with the same `coalesce` are one step together. `ask` is the core's
+ * named command for the edit (`restyle.js`), sent in its place. */
+function sendChanges(state, label, { more = [], coalesce = null, ask = null } = {}) {
   const after = snapshot(state.doc);
   // Placeholders (an empty section's first line) exist only in the editor
   // until something is typed into them.
   const live = after.map((s) => ({ ...s, blocks: s.blocks.filter((b) => !isUntouchedPlaceholder(b)) }));
   const cmds = diff(synced, live);
+  const known = ask && new Set(synced.flatMap((s) => s.blocks.map((b) => b.id)));
   synced = live;
   cmds.push(...more);
   if (!cmds.length) return;
+  // Not for a block that the core doesn't have yet (an untouched line).
+  if (ask && isAsked(ask, cmds) && [...askedBlocks({ ...ask, ids: [] }), ...(ask.after ? [ask.after] : [])].every((id) => known.has(id))) {
+    sendAsked(ask);
+    return;
+  }
   const typing = cmds.length === 1 && cmds[0].op === 'replace_block';
   const gen = generation;
   callInOrder('edit', {
     label: label || (typing ? 'Typing' : 'Edit'),
     commands: cmds,
     coalesce: typing && !label ? `typing:${cmds[0].block.id}` : coalesce,
-    ...(tables.length ? { tables } : {}),
   }).then((resp) => {
-    if (gen !== generation) return;
-    if (resp.kind === 'error') {
-      toast(`That change was not accepted: ${resp.message}`, 'error');
-      reloadDocument();
-      return;
-    }
-    absorb(resp);
-    emit('document-changed');
-    if (tables.length) emit('calc-changed', 'document');
-    schedulePills();
+    if (gen === generation) accepted(resp);
   });
+  sealSoon();
+}
+
+/** Takes in the core's answer to an edit; false when it was refused, and the
+ * document is read again. */
+function accepted(resp) {
+  if (resp.kind === 'error') {
+    toast(`That change was not accepted: ${resp.message}`, 'error');
+    reloadDocument();
+    return false;
+  }
+  absorb(resp);
+  emit('document-changed');
+  schedulePills();
+  return true;
+}
+
+/** Sends the named command `ask`, which this editor has shown already. */
+function sendAsked({ cmd, ...args }) {
+  const gen = generation;
+  const shown = new Map(synced.flatMap((s) => s.blocks.map((b) => [b.id, b.node])));
+  callInOrder(cmd, args).then((resp) => {
+    if (gen !== generation) return;
+    if (resp.kind === 'text_changed') takeBlocks(resp.blocks, shown);
+    accepted(resp);
+  });
+}
+
+/** Puts the core's `blocks` in where they are not as this editor has `shown`
+ * them: what the core made of them is what counts. One that was edited since
+ * was sent to the core again as it is here. */
+function takeBlocks(blocks, shown) {
+  const { tr, selection } = view.state;
+  for (const block of blocks) {
+    const pos = blockPosById(block.id);
+    const node = pos < 0 ? null : tr.doc.nodeAt(tr.mapping.map(pos));
+    const made = node && blockToNode(block);
+    if (node && node === shown.get(block.id) && !node.eq(made)) tr.replaceWith(tr.mapping.map(pos), tr.mapping.map(pos) + node.nodeSize, made);
+  }
+  if (!tr.docChanged) return;
+  const at = (pos) => tr.doc.resolve(Math.min(pos, tr.doc.content.size));
+  if (selection instanceof TextSelection) tr.setSelection(TextSelection.between(at(selection.anchor), at(selection.head)));
+  view.dispatch(tr.setMeta('remote', true));
+  const made = new Map(snapshot(view.state.doc).flatMap((s) => s.blocks.map((b) => [b.id, b.node])));
+  const taken = new Set(blocks.map((b) => b.id));
+  synced = synced.map((s) => ({ ...s, blocks: s.blocks.map((b) => (taken.has(b.id) && b.node === shown.get(b.id) ? { ...b, node: made.get(b.id) ?? b.node } : b)) }));
+}
+
+/** Ends the typing step after a pause. */
+function sealSoon() {
   window.clearTimeout(sealTimer);
   sealTimer = window.setTimeout(() => callInOrder('seal_step'), 1500);
 }
@@ -533,64 +580,30 @@ function setBlockAttrs(attrs) {
   view.focus();
 }
 
+/** Sets the direction or the language of the block at the cursor. */
+function setBlockLook(attrs) {
+  const b = currentBlock(view.state);
+  if (b) view.dispatch(blockSet(view.state, b, attrs));
+  view.focus();
+}
+
 /** Aligns the selected paragraphs and headings. */
 function alignSelected(align) {
-  const { doc, selection, tr } = view.state;
-  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
-    if (node.type === schema.nodes.section) return true;
-    if (node.type.spec.attrs?.align) tr.setNodeMarkup(pos, null, { ...node.attrs, ...alignAttrs(align, node.attrs.format, store.state?.styles) });
-    return false;
-  });
-  if (tr.docChanged) view.dispatch(tr.setMeta('label', 'Alignment'));
+  const tr = aligned(view.state, align, store.state?.styles);
+  if (tr.docChanged) view.dispatch(tr);
   view.focus();
 }
 
 function applyStyle(value) {
   const b = currentBlock(view.state);
-  if (!b) return;
-  // Out of a style of the report's own: a list only loses that.
-  const kept = { ...keptAttrs(b.node), format: withoutStyle(b.node.attrs.format) };
-  if (!b.node.isTextblock) {
-    if (b.node.attrs.format?.style) setBlockAttrs({ format: kept.format });
-    return;
-  }
-  const { align } = b.node.attrs;
-  let type;
-  let attrs;
-  if (value.startsWith('h')) {
-    type = schema.nodes.heading;
-    attrs = { ...kept, level: Number(value.slice(1)), align };
-  } else {
-    type = schema.nodes.paragraph;
-    attrs = { ...kept, style: value, align };
-  }
-  view.dispatch(view.state.tr.setNodeMarkup(b.pos, type, attrs));
+  const tr = b && kindSet(view.state, b, value);
+  if (tr) view.dispatch(tr);
   view.focus();
 }
 
 function toggleList(ordered) {
   const b = currentBlock(view.state);
-  if (!b) return;
-  const { state } = view;
-  if (b.node.type === schema.nodes.list) {
-    // Turn the list back into paragraphs (first keeps the id).
-    if (b.node.attrs.ordered !== ordered) {
-      view.dispatch(state.tr.setNodeMarkup(b.pos, null, { ...b.node.attrs, ordered, look: null }));
-      return;
-    }
-    const paras = [];
-    const kept = keptAttrs(b.node);
-    const items = flatItems(b.node);
-    items.forEach((li, i) => {
-      const own = { ...kept, track: li.firstChild.attrs.track, format: listPart(kept.format, i, items.length) };
-      paras.push(schema.nodes.paragraph.create(i === 0 ? own : { ...own, id: null, span: null }, li.firstChild.content));
-    });
-    view.dispatch(state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, paras));
-  } else if (b.node.isTextblock) {
-    const tr = state.tr.replaceWith(b.pos, b.pos + b.node.nodeSize, listOf(b.node, ordered));
-    tr.setSelection(TextSelection.near(tr.doc.resolve(b.pos + 3)));
-    view.dispatch(tr);
-  }
+  if (b && (b.node.isTextblock || b.node.type === schema.nodes.list)) view.dispatch(listToggled(view.state, b, ordered));
   view.focus();
 }
 
@@ -663,19 +676,27 @@ function insertBlockAfter(node, ratio = 0) {
   insertRunner(() => insertBlockAfterNow(node), 'block');
 }
 
-function insertBlockAfterNow(node) {
+function insertBlockAfterNow(given) {
   const { state } = view;
+  const node = given.type.create({ ...given.attrs, id: newBlockId() }, given.content, given.marks);
   const b = currentBlock(state);
   let pos;
   if (b) pos = node.isTextblock ? b.pos + b.node.nodeSize : belowSidebar(state.doc, b.pos);
   else pos = state.doc.firstChild.nodeSize - 1;
+  const before = state.doc.resolve(pos).nodeBefore;
   const tr = state.tr.insert(pos, node);
+  const ids = [node.attrs.id];
   // Keep a paragraph after an embed so typing can continue.
   const after = pos + node.nodeSize;
   const $after = tr.doc.resolve(after);
-  if (!node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock)) {
-    tr.insert(after, schema.nodes.paragraph.create());
+  const lineAfter = !node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock);
+  if (lineAfter) {
+    ids.push(newBlockId());
+    tr.insert(after, schema.nodes.paragraph.create({ id: ids[1] }));
   }
+  // The core's command for it (gap 6), sent in place of the blocks.
+  const ask = before && insertAsk(nodeToBlock(node));
+  if (ask) tr.setMeta('ask', { cmd: 'insert', ...ask, after: before.attrs.id, ids, ...(lineAfter && { line_after: true }) });
   tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(after + 1, tr.doc.content.size))));
   view.dispatch(tr.scrollIntoView());
   view.focus();
@@ -713,26 +734,12 @@ function insertInline(node, after = false) {
 }
 
 function applyMark(type, attrs) {
-  const { state } = view;
-  const { from, to, empty } = state.selection;
-  const mt = schema.marks[type];
-  let tr = state.tr;
-  if (empty) {
-    tr = attrs ? tr.addStoredMark(mt.create(attrs)) : tr.removeStoredMark(mt);
-  } else {
-    tr = tr.removeMark(from, to, mt);
-    if (attrs) tr = tr.addMark(from, to, mt.create(attrs));
-  }
-  view.dispatch(tr);
+  view.dispatch(wordsMarked(view.state, type, attrs));
   view.focus();
 }
 
 function clearFormatting() {
-  const { state } = view;
-  const { from, to } = state.selection;
-  let tr = state.tr;
-  for (const name of ['own_style', 'bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size', 'script', 'small_caps', 'letter_spacing']) tr = tr.removeMark(from, to, schema.marks[name]);
-  view.dispatch(tr);
+  view.dispatch(wordsCleared(view.state));
   view.focus();
 }
 
@@ -752,13 +759,13 @@ function hasScript({ doc, selection, storedMarks }, value) {
 const toggleScript = (value) => applyMark('script', hasScript(view.state, value) ? null : { value });
 
 export const editorCommands = {
-  bold: () => toggleMark(schema.marks.bold)(view.state, view.dispatch),
-  italic: () => toggleMark(schema.marks.italic)(view.state, view.dispatch),
-  underline: () => toggleMark(schema.marks.underline)(view.state, view.dispatch),
-  strike: () => toggleMark(schema.marks.strike)(view.state, view.dispatch),
+  bold: () => switchMark('bold')(view.state, view.dispatch),
+  italic: () => switchMark('italic')(view.state, view.dispatch),
+  underline: () => switchMark('underline')(view.state, view.dispatch),
+  strike: () => switchMark('strike')(view.state, view.dispatch),
   superscript: () => toggleScript('super'),
   subscript: () => toggleScript('sub'),
-  smallCaps: () => toggleMark(schema.marks.small_caps)(view.state, view.dispatch),
+  smallCaps: () => switchMark('small_caps')(view.state, view.dispatch),
   /** In tenths of a point; null for none. */
   letterSpacing: (tenths) => applyMark('letter_spacing', tenths ? { value: tenths } : null),
   clear: clearFormatting,
@@ -773,17 +780,17 @@ export const editorCommands = {
   alignEnd: () => alignSelected('end'),
   alignJustify: () => alignSelected('justify'),
   list: toggleList,
-  /** Changes how the list here is marked (`listlook.js`), or makes one. */
-  changeList: (change) => changeList(change)(view.state, view.dispatch),
+  /** Changes how the list here is marked (`changeList`), or makes one. */
+  changeList: (to) => changeList(to)(view.state, view.dispatch),
   moveItem: (inwards) => moveItemBy(inwards)(view.state, view.dispatch),
   dir: () => {
     const b = currentBlock(view.state);
     if (!b) return;
     const next = { auto: 'ltr', ltr: 'rtl', rtl: 'auto' }[b.node.attrs.dir || 'auto'];
-    setBlockAttrs({ dir: next });
+    setBlockLook({ dir: next });
     toast(`Text direction: ${next === 'auto' ? 'automatic' : next.toUpperCase()}`);
   },
-  lang: (v) => setBlockAttrs({ lang: v || null }),
+  lang: (v) => setBlockLook({ lang: v || null }),
   pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
   /** A divider line (Phase WP): an empty paragraph with a line below. */
   divider: () => insertBlockAfter(schema.nodes.paragraph.create({ format: DIVIDER })),
@@ -929,7 +936,13 @@ export const editorCommands = {
       else {
         const { from, to } = state.selection;
         const words = kind === 'quote' && b.node.isTextblock ? state.doc.textBetween(from, to, ' ').trim() : '';
-        view.dispatch(addSidebar(state, b.pos, kind, color, words).scrollIntoView());
+        const id = newBlockId();
+        const tr = addSidebar(state, b.pos, kind, color, words, id);
+        const core = boxKind(kind);
+        // The core's command for it (gap 6): `{` in the words is the sign.
+        const text = words.replace(/\{/g, '{{');
+        if (core) tr.setMeta('ask', { cmd: 'insert', kind: core, after: b.node.attrs.id, ...(text && { text }), ...(core !== 'sidebar' && color && { color }), ids: [id] });
+        view.dispatch(tr.scrollIntoView());
         view.focus();
       }
     }, 'block'),
@@ -1001,20 +1014,8 @@ export const editorCommands = {
  * `{ block, slot, offset }`, `slot` being 'body' (a paragraph's or
  * heading's text), `{ item: path }` (a list item's text; `[2, 0]` is the
  * first item under the third) or 'caption'; `offset` counts as this
- * editor does. The place for a resolved position, or null outside such
- * text (captions are not editor text: see `pageText.caption`). */
-function textPlace($pos) {
-  const node = $pos.parent;
-  if ($pos.depth === 2 && (node.type === schema.nodes.paragraph || node.type === schema.nodes.heading)) {
-    return { block: node.attrs.id, slot: 'body', offset: $pos.parentOffset };
-  }
-  // doc > section > list > list_item > item_text, with a sublist >
-  // list_item pair for each level down.
-  if (node.type !== schema.nodes.item_text || $pos.depth < 4 || $pos.depth % 2 || $pos.node(2).type !== schema.nodes.list) return null;
-  const path = [];
-  for (let d = 2; d < $pos.depth; d += 2) path.push($pos.index(d));
-  return { block: $pos.node(2).attrs.id, slot: { item: path }, offset: $pos.parentOffset };
-}
+ * editor does. `textPlace` gives it for a resolved position; captions are
+ * not editor text: see `pageText.caption`. */
 
 /** The editor position of a text place, or null when it is not there.
  * `at` is where its block starts, when known. */
@@ -1610,28 +1611,37 @@ export const reportHidden = {
   },
 };
 
-/** The paste going in: its Calc tables; null between pastes. */
+/** The paste on its way to the core: the letters typed since, which go in
+ * after it. Null between pastes. */
 let pasteUnderWay = null;
+let pastes = 0;
 
-/** Phase 11: what `pasting.js` does to the report, whichever editor is on
- * show. */
+/** What `pasting.js` does to the report, whichever editor is on show. */
 export const reportPaste = {
-  /** Puts clean `html` (paste.js `toHtml`) or plain `text` in at the
-   * selection, as one undo step with the Calc `tables` it shows. Answers
-   * what `takeBack` needs. */
-  insert({ html, text, tables = [] }) {
+  /** Has the core put `clip` (the fields of its `paste` command, or a promise
+   * of them) in at the selection, as `look` says, and shows what it made of it. Answers what
+   * `takeBack` needs, or null when nothing went in. */
+  async insert(clip, look) {
+    if (pasteUnderWay) return null;
+    pasteUnderWay = { typed: '' };
     const { from, to } = view.state.selection;
-    pasteUnderWay = { tables };
-    try {
-      if (html) {
-        const roomy = endsWithRoom(html, view.state);
-        takeEmptyLine(html);
-        view.pasteHTML(roomy);
-      }
-      else view.pasteText(text);
-    } finally {
-      pasteUnderWay = null;
+    const coalesce = `paste:${(pastes += 1)}`;
+    const place = pastePlace(coalesce);
+    const [gen, sent] = [generation, view.state.doc];
+    const resp = await Promise.resolve(clip)
+      .then((fields) => callInOrder('paste', { ...fields, look, coalesce, ...place.to }))
+      .catch((e) => ({ kind: 'error', message: `This could not be pasted: ${e.message || e}` }));
+    const { typed } = pasteUnderWay;
+    pasteUnderWay = null;
+    if (resp.kind === 'pasted') await showPasted(resp, place, gen === generation && sent === view.state.doc);
+    if (typed) view.dispatch(view.state.tr.insertText(typed));
+    if (resp.kind !== 'pasted') {
+      toast(resp.message, 'error');
+      if (place.cut) await undo();
+      return null;
     }
+    if (place.taken) removeBlock(place.taken, coalesce);
+    if (resp.left_out) toast(resp.left_out.join(' '), 'error');
     return { from, to, doc: view.state.doc };
   },
   /** Whether nothing has changed since that paste. */
@@ -1647,21 +1657,77 @@ export const reportPaste = {
   focus: () => view.focus(),
 };
 
-/** On an empty line, a paste that is more than words (`html`) takes the
- * line's place instead of leaving it empty above. */
-function takeEmptyLine(html) {
-  const { $from, empty } = view.state.selection;
-  const words = /^(?:<p[^>]*>)?(?:(?!<p|<div|<h\d|<[uo]l).)*$/s.test(html);
-  if (!empty || $from.depth !== 2 || $from.parent.content.size || words) return;
-  view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, $from.before(2))));
+/** Where a paste goes, for the core: `to` is that part of the command, and
+ * `block` the one it goes into or after. A table or picture that is selected
+ * gives way to it afterwards (`taken`). Words selected over more than one
+ * paragraph are taken out first (`cut`), in the same undo step (`coalesce`)
+ * unless the paste makes tables. */
+function pastePlace(coalesce) {
+  const { selection } = view.state;
+  if (selection instanceof NodeSelection && selection.$from.depth === 1) {
+    const { id } = selection.node.attrs;
+    return { to: { after: id }, block: id, taken: id };
+  }
+  let cut = false;
+  if (!selection.$from.sameParent(selection.$to) || !textPlace(selection.$from)) {
+    cut = !selection.empty;
+    deleteSelection(view.state, (tr) => view.dispatch(tr.setMeta('label', 'Paste').setMeta('coalesce', coalesce)));
+  }
+  let { $from, $to } = view.state.selection;
+  if (!textPlace($from)) {
+    // Beside a table: the nearest text.
+    view.dispatch(view.state.tr.setSelection(TextSelection.near($from)));
+    ({ $from, $to } = view.state.selection);
+  }
+  const { block, slot, offset } = textPlace($from);
+  if (placeholderIds.delete(block)) {
+    // The core doesn't have this empty line yet.
+    sendChanges(view.state, 'Paste', { coalesce });
+  }
+  return { to: { at: { block, slot, start: offset, end: offset + $to.pos - $from.pos } }, block, cut };
 }
 
-/** A paste that ends with a table or picture at the end of a section gets
- * an empty paragraph after it, so typing can go on. */
-function endsWithRoom(html, state) {
-  const { $to } = state.selection;
-  const last = $to.depth < 2 || ($to.index(1) === $to.node(1).childCount - 1 && $to.pos >= $to.end(2));
-  return last && /<div [^>]*><\/div>$/.test(html) ? `${html}<p></p>` : html;
+/** Shows what a paste made: its blocks in the place of the one it went into,
+ * or after it, and the cursor at its end. `same`: this editor still shows
+ * what the core pasted into. */
+async function showPasted({ blocks, end, state }, { block, to }, same) {
+  const pos = blockPosById(block);
+  const nodes = blocks.map(blockToNode);
+  let after = null;
+  if (same && pos >= 0 && !view.state.doc.resolve(pos).parent.attrs.canvas) {
+    const { tr } = view.state;
+    const past = pos + tr.doc.nodeAt(pos).nodeSize;
+    tr.replaceWith(to.after ? past : pos, past, nodes);
+    view.dispatch(tr.setMeta('remote', true));
+    synced = snapshot(view.state.doc).map((s) => ({ ...s, blocks: s.blocks.filter((b) => !placeholderIds.has(b.id)) }));
+    absorb({ state });
+    emit('document-changed');
+    schedulePills();
+  } else {
+    await reloadDocument();
+  }
+  if (end) after = textPos({ block: end.block, slot: end.slot, offset: end.start });
+  const { doc, tr } = view.state;
+  if (after === null) {
+    // After a table or picture: the text that follows it.
+    const last = blockPosById(blocks.at(-1).id);
+    const node = doc.nodeAt(last);
+    after = node.isTextblock ? last + 1 : last + node.nodeSize;
+  }
+  view.dispatch(tr.setSelection(TextSelection.near(doc.resolve(Math.min(after, doc.content.size)))).scrollIntoView());
+  if (blocks.some((b) => b.content.type === 'table')) emit('calc-changed', 'document');
+}
+
+function removeBlock(id, coalesce) {
+  const pos = blockPosById(id);
+  if (pos >= 0) view.dispatch(view.state.tr.delete(pos, pos + view.state.doc.nodeAt(pos).nodeSize).setMeta('label', 'Paste').setMeta('coalesce', coalesce));
+}
+
+/** Blocks dragged to another place, with IDs of their own there. */
+function withNewIds(slice) {
+  const blocks = [];
+  slice.content.forEach((node) => blocks.push('id' in node.attrs && node.type !== schema.nodes.section ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node));
+  return new Slice(Fragment.from(blocks), slice.openStart, slice.openEnd);
 }
 
 /** Where a menu opens for the cursor: on the pages or in this editor. */
@@ -1669,15 +1735,8 @@ export function caretBox() {
   return cursorRect();
 }
 
-/** The width of the text column at the cursor, in points (0: unknown). */
-export function columnWidthHere() {
-  const sec = currentSection();
-  const looks = (store.state && store.state.page_looks) || {};
-  return columnWidthPt(sec && looks[sec.node.attrs.master_page]);
-}
-
 /** Keeps an imported picture's data for this editor's own view of it. */
-export function rememberPicture(r) {
+function rememberPicture(r) {
   blobUrls.set(`asset:${r.asset}`, base64Url(r.data_base64, r.mime));
 }
 
@@ -1763,9 +1822,9 @@ function plugins() {
   return [
     triggerRules(),
     keymap({
-      'Mod-b': toggleMark(schema.marks.bold),
-      'Mod-i': toggleMark(schema.marks.italic),
-      'Mod-u': toggleMark(schema.marks.underline),
+      'Mod-b': switchMark('bold'),
+      'Mod-i': switchMark('italic'),
+      'Mod-u': switchMark('underline'),
       'Mod-l': () => (editorCommands.alignStart(), true),
       'Mod-e': () => (editorCommands.alignCenter(), true),
       'Mod-r': () => (editorCommands.alignEnd(), true),
@@ -1888,14 +1947,25 @@ function mount(state) {
     state,
     nodeViews: trackedViews(nodeViews),
     attributes: { class: 'pm-editor', spellcheck: 'false', 'aria-label': 'Document' },
-    // A paste comes in clean (pasting.js); this is for a drop.
-    transformPastedHTML: (html) => (pasteUnderWay ? html : sanitizeHtml(html)),
-    transformPasted: (slice) => sanitizeSlice(slice, schema),
+    // What comes from outside goes through the core (`reportPaste`), never
+    // through here; this is for a table or picture dragged in the report.
+    transformPastedHTML: () => '',
+    transformPasted: withNewIds,
     // Dropped files never load in the page.
     handleDrop: (v, event, _slice, moved) => {
       if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
         event.preventDefault();
         toast('Use + Image to add pictures; dropped files are not read.');
+        return true;
+      }
+      if (!v.dragging && event.dataTransfer) {
+        // Text dragged in from another program: as a paste there.
+        event.preventDefault();
+        const to = v.posAtCoords({ left: event.clientX, top: event.clientY });
+        const [html, text] = ['text/html', 'text/plain'].map((type) => event.dataTransfer.getData(type));
+        if (!to || !(html || text)) return true;
+        v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(to.pos))));
+        reportPaste.insert({ html, text }, 'match');
         return true;
       }
       // The words selected here, dragged (with Ctrl: copied).
@@ -1905,7 +1975,13 @@ function mount(state) {
       event.preventDefault();
       return true;
     },
+    // Until a paste is in, letters wait for it and other keys do nothing.
+    handleKeyDown: (_v, event) => Boolean(pasteUnderWay) && event.key.length > 1,
     handleTextInput: (v, from, to, text) => {
+      if (pasteUnderWay) {
+        pasteUnderWay.typed += text;
+        return true;
+      }
       const before = v.state.doc.textBetween(Math.max(0, from - 1), from, '\n', '\n');
       if (text === '=' && (from === v.state.selection.$from.start() || /\s/.test(before))) {
         openValuePicker();
@@ -1934,8 +2010,7 @@ function mount(state) {
       const state = view.state.apply(tr);
       view.updateState(state);
       if ((tr.docChanged || tr.getMeta('commands')) && !tr.getMeta('remote')) {
-        if (pasteUnderWay) sendChanges(state, 'Paste', { tables: pasteUnderWay.tables });
-        else sendChanges(state, tr.getMeta('label') || markLabel(tr), { more: tr.getMeta('commands'), coalesce: tr.getMeta('coalesce') });
+        sendChanges(state, tr.getMeta('label') || markLabel(tr), { more: tr.getMeta('commands'), coalesce: tr.getMeta('coalesce'), ask: tr.getMeta('ask') });
       }
       const id = blockIdAt(state);
       if (id !== lastBlockId) {
@@ -2225,14 +2300,14 @@ function editLink() {
   });
   promptText('Link (https:// or mailto:)', current, (value) => {
     if (!value) {
-      view.dispatch(view.state.tr.removeMark(from, to, schema.marks.link));
+      view.dispatch(wordsMarked(view.state, 'link', null, { from, to }));
       return;
     }
     if (!isSafeLink(value) || value.startsWith('#')) {
       toast('Only https:// and mailto: links are allowed.', 'error');
       return;
     }
-    view.dispatch(view.state.tr.removeMark(from, to, schema.marks.link).addMark(from, to, schema.marks.link.create({ href: value })));
+    view.dispatch(wordsMarked(view.state, 'link', { href: value }, { from, to }));
   });
 }
 

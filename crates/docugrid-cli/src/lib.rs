@@ -9,16 +9,19 @@
 //!
 //! Part 6-4 adds `dgd mcp`, a local tool server (Model Context Protocol over
 //! standard input and output, no network port) offering the same commands
-//! as tools, and `dgd schema`, a JSON Schema for every command.
+//! as tools, and `dgd schema`, a JSON Schema for every command; `dgd
+//! reference` is the same for people to read.
 
 pub mod agent;
+pub mod examples;
 pub mod grants;
 pub mod mcp;
 pub mod policy;
+pub mod reference;
 pub mod schema;
 pub mod template;
 
-pub use agent::{Agent, CliHost, TOOL};
+pub use agent::{Agent, CliHost, DRY_RUN, TOOL};
 pub use grants::{Grants, Level};
 pub use mcp::{Server, ToolSet};
 pub use policy::{COMMANDS, Policy, policy};

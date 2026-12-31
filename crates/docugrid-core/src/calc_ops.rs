@@ -9,7 +9,7 @@ use docugrid_calc::moveref::Axis;
 
 use super::documents_ops::{Follow, Shift, followed_block};
 use super::timeline::{Copies, LostBlock};
-use super::{Result, Session, parse_cell_input};
+use super::{Result, Session, TYPING, parse_cell_input};
 use crate::calcdoc;
 use crate::host::Host;
 use crate::ipc::{CalcTarget, CellView, ImpactView, Request, Response, TableEdit};
@@ -144,6 +144,13 @@ pub(super) fn no_such(kind: &str, name: &str, lead: &str, names: &[String]) -> S
         "No {kind} called {name}. {lead}: {}{tail}.",
         shown.join(", ")
     )
+}
+
+/// The same for a column, of the table or view called `of`.
+pub(super) fn no_column(of: &str, column: &str, columns: &[String]) -> String {
+    let list = no_such("column", column, "Its columns", columns);
+    let list = list.split_once(". ").map_or("", |(_, rest)| rest);
+    format!("{of} has no column {column}. {list}")
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -582,11 +589,7 @@ impl<H: Host> Session<H> {
                     .iter()
                     .map(|r| r.iter().map(|s| parse_cell_input(s)).collect())
                     .collect();
-                let label = if count == 1 {
-                    "Typing in Calc"
-                } else {
-                    "Paste in Calc"
-                };
+                let label = if count == 1 { TYPING } else { "Paste in Calc" };
                 self.calc_change(label, |c| c.set_cells(&sheet, top, left, inputs))?;
                 self.calc_changed(false, None)
             }

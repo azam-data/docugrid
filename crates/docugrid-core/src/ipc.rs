@@ -6,15 +6,16 @@
 //! file name only, and the user picks files in native dialogs.
 
 use docugrid_ast::{
-    Block, BlockId, ChartWidth, Color, Command, Crop, Document, DocumentLook, Fate, Frame, FrameId,
-    FrameLine, OwnStyle, Placement, Rect, SavedText, SectionId, Setting, Shape, Sidebar,
-    SidebarText, Sparkline, StyleId, Styles,
+    Align, Block, BlockId, ChartWidth, Color, Command, ContentsList, Crop, Direction, Document,
+    DocumentLook, Fate, FormatPart, Frame, FrameId, FrameLine, OwnStyle, Placement, Rect,
+    SavedText, SectionId, Setting, Shape, Sidebar, SidebarText, Sparkline, StyleId, Styles,
+    TextKind,
 };
 use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, PasteMode};
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
-use docugrid_pipeline::{Cardinality, PivotLayout};
+use docugrid_pipeline::{Cardinality, GroupTotals, PivotFilter, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
     Binding, Generated, HeadingSizes, LineNumbers, Margins, MasterPage, Numbering, Orientation,
@@ -26,7 +27,7 @@ use crate::sql_history::SqlRun;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
-pub const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: usize = 96 * 1024 * 1024;
 
 /// Most rows one data preview page may hold.
 pub const MAX_PREVIEW_ROWS: u32 = 200;
@@ -256,6 +257,56 @@ pub enum TableEdit {
     DeleteColumn,
 }
 
+/// What `insert` puts in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum InsertKind {
+    PageBreak,
+    /// Needs a section with page columns.
+    ColumnBreak,
+    /// A line across the column: an empty paragraph with a line below it.
+    Divider,
+    /// Needs `picture`.
+    Picture,
+    /// Needs `table`.
+    Table,
+    /// Needs `chart`.
+    Chart,
+    /// Needs `latex`.
+    Equation,
+    /// A contents list; `list` says of what.
+    Contents,
+    Bibliography,
+    Index,
+    /// A box beside the block `after`, with `text` in it.
+    Sidebar,
+    PullQuote,
+    KeyFigure,
+}
+
+/// How a paste comes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum PasteLook {
+    /// With its fonts, sizes, colours and alignment, tables and pictures.
+    #[default]
+    Keep,
+    /// In the report's style: headings, lists, tables, pictures, bold and
+    /// italic stay.
+    Match,
+    /// Only its text.
+    Text,
+    /// As the picture that the other app gave of it.
+    Picture,
+}
+
+/// The kind of new text when `add_text` doesn't say.
+const fn plain() -> TextKind {
+    TextKind::Paragraph
+}
+
 /// UI → Rust.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
@@ -266,6 +317,31 @@ pub enum Request {
     /// Everything the chrome shows: title, file name, protection, Trust
     /// Banner, undo labels, broken references.
     State,
+    /// What the file holds, in one short answer: read this first, not
+    /// `document`. It gives the open document's sections, headings and
+    /// figures, and what all documents share: tables with each column's type
+    /// and some values, named cells, charts and Data views (by their SQL
+    /// names), each with the name or ID that other commands take. `left_out`
+    /// says what a long file has more, and how to ask for it. Values are those
+    /// the open document shows; a live value in a text is shown as what it
+    /// reads, such as {Loans[Amount]}. Changes nothing.
+    Outline {
+        /// The ID of another document of the file, from `other_documents`. It
+        /// is not opened.
+        #[serde(default)]
+        document: Option<String>,
+        /// The ID of a heading or section: lists every block in it, with its
+        /// ID, kind and first words.
+        #[serde(default)]
+        part: Option<String>,
+        /// A table's name: gives all its columns, with more values.
+        #[serde(default)]
+        table: Option<String>,
+        /// With `part` the ID of a block, with `table` a column's name: goes
+        /// on after it.
+        #[serde(default)]
+        after: Option<String>,
+    },
     /// The whole document (after open, undo and redo).
     Document,
     /// Start a new untitled document. Refused while the open one has changes
@@ -454,6 +530,269 @@ pub enum Request {
         /// step. With tables, `coalesce` is not used.
         #[serde(default)]
         tables: Vec<PastedTable>,
+    },
+    /// Put new text in the open document: a paragraph, a heading or a list.
+    /// Give `after` or `under`, or neither for the end of the document. Each
+    /// line of `text` is a paragraph or a list item of its own; a heading is
+    /// one line. A cell in braces is a live value: `{Data!C2}`, or the name of
+    /// a named cell, `{TotalLoans}`. Never type a figure that the app can work
+    /// out. `{{` is a brace. Answers with the new `blocks` and their IDs.
+    AddText {
+        text: String,
+        #[serde(default = "plain")]
+        kind: TextKind,
+        /// The ID of the block it comes after.
+        #[serde(default)]
+        after: Option<String>,
+        /// The ID of a heading or section: at the end of that part, after the
+        /// smaller headings in it and their text.
+        #[serde(default)]
+        under: Option<String>,
+    },
+    /// Put in what was copied in Word, Excel, a web page or a report: `html`,
+    /// or plain `text`. Tables become Calc tables with names of their own, and
+    /// pictures come in, in one undo step. It is cleaned first: no scripts, no
+    /// unsafe links, and nothing is fetched. Give `after` or `under` (or
+    /// neither: the end of the document). For text of your own use `add_text`.
+    Paste {
+        #[serde(default)]
+        html: Option<String>,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        look: PasteLook,
+        /// The ID of the block it comes after.
+        #[serde(default)]
+        after: Option<String>,
+        /// The ID of a heading or section: at the end of that part.
+        #[serde(default)]
+        under: Option<String>,
+        /// The same copy as RTF: Word's pictures are only in there.
+        #[serde(default)]
+        rtf: Option<String>,
+        /// A PNG or JPEG picture of it, or the picture that was copied.
+        #[serde(default)]
+        picture_base64: Option<String>,
+        /// The editor: into the text here, in place of the words from `start`
+        /// to `end`. Not with `after` or `under`.
+        #[serde(default)]
+        at: Option<FindPlace>,
+        /// As in `edit`; not used when there are tables.
+        #[serde(default)]
+        coalesce: Option<String>,
+    },
+    /// Put in a page break, column break, divider line, picture, Calc table,
+    /// chart, equation, contents list, bibliography, index, sidebar, pull
+    /// quote or key figure, as the Insert tab does, in one undo step. Give
+    /// `after` (a block's ID) or `under` (a heading's or section's ID: at the
+    /// end of its part), or neither for the end of the document. Only the
+    /// fields that `kind` takes: a picture needs `picture`, a table `table`,
+    /// a chart `chart`, an equation `latex`; a sidebar, pull quote or key
+    /// figure takes `text` (each line a paragraph). Answers with the new
+    /// `blocks` and their IDs.
+    Insert {
+        kind: InsertKind,
+        /// The ID of the block it comes after.
+        #[serde(default)]
+        after: Option<String>,
+        /// The ID of a heading or section: at the end of that part.
+        #[serde(default)]
+        under: Option<String>,
+        /// For a picture: its asset, from `add_image` or `insert_image`.
+        #[serde(default)]
+        picture: Option<String>,
+        /// For a table: the Calc table's name.
+        #[serde(default)]
+        table: Option<String>,
+        /// For a chart: its ID or name.
+        #[serde(default)]
+        chart: Option<String>,
+        /// For an equation: LaTeX, such as `\frac{a}{b}`.
+        #[serde(default)]
+        latex: Option<String>,
+        /// For a contents list: headings (the default), tables or figures.
+        #[serde(default)]
+        list: Option<ContentsList>,
+        /// For a contents list: its title; left out, the report's own for
+        /// that list, and empty for none.
+        #[serde(default)]
+        title: Option<String>,
+        /// For a contents list of headings: the lowest level listed, 1 to 3.
+        #[serde(default)]
+        levels: Option<u8>,
+        /// For a picture, table or chart: the words under it.
+        #[serde(default)]
+        caption: Option<String>,
+        /// For a picture: what it shows, for readers who can't see it.
+        #[serde(default)]
+        alt: Option<String>,
+        /// For a sidebar, pull quote or key figure: its words.
+        #[serde(default)]
+        text: Option<String>,
+        /// For a pull quote or key figure: the colour of its line,
+        /// `#RRGGBB`; left out, that of headings.
+        #[serde(default)]
+        color: Option<String>,
+        /// The editor's IDs for the new blocks, in order; left out, the app
+        /// makes them.
+        #[serde(default)]
+        ids: Vec<BlockId>,
+        /// The editor's: an empty paragraph after it too, to type in.
+        #[serde(default)]
+        line_after: bool,
+    },
+    /// Make text a paragraph, callout, quote, heading or list; its words
+    /// stay. Paragraphs that follow each other become one list together. A
+    /// list becomes a paragraph for each item, never a heading at once.
+    SetTextKind {
+        /// The IDs of the blocks.
+        blocks: Vec<String>,
+        kind: TextKind,
+        /// IDs, made up by you, for the paragraphs that a list becomes, from
+        /// the second one on; left out, the app makes them.
+        #[serde(default)]
+        ids: Vec<BlockId>,
+    },
+    /// Change how words look; what is left out stays as it is. Name `blocks`
+    /// for all their words, and `words` for only these in them. In a style of
+    /// the report's own that is bold, `bold` true makes words not bold, as
+    /// in Word; so do `italic`, `underline`, `strike` and `small_caps`.
+    FormatText {
+        /// The IDs of paragraphs, headings or lists.
+        #[serde(default)]
+        blocks: Vec<String>,
+        /// The words, as they are written there. They must be there once.
+        #[serde(default)]
+        words: Option<String>,
+        /// Every place where `words` are, not only one.
+        #[serde(default)]
+        every: bool,
+        /// In place of `blocks`: exact places, as `find` gives them.
+        #[serde(default)]
+        places: Vec<FindPlace>,
+        /// First takes all of what is below off the words, but a link.
+        #[serde(default)]
+        clear: bool,
+        #[serde(default)]
+        bold: Option<bool>,
+        #[serde(default)]
+        italic: Option<bool>,
+        #[serde(default)]
+        underline: Option<bool>,
+        #[serde(default)]
+        strike: Option<bool>,
+        #[serde(default)]
+        small_caps: Option<bool>,
+        /// `#RRGGBB`, or `none`.
+        #[serde(default)]
+        color: Option<String>,
+        /// The colour behind them: `#RRGGBB`, or `none`.
+        #[serde(default)]
+        highlight: Option<String>,
+        /// A font's name, or `none`.
+        #[serde(default)]
+        font: Option<String>,
+        /// In half points: 22 is 11 pt. 0 for the text's own size.
+        #[serde(default)]
+        size_half_pt: Option<u16>,
+        /// `super`, `sub` or `none`.
+        #[serde(default)]
+        script: Option<String>,
+        /// Room between the letters in tenths of a point, -50 to 200; 0 for
+        /// none.
+        #[serde(default)]
+        letter_spacing_tenths_pt: Option<i16>,
+        /// The name of a style for words of the report's own, or `none`.
+        #[serde(default)]
+        style: Option<String>,
+        /// `https://`, `mailto:` or `#` and a block's ID, or `none`.
+        #[serde(default)]
+        link: Option<String>,
+    },
+    /// Change how paragraphs, headings and lists stand; what is left out
+    /// stays as it is.
+    FormatParagraphs {
+        /// The IDs of the blocks.
+        blocks: Vec<String>,
+        /// The name of a paragraph style of the report's own, or `none`. A
+        /// heading becomes a paragraph in it.
+        #[serde(default)]
+        style: Option<String>,
+        /// Not for lists.
+        #[serde(default)]
+        align: Option<Align>,
+        #[serde(default)]
+        direction: Option<Direction>,
+        /// `en`, `bn`, `ar` or `none`.
+        #[serde(default)]
+        language: Option<String>,
+        /// Parts to make automatic again, or as the style has them.
+        #[serde(default)]
+        automatic: Vec<FormatPart>,
+        /// 0 to 200.
+        #[serde(default)]
+        space_before_pt: Option<u16>,
+        /// 0 to 200.
+        #[serde(default)]
+        space_after_pt: Option<u16>,
+        /// Line spacing: 100 is single, 150 is 1.5 lines; 70 to 400.
+        #[serde(default)]
+        line_percent: Option<u16>,
+        /// At the side the text starts at: 100 is 1 cm, 0 to 1000.
+        #[serde(default)]
+        indent_start_tenths_mm: Option<u16>,
+        /// At the other side, 0 to 1000.
+        #[serde(default)]
+        indent_end_tenths_mm: Option<u16>,
+        /// How much further in the first line starts, -500 to 500.
+        #[serde(default)]
+        first_line_tenths_mm: Option<i16>,
+        /// On the same page as the block after it.
+        #[serde(default)]
+        keep_with_next: Option<bool>,
+        /// All its lines on one page.
+        #[serde(default)]
+        keep_together: Option<bool>,
+        /// Starts on a new page.
+        #[serde(default)]
+        page_break_before: Option<bool>,
+        /// The colour behind it, `#RRGGBB`.
+        #[serde(default)]
+        shading: Option<String>,
+    },
+    /// Change the numbers or bullets of a list. A paragraph becomes a list
+    /// first.
+    FormatList {
+        /// The list's ID.
+        block: String,
+        /// What the first item has before it: `1.`, `a)`, `(i)`, `1.1`, or
+        /// one sign as a bullet, such as `–`.
+        #[serde(default)]
+        marker: Option<String>,
+        /// Which items `marker` is for: 1 the list's own, 2 those under
+        /// them, to 8.
+        #[serde(default)]
+        level: Option<usize>,
+        /// The first number, 1 to 9999.
+        #[serde(default)]
+        start: Option<u16>,
+        /// Goes on from the numbers of the list above.
+        #[serde(default)]
+        continues: Option<bool>,
+    },
+    /// Move an item of a list a level in, under the item above it, or out
+    /// again, with the items under it. Name it by `words` or by `item`.
+    MoveListItem {
+        /// The list's ID.
+        block: String,
+        /// Words that only this item has.
+        #[serde(default)]
+        words: Option<String>,
+        /// Its path, as in the `slot` of `find`.
+        #[serde(default)]
+        item: Vec<usize>,
+        /// `true`: a level in. `false`: a level out.
+        inwards: bool,
     },
     /// End the current typing step (the next edit starts a new one).
     SealStep,
@@ -1287,6 +1626,67 @@ pub enum Request {
         #[serde(default)]
         pivot: Option<PivotLayout>,
     },
+    /// The columns that a pivot table on a table or view can use: its own,
+    /// and those of the tables linked to it.
+    PivotFields {
+        /// A Calc table or Data view, by name.
+        from: String,
+        /// Also list the values in this column, 50 at most, to filter by.
+        #[serde(default)]
+        values_of: Option<String>,
+    },
+    /// Make a pivot table: a Data view that sums up a Calc table or another
+    /// view. The app works out the figures. `rows` and `columns` are columns
+    /// of the table, by name; `values` say what to work out, as in "Sum of
+    /// Amount", "Average of Rate" or "Count". Then `data_send_to_calc`, with its
+    /// `view`, makes a table of it for the report.
+    AddPivot {
+        /// A Calc table or Data view, by name.
+        from: String,
+        /// Its own name; left out, "Pivot of" and the table's.
+        #[serde(default)]
+        name: Option<String>,
+        /// Columns whose values become the rows.
+        #[serde(default)]
+        rows: Vec<String>,
+        /// Columns whose values become columns.
+        #[serde(default)]
+        columns: Vec<String>,
+        /// Sum, Average, Count, Distinct count, Min, Max or Median, "of" and a
+        /// column. Left out: a count of the rows.
+        #[serde(default)]
+        values: Vec<String>,
+        /// Which rows of the table count: a column and the values to `keep`,
+        /// or the document `setting` whose value to keep.
+        #[serde(default)]
+        filters: Vec<PivotFilter>,
+        /// Total rows, when there are no `columns`.
+        #[serde(default)]
+        totals: GroupTotals,
+    },
+    /// Change a pivot table; what is left out stays as it is. Charts that read
+    /// it follow; a Calc table made from it does with `refresh_all`.
+    ChangePivot {
+        /// The pivot table's name.
+        pivot: String,
+        /// Another table or view to read.
+        #[serde(default)]
+        from: Option<String>,
+        /// A new name.
+        #[serde(default)]
+        name: Option<String>,
+        /// All its rows, columns, values or filters, as in `add_pivot`.
+        #[serde(default)]
+        rows: Option<Vec<String>>,
+        #[serde(default)]
+        columns: Option<Vec<String>>,
+        #[serde(default)]
+        values: Option<Vec<String>>,
+        #[serde(default)]
+        filters: Option<Vec<PivotFilter>>,
+        #[serde(default)]
+        totals: Option<GroupTotals>,
+    },
     /// Replace a view's name, steps and pivot layout (Edit pivot). Charts
     /// that read the view are refreshed.
     DataUpdateView {
@@ -1415,7 +1815,11 @@ pub enum Request {
     /// Rename a source (its display name).
     DataRenameSource { source: String, name: String },
     /// Copy a pipeline's output into a calculation table.
-    DataSendToCalc { pipeline: String, table: String },
+    DataSendToCalc {
+        /// The Data view: its ID, name or SQL name.
+        pipeline: String,
+        table: String,
+    },
     /// Approve one linked file for this session.
     TrustApprove { source: String },
     /// Approve every linked file for this session.
@@ -1904,6 +2308,130 @@ pub enum VersionKind {
     Before,
 }
 
+/// The outline of a file, or of the part or table asked for; lists that
+/// have nothing are left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Outline {
+    /// The document it is of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<OutlineDocument>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub other_documents: Vec<OutlineDocument>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<OutlineSection>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub headings: Vec<OutlineItem>,
+    /// Tables, charts and pictures in the text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub figures: Vec<OutlineItem>,
+    /// Everything in the part asked for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<OutlineItem>,
+    /// The Calc tables.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<OutlineTable>,
+    /// Names of tables beyond those in `tables`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more_tables: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub named_cells: Vec<OutlineName>,
+    /// The file's charts, in a text or not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<OutlineChart>,
+    /// The Data views, by their names in SQL.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub data_views: Vec<String>,
+    /// What there is more, and how to ask for it, a line for each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
+}
+
+/// A document of the file in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineDocument {
+    pub id: String,
+    pub name: String,
+    pub group: String,
+    pub open: bool,
+}
+
+/// A section in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineSection {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Its blocks are in frames (`frames` lists them).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub free_layout: bool,
+    /// How many it has.
+    pub blocks: usize,
+}
+
+/// A block in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineItem {
+    pub id: String,
+    /// Its content's `type`, as in `edit`.
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    /// A heading's level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
+    /// Its first words, or its caption.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// The Calc table that it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// The ID of the chart that it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart: Option<String>,
+    /// The section it is in, when there are several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+}
+
+/// A Calc table in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineTable {
+    pub name: String,
+    pub sheet: String,
+    pub rows: i32,
+    pub columns: Vec<OutlineColumn>,
+}
+
+/// A column in an [`OutlineTable`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineColumn {
+    pub name: String,
+    /// `number`, `date`, `text`, `true_false`, `mixed`, `error` or `empty`.
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    /// Different values from the first rows, as the table shows them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<String>,
+}
+
+/// A named cell or range in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineName {
+    pub name: String,
+    pub refers_to: String,
+    /// What the cell shows; none for a range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+/// A chart in an [`Outline`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineChart {
+    pub id: String,
+    /// Its name, or its title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// A group of the file's documents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GroupView {
@@ -2002,12 +2530,21 @@ pub enum Response {
     Error {
         message: String,
     },
+    /// The answer to a dry run (rule 6): what the command would do. Nothing
+    /// was changed or written.
+    DryRun {
+        /// One sentence for each thing, in plain words; never empty.
+        would: Vec<String>,
+        /// What to do next.
+        note: &'static str,
+    },
     AppInfo {
         name: String,
         version: String,
         build_phase: u8,
     },
     State(DocState),
+    Outline(Outline),
     Document {
         document: Document,
         state: DocState,
@@ -2079,6 +2616,23 @@ pub enum Response {
         state: DocState,
     },
     Edited(DocState),
+    /// The blocks that a command for text made or changed, in the order of
+    /// the document.
+    TextChanged {
+        blocks: Vec<Block>,
+        state: DocState,
+    },
+    /// What a paste put in: its blocks in the order of the document (the
+    /// first and last joined to the words beside them, with `at`).
+    Pasted {
+        blocks: Vec<Block>,
+        /// Where it ends, when that is in a text.
+        end: Option<FindPlace>,
+        /// What did not come in, and what to do about it, in words.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<String>,
+        state: DocState,
+    },
     Preview {
         pages: Vec<String>,
         page_count: usize,
@@ -2463,6 +3017,27 @@ pub enum Response {
     SentToCalc {
         table: String,
         rows: u64,
+    },
+    PivotFields {
+        fields: Vec<PivotField>,
+        /// Those in `values_of`, and whether it has more.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        values: Option<Vec<docugrid_pipeline::Value>>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        more: bool,
+    },
+    /// A pivot table made or changed.
+    PivotTable {
+        /// The view's ID.
+        view: String,
+        name: String,
+        /// Its name in SQL.
+        sql_name: String,
+        /// Its columns: the rows' first.
+        columns: Vec<String>,
+        /// What to know about it, in words.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
     /// Distinct values of a column, typed as pipeline values.
     Values {
@@ -3235,6 +3810,18 @@ pub struct RowsView {
     pub rows: Vec<Vec<Option<String>>>,
     pub offset: u64,
     pub total: u64,
+}
+
+/// A column that a pivot table can use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PivotField {
+    pub name: String,
+    /// Its type in the data engine, and whether that is a number.
+    pub kind: String,
+    pub number: bool,
+    /// The linked table that it comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
 }
 
 /// The shield popover.

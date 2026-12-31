@@ -210,7 +210,7 @@ impl<H: Host> Session<H> {
             Err(stopped) => return stopped.answer(),
         };
         let suggested = format!("{}.pdf", safe_file_stem(&bundle.title));
-        let Some(path) = self.host.pick_save(FileKind::Pdf, &suggested) else {
+        let Some(path) = self.pick_save(FileKind::Pdf, &suggested) else {
             return Ok(Step::Reply(Response::Cancelled));
         };
         let preset = look.preset();
@@ -248,7 +248,7 @@ impl<H: Host> Session<H> {
             Err(stopped) => return stopped.answer(),
         };
         let suggested = format!("{}.docx", safe_file_stem(&bundle.title));
-        let Some(path) = self.host.pick_save(FileKind::Docx, &suggested) else {
+        let Some(path) = self.pick_save(FileKind::Docx, &suggested) else {
             return Ok(Step::Reply(Response::Cancelled));
         };
         let a_file_each = source.a_file_each();

@@ -16,7 +16,8 @@ import { formFields, heading, row, ticks } from './pageform.js';
 import { paragraphForm, selectedBlocks } from './paragraph.js';
 import { cleanFormat } from './paragraphmodel.js';
 import { lookHere } from './quickdoc.js';
-import { keptAttrs, schema } from './schema.js';
+import { styleGiven } from './restyle.js';
+import { schema } from './schema.js';
 import { on, store } from './store.js';
 import { changeTheme } from './themechange.js';
 
@@ -26,33 +27,11 @@ const stylesNow = () => store.state?.styles ?? {};
 
 // ---------------------------------------------------------------- giving a style to text
 
-/** Takes from the words of a paragraph what is set on all of them and the
- * style sets too: it would hide the style. */
-function uncover(tr, node, pos, text) {
-  const words = [];
-  node.descendants((n) => n.isText && words.push(n));
-  const set = styleText(text);
-  const keys = { small_caps: 'small_caps', size: 'size_half_pt', letter_spacing: 'letter_spacing_tenths_pt' };
-  for (const mark of words[0]?.marks ?? []) {
-    const key = keys[mark.type.name] ?? mark.type.name;
-    if (set[key] !== undefined && words.every((w) => mark.isInSet(w.marks))) tr.removeMark(pos, pos + node.nodeSize, mark.type);
-  }
-}
-
-/** Gives the selected paragraphs, headings and lists the style `id`. What
- * was set on their spacing gives way to it; a new page stays one. */
+/** Gives the selected paragraphs, headings and lists the style `id`. */
 function giveParagraphs(id) {
-  const style = stylesNow()[id];
   const view = editorView();
-  const { tr } = view.state;
-  for (const { node, pos } of selectedBlocks()) {
-    const starts = shownFormat(node.attrs.format, stylesNow())?.page_break_before;
-    const format = cleanFormat({ style: id, page_break_before: starts && !style.format?.page_break_before });
-    if (node.type === schema.nodes.list) tr.setNodeAttribute(pos, 'format', format);
-    else tr.setNodeMarkup(pos, schema.nodes.paragraph, { ...keptAttrs(node), format });
-    uncover(tr, node, pos, style.text);
-  }
-  if (tr.docChanged) view.dispatch(tr.setMeta('label', 'Style'));
+  const tr = styleGiven(view.state, id, stylesNow());
+  if (tr.docChanged) view.dispatch(tr);
   view.focus();
 }
 

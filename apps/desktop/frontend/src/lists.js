@@ -4,7 +4,7 @@
 import { dialog } from './calc.js';
 import { $, popMenu, toast } from './dom.js';
 import { editorCommands, editorView, formatSelection } from './editor.js';
-import { BULLETS, cleanLook, isMarker, markerAt, MAX_LEVELS, MAX_START, NUMBERS, withMarker } from './listlook.js';
+import { BULLETS, isMarker, markerAt, MAX_LEVELS, MAX_START, NUMBERS } from './listlook.js';
 import { listHere, moveItem } from './listmodel.js';
 import { focusDocument, pagesText } from './pageedit.js';
 
@@ -13,11 +13,7 @@ function onList(command) {
   else formatSelection(command);
 }
 
-const mark = (marker) => onList(() => editorCommands.changeList((list, level) => withMarker(list, level, marker)));
-
-/** Makes the list numbered, if it isn't, with its first number as `from`
- * says: `{ start }` or `{ continues }`. */
-const numberFrom = (from) => ({ ordered, look }) => ({ ordered: true, look: cleanLook({ markers: ordered ? look?.markers : [], ...from }, true) });
+const mark = (marker) => onList(() => editorCommands.changeList({ marker }));
 
 function otherMarker(marker) {
   dialog(
@@ -47,7 +43,7 @@ function startAt(look) {
         toast(`A list starts at a whole number from 1 to ${MAX_START}.`, 'error');
         return false;
       }
-      onList(() => editorCommands.changeList(numberFrom({ start })));
+      onList(() => editorCommands.changeList({ start }));
       return true;
     },
   );
@@ -70,7 +66,7 @@ async function listMenu(e) {
       ...kinds(BULLETS),
       ['Other…', () => otherMarker(now || '(a)')],
       null,
-      [ticked(look?.continues, 'Continue the list above'), numbered ? () => onList(() => editorCommands.changeList(numberFrom({ continues: !look?.continues }))) : null, 'Its numbers go on from the last list above with the same kind of numbers'],
+      [ticked(look?.continues, 'Continue the list above'), numbered ? () => onList(() => editorCommands.changeList({ continues: !look?.continues })) : null, 'Its numbers go on from the last list above with the same kind of numbers'],
       [look?.start ? `✓ Start at ${look.start}…` : 'Start at…', numbered ? () => startAt(look) : null],
       null,
       ['Move the item in', move(true), 'Under the item above it (Tab at the start of the item)'],

@@ -96,7 +96,7 @@ fn change_figure(content: &mut BlockContent, change: FigureChange) -> Result<()>
 }
 
 /// The places of the box that `blocks[at]` is in, or of that block alone.
-fn box_of(blocks: &[Block], at: usize) -> std::ops::Range<usize> {
+pub(super) fn box_of(blocks: &[Block], at: usize) -> std::ops::Range<usize> {
     let all = 0..blocks.len();
     (0..=at)
         .rev()
@@ -136,7 +136,7 @@ impl<H: Host> Session<H> {
     }
 
     /// The look that the Insert buttons give a new box.
-    fn new_sidebar(&self, text: SidebarText) -> Sidebar {
+    pub(super) fn new_sidebar(&self, text: SidebarText) -> Sidebar {
         let normal = text == SidebarText::Normal;
         let color = |c: &str| docugrid_ast::Color::new(c).ok();
         let line = || {
