@@ -9,6 +9,7 @@ This is optional. You do not need it to use DocuGrid.
 - It works **only in the folders you give it**. You decide, folder by folder, whether it may only open files there, also save reports there, or also save PDF and Word exports there.
 - **It can't guess a name.** If it asks for a table, column or font that isn't there, nothing changes and it gets the list of those that are.
 - **It can look before it reads.** One command, `outline`, gives it a short list of the headings, tables, columns and charts, so even a small AI model on your own PC can find its way in a long report.
+- **It can say first what a command would do**, in plain words, without doing it. Ask it to "try out" a change.
 - **Each change can be undone** in one step while it works on the report. Once it has saved, go back with [Version history](files.md) if versions were kept.
 - Some things stay **for people only**: passphrases and keyfiles, allowing linked files and SQL views, clearing the SQL history and change log, and opening links. An agent that asks is refused.
 - **Everything it does is recorded in the report.** Open the report in DocuGrid and click the lock at the bottom of the left strip: the security list says **An agent used dgd on this file**, with how many commands and when.
@@ -54,7 +55,7 @@ The app then sees 38 tools: the commands used most, and two that find and run al
 
 ### For a small AI model on your PC
 
-A small model, of about 4 billion parameters, reads little at a time. Use `"--tools", "small"` in place of `"few"`. It then sees 15 tools: `outline`, `open_document`, `add_text`, `insert`, `set_text_kind`, `format_text`, `replace`, `undo`, `calc_set_cell`, `add_pivot`, `refresh_all`, `save` and `export_pdf`, and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 14 KB, where `few` is about 110 KB. The other commands, and the other fields of these, still work through `run_command`.
+A small model, of about 4 billion parameters, reads little at a time. Use `"--tools", "small"` in place of `"few"`. It then sees 15 tools: `outline`, `open_document`, `add_text`, `insert`, `set_text_kind`, `format_text`, `replace`, `undo`, `calc_set_cell`, `add_pivot`, `refresh_all`, `save` and `export_pdf`, and the two that find and run the others. Each has a one-line description with an example, and takes only plain values: words, numbers, yes or no, or a list of them. All of it, with the instructions, is about 15 KB, where `few` is about 110 KB. The other commands, and the other fields of these, still work through `run_command`.
 
 ## How an agent finds its way in a report
 
@@ -81,6 +82,21 @@ These commands do what the buttons on the **Home** tab do, and the buttons use t
 - `format_list` changes a list's numbers or bullets, and `move_list_item` moves an item a level in or out.
 
 A cell in braces, by its name or its place, is a live value: `"text":"Loans are {TotalLoans} taka."` or `{Data!C2}` keeps showing what the cell has. When an ID, a style or the words aren't there, or the words are there twice, nothing is changed, and the answer says what there is to choose from. Each command is one step for **Undo**.
+
+## What a command would do
+
+Put `"dry_run": true` beside the fields of any command that changes, opens, saves or exports something. The answer says in plain words what it would do, and nothing happens, in the report or outside it:
+
+```
+{"cmd":"insert","kind":"table","table":"Loans","after":"p-loans","dry_run":true}
+```
+
+```
+{"kind":"dry_run","would":["Add a table of Loans after the paragraph \"The first loan was…\" (p-loans)."],"note":"This was a dry run: nothing was changed or written. Send the same command without dry_run to do it."}
+```
+
+- It is refused as the command itself would be, with the same message, such as a table that isn't there.
+- For a save or an export it names the file and says whether one is there already. An export is not made, so a fault that only shows while the file is made isn't told ahead.
 
 ## When an agent types a figure itself
 

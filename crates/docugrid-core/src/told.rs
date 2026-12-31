@@ -11,11 +11,13 @@ use docugrid_ast::{
     Block, BlockContent, BlockId, Document, DocumentId, Fate, Inline, ListItem, Section,
     SidebarText, compare_lists, compare_texts,
 };
-use docugrid_calc::structref::TableGeometry;
+use docugrid_calc::moveref::Axis;
+use docugrid_calc::structref::{TableGeometry, column_letters};
 use docugrid_calc::{CalcWorkbook, CellRange};
 use docugrid_charts::ChartSet;
 use serde_json::{Value, json};
 
+use super::documents_ops::Shift;
 use super::outline_ops::item;
 use super::versions_ops::{Held, cells_apart};
 use super::{OpenDoc, TYPING};
@@ -43,7 +45,7 @@ fn detailed(lead: &str, details: &[String]) -> String {
     }
 }
 
-/// The sentences of `new` first, then one that counts those past [`MOST`].
+/// The first [`MOST`] of `lines`, then one that counts the others.
 fn first_ones(mut lines: Vec<String>, more: impl Fn(usize) -> String) -> Vec<String> {
     let rest = lines.len().saturating_sub(MOST);
     if rest > 0 {
@@ -53,20 +55,31 @@ fn first_ones(mut lines: Vec<String>, more: impl Fn(usize) -> String) -> Vec<Str
     lines
 }
 
-/// What differs between two states of the open file. `step`: what its last
-/// step is called; `calc`: whether the workbook changed at all.
-pub(super) fn told(old: &OpenDoc, new: &OpenDoc, step: Option<&str>, calc: bool) -> Vec<String> {
+/// What is known of a change to the workbook beside the cells in it.
+#[derive(Default)]
+pub(super) struct CalcStep<'a> {
+    /// What the step is called.
+    pub label: Option<&'a str>,
+    /// The rows or columns that it inserted or deleted.
+    pub shift: Option<Shift<'a>>,
+}
+
+/// What differs between two states of the open file. `calc`: when the
+/// workbook changed at all.
+pub(super) fn told(old: &OpenDoc, new: &OpenDoc, calc: Option<CalcStep<'_>>) -> Vec<String> {
     let mut out = documents(old, new);
     let look = apart(&old.theme, &new.theme);
     if !look.is_empty() {
         out.push(detailed("Change the look of the report", &look));
     }
-    if calc {
-        // How cells look and where rows stand is only in the step's name.
-        if let Some(step) = step.filter(|s| *s != TYPING) {
-            out.push(format!("In Calc: {step}."));
+    if let Some(calc) = calc {
+        // How cells look is only in the step's name.
+        match (&calc.shift, calc.label.filter(|label| *label != TYPING)) {
+            (Some(shift), _) => out.push(shifted(shift)),
+            (None, Some(label)) => out.push(format!("In Calc: {label}.")),
+            (None, None) => {}
         }
-        out.extend(workbook(old, new));
+        out.extend(workbook(old, new, calc.shift.as_ref()));
     }
     out.extend(charts(&old.charts, &new.charts));
     out.extend(data(old, new));
@@ -598,7 +611,24 @@ fn only<'a>(new: &'a [String], old: &[String]) -> Vec<&'a String> {
     new.iter().filter(|n| !old.contains(n)).collect()
 }
 
-fn workbook(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
+/// `Insert 2 rows in Data at row 3.`
+fn shifted(shift: &Shift<'_>) -> String {
+    let n = usize::try_from(shift.delta.abs()).unwrap_or(0);
+    let (many, at) = match shift.axis {
+        Axis::Rows => (count(n, "row"), format!("row {}", shift.at)),
+        Axis::Columns => (
+            count(n, "column"),
+            format!("column {}", column_letters(shift.at)),
+        ),
+    };
+    let (verb, place) = match shift.delta > 0 {
+        true => ("Insert", "at"),
+        false => ("Delete", "from"),
+    };
+    format!("{verb} {many} in {}, {place} {at}.", shift.sheet)
+}
+
+fn workbook(old: &OpenDoc, new: &OpenDoc, shift: Option<&Shift<'_>>) -> Vec<String> {
     let mut out = Vec::new();
     let (was, is) = (old.calc.sheet_names(), new.calc.sheet_names());
     let (gone, come) = (only(&was, &is), only(&is, &was));
@@ -640,7 +670,13 @@ fn workbook(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
         Some((from, to)) => [from, to].into(),
         None => gone.iter().copied().collect(),
     };
-    let cells = cells_apart(old, new);
+    let (cells, deleted) = cells_apart(old, new, shift);
+    if deleted > 0 {
+        out.push(format!(
+            "Delete what is in {} there.",
+            count(deleted, "filled cell")
+        ));
+    }
     let cells = cells.iter().filter(|(p, _, _)| !told.contains(&p.0));
     let (mut typed, mut worked_out) = (Vec::new(), Vec::new());
     let mut filled: BTreeMap<&String, usize> = BTreeMap::new();
@@ -651,8 +687,11 @@ fn workbook(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
         }
         let place = at(place);
         match (was, is) {
-            (Some((Some(a), before)), Some((Some(b), after))) if a == b => {
-                worked_out.push(format!("{place} {before} → {after}"));
+            // A formula follows rows and columns that moved.
+            (Some((Some(a), before)), Some((Some(b), after))) if a == b || shift.is_some() => {
+                if before != after {
+                    worked_out.push(format!("{place} {before} → {after}"));
+                }
             }
             (None, Some(is)) => typed.push(format!("Put {} in {place}.", held(is))),
             (Some(was), Some(is)) => {

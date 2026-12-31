@@ -229,10 +229,13 @@ impl Studio {
         for (id, (page, strokes)) in &now {
             match was.get(id) {
                 None => out.push(format!("Add a scan of page {page} to the sign-back studio.")),
-                Some((_, before)) if before < strokes => out.push(format!(
-                    "Clear ink from scan {id}, of page {page}, with {} strokes of the brush.",
-                    strokes - before
-                )),
+                Some((_, before)) if before < strokes => {
+                    let n = strokes - before;
+                    let strokes = if n == 1 { "stroke" } else { "strokes" };
+                    out.push(format!(
+                        "Clear ink from scan {id}, of page {page}, with {n} {strokes} of the brush."
+                    ));
+                }
                 Some((_, before)) if before > strokes => out.push(format!(
                     "Bring back the ink that the last stroke of the brush cleared on scan {id}, of page {page}."
                 )),

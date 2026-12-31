@@ -128,3 +128,23 @@ the buttons send to the app's core is new.
     "1 figure typed by hand" beside the first change, and doesn't show the figure.
 50. Type "grew 42%" in the window yourself, and make a chart with values of your own: no warning,
     and nothing in that list.
+
+## Session 6: what a command would do (2026-12-31)
+
+These need an AI app with DocuGrid's tools (the guide's page on agents).
+
+51. "Without changing anything, tell me what would happen if you put the Loans table after the first
+    paragraph." It says so in plain words, and the report hasn't changed: save it and open it in DocuGrid to see.
+    Then "Do it": the table is where it said.
+52. "Try out, without doing it, adding a sentence that loans grew 42%." It says what it would add, and that the
+    figure is typed by hand.
+53. "Try out deleting the sheet that the Loans table is on." It names the tables that would go. The sheet is still
+    there.
+54. "Try out saving this over the file, and exporting a PDF." It names the files and says whether one is there
+    already. In the folder no file is new, and the report's file has its old time.
+55. With a report that has a pivot table: "Try out changing the pivot to count the rows." Then look at the
+    pivot in the app: as it was. Then let it do it, and **Refresh** still works.
+56. Ask it to try out something with a table that isn't there: it says that there is none, and names those that are.
+57. "Add a sentence with {Loans[Amount]} in it", with a Loans table of several rows: it is told that this is several
+    cells, and uses one cell or a sum instead.
+58. The list of what agents did, under the shield, has none of what was only tried out.

@@ -18,8 +18,7 @@ the tests: `phase-13-notes.md`.
   yet needs a yes of the owner's.
 - **Every command added from now on** gets, in the session that adds it: a description,
   an example (`docugrid-cli/src/examples.rs`), a test without the window, one undo step,
-  refusals that list the choices, and a preview in plain words (session 6 makes the way
-  for that; a command that only reads needs none).
+  and refusals that list the choices. Its preview comes by itself (session 6).
 
 ## The seven sessions
 
@@ -29,7 +28,7 @@ the tests: `phase-13-notes.md`.
 4. **Fewer commands (gap 6, rule 7):** a small, simple set for small AI models; old names
    keep working, by a written rule. (Done.)
 5. **Typed numbers (gap 7, rule 5):** a warning when an agent types a figure itself. (Done.)
-6. **Previews (gap 8, rule 6):** each command says what it will do first.
+6. **Previews (gap 8, rule 6):** each command says what it will do first. (Done.)
 7. **Tests and examples (gap 9, rules 8 and 9):** the missing tests, one example for each
    command.
 
@@ -282,11 +281,52 @@ without optimisation, most of it this check. **Not run:** Windows, a real AI mod
 - A made-up figure that happens to be in some cell, or was in the text, gets no warning.
 - Figures that are true but not in the file, such as a rule's 100% minimum, are warned of: the warning says
   to keep a figure that the user gave.
-- `add_text` still takes `{Loans[Amount]}` for a table of several rows, and it shows as broken (rule 3).
 
-### For session 6 (previews)
+## Previews (session 6, 2026-12-31)
 
-- `typed_before` and `typed_since` compare the file before and after a command. A preview that runs the
-  command on a copy can give the same warning ahead of it.
-- `insert` has no preview yet (session 4). `Answer` in `agent.rs` is where something can go beside every
-  answer.
+- **`dry_run: true`** on any command that changes, opens, saves or exports: the answer is `dry_run` with
+  `would`, a list of plain sentences, and nothing happens. A field beside the command's own, as `file` is:
+  `dgd` takes it out of the line (`agent.rs`), and `schema.rs` puts it in the schema of every command whose
+  policy isn't "only looks" (`takes_dry_run`). It is in `released-commands.txt` for each.
+- **One way for all, new commands too:** `Session::dry_run` (`docugrid-core/src/dry_run.rs`) runs the command
+  itself on a copy of the open file, compares the two, and throws the copy away. So a dry run refuses what the
+  command refuses, in the same words, and can't drift from it. One preview written for each of 115 commands
+  would have to be kept in step with each. **A new command needs nothing**, unless it writes outside the open
+  file.
+- **Nothing outside the report:** a save stops short of writing (`write_file` looks at `trying`), an export's
+  job isn't started, the list of recent files and the sign-back studio are stood in for, and the data engine
+  loads its tables again when the dry run changed them. A command to come that writes a file must ask for it
+  with `Session::pick_save` and write in a `Step::Later` job, or look at `trying`.
+- **The sentences** come from the comparison, not the command: `told.rs` (blocks, words, looks, sheets, tables,
+  cells, charts, Data panel, documents) and `difference.rs` (any other field, by its name in the JSON). Five of a
+  kind are named, the rest counted. A new block has no ID in them, because it gets another when the command runs.
+- **Typed figures:** the `warning` of session 5 comes with the dry run too.
+- **Undo steps are shared with the copy** (`Arc<FileStep>` in `timeline.rs`), so a dry run costs a copy of the
+  text and the workbook, not of the undo list.
+- **Not in the agent log:** a dry run did nothing.
+- **Several cells as one live value** (`{Loans[Amount]}` of three rows): `add_text` and `insert` now refuse it,
+  with a cell to use (rule 3). `edit` and the window are as before.
+- **`--tools small`** has `dry_run` on its tools that do something, and one line about it; still under 16 KB.
+
+**Checked on the cloud machine:** all tests of ast, calc, core, vault and cli (the six known ones in
+`tests/session.rs` fail here only), clippy, and `docugrid-cli/tests/dry_run.rs` on the outline sample: the file,
+its undo steps, its log and the folder are the same after each dry run, and each example of the command reference
+is refused as a dry run only when the command is. On 1,500 paragraphs and 50,000 cells a dry run takes 0.2 to
+0.6 s in a build without optimisation. Typing is untouched: no speed test. **Not run:** Windows, the real data engine,
+`npm test` (no window code changed), a real AI model.
+
+### Known limits (session 6)
+
+- An export's dry run checks what is checked before the file is made; a fault that only shows while it is made
+  (a Word copy of a broken table, a full disk) isn't told ahead.
+- Looks of cells, column widths and frozen rows are told only by the name of the step ("In Calc: Column width.").
+- Other fields go by their name in the file ("typography body size pt: 10.5 → 12.0"), which is plain but not pretty.
+- A live value in the text that would show another number is told as its cell, not as its sentence.
+- `chart_from_table` only answers with a chart, so its dry run says that nothing would change; `chart_save` puts it in.
+- The window has no button for it: people see a change at once and undo it.
+
+### For session 7 (tests and examples)
+
+- `the_examples_run_dry` in `tests/dry_run.rs` runs each example first dry, then for real, on the outline sample. It is
+  a base for the missing tests: with an example for every command that runs on the sample, all are covered.
+- `examples.rs` has 19 examples. The examples test can then ask for one for each command for agents.

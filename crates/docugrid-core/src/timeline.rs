@@ -475,6 +475,19 @@ impl OpenDoc {
         Some(&step.label)
     }
 
+    /// The change in Calc that the documents followed, when it was made after
+    /// `stamp`, or taken back (`back`) or made again by an undo after it.
+    pub(super) fn followed_since(&self, stamp: u64, back: Option<bool>) -> Option<Follow<'_>> {
+        let steps = &self.timeline;
+        let step = match back {
+            None => steps.undo.last().filter(|s| s.at > stamp),
+            Some(_) if steps.undone < stamp => None,
+            Some(true) => steps.redo.last(),
+            Some(false) => steps.undo.last(),
+        };
+        Some(step?.followed.as_ref()?.follow(back == Some(true)))
+    }
+
     /// The newest change that is a step, of any kind. For the check that
     /// every change is one.
     pub(super) fn last_step(&mut self) -> u64 {

@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 
 use docugrid_ast::next_stamp;
 
+use super::documents_ops::Follow;
 use super::signback_ops::{studio_to_try, studio_told};
-use super::told::{told, whole_file};
+use super::told::{CalcStep, told, whole_file};
 use super::typed_ops::TypedFigures;
 use super::{OpenDoc, RecentFiles, Result, Session, Step, next_file_number};
 use crate::host::{FileKind, Host};
@@ -172,6 +173,11 @@ impl<H: Host> Session<H> {
         let calc = copy.calc.snapshot();
         let stamp = next_stamp();
         let taken_back = self.taken_back(&request);
+        let back = match request {
+            Request::Undo => Some(true),
+            Request::Redo => Some(false),
+            _ => None,
+        };
         let writes = Writes::of(&request, &self.doc.document().title);
         let in_studio = job_in_studio(&request);
         let typed = self.typed_before(&request);
@@ -212,8 +218,14 @@ impl<H: Host> Session<H> {
             if let Some(writes) = &writes {
                 would.push(writes.told(trying));
             } else if self.doc.number == number {
-                let calc = self.doc.calc.snapshot() != calc;
-                would.extend(told(&doc, &self.doc, self.doc.label_since(stamp), calc));
+                let calc = (self.doc.calc.snapshot() != calc).then(|| CalcStep {
+                    label: self.doc.label_since(stamp),
+                    shift: match self.doc.followed_since(stamp, back) {
+                        Some(Follow::Shift(shift)) => Some(shift),
+                        _ => None,
+                    },
+                });
+                would.extend(told(&doc, &self.doc, calc));
             } else {
                 would.extend(whole_file(&doc, &self.doc));
                 // Nothing in the new file is the agent's typing.

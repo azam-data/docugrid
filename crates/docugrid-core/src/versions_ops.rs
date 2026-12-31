@@ -23,10 +23,12 @@ use docugrid_ast::{
     BlockContent, Document, DocumentId, Fate, Inline, compare_lists, compare_texts,
 };
 use docugrid_calc::CellRange;
+use docugrid_calc::moveref::Axis;
 use docugrid_media::AssetStore;
 use docugrid_typeset::DocumentData;
 use serde::{Deserialize, Serialize};
 
+use super::documents_ops::Shift;
 use super::timeline::Copies;
 use super::{Changes, OpenDoc, Result, Session, theme_ops, used_assets};
 use crate::data::ResolvedData;
@@ -683,8 +685,30 @@ pub(super) type Held = (Option<String>, String);
 /// A cell that differs, by sheet, row and column, as it was and is.
 pub(super) type CellApart = ((String, i32, i32), Option<Held>, Option<Held>);
 
-/// The cells that differ.
-pub(super) fn cells_apart(old: &OpenDoc, new: &OpenDoc) -> Vec<CellApart> {
+/// Where a cell stands after rows or columns were inserted or deleted;
+/// `None` when it is deleted itself.
+fn after_shift(cell: (String, i32, i32), shift: &Shift<'_>) -> Option<(String, i32, i32)> {
+    let (sheet, mut row, mut col) = cell;
+    let place = match shift.axis {
+        Axis::Rows => &mut row,
+        Axis::Columns => &mut col,
+    };
+    if sheet == shift.sheet && *place >= shift.at {
+        if *place < shift.at - shift.delta {
+            return None;
+        }
+        *place += shift.delta;
+    }
+    Some((sheet, row, col))
+}
+
+/// The cells that differ, those that a `shift` moved compared where they are
+/// now, and how many filled ones it deleted.
+pub(super) fn cells_apart(
+    old: &OpenDoc,
+    new: &OpenDoc,
+    shift: Option<&Shift<'_>>,
+) -> (Vec<CellApart>, usize) {
     let held = |doc: &OpenDoc| {
         let names = doc.calc.sheet_names();
         let cells = doc.calc.contents().into_iter();
@@ -695,15 +719,23 @@ pub(super) fn cells_apart(old: &OpenDoc, new: &OpenDoc) -> Vec<CellApart> {
             .collect::<BTreeMap<_, _>>()
     };
     let (mut before, mut after) = (held(old), held(new));
+    let count = before.len();
+    if let Some(shift) = shift {
+        let moved = before.into_iter();
+        let moved = moved.filter_map(|(cell, held)| Some((after_shift(cell, shift)?, held)));
+        before = moved.collect();
+    }
+    let deleted = count - before.len();
     let places: BTreeSet<_> = before.keys().chain(after.keys()).cloned().collect();
-    places
+    let apart = places
         .into_iter()
         .map(|p| {
             let (was, is) = (before.remove(&p), after.remove(&p));
             (p, was, is)
         })
         .filter(|(_, was, is)| was != is)
-        .collect()
+        .collect();
+    (apart, deleted)
 }
 
 fn changed_cells(old: &OpenDoc, new: &OpenDoc) -> (Vec<CellChange>, usize) {
@@ -712,7 +744,7 @@ fn changed_cells(old: &OpenDoc, new: &OpenDoc) -> (Vec<CellChange>, usize) {
         Some((None, value)) => value,
         None => String::new(),
     };
-    let mut changed = cells_apart(old, new);
+    let (mut changed, _) = cells_apart(old, new, None);
     let more = changed.len().saturating_sub(MAX_CELLS);
     changed.truncate(MAX_CELLS);
     let changed = changed.into_iter().map(|(p, was, is)| CellChange {

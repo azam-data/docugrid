@@ -133,7 +133,11 @@ fn calc_look_and_documents_are_told() {
         ),
         (
             json!({"cmd": "calc_insert_rows", "sheet": "Data", "at": 3, "count": 1}),
-            "Change the table Loans: 3 → 4 rows.",
+            "Insert 1 row in Data, at row 3.\nChange the table Deposit_Summary: 2 → 3 rows.\nChange the table Loans: 3 → 4 rows.",
+        ),
+        (
+            json!({"cmd": "calc_delete_rows", "sheet": "Data", "at": 2, "count": 1}),
+            "Delete what is in 7 filled cells there.",
         ),
         (
             json!({"cmd": "calc_rename_table", "table": "Deposit_Summary", "name": "Deposits"}),
