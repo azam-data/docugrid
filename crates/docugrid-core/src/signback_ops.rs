@@ -16,7 +16,7 @@
 //! In the app, the studio is written down after every change, so that a
 //! review can be left and gone on with ([`crate::reviews`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -49,6 +49,7 @@ const MOVED: &str = "The PDF of this review was moved, renamed or changed. Press
      and pick it where it is now: the review comes back with it.";
 
 /// What the studio holds between requests.
+#[derive(Clone)]
 pub(super) struct Studio {
     pdf: Option<StudioPdf>,
     /// By page.
@@ -59,6 +60,7 @@ pub(super) struct Studio {
     kept: bool,
 }
 
+#[derive(Clone)]
 struct StudioPdf {
     name: String,
     path: PathBuf,
@@ -196,6 +198,64 @@ impl Studio {
             kept: self.kept,
         }
     }
+}
+
+impl Studio {
+    /// One to try a command on: it writes nothing down.
+    fn copy(&self) -> Self {
+        Self {
+            reviews: Reviews::new(None),
+            ..self.clone()
+        }
+    }
+
+    /// The scans by number: page and strokes of the brush.
+    fn scan_list(&self) -> BTreeMap<u32, (usize, usize)> {
+        let scans = self.scans.iter();
+        scans
+            .map(|s| (s.id, (s.check.page + 1, s.strokes.len())))
+            .collect()
+    }
+
+    /// What was done to `old`, in words, for a dry run.
+    fn told(&self, old: &Self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(pdf) = &self.pdf
+            && old.pdf.as_ref().is_none_or(|p| p.path != pdf.path)
+        {
+            out.push(format!("Open {} in the sign-back studio.", pdf.name));
+        }
+        let (was, now) = (old.scan_list(), self.scan_list());
+        for (id, (page, strokes)) in &now {
+            match was.get(id) {
+                None => out.push(format!("Add a scan of page {page} to the sign-back studio.")),
+                Some((_, before)) if before < strokes => out.push(format!(
+                    "Clear ink from scan {id}, of page {page}, with {} strokes of the brush.",
+                    strokes - before
+                )),
+                Some((_, before)) if before > strokes => out.push(format!(
+                    "Bring back the ink that the last stroke of the brush cleared on scan {id}, of page {page}."
+                )),
+                Some(_) => {}
+            }
+        }
+        for (id, (page, _)) in was.iter().filter(|(id, _)| !now.contains_key(id)) {
+            out.push(format!(
+                "Take scan {id}, of page {page}, out of the sign-back studio."
+            ));
+        }
+        out
+    }
+}
+
+/// A studio to try a command on, in place of `studio`.
+pub(super) fn studio_to_try(studio: &SharedStudio) -> SharedStudio {
+    Arc::new(Mutex::new(lock(studio).copy()))
+}
+
+/// What a command did to the studio `new`, which was a copy of `old`.
+pub(super) fn studio_told(old: &SharedStudio, new: &SharedStudio) -> Vec<String> {
+    lock(new).told(&lock(old))
 }
 
 /// The studio, shared with the jobs that run without the session.
@@ -402,7 +462,7 @@ impl<H: Host> Session<H> {
                 pages,
             )
         };
-        let Some(path) = self.host.pick_save(FileKind::Pdf, &suggested) else {
+        let Some(path) = self.pick_save(FileKind::Pdf, &suggested) else {
             return Ok(Step::Reply(Response::Cancelled));
         };
         if same_file(&path, &pdf_path) {

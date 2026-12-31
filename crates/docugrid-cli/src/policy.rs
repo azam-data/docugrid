@@ -48,6 +48,13 @@ impl Policy {
         !matches!(self, Self::Read | Self::OpenToRead)
     }
 
+    /// Whether it can say what it would do without doing it (rule 6): all
+    /// but those that only look.
+    #[must_use]
+    pub fn takes_dry_run(self) -> bool {
+        self.logged() && !matches!(self, Self::PeopleOnly(_))
+    }
+
     /// Whether it may name a `"file"`.
     #[must_use]
     pub fn takes_file(self) -> bool {

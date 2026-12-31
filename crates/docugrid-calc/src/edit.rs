@@ -487,6 +487,17 @@ impl CalcWorkbook {
         Ok(())
     }
 
+    /// A workbook of its own with all that this one has.
+    ///
+    /// # Errors
+    /// The copy can't be read back.
+    pub fn copy(&self) -> Result<Self> {
+        let mut copy = Self::new();
+        copy.settings.clone_from(&self.settings);
+        copy.restore(&self.snapshot())?;
+        Ok(copy)
+    }
+
     // ----- typing and paste -----------------------------------------------
 
     fn header_table_at(&self, sheet: &str, row: i32, col: i32) -> Option<&TableGeometry> {

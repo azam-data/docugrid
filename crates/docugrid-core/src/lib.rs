@@ -18,6 +18,7 @@
 pub mod agent_log;
 mod calcdoc;
 mod data;
+mod difference;
 mod docsettings;
 mod figures;
 mod host;

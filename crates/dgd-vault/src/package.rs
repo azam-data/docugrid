@@ -306,7 +306,7 @@ fn image_assets(blocks: &[Block], out: &mut Vec<AssetRef>) {
 }
 
 /// Documents taken out of a package, to put back or to forget.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TakenDocuments {
     place: Removed,
     pub documents: BTreeMap<DocumentId, Document>,

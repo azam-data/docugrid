@@ -19,7 +19,7 @@ pub mod policy;
 pub mod schema;
 pub mod template;
 
-pub use agent::{Agent, CliHost, TOOL};
+pub use agent::{Agent, CliHost, DRY_RUN, TOOL};
 pub use grants::{Grants, Level};
 pub use mcp::{Server, ToolSet};
 pub use policy::{COMMANDS, Policy, policy};

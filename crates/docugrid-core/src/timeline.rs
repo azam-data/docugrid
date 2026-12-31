@@ -89,7 +89,7 @@ fn sample_marks(doc: &OpenDoc) -> SampleMarks {
 
 /// The parts of the file that a step changed, as they are on its other
 /// side: before it (to undo it), or after it (to redo it).
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Parts {
     calc: Option<CalcSnapshot>,
     charts: Option<ChartSet>,
@@ -156,6 +156,7 @@ impl Parts {
 }
 
 /// One change to more than a document's text.
+#[derive(Clone)]
 struct FileStep {
     label: String,
     /// When it was made; its text half has the same stamp.
@@ -180,13 +181,14 @@ pub(super) struct SqlNote {
     pub what: String,
 }
 
-/// The steps, and those undone (session only).
-#[derive(Default)]
+/// The steps, and those undone (session only). They are shared with the copy
+/// of the file that a dry run works on; a step is copied when it is turned.
+#[derive(Default, Clone)]
 pub(super) struct Timeline {
     /// The newest last.
-    undo: Vec<FileStep>,
+    undo: Vec<Arc<FileStep>>,
     /// The next to be made again last: the oldest.
-    redo: Vec<FileStep>,
+    redo: Vec<Arc<FileStep>>,
     /// When the last undo or redo of a step here was: text changed after it
     /// means that nothing can be redone.
     undone: u64,
@@ -225,7 +227,7 @@ enum Next {
 }
 
 impl Timeline {
-    fn steps(&self, back: bool) -> &[FileStep] {
+    fn steps(&self, back: bool) -> &[Arc<FileStep>] {
         if back { &self.undo } else { &self.redo }
     }
 
@@ -246,13 +248,15 @@ impl Timeline {
     /// are from now on without it.
     pub(super) fn unlink(&mut self, documents: &BTreeSet<DocumentId>) {
         for step in self.undo.iter_mut().chain(&mut self.redo) {
-            step.text.take_if(|id| documents.contains(id));
+            if step.text.as_ref().is_some_and(|id| documents.contains(id)) {
+                Arc::make_mut(step).text = None;
+            }
         }
     }
 
     /// Notes on the step just made what else has to be known of it.
     fn last(&mut self) -> Option<&mut FileStep> {
-        self.undo.last_mut()
+        self.undo.last_mut().map(Arc::make_mut)
     }
 
     pub(super) fn note_followed(&mut self, followed: Followed) {
@@ -402,7 +406,7 @@ impl OpenDoc {
         // Half of a step here is no step by itself.
         let open = self.package.open_id();
         let whole = |at: &u64| {
-            let half = |s: &FileStep| s.at == *at && s.text.as_ref() == Some(open);
+            let half = |s: &Arc<FileStep>| s.at == *at && s.text.as_ref() == Some(open);
             !steps.iter().any(half)
         };
         let text = text.filter(whole);
@@ -463,6 +467,12 @@ impl OpenDoc {
                 history.forget_until(gone.at);
             }
         }
+    }
+
+    /// The label of the newest step here, when it was made after `stamp`.
+    pub(super) fn label_since(&self, stamp: u64) -> Option<&str> {
+        let step = self.timeline.undo.last().filter(|s| s.at > stamp)?;
+        Some(&step.label)
     }
 
     /// The newest change that is a step, of any kind. For the check that
@@ -568,7 +578,7 @@ impl<H: Host> Session<H> {
             return;
         }
         doc.clear_redo();
-        doc.timeline.undo.push(FileStep {
+        doc.timeline.undo.push(Arc::new(FileStep {
             label: label.to_owned(),
             at,
             parts,
@@ -576,7 +586,7 @@ impl<H: Host> Session<H> {
             followed: None,
             sql: None,
             placings: before.placings,
-        });
+        }));
         doc.trim_steps();
         doc.tidy_deleted();
     }
@@ -692,12 +702,14 @@ impl<H: Host> Session<H> {
             return Err(why);
         }
         let timeline = &mut self.doc.timeline;
-        let mut step = if back {
+        let step = if back {
             timeline.undo.remove(n)
         } else {
             timeline.redo.remove(n)
         };
+        let mut step = Arc::unwrap_or_clone(step);
         let turned = self.turn_step(&mut step, back);
+        let step = Arc::new(step);
         let timeline = &mut self.doc.timeline;
         let undone = turned.is_ok() == back;
         if undone {

@@ -17,6 +17,8 @@ USAGE
       the app's window sends, e.g. {\"cmd\":\"state\"}. Commands that open
       or write a file name it with \"file\", e.g.
       {\"cmd\":\"open_document\",\"file\":\"reports/q4.dgd\"}.
+      With \"dry_run\":true a command that changes or writes something only
+      says what it would do, in plain words, and does nothing.
         --read DIR    files in DIR may be opened
         --edit DIR    files in DIR may be opened, and documents saved there
         --export DIR  files in DIR may be opened, and PDF and Word exports

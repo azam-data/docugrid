@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use docugrid_core::ipc::Request;
 use serde_json::{Map, Value, json};
 
+use crate::agent::DRY_RUN;
 use crate::examples::example;
 use crate::policy::{COMMANDS, Policy};
 
@@ -52,6 +53,14 @@ fn file_property(policy: Policy) -> Value {
         _ => "Full path of the file to open, inside a folder this agent was given.",
     };
     json!({ "type": "string", "minLength": 1, "description": text })
+}
+
+/// The field that every command which does something takes.
+fn dry_run_property() -> Value {
+    json!({
+        "type": "boolean",
+        "description": "true: only say what it would do, and do nothing.",
+    })
 }
 
 fn collect_refs(value: &Value, out: &mut BTreeSet<String>) {
@@ -128,11 +137,17 @@ pub fn command_schemas() -> Vec<CommandSchema> {
                 .unwrap_or_default();
             if let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) {
                 props.remove("cmd");
+            }
+            let props = schema
+                .as_object_mut()
+                .map(|s| s.entry("properties").or_insert_with(|| json!({})));
+            if let Some(props) = props.and_then(Value::as_object_mut) {
                 if policy.takes_file() {
                     props.insert("file".to_owned(), file_property(policy));
                 }
-            } else if policy.takes_file() {
-                schema["properties"] = json!({ "file": file_property(policy) });
+                if policy.takes_dry_run() {
+                    props.insert(DRY_RUN.to_owned(), dry_run_property());
+                }
             }
             if let Some(obj) = schema.as_object_mut() {
                 let required: Vec<Value> = obj
@@ -145,7 +160,6 @@ pub fn command_schemas() -> Vec<CommandSchema> {
                 } else {
                     obj.insert("required".to_owned(), Value::Array(required));
                 }
-                obj.entry("properties").or_insert_with(|| json!({}));
                 obj.insert("type".to_owned(), json!("object"));
                 obj.insert("additionalProperties".to_owned(), json!(false));
             }

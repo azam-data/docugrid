@@ -131,7 +131,7 @@ pub(super) fn line(text: &str) -> Result<Vec<Inline>> {
         }
         let Some(end) = rest.find('}').filter(|end| !rest[..*end].trim().is_empty()) else {
             return Err(
-                "A { starts a live value, such as {Loans[Amount]}. Write {{ for the sign itself."
+                "A { starts a live value, such as {Sheet1!B2}. Write {{ for the sign itself."
                     .into(),
             );
         };
@@ -422,6 +422,7 @@ impl<H: Host> Session<H> {
                 _ => blocks.push(block),
             }
         }
+        self.one_value_each(&blocks)?;
         if let Some(who) = &who {
             blocks.iter_mut().for_each(|b| b.track_as_new(who));
         }

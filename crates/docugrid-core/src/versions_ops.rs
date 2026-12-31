@@ -78,11 +78,11 @@ impl Version {
 }
 
 /// The versions of deleted documents, with their parts of the package.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct TakenVersions(Vec<(Version, Vec<u8>)>);
 
 /// The versions in the file, oldest first.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Versions {
     version: u32,
@@ -676,7 +676,15 @@ fn shortened(pieces: Vec<(Fate, String)>) -> Vec<TextPiece> {
 
 /// The cells of Tables & Calc that changed, and how many more there are.
 /// Sheets are matched by their names.
-fn changed_cells(old: &OpenDoc, new: &OpenDoc) -> (Vec<CellChange>, usize) {
+/// What a filled cell holds: its formula, if it has one, and its value as
+/// shown.
+pub(super) type Held = (Option<String>, String);
+
+/// A cell that differs, by sheet, row and column, as it was and is.
+pub(super) type CellApart = ((String, i32, i32), Option<Held>, Option<Held>);
+
+/// The cells that differ.
+pub(super) fn cells_apart(old: &OpenDoc, new: &OpenDoc) -> Vec<CellApart> {
     let held = |doc: &OpenDoc| {
         let names = doc.calc.sheet_names();
         let cells = doc.calc.contents().into_iter();
@@ -686,23 +694,31 @@ fn changed_cells(old: &OpenDoc, new: &OpenDoc) -> (Vec<CellChange>, usize) {
             })
             .collect::<BTreeMap<_, _>>()
     };
-    let (before, after) = (held(old), held(new));
-    let places: BTreeSet<_> = before.keys().chain(after.keys()).collect();
-    let show = |cells: &BTreeMap<_, (Option<String>, String)>, place| match cells.get(place) {
+    let (mut before, mut after) = (held(old), held(new));
+    let places: BTreeSet<_> = before.keys().chain(after.keys()).cloned().collect();
+    places
+        .into_iter()
+        .map(|p| {
+            let (was, is) = (before.remove(&p), after.remove(&p));
+            (p, was, is)
+        })
+        .filter(|(_, was, is)| was != is)
+        .collect()
+}
+
+fn changed_cells(old: &OpenDoc, new: &OpenDoc) -> (Vec<CellChange>, usize) {
+    let show = |held: Option<Held>| match held {
         Some((Some(formula), value)) => format!("{value} ({formula})"),
-        Some((None, value)) => value.clone(),
+        Some((None, value)) => value,
         None => String::new(),
     };
-    let mut changed: Vec<CellChange> = places
-        .into_iter()
-        .filter(|p| before.get(p) != after.get(p))
-        .map(|p| CellChange {
-            cell: format!("{}!{}", p.0, CellRange::cell(p.1, p.2).a1()),
-            before: show(&before, p),
-            after: show(&after, p),
-        })
-        .collect();
+    let mut changed = cells_apart(old, new);
     let more = changed.len().saturating_sub(MAX_CELLS);
     changed.truncate(MAX_CELLS);
-    (changed, more)
+    let changed = changed.into_iter().map(|(p, was, is)| CellChange {
+        cell: format!("{}!{}", p.0, CellRange::cell(p.1, p.2).a1()),
+        before: show(was),
+        after: show(is),
+    });
+    (changed.collect(), more)
 }

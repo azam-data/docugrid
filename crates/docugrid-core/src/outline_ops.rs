@@ -12,6 +12,7 @@ use docugrid_pipeline::sql::sql_names;
 
 use super::calc_ops::no_such;
 use super::{Result, Session};
+use crate::difference::short;
 use crate::host::Host;
 use crate::ipc::{
     Outline, OutlineChart, OutlineColumn, OutlineDocument, OutlineItem, OutlineName,
@@ -34,18 +35,9 @@ const MORE_SAMPLES: usize = 5;
 /// Rows looked at to tell a column's type.
 const ROWS_READ: i32 = 1_000;
 
-/// The start of `text` in one line.
-fn short(text: &str, most: usize) -> String {
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    match line.char_indices().nth(most) {
-        None => line,
-        Some((end, _)) => format!("{}…", line[..end].trim_end()),
-    }
-}
-
 /// The words of a text. A live value is shown as what it reads, such as
 /// `{Loans[Amount]}`: its number is the app's to work out.
-fn words(inlines: &[Inline], out: &mut String) {
+pub(super) fn words(inlines: &[Inline], out: &mut String) {
     for i in inlines.iter().filter(|i| !i.is_deleted()) {
         match i {
             Inline::Text { text, .. } => out.push_str(text),

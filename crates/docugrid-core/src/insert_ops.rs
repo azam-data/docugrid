@@ -334,6 +334,7 @@ impl<H: Host> Session<H> {
         mut blocks: Vec<Block>,
         ids: Vec<BlockId>,
     ) -> Result<Response> {
+        self.one_value_each(&blocks)?;
         if !ids.is_empty() {
             if ids.len() != blocks.len() {
                 return Err(format!(

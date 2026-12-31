@@ -139,7 +139,8 @@ const SMALL_TEXT: &str = "DocuGrid makes reports. Work in small steps, one comma
      your user gave it to you.\n\
      4. When a command is refused, nothing changed. Read the message: it says what was wrong and lists the \
      names you can use.\n\
-     5. undo takes back the last command.\n\
+     5. To check a command first, send it with dry_run: true: the answer says what it would do, and nothing \
+     changes. undo takes back the last command.\n\
      6. save, then export_pdf.\n\
      Every other command works too: more_commands lists them, run_command {command, arguments} runs one. \
      Tools that open or write a file take \"file\": a full path inside these folders:\n";
@@ -196,6 +197,8 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          DocuGrid calculates, never you: put a figure or its formula in a Calc cell and write the cell in the text \
          as a live value. An answer with a warning did what you asked, but names figures you typed that no table \
          has; keep those only if your user gave them to you. \
+         Any command that changes or writes something says in plain words what it would do, and does nothing, with \
+         dry_run: true; a dry run is refused as the command would be. \
          undo takes back the last change to the file, whatever it was (text, Calc, a chart, data, the look, the \
          list of documents), one step for each command, and says in undone what that was; redo makes it again. \
          A file can hold several documents that share its tables, charts and look, such as a monthly and a \

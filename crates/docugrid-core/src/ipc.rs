@@ -2530,6 +2530,14 @@ pub enum Response {
     Error {
         message: String,
     },
+    /// The answer to a dry run (rule 6): what the command would do. Nothing
+    /// was changed or written.
+    DryRun {
+        /// One sentence for each thing, in plain words; never empty.
+        would: Vec<String>,
+        /// What to do next.
+        note: &'static str,
+    },
     AppInfo {
         name: String,
         version: String,

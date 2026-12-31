@@ -49,7 +49,7 @@ pub(super) fn rows_size(kept: &KeptRows) -> usize {
 }
 
 /// The rows of every document, and whose Calc and the charts hold now.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct SettingRows {
     /// Shared with the undo steps until it changes.
     kept: Arc<KeptRows>,

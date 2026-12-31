@@ -45,6 +45,8 @@ mod cite_ops;
 mod data_ops;
 #[path = "documents_ops.rs"]
 mod documents_ops;
+#[path = "dry_run.rs"]
+mod dry_run;
 #[path = "equation_ops.rs"]
 mod equation_ops;
 #[path = "export_ops.rs"]
@@ -95,6 +97,8 @@ mod text_ops;
 mod theme_ops;
 #[path = "timeline.rs"]
 mod timeline;
+#[path = "told.rs"]
+mod told;
 #[path = "typed_ops.rs"]
 mod typed_ops;
 #[path = "versions_ops.rs"]
@@ -128,6 +132,9 @@ use timeline::Copies;
 /// Longest a file's spreadsheet may take to load and calculate when it is
 /// opened (it is tried in a render worker first).
 const WORKBOOK_CHECK_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The step of a figure or formula typed into cells.
+const TYPING: &str = "Typing in Calc";
 
 /// Most cells one `calc_cells` call may ask for.
 const MAX_GRID_CELLS: i64 = 20_000;
@@ -614,6 +621,8 @@ pub struct Session<H: Host> {
     writing: Writing,
     /// The spellchecker and the words ignored until the app closes.
     speller: proof_ops::Speller,
+    /// A dry run is on: nothing is written ([`Self::dry_run`]).
+    trying: Option<dry_run::Trying>,
     /// Stands in for the data engine.
     #[cfg(test)]
     test_engine: Option<TestEngine>,
@@ -669,6 +678,7 @@ impl<H: Host> Session<H> {
             data_revision: 0,
             installed: None,
             pending_template: None,
+            trying: None,
         })
     }
 
@@ -1413,7 +1423,7 @@ impl<H: Host> Session<H> {
                 {
                     return Err(problem);
                 }
-                self.calc_change("Typing in Calc", |c| c.set_cell(&sheet, row, col, input))?;
+                self.calc_change(TYPING, |c| c.set_cell(&sheet, row, col, input))?;
                 reply(Response::State(self.state()))
             }
             Request::CalcAddSheet { name } => {
@@ -2154,7 +2164,7 @@ impl<H: Host> Session<H> {
             (Some(p), false) => p.clone(),
             _ => {
                 let suggested = format!("{}.dgd", safe_file_stem(&self.doc.document().title));
-                match self.host.pick_save(FileKind::Document, &suggested) {
+                match self.pick_save(FileKind::Document, &suggested) {
                     Some(p) => p,
                     None => return Ok(Response::Cancelled),
                 }
@@ -2175,7 +2185,12 @@ impl<H: Host> Session<H> {
             Some(m) => Protection::Encrypted(m),
             None => Protection::None,
         };
-        dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
+        match &mut self.trying {
+            Some(trying) => trying.file(&path),
+            None => {
+                dgd_vault::save(&path, &self.doc.package, protection).map_err(|e| e.to_string())?;
+            }
+        }
         self.recent.add(&path);
         self.doc.now_saved(path);
         self.doc.history.seal_step();
