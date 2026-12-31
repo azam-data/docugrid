@@ -490,14 +490,14 @@ pub struct Ready {
 impl Ready {
     /// What to tell the person before a signed PDF is saved.
     pub fn warning(&self) -> Option<String> {
-        let (carries, they) = match self.digital_signatures {
+        let (carries, after) = match self.digital_signatures {
             0 => return None,
-            1 => ("a digital signature".to_owned(), "it was"),
-            n => (format!("{n} digital signatures"), "they were"),
+            1 => ("a digital signature".to_owned(), "the signature was"),
+            n => (format!("{n} digital signatures"), "the signatures were"),
         };
         Some(format!(
             "This PDF carries {carries}. Adding ink changes the file, so PDF readers will say that \
-             it was changed after {they} made. The PDF you opened stays as it is; if you can, do \
+             it was changed after {after} made. The PDF you opened stays as it is; if you can, do \
              the paper signatures first and the digital ones last."
         ))
     }

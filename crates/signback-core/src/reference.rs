@@ -88,7 +88,11 @@ impl UserSpace {
     fn page_box(&self) -> PageBox {
         let [x0, y0, x1, y1] = self.shown;
         let (w, h) = ((x1 - x0) * self.unit, (y1 - y0) * self.unit);
-        let (width_pt, height_pt) = if self.turn % 2 == 0 { (w, h) } else { (h, w) };
+        let (width_pt, height_pt) = if self.turn.is_multiple_of(2) {
+            (w, h)
+        } else {
+            (h, w)
+        };
         PageBox {
             width_pt,
             height_pt,
