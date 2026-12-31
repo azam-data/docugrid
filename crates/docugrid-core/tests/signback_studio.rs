@@ -542,3 +542,97 @@ fn a_scan_without_its_corners_is_tried_another_way() {
     );
     assert_eq!(kind(&r), "signback_saved", "{r}");
 }
+
+/// Where a page point (mm) lands on a picture made by `synth::shoot`.
+fn on_scan(
+    page: &signback_core::raster::Rgb,
+    cam: &synth::Camera,
+    x_mm: f64,
+    y_mm: f64,
+) -> (f64, f64) {
+    let (pw, ph) = (page.w as f64, page.h as f64);
+    let (cw, ch) = (
+        (pw * cam.scale * 1.12) as usize,
+        (ph * cam.scale * 1.1) as usize,
+    );
+    let (cx, cy) = (cw as f64 / 2.0 + 9.0, ch as f64 / 2.0 - 6.0);
+    let (s, c) = cam.angle_deg.to_radians().sin_cos();
+    let k = synth::SCAN_DPI / 25.4;
+    let (u, v) = (x_mm * k - pw / 2.0, y_mm * k - ph / 2.0);
+    (
+        cx + (c * u - s * v) * cam.scale,
+        cy + (s * u + c * v) * cam.scale,
+    )
+}
+
+#[test]
+fn a_refused_scan_is_lined_up_by_hand() {
+    let f = files();
+    let mut s = session();
+    open_pdf(&mut s, &f.pdf);
+    let pictures = json!({"cmd": "signback_refused_scan", "page": 1});
+    assert!(message(&call(&mut s, &pictures)).contains("No scan was refused"));
+
+    // Cut 30 mm off the left of the picture, and two corner marks with it.
+    let whole = signback_core::scan::load(&std::fs::read(&f.signed_scan).unwrap()).unwrap();
+    let cut = whole.w * 30 / 210;
+    let mut rest = signback_core::raster::Rgb::new(whole.w - cut, whole.h);
+    for (to, from) in rest
+        .v
+        .chunks_mut(whole.w - cut)
+        .zip(whole.v.chunks(whole.w))
+    {
+        to.copy_from_slice(&from[cut..]);
+    }
+    let cropped = f.dir.path().join("cropped.png");
+    std::fs::write(&cropped, signback_core::scan::png(&rest)).unwrap();
+    let r = add_scan(&mut s, &cropped);
+    assert_eq!((kind(&r), &r["by_hand"]), ("error", &json!(true)), "{r}");
+
+    let r = call(&mut s, &json!({"cmd": "signback_refused_scan"}));
+    assert!(message(&r).contains("Say which page"), "{r}");
+    let r = call(&mut s, &pictures);
+    assert_eq!(kind(&r), "signback_refused", "{r}");
+    assert_eq!(
+        (&r["file_name"], &r["page"]),
+        (&json!("cropped.png"), &json!(1))
+    );
+    assert_eq!(r["scan_width_px"], json!(rest.w));
+
+    let page = synth::page(0);
+    let spot = |x: f64, y: f64| {
+        let (sx, sy) = on_scan(&page, &synth::FLATBED, x, y);
+        json!({"page_x_mm": x, "page_y_mm": y, "scan_x": sx - cut as f64 + 4.0, "scan_y": sy - 3.0})
+    };
+    let spots = json!([spot(60.0, 40.0), spot(180.0, 45.0), spot(70.0, 250.0)]);
+    let both = json!({"cmd": "signback_add_scan", "again": true, "page": 1, "spots": spots, "line_up": "content"});
+    assert!(message(&call(&mut s, &both)).contains("not both"));
+    let wrong = json!({"cmd": "signback_add_scan", "again": true, "page": 1, "spots": [spot(60.0, 40.0), spot(62.0, 41.0), spot(70.0, 250.0)]});
+    let r = call(&mut s, &wrong);
+    assert!(message(&r).contains("less than 15 mm apart"), "{r}");
+    assert_eq!(
+        r["by_hand"],
+        json!(true),
+        "the scan can still be tried: {r}"
+    );
+
+    let r = call(
+        &mut s,
+        &json!({"cmd": "signback_add_scan", "again": true, "page": 1, "spots": spots}),
+    );
+    assert_eq!(kind(&r), "signback_scan", "{r}");
+    assert_eq!(
+        (&r["lined_up_by"], &r["spots_by_hand"]),
+        (&json!("content"), &json!(3))
+    );
+    let r = call(&mut s, &json!({"cmd": "signback_save"}));
+    assert!(message(&r).contains("accept_weaker_check"), "{r}");
+    let signed = f.dir.path().join("signed.pdf");
+    s.host_mut().save.push_back(signed);
+    let r = call(
+        &mut s,
+        &json!({"cmd": "signback_save", "accept_weaker_check": true}),
+    );
+    assert_eq!(kind(&r), "signback_saved", "{r}");
+    assert_eq!(r["record"]["pages"][0]["spots_by_hand"], json!(3));
+}

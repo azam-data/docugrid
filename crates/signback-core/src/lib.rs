@@ -71,6 +71,10 @@ pub enum SignbackError {
     Alike(Vec<usize>),
     #[error("{0}")]
     Merge(String),
+    /// The spots given to line a scan up by hand are not usable, or the print
+    /// doesn't agree with them: they can be picked again.
+    #[error("{0}")]
+    Spots(String),
 }
 
 /// Page numbers as people count them.
@@ -80,7 +84,7 @@ fn numbers(pages: &[usize]) -> String {
 }
 
 /// What a scan is to be lined up by.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub enum LineUp {
     /// The corner marks when the PDF has them, else what is printed.
     #[default]
@@ -90,6 +94,25 @@ pub enum LineUp {
     /// What is printed on the page, also when it has corner marks (they may
     /// be cut off on the scan). A weaker check.
     Content,
+    /// Spots that a person matched on the page and on the scan, 3 or 4,
+    /// then tightened and checked by the print as for [`Self::Content`]:
+    /// for a page that can't be lined up by itself. A weaker check.
+    Hand(Vec<Spot>),
+}
+
+/// One place that a person found on both the page and the scan, such as the
+/// corner of a table or the start of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Spot {
+    /// On the page as shown, mm from its left edge.
+    pub page_x_mm: f64,
+    /// On the page, mm from its top edge.
+    pub page_y_mm: f64,
+    /// On the scan, pixels from the left edge of the picture as it is shown
+    /// upright (a camera's turn applied).
+    pub scan_x: f64,
+    /// On the scan, pixels from its top edge.
+    pub scan_y: f64,
 }
 
 impl LineUp {
@@ -134,6 +157,10 @@ pub struct Check {
     pub lined_up_by: LinedUpBy,
     /// Corner marks found (3 or 4); 0 when it was lined up by content.
     pub marks_found: usize,
+    /// Spots a person matched to line it up (3 or 4); 0 when it lined itself
+    /// up. `lined_up_by` is then `content`: the print checked them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spots_by_hand: usize,
     /// How well the straightened scan matches the page (0 to 1).
     pub match_score: f64,
     /// Share of the page that was outside the picture.
@@ -348,8 +375,8 @@ pub fn check_by(
     page: Option<usize>,
     by: LineUp,
 ) -> Result<Check, SignbackError> {
-    let picture = scan::load(scan_bytes)?;
-    let mut c = analyse::check(pdf, &picture, page, by)?;
+    let (picture, shown) = scan::load_sized(scan_bytes)?;
+    let mut c = analyse::check(pdf, &picture, shown, page, &by)?;
     c.scan_sha256 = sha256_hex(scan_bytes);
     Ok(c)
 }
@@ -372,7 +399,7 @@ pub fn check_signed(
     page: Option<usize>,
     by: LineUp,
 ) -> Result<Check, SignbackError> {
-    let mut best = check_by(pdf, scan_bytes, page, by)?;
+    let mut best = check_by(pdf, scan_bytes, page, by.clone())?;
     let signed_in = |r: &&Round| r.pages.iter().any(|p| p.page == best.page + 1);
     let signed: Vec<usize> = rounds
         .iter()
@@ -381,7 +408,7 @@ pub fn check_signed(
         .collect();
     for before in signed.into_iter().rev().filter_map(|n| bytes.get(..n)) {
         let earlier = Exported::open(before)
-            .and_then(|pdf| check_by(&pdf, scan_bytes, Some(best.page), by))
+            .and_then(|pdf| check_by(&pdf, scan_bytes, Some(best.page), by.clone()))
             .ok()
             .filter(|c| c.match_score > best.match_score);
         if let Some(mut c) = earlier {
@@ -394,6 +421,11 @@ pub fn check_signed(
         }
     }
     Ok(best)
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// SHA-256 of `bytes`, in lower-case hex.

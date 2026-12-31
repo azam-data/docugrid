@@ -61,11 +61,14 @@ const MAX_PAGE_MM2: f64 = 1.1e6;
 ///
 /// # Errors
 /// See [`SignbackError`].
+/// `shown` is the size of the picture before it was scaled down to `scan`,
+/// what spots given by hand count in.
 pub fn check(
     pdf: &Exported,
     scan: &Rgb,
+    shown: (u32, u32),
     page: Option<usize>,
-    by: LineUp,
+    by: &LineUp,
 ) -> Result<Check, SignbackError> {
     let pages: Vec<usize> = match page {
         Some(p) if p < pdf.page_count() => vec![p],
@@ -91,14 +94,45 @@ pub fn check(
         ));
     }
 
+    if let LineUp::Hand(spots) = by {
+        let p = match (page, pdf.page_count()) {
+            (Some(p), _) => p,
+            (None, 1) => 0,
+            (None, n) => {
+                return Err(SignbackError::Spots(format!(
+                    "say which page the spots are on: page 1 to {n}"
+                )));
+            }
+        };
+        let scale = scan.w as f64 / f64::from(shown.0);
+        let placed = crate::content::place_by_hand(pdf, scan, scale, p, spots)?;
+        let laid = Laid {
+            page: placed.page,
+            turn: placed.turn,
+            map: placed.map,
+            marks: 0,
+            held: placed.held,
+        };
+        let mut c = compare(pdf, scan, laid)?;
+        c.spots_by_hand = spots.len();
+        c.notes.insert(
+            1,
+            format!(
+                "It was lined up from the {} spots that were matched by hand, then checked against \
+                 the print.",
+                spots.len()
+            ),
+        );
+        return Ok(c);
+    }
     let marked = pdf.has_marks(&pages);
-    if by == LineUp::Marks && !marked {
+    if *by == LineUp::Marks && !marked {
         return Err(SignbackError::Marks(
             "this PDF has no corner marks. It can be lined up by content, which is a weaker check"
                 .into(),
         ));
     }
-    let laid = if marked && by != LineUp::Content {
+    let laid = if marked && *by != LineUp::Content {
         by_marks(pdf, scan, &pages)?
     } else {
         by_content(pdf, scan, &pages)?
@@ -318,6 +352,7 @@ fn compare(pdf: &Exported, scan: &Rgb, laid: Laid) -> Result<Check, SignbackErro
             LinedUpBy::Marks
         },
         marks_found: found,
+        spots_by_hand: 0,
         match_score: match_score_full,
         outside_share: out_share,
         ink,

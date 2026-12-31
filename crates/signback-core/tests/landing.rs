@@ -75,6 +75,7 @@ fn ell(page: usize, x_mm: f64, y_mm: f64) -> SignedPage {
         findings: 0,
         ink_edits: 0,
         lined_up_by: LinedUpBy::Content,
+        spots_by_hand: 0,
     }
 }
 

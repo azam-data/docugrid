@@ -92,7 +92,8 @@ mail_merge_table: table | name_by
 signback_open_pdf: | dry_run, file
 signback_state:
 signback_show_scan: scan
-signback_add_scan: | again, dry_run, file, line_up, page
+signback_add_scan: | again, dry_run, file, line_up, page, spots
+signback_refused_scan: | page
 signback_erase: scan, strokes | dry_run
 signback_undo_erase: scan | dry_run
 signback_remove_scan: scan | dry_run

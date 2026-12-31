@@ -321,6 +321,7 @@ mod tests {
                 quarter_turns: 0,
                 lined_up_by: signback_core::LinedUpBy::Content,
                 marks_found: 4,
+                spots_by_hand: 0,
                 match_score: 0.98,
                 outside_share: 0.0,
                 ink: Some(ink.clone()),

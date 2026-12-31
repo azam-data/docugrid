@@ -53010,6 +53010,7 @@ ${command.tip}`;
   // src/signbackmodel.js
   var isWeaker = (scan) => scan.lined_up_by === "content";
   function linedUpText(scan) {
+    if (scan.spots_by_hand) return `lined up by ${scan.spots_by_hand} spots and its print`;
     return isWeaker(scan) ? "lined up by its print" : `${scan.marks_found} of 4 marks`;
   }
   function ticksNeeded(scans, pdf) {
@@ -53028,8 +53029,47 @@ ${command.tip}`;
       const args = { line_up: "content", again: true };
       out.push({ text: "Line up by its print", args: page3 ? { ...args, page: page3 } : args });
     }
+    if (refusal.by_hand) out.push({ text: "Line it up by hand", hand: true });
     return out;
   }
+  var MOST_SPOTS = 4;
+  var LEAST_SPOTS = 3;
+  function clickSpot(spots, side, x, y) {
+    const out = spots.map((s) => ({ ...s }));
+    const last = out[out.length - 1];
+    if (side === "page") {
+      if (last && last.scan_x === void 0) {
+        last.page_x_mm = x;
+        last.page_y_mm = y;
+      } else if (out.length < MOST_SPOTS) {
+        out.push({ page_x_mm: x, page_y_mm: y });
+      }
+    } else if (last) {
+      last.scan_x = x;
+      last.scan_y = y;
+    }
+    return out;
+  }
+  function spotStep(spots) {
+    const done2 = spots.filter((s) => s.scan_x !== void 0).length;
+    const last = spots[spots.length - 1];
+    if (last && last.scan_x === void 0) return `Now click the same place on the scan (spot ${spots.length}).`;
+    if (done2 >= MOST_SPOTS) return "Four spots are matched. Line it up, or clear them to start again.";
+    const more = done2 < LEAST_SPOTS ? ` ${LEAST_SPOTS - done2} more needed.` : " A fourth one helps with a photo.";
+    return `Click a sharp corner of the print on the page, such as the start of a line or a table corner, then the same place on the scan.${more}`;
+  }
+  function readySpots(spots) {
+    const done2 = spots.filter((s) => s.scan_x !== void 0);
+    if (done2.length < LEAST_SPOTS || done2.length !== spots.length) return null;
+    const r = (v, k) => Math.round(v * k) / k;
+    return done2.map((s) => ({
+      page_x_mm: r(s.page_x_mm, 10),
+      page_y_mm: r(s.page_y_mm, 10),
+      scan_x: r(s.scan_x, 1),
+      scan_y: r(s.scan_y, 1)
+    }));
+  }
+  var atShare = (fx, fy, width, height) => [Math.min(1, Math.max(0, fx)) * width, Math.min(1, Math.max(0, fy)) * height];
 
   // src/signback.js
   var studio = {
@@ -53043,7 +53083,9 @@ ${command.tip}`;
     // scan id
     view: "ink",
     finding: -1,
-    busy: false
+    busy: false,
+    hand: null
+    // lining up the refused scan by hand: { pics, spots, refusal }
   };
   var urls = [];
   var TICKS = { findings: "sb-accept", weaker: "sb-weaker", signature: "sb-signature" };
@@ -53190,6 +53232,11 @@ ${command.tip}`;
     const canvas2 = $("sb-canvas");
     for (const u of urls) URL.revokeObjectURL(u);
     urls = [];
+    if (studio.hand) {
+      renderHand(canvas2);
+      sync();
+      return;
+    }
     const s = selectedScan();
     if (!s) {
       fill(
@@ -53229,6 +53276,81 @@ ${command.tip}`;
     const caption2 = ink ? `Page ${s.page} of ${studio.pdf ? studio.pdf.file_name : "the PDF"}, with the ink that will be merged${s.edits ? ` (${s.edits} brush stroke${s.edits === 1 ? "" : "s"})` : ""}.` : `${s.file_name}, straightened onto page ${s.page}. Red boxes mark warnings; amber boxes are worth a look.`;
     fill(canvas2, h("div", { class: "sb-sheet-caption" }, caption2), sheet2);
     sync();
+  }
+  function spotPicture(side, url, alt, width, height, ratio) {
+    const box3 = h("div", { class: "sb-spot-pic", dataset: { side } });
+    box3.style.aspectRatio = ratio;
+    box3.append(h("img", { src: url, alt, draggable: "false" }));
+    const keyX = side === "page" ? "page_x_mm" : "scan_x";
+    const keyY = side === "page" ? "page_y_mm" : "scan_y";
+    studio.hand.spots.forEach((spot, i2) => {
+      if (spot[keyX] === void 0) return;
+      const dot = h("span", { class: "sb-spot" }, String(i2 + 1));
+      dot.style.left = pct(spot[keyX], width);
+      dot.style.top = pct(spot[keyY], height);
+      box3.append(dot);
+    });
+    box3.addEventListener("click", (e) => {
+      if (studio.busy) return;
+      const r = box3.getBoundingClientRect();
+      const [x, y] = atShare((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, width, height);
+      studio.hand.spots = clickSpot(studio.hand.spots, side, x, y);
+      renderSheet();
+    });
+    return box3;
+  }
+  function renderHand(canvas2) {
+    const { pics, spots } = studio.hand;
+    const pageUrl = base64Url(pics.page_png, "image/png");
+    const scanUrl = base64Url(pics.scan_png, "image/png");
+    urls.push(pageUrl, scanUrl);
+    const ready = readySpots(spots);
+    fill(
+      canvas2,
+      h(
+        "div",
+        { class: "sb-hand" },
+        h("div", { class: "sb-sheet-caption" }, `Line up ${pics.file_name} with page ${pics.page} by hand. ${spotStep(spots)}`),
+        h(
+          "div",
+          { class: "sb-hand-row" },
+          h("figure", null, h("figcaption", { class: "muted" }, `Page ${pics.page} of the PDF`), spotPicture("page", pageUrl, `Page ${pics.page} of the PDF`, pics.page_width_mm, pics.page_height_mm, `${pics.page_width_mm} / ${pics.page_height_mm}`)),
+          h("figure", null, h("figcaption", { class: "muted" }, "The scan"), spotPicture("scan", scanUrl, pics.file_name, pics.scan_width_px, pics.scan_height_px, `${pics.scan_width_px} / ${pics.scan_height_px}`))
+        ),
+        h(
+          "div",
+          { class: "sb-hand-actions" },
+          h("button", { id: "sb-hand-go", class: "btn-primary", type: "button", disabled: !ready || studio.busy, onclick: () => addScan({ page: pics.page, again: true, spots: ready }) }, "Line up with these spots"),
+          h("button", { class: "btn-subtle", type: "button", disabled: !spots.length || studio.busy, onclick: () => {
+            studio.hand.spots = [];
+            renderSheet();
+          } }, "Clear spots"),
+          h("button", { class: "btn-subtle", type: "button", disabled: studio.busy, onclick: () => stopHand() }, "Cancel")
+        ),
+        h("div", { class: "muted" }, "DocuGrid still checks the print against your spots, and the check stays a weaker one: compare the ink with the paper before saving.")
+      )
+    );
+  }
+  async function startHand(refusal) {
+    const page3 = Number($("sb-page").value) || (studio.pdf && studio.pdf.pages === 1 ? 1 : null);
+    if (!page3) {
+      toast("Pick the page of the scan under “Page of the scan” first, then click “Line it up by hand” again.", "error");
+      $("sb-page").focus();
+      return;
+    }
+    setBusy("Opening the scan…");
+    const r = await call("signback_refused_scan", { page: page3 });
+    setBusy("");
+    if (r.kind !== "signback_refused") {
+      toast(r.message || "The scan could not be opened.", "error");
+      return;
+    }
+    studio.hand = { pics: r, spots: [], refusal };
+    renderSheet();
+  }
+  function stopHand() {
+    studio.hand = null;
+    renderSheet();
   }
   function attachBrush(sheet2, s) {
     let points = null;
@@ -53293,6 +53415,7 @@ ${command.tip}`;
     renderSheet();
   }
   async function select2(id) {
+    studio.hand = null;
     studio.selected = id;
     studio.finding = -1;
     renderScans();
@@ -53325,6 +53448,7 @@ ${command.tip}`;
     studio.pdf = r;
     studio.scans = r.scans;
     studio.kept = r.kept;
+    studio.hand = null;
     offer(null);
     const saved = "A signed PDF of these scans has been saved. Open it above to add the signatures of a next round.";
     fill($("sb-result"), r.saved ? h("div", { class: "muted" }, saved) : null);
@@ -53389,7 +53513,7 @@ ${command.tip}`;
     fill(
       $("sb-offers"),
       list2.length && refusal.alike_pages ? h("span", { class: "panel-label" }, "Which page is it?") : null,
-      list2.map(({ text, args }) => h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => addScan(args) }, text))
+      list2.map(({ text, args, hand }) => h("button", { class: "btn-subtle btn-xs", type: "button", onclick: () => hand ? startHand(refusal) : addScan(args) }, text))
     );
   }
   async function addScan(another) {
@@ -53403,9 +53527,11 @@ ${command.tip}`;
       toast(r.message || "The scan could not be checked.", "error");
       $("sb-busy").textContent = r.message || "The scan could not be checked.";
       offer(r);
+      if (studio.hand && !r.by_hand) stopHand();
       return;
     }
     offer(null);
+    studio.hand = null;
     untick();
     studio.scans.push(r);
     studio.scans.sort((a, b) => a.page - b.page);

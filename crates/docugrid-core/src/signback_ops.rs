@@ -32,8 +32,8 @@ use super::calc_ops::no_such;
 use super::{Host, Response, Result, Session, Step};
 use crate::host::FileKind;
 use crate::ipc::{
-    BrushStroke, FindingView, InkView, LineUpBy, ScanHint, ScanInfo, ScanView, SignbackPageRecord,
-    SignbackRecord,
+    BrushStroke, FindingView, InkView, LineUpBy, ScanHint, ScanInfo, ScanSpot, ScanView,
+    SignbackPageRecord, SignbackRecord,
 };
 use crate::reviews::{ReviewScan, Reviews, clear};
 use crate::util::{base64, file_name};
@@ -47,6 +47,8 @@ const MAX_POINTS: usize = 5_000;
 const BRUSH_MM: std::ops::RangeInclusive<f64> = 0.2..=15.0;
 /// Width of the preview pictures, pixels.
 const PREVIEW_WIDTH: usize = 700;
+/// Width of the scan's picture to match spots on, pixels.
+const SPOT_PREVIEW_WIDTH: usize = 1000;
 /// Resolution the PDF page is drawn at for the preview.
 const PAGE_PREVIEW_DPI: f64 = 80.0;
 
@@ -175,6 +177,7 @@ impl Studio {
             quarter_turns: check.quarter_turns,
             lined_up_by: check.lined_up_by.into(),
             marks_found: check.marks_found,
+            spots_by_hand: check.spots_by_hand,
             match_score: check.match_score,
             outside_share: check.outside_share,
             notes: check.notes.clone(),
@@ -409,6 +412,43 @@ impl<H: Host> Session<H> {
         lock(&self.studio).show(id)
     }
 
+    /// The scan refused last and page `page` (1-based), to match spots on.
+    pub(super) fn signback_refused_scan(&self, page: Option<u32>) -> Result<Response> {
+        let (bytes, scan, pages) = {
+            let st = lock(&self.studio);
+            let pdf = st.pdf()?;
+            let scan = st.refused.clone().ok_or(
+                "No scan was refused, so there is none to line up by hand. Add a scan first.",
+            )?;
+            (Arc::clone(&pdf.bytes), scan, pdf.pages.len())
+        };
+        let p = match page {
+            Some(p) if p >= 1 && (p as usize) <= pages => p as usize - 1,
+            None if pages == 1 => 0,
+            None => return Err(format!("Say which page: page 1 to {pages}.")),
+            Some(p) => return Err(format!("The PDF has no page {p}. Its pages: 1 to {pages}.")),
+        };
+        let exported = Exported::open(&bytes).map_err(|e| e.to_string())?;
+        let (picture, (w, h)) =
+            signback_core::scan::load_sized(&scan.bytes).map_err(|e| e.to_string())?;
+        let page_png = exported
+            .render(p, PAGE_PREVIEW_DPI)
+            .map(|img| signback_core::scan::png(&img))
+            .ok_or_else(|| format!("Page {} could not be drawn.", p + 1))?;
+        let size = exported.page_box(p).map(|b| (b.width_mm(), b.height_mm()));
+        let (page_width_mm, page_height_mm) = size.unwrap_or_default();
+        Ok(Response::SignbackRefused {
+            file_name: scan.name,
+            scan_png: base64(&preview_png(&picture, SPOT_PREVIEW_WIDTH)),
+            scan_width_px: w,
+            scan_height_px: h,
+            page: p + 1,
+            page_png: base64(&page_png),
+            page_width_mm,
+            page_height_mm,
+        })
+    }
+
     /// Puts the PDF at `path` in the studio, with its kept review. `sha256`
     /// is what it has to be.
     fn open_for_review(&self, path: PathBuf, sha256: Option<String>) -> Step {
@@ -423,7 +463,11 @@ impl<H: Host> Session<H> {
         page: Option<u32>,
         line_up: Option<LineUpBy>,
         again: bool,
+        spots: Vec<ScanSpot>,
     ) -> Result<Step> {
+        if !spots.is_empty() && line_up.is_some() {
+            return Err("Give spots or line_up, not both: spots line the scan up by hand.".into());
+        }
         let (reference, pages, refused) = {
             let st = lock(&self.studio);
             let pdf = st.pdf()?;
@@ -455,7 +499,16 @@ impl<H: Host> Session<H> {
                 bytes: Arc::new(bytes),
             }
         };
-        let by = line_up.map_or(LineUp::Auto, Into::into);
+        let by = if spots.is_empty() {
+            line_up.map_or(LineUp::Auto, Into::into)
+        } else {
+            if page.is_none() && pages > 1 {
+                return Err(format!(
+                    "Say which page the spots are on: page 1 to {pages}."
+                ));
+            }
+            LineUp::Hand(spots.into_iter().map(Into::into).collect())
+        };
         let studio = Arc::clone(&self.studio);
         Ok(Step::Later(Box::new(move || {
             match check_scan(&studio, &reference, &scan, (page, by)) {
@@ -691,11 +744,13 @@ fn hint(e: &SignbackError) -> Option<ScanHint> {
     let (alike_pages, line_up) = match e {
         SignbackError::Alike(pages) => (pages.iter().map(|p| p + 1).collect(), None),
         SignbackError::Marks(_) => (Vec::new(), Some(LineUpBy::Content)),
+        SignbackError::NoMatch(_) | SignbackError::Spots(_) => (Vec::new(), None),
         _ => return None,
     };
     Some(ScanHint {
         alike_pages,
         line_up,
+        by_hand: true,
     })
 }
 
@@ -792,6 +847,7 @@ fn record(v: &Verified) -> SignbackRecord {
                 findings: p.findings,
                 ink_edits: p.ink_edits,
                 lined_up_by: p.lined_up_by.into(),
+                spots_by_hand: p.spots_by_hand,
             })
             .collect(),
     }

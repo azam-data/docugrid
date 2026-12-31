@@ -19,6 +19,15 @@ pub const WORK_LONG_SIDE: u32 = 3000;
 /// # Errors
 /// [`SignbackError::Scan`] for files that are too big or not PNG/JPEG.
 pub fn load(bytes: &[u8]) -> Result<Rgb, SignbackError> {
+    load_sized(bytes).map(|(img, _)| img)
+}
+
+/// Like [`load`], with the size of the picture as it is shown, upright,
+/// before it was scaled down: what pixels given by a person count in.
+///
+/// # Errors
+/// As [`load`].
+pub fn load_sized(bytes: &[u8]) -> Result<(Rgb, (u32, u32)), SignbackError> {
     if bytes.len() > MAX_SCAN_BYTES {
         return Err(SignbackError::Scan("the scan is larger than 80 MB".into()));
     }
@@ -37,6 +46,7 @@ pub fn load(bytes: &[u8]) -> Result<Rgb, SignbackError> {
     let mut img = DynamicImage::from_decoder(decoder).map_err(|e| bad(&e))?;
     img.apply_orientation(orientation);
     let (w, h) = (img.width(), img.height());
+    let shown = (w, h);
     if w < 200 || h < 200 {
         return Err(SignbackError::Scan(
             "the scan is too small (under 200 pixels on a side)".into(),
@@ -59,7 +69,7 @@ pub fn load(bytes: &[u8]) -> Result<Rgb, SignbackError> {
             f32::from(p[2]) / 255.0,
         ];
     }
-    Ok(out)
+    Ok((out, shown))
 }
 
 /// Encodes a colour image as PNG (for the aligned-page preview).

@@ -61,6 +61,8 @@ pub struct SignedPage {
     /// Brush strokes the reviewer used to clear specks from the ink.
     pub ink_edits: usize,
     pub lined_up_by: LinedUpBy,
+    /// Spots matched by hand to line it up; 0 when it lined itself up.
+    pub spots_by_hand: usize,
 }
 
 impl SignedPage {
@@ -74,6 +76,7 @@ impl SignedPage {
             findings: c.findings.len(),
             ink_edits: 0,
             lined_up_by: c.lined_up_by,
+            spots_by_hand: c.spots_by_hand,
         })
     }
 }
@@ -96,6 +99,16 @@ pub struct PageRecord {
     /// the records written before there was another way.
     #[serde(default, skip_serializing_if = "LinedUpBy::is_marks")]
     pub lined_up_by: LinedUpBy,
+    /// Spots matched by hand to line the scan up, then checked by the print
+    /// (`lined_up_by` is `content`). Left out when it lined itself up, so
+    /// that older builds read the record as before.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spots_by_hand: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// The layer that holds the ink of `round` (1 is the first).
@@ -165,6 +178,7 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
             findings: p.findings,
             ink_edits: p.ink_edits,
             lined_up_by: p.lined_up_by,
+            spots_by_hand: p.spots_by_hand,
         })
         .collect();
     let xmp = new_xmp(&doc, catalog_id, pdf, &records, &layer)?;

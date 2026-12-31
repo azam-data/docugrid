@@ -173,6 +173,13 @@ fn try_case(case: &Value, example: &Value, policy: Policy) -> Result<Vec<String>
             wrong.push(format!("first {req}: {said}"));
         }
     }
+    // Steps that set the case up by being refused, such as a scan.
+    for req in case["refused_first"].as_array().into_iter().flatten() {
+        let said = answer(&mut a, &here(req, dir.path()));
+        if said["kind"] != "error" {
+            wrong.push(format!("refused_first {req} was not refused: {said}"));
+        }
+    }
     let req = here(example, dir.path());
     let before = all(&mut a);
 

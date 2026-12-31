@@ -1250,7 +1250,11 @@ pub enum Request {
     /// and `notes` say so). `line_up`: `marks` or `content` picks one. When
     /// the answer is an error with `alike_pages`, ask the person which of
     /// them it is; with `line_up`, the scan can be tried that way. `again`
-    /// tries the scan that was refused last, with no file to pick.
+    /// tries the scan that was refused last, with no file to pick. With
+    /// `by_hand` in the error, the scan can be lined up by hand: `spots`
+    /// gives 3 or 4 places found on both the page and the scan
+    /// (`signback_refused_scan` shows them), with `page` and `again`; the
+    /// print still has to agree with them, and it is a weaker check.
     SignbackAddScan {
         #[serde(default)]
         page: Option<u32>,
@@ -1258,6 +1262,15 @@ pub enum Request {
         line_up: Option<LineUpBy>,
         #[serde(default)]
         again: bool,
+        #[serde(default)]
+        spots: Vec<ScanSpot>,
+    },
+    /// The scan refused last and a page of the PDF, as pictures with their
+    /// sizes, to find the same places on both for lining up by hand. `page`
+    /// (1-based) is needed when the PDF has more than one.
+    SignbackRefusedScan {
+        #[serde(default)]
+        page: Option<u32>,
     },
     /// Step 2: clear specks from a scan's ink with brush strokes.
     SignbackErase {
@@ -2910,6 +2923,21 @@ pub enum Response {
     },
     /// A checked scan.
     SignbackScan(ScanView),
+    /// The scan refused last and the page it is to be lined up with.
+    SignbackRefused {
+        file_name: String,
+        /// The scan as it is shown upright, PNG as base64, made smaller.
+        scan_png: String,
+        /// Its size before it was made smaller: what `scan_x` and `scan_y`
+        /// count in.
+        scan_width_px: u32,
+        scan_height_px: u32,
+        /// 1-based.
+        page: usize,
+        page_png: String,
+        page_width_mm: f64,
+        page_height_mm: f64,
+    },
     /// A scan's ink after brush strokes.
     SignbackInk {
         scan: u32,
@@ -3499,6 +3527,32 @@ pub struct BrushStroke {
     pub radius_mm: f64,
 }
 
+/// A place found on both the page and the scan, to line it up by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScanSpot {
+    /// On the page, mm from its left edge.
+    pub page_x_mm: f64,
+    /// On the page, mm from its top edge.
+    pub page_y_mm: f64,
+    /// On the scan, pixels from the left of the picture as shown upright.
+    pub scan_x: f64,
+    /// On the scan, pixels from its top.
+    pub scan_y: f64,
+}
+
+impl From<ScanSpot> for signback_core::Spot {
+    fn from(s: ScanSpot) -> Self {
+        Self {
+            page_x_mm: s.page_x_mm,
+            page_y_mm: s.page_y_mm,
+            scan_x: s.scan_x,
+            scan_y: s.scan_y,
+        }
+    }
+}
+
 /// A sign-back review kept on this PC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewView {
@@ -3522,6 +3576,9 @@ pub struct ScanHint {
     /// The way to line it up that may work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_up: Option<LineUpBy>,
+    /// It can be lined up by hand, with `spots`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
 }
 
 /// A scan checked against the PDF.
@@ -3539,6 +3596,8 @@ pub struct ScanInfo {
     pub lined_up_by: LineUpBy,
     /// 0 when it was lined up by content.
     pub marks_found: usize,
+    /// Spots matched by hand to line it up; 0 when it lined itself up.
+    pub spots_by_hand: usize,
     /// How well the straightened scan matches the page (0 to 1).
     pub match_score: f64,
     /// Share of the page outside the picture.
@@ -3654,6 +3713,8 @@ pub struct SignbackPageRecord {
     pub ink_edits: usize,
     /// `content` is a weaker check than `marks`.
     pub lined_up_by: LineUpBy,
+    /// Spots matched by hand to line it up; 0 when it lined itself up.
+    pub spots_by_hand: usize,
 }
 
 /// A picture.

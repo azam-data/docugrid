@@ -21,11 +21,11 @@
 //!    spot, a map no scanner or camera makes, or two pages that fit alike:
 //!    each is refused with its reason. Nothing is guessed.
 
-use crate::SignbackError;
 use crate::analyse::{MIN_MATCH, TileShift, match_score, normalise, tile_shifts, warp};
 use crate::geom::Homography;
 use crate::raster::{Gray, Mask, Rgb};
 use crate::reference::{Exported, PageBox};
+use crate::{SignbackError, Spot};
 
 /// Resolution the points of a page are picked at.
 const DPI: f64 = 75.0;
@@ -121,7 +121,7 @@ pub(crate) fn place(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Place
     let mut doubt = None;
     let mut fits: Vec<Fit> = Vec::new();
     for (_, p, map) in first {
-        match tighten(pdf, scan, p, &map) {
+        match tighten(pdf, scan, p, &map, &[8, 5, 3]) {
             Ok(fit) => fits.push(fit),
             Err(e) => doubt = doubt.or(Some(e)),
         }
@@ -197,6 +197,145 @@ fn named(pages: &[usize]) -> String {
         [p] => format!("page {}", p + 1),
         _ => "any page".into(),
     }
+}
+
+// ---- By hand ---------------------------------------------------------------
+
+/// Most a spot given by hand may be off from where the print puts it, mm.
+const SPOT_OFF_MM: f64 = 5.0;
+/// Least distance of a spot from another one, and from the line through two
+/// others, mm: closer, they can't show how the page lies.
+const SPOT_SPREAD_MM: f64 = 15.0;
+
+/// Lays page `p` on the scan by `spots` that a person matched, then tightens
+/// and checks it by the print as [`place`] does. `scale` is the size of
+/// `scan` against the picture the spots were given on.
+///
+/// # Errors
+/// [`SignbackError::Spots`] when the spots can't be used or the print does
+/// not agree with them; the person may pick them again.
+pub(crate) fn place_by_hand(
+    pdf: &Exported,
+    scan: &Rgb,
+    scale: f64,
+    p: usize,
+    spots: &[Spot],
+) -> Result<Placed, SignbackError> {
+    let bad = SignbackError::Spots;
+    let n = p + 1;
+    if !(3..=4).contains(&spots.len()) {
+        return Err(bad(format!(
+            "give 3 or 4 spots to line a scan up by hand, not {}",
+            spots.len()
+        )));
+    }
+    let pb = pdf
+        .page_box(p)
+        .ok_or_else(|| SignbackError::Pdf(format!("the PDF has no page {n}")))?;
+    let (wmm, hmm) = (pb.width_mm(), pb.height_mm());
+    let (sw, sh) = (scan.w as f64 / scale, scan.h as f64 / scale);
+    for (i, s) in spots.iter().enumerate() {
+        let k = i + 1;
+        if ![s.page_x_mm, s.page_y_mm, s.scan_x, s.scan_y]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err(bad(format!("spot {k} has a value that is not a number")));
+        }
+        if !(0.0..=wmm).contains(&s.page_x_mm) || !(0.0..=hmm).contains(&s.page_y_mm) {
+            return Err(bad(format!(
+                "spot {k} is off page {n}: page_x_mm goes from 0 to {wmm:.0} and page_y_mm from 0 \
+                 to {hmm:.0}"
+            )));
+        }
+        if !(0.0..=sw).contains(&s.scan_x) || !(0.0..=sh).contains(&s.scan_y) {
+            return Err(bad(format!(
+                "spot {k} is off the scan: scan_x goes from 0 to {sw:.0} and scan_y from 0 to \
+                 {sh:.0} pixels"
+            )));
+        }
+    }
+    let page_mm: Vec<(f64, f64)> = spots.iter().map(|s| (s.page_x_mm, s.page_y_mm)).collect();
+    if let Some(m) = crowded(&page_mm) {
+        return Err(bad(format!(
+            "{m}, so the spots can't show how the page lies. Spread them out over the page, near \
+             the corners of the print"
+        )));
+    }
+    let k = DPI / 25.4;
+    let from: Vec<_> = page_mm.iter().map(|&(x, y)| (x * k, y * k)).collect();
+    let to: Vec<_> = spots
+        .iter()
+        .map(|s| (s.scan_x * scale, s.scan_y * scale))
+        .collect();
+    let laid_wrong = || {
+        bad(
+            "these spots would lay the page on the scan mirrored, bent or stretched. Check that \
+             each spot on the scan is the same place as its spot on the page"
+                .into(),
+        )
+    };
+    let map = Homography::fit(&from, &to).ok_or_else(laid_wrong)?;
+    turn_of(&map, wmm * k, hmm * k).ok_or_else(laid_wrong)?;
+    // The spots are as exact as a click: a wider first search.
+    let fit = tighten(pdf, scan, p, &map, &[16, 8, 5, 3]).map_err(|e| match e {
+        SignbackError::NoMatch(m) => bad(format!(
+            "lined up by these spots, {m}. If the scan is of this page, pick the spots again, \
+             more exactly"
+        )),
+        other => other,
+    })?;
+    let map = &fit.placed.map;
+    let k = crate::analyse::DPI / 25.4;
+    for (i, s) in spots.iter().enumerate() {
+        let (x, y) = (s.page_x_mm * k, s.page_y_mm * k);
+        let at = map.apply(x, y);
+        let next = map.apply(x + k, y);
+        let per_mm = (next.0 - at.0).hypot(next.1 - at.1);
+        let off = (at.0 - s.scan_x * scale).hypot(at.1 - s.scan_y * scale) / per_mm;
+        if off > SPOT_OFF_MM {
+            return Err(bad(format!(
+                "spot {} is about {off:.0} mm from where the print puts it on the scan. Pick it \
+                 again, on a sharp corner of the print such as the start of a line or the corner \
+                 of a table",
+                i + 1
+            )));
+        }
+    }
+    Ok(fit.placed)
+}
+
+/// What is wrong with spots that lie too close together or on one line.
+fn crowded(spots: &[(f64, f64)]) -> Option<String> {
+    let far = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+    for i in 0..spots.len() {
+        for j in i + 1..spots.len() {
+            if far(spots[i], spots[j]) < SPOT_SPREAD_MM {
+                return Some(format!(
+                    "spots {} and {} are less than {SPOT_SPREAD_MM:.0} mm apart on the page",
+                    i + 1,
+                    j + 1
+                ));
+            }
+        }
+    }
+    for i in 0..spots.len() {
+        for j in i + 1..spots.len() {
+            for l in (0..spots.len()).filter(|&l| l != i && l != j) {
+                let (a, b, c) = (spots[i], spots[j], spots[l]);
+                let cross = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+                if cross.abs() / far(a, b) < SPOT_SPREAD_MM {
+                    return Some(format!(
+                        "spot {} is almost on the line through spots {} and {}",
+                        l + 1,
+                        i + 1,
+                        j + 1
+                    ));
+                }
+            }
+        }
+    }
+    None
 }
 
 // ---- Points ----------------------------------------------------------------
@@ -548,21 +687,28 @@ fn fit(from: &[(f64, f64)], to: &[(f64, f64)], w: f64, h: f64) -> Option<Homogra
 
 // ---- Tightening ------------------------------------------------------------
 
-fn tighten(pdf: &Exported, scan: &Rgb, p: usize, map: &Homography) -> Result<Fit, SignbackError> {
+/// `reaches` are the widths searched around each tile, pixels at
+/// [`FINE_DPI`], one round each.
+fn tighten(
+    pdf: &Exported,
+    scan: &Rgb,
+    p: usize,
+    map: &Homography,
+    reaches: &[i64],
+) -> Result<Fit, SignbackError> {
     let gone = || SignbackError::Pdf(format!("could not draw page {}", p + 1));
     let page = pdf.render(p, FINE_DPI).ok_or_else(gone)?.gray();
     let (w, h) = (page.w as f64, page.h as f64);
     let mut map = map.after_scaling(DPI / FINE_DPI);
-    let mut reach = 8;
+    // The search gets narrower as the page falls into place.
+    let mut reaches = reaches.iter().peekable();
     let (laid, tiles) = loop {
         let laid = normalise(&warp(scan, &map, page.w, page.h, None), &page).gray();
+        let reach = reaches.next().copied().unwrap_or(3);
         let tiles = tile_shifts(&page, &laid, 60, reach);
-        // The search gets narrower as the page falls into place.
-        reach = match reach {
-            8 => 5,
-            5 => 3,
-            _ => break (laid, tiles),
-        };
+        if reaches.peek().is_none() {
+            break (laid, tiles);
+        }
         let firm: Vec<&TileShift> = tiles.iter().filter(|t| t.fits && t.firm).collect();
         if firm.len() < MIN_TILES {
             break (laid, tiles);

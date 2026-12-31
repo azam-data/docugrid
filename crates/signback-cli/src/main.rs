@@ -1,8 +1,8 @@
 //! `signback`: DocuGrid Smart Sign-Back from the command line.
 //!
 //! ```text
-//! signback check  <file.pdf> <scan.png|jpg> [--page N] [--line-up marks|content] [--ink ink.png] [--aligned aligned.png] [--json]
-//! signback merge  <file.pdf> <scan>[:N]... -o <signed.pdf> [--line-up marks|content] [--allow-findings]
+//! signback check  <file.pdf> <scan.png|jpg> [--page N] [--line-up marks|content] [--spots S] [--ink ink.png] [--aligned aligned.png] [--json]
+//! signback merge  <file.pdf> <scan>[:N]... -o <signed.pdf> [--line-up marks|content] [--spots S] [--allow-findings]
 //!                 [--allow-weaker-check] [--allow-signature-break]
 //! signback verify <signed.pdf> [--json]
 //! ```
@@ -10,21 +10,26 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use signback_core::{Check, Exported, LineUp, LinedUpBy, SignedPage, Verified};
+use signback_core::{Check, Exported, LineUp, LinedUpBy, SignedPage, Spot, Verified};
 
 const USAGE: &str = "\
 DocuGrid sign-back
 
   signback check  <file.pdf> <scan> [--page N] [--line-up marks|content]
-                  [--ink ink.png] [--aligned aligned.png] [--json]
+                  [--spots S] [--ink ink.png] [--aligned aligned.png] [--json]
       Lines a scan or photo (PNG or JPEG) of a printed page up with the PDF, and
       reports the ink and any changes to the printed content. A DocuGrid export
       is lined up by its corner marks, any other PDF by what is printed on the
       page, which is a weaker check. --line-up picks one.
+      --spots lines up by hand a page that can't be lined up by itself: 3 or 4
+      places found on both, each as page x,y in mm from the page's top-left
+      corner, =, and scan x,y in pixels of the picture, with spaces between:
+      --spots \"20,25=260,310 190,25=2470,300 20,270=250,3520\". The print
+      still has to agree with them. With more than one page, give --page.
 
   signback merge  <file.pdf> <scan>[:N] [<scan>[:N] ...] -o <signed.pdf> [--allow-findings]
                   [--allow-weaker-check] [--allow-signature-break]
-                  [--line-up marks|content]
+                  [--line-up marks|content] [--spots S]
       Checks each scan and merges its ink into the PDF on a locked layer named
       \"Signed Validation Overlay\". :N picks the page (1-based). Stops if a scan
       shows marks over or missing printed content, unless --allow-findings.
@@ -32,6 +37,7 @@ DocuGrid sign-back
       with the paper first (check --ink). A PDF with a digital signature needs
       --allow-signature-break, as readers will say it was changed after that.
       Give it a signed PDF in place of the export to add another round.
+      --spots, as for check, needs a single scan with its page (scan:N).
 
   signback verify <signed.pdf> [--json]
       Checks the sign-back record: is the original export still intact inside
@@ -135,6 +141,12 @@ fn page_arg(s: &str) -> Result<usize, String> {
 }
 
 fn line_up(a: &Args) -> Result<LineUp, String> {
+    if let Some(spots) = a.value("spots") {
+        if a.value("line-up").is_some() {
+            return Err("give --spots or --line-up, not both".into());
+        }
+        return spots_arg(spots).map(LineUp::Hand);
+    }
     a.value("line-up").map_or(Ok(LineUp::Auto), |v| {
         LineUp::named(v).ok_or(format!(
             "--line-up can't be \"{v}\". It is one of: marks, content"
@@ -142,9 +154,36 @@ fn line_up(a: &Args) -> Result<LineUp, String> {
     })
 }
 
+/// `"20,25=260,310 190,25=2470,300 ..."`: page mm = scan pixels.
+fn spots_arg(s: &str) -> Result<Vec<Spot>, String> {
+    let bad = |one: &str| {
+        format!(
+            "--spots: \"{one}\" is not a spot. Write each as page x,y in mm = scan x,y in pixels, \
+             such as 20,25=260,310, with spaces between them"
+        )
+    };
+    let pair = |t: &str| -> Option<(f64, f64)> {
+        let (x, y) = t.split_once(',')?;
+        Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+    };
+    s.split([' ', ';'])
+        .filter(|t| !t.is_empty())
+        .map(|one| {
+            let (page, scan) = one.split_once('=').ok_or_else(|| bad(one))?;
+            let ((px, py), (sx, sy)) = pair(page).zip(pair(scan)).ok_or_else(|| bad(one))?;
+            Ok(Spot {
+                page_x_mm: px,
+                page_y_mm: py,
+                scan_x: sx,
+                scan_y: sy,
+            })
+        })
+        .collect()
+}
+
 fn check(raw: &[String]) -> Result<ExitCode, String> {
-    let a = Args::parse(raw, &["page", "ink", "aligned", "line-up"])?;
-    a.only(&["page", "ink", "aligned", "json", "line-up"])?;
+    let a = Args::parse(raw, &["page", "ink", "aligned", "line-up", "spots"])?;
+    a.only(&["page", "ink", "aligned", "json", "line-up", "spots"])?;
     let [pdf, scan] = a.positional.as_slice() else {
         return Err(format!("check needs <exported.pdf> <scan>\n\n{USAGE}"));
     };
@@ -186,6 +225,9 @@ fn print_check(scan: &str, c: &Check) {
     };
     let by = match c.lined_up_by {
         LinedUpBy::Marks => format!("marks found {} of 4", c.marks_found),
+        LinedUpBy::Content if c.spots_by_hand > 0 => {
+            format!("lined up by {} spots given by hand", c.spots_by_hand)
+        }
         LinedUpBy::Content => "lined up by content".to_owned(),
     };
     println!("  {by}, {turn}, match {:.0} %", c.match_score * 100.0);
@@ -216,7 +258,7 @@ fn print_check(scan: &str, c: &Check) {
 }
 
 fn merge(raw: &[String]) -> Result<ExitCode, String> {
-    let a = Args::parse(raw, &["o", "output", "line-up"])?;
+    let a = Args::parse(raw, &["o", "output", "line-up", "spots"])?;
     a.only(&[
         "o",
         "output",
@@ -224,6 +266,7 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
         "allow-weaker-check",
         "allow-signature-break",
         "line-up",
+        "spots",
     ])?;
     let out = a
         .value("o")
@@ -252,6 +295,9 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
         return Ok(ExitCode::from(2));
     }
     let by = line_up(&a)?;
+    if matches!(by, LineUp::Hand(_)) && scans.len() > 1 {
+        return Err("--spots are for one scan: merge the others in a second run".into());
+    }
     let mut pages = Vec::new();
     let (mut blocked, mut weaker) = (false, false);
     for s in scans {
@@ -262,8 +308,15 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
             }
             _ => (s.as_str(), None),
         };
-        let c = signback_core::check_signed(&exported, &pdf, &ready.rounds, &read(path)?, page, by)
-            .map_err(|e| format!("{path}: {e}"))?;
+        let c = signback_core::check_signed(
+            &exported,
+            &pdf,
+            &ready.rounds,
+            &read(path)?,
+            page,
+            by.clone(),
+        )
+        .map_err(|e| format!("{path}: {e}"))?;
         print_check(path, &c);
         if c.has_tamper_findings() {
             blocked = true;
@@ -345,9 +398,10 @@ fn print_verify(path: &str, v: &Verified) {
             &p.ink_sha256[..p.ink_sha256.len().min(12)],
             p.match_score * 100.0,
             p.findings,
-            match p.lined_up_by {
-                LinedUpBy::Marks => "",
-                LinedUpBy::Content => ", lined up by content (a weaker check)",
+            match (p.lined_up_by, p.spots_by_hand) {
+                (LinedUpBy::Marks, _) => "",
+                (LinedUpBy::Content, 0) => ", lined up by content (a weaker check)",
+                (LinedUpBy::Content, _) => ", lined up by hand and content (a weaker check)",
             }
         );
     }
