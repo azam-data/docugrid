@@ -14,7 +14,7 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 
 1. **Lining up by content (done):** the engine, the commands, the record; and room in the
    download.
-2. **The Review Studio, and other people's PDFs:** the window says how a scan was lined up,
+2. **The Review Studio, and other people's PDFs (done):** the window says how a scan was lined up,
    shows the weaker check clearly, and asks for the page when pages look alike; merging into
    files of other programs made safe (list below). Help text.
 3. **By hand, and the hard cases:** when a page can't be lined up by itself, the user (or a
@@ -58,21 +58,46 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 - `package-portable.ps1` packs with 7-Zip (still a plain Deflate zip): about 4 % smaller with
   everything in it. The real figure is in the Windows release log.
 
-## For session 2
+## What session 2 built
 
-- **Window:** `signback.js` line 119 says "0 of 4 marks" for a content check; say "lined up by
-  its print, a weaker check" from `lined_up_by`. The texts in `index.html` (`sb-pdf`) and
-  `docs/guide/sign-back.md` still say that only DocuGrid's PDFs work. When the answer lists
-  pages that look alike, offer them. Offer `line_up: content` when marks are not found.
-- **Merging into other programs' PDFs**, not safe yet:
-  - rotated pages (`/Rotate`) are refused at opening; many scanned and landscape PDFs have them;
-  - a page whose content leaves a `q` open could move the ink (`merge.rs` wraps the content in
-    one `q`/`Q`): count them, and after merging, draw the page and check that the ink is where
-    it was put;
-  - a PDF that carries a digital signature: adding ink makes readers say it was changed; warn
-    before saving;
-  - `UserUnit`; encrypted PDFs with an empty password (refused now, at saving: say so at opening).
-- Decide whether saving a content check needs the tick that warnings need.
+- **`signback-core/src/landing.rs`:** `wrap` reads the page's content (`Exported::leftover`), closes
+  what it leaves open (`q`, text, layers) and places the ink by the page's rotation, crop box and
+  `UserUnit` (`UserSpace::at`). `landed` draws each signed page before and after merging (100 dpi):
+  ink that is off by more than 0.5 mm, or any other change, is an error. `merge` always does both, so
+  the app, `dgd` and `signback` can't save such a file.
+- **`merge::ready`** looks a PDF over when it is opened: refuses encrypted ones (with or without a
+  password to open) and ones with something in front of `%PDF-`; counts digital signatures and has the
+  warning. At saving: a page shown twice in the page tree, content whose look depends on a lone `Q`
+  (`Leftover::tangled`), and pages whose size readers don't agree on are refused.
+- `PageBox` is the page as shown and printed, so everything before merging works on turned pages as
+  it did. Pages over about A0 are refused (memory).
+- **Saving needs a yes for each thing to look at:** `accept_findings` as before, `accept_weaker_check`
+  for scans lined up by content, `accept_signature_break` for a PDF with a digital signature.
+  Without one, the answer names it. The content tick was the open question: the safer way was taken,
+  since only a person can see that the ink sits where it is on the paper. `signback merge` has
+  `--allow-weaker-check` and `--allow-signature-break`.
+- **A refused scan can be tried again without picking it:** the error has `alike_pages` or `line_up`
+  (`ScanHint`), and `signback_add_scan` takes `again`. The window shows them as buttons
+  (`signbackmodel.js`). Corner marks that were found but fit no page also offer content: with corners
+  cut off, dots in the text were taken for marks, and the scan was only called a wrong page.
+- Ticks are taken off when a scan is added.
+- The sample PDFs of session 1 were not in the repository (`.gitignore` has `*.pdf`); they were made
+  again with `make.py` and `samples/*.pdf` is let through.
+- Tests: `signback-core/tests/landing.rs` (odd PDFs; `LANDING_DIR` keeps the files, which pdfium and
+  Poppler drew the same way), `signback_any.rs`, `signback_studio.rs`, `signbackmodel.test.mjs`, one
+  more e2e test in `signback.spec.mjs` (first runs in CI).
+
+## For session 3
+
+- **By hand:** 3 or 4 matching spots for a page that can't be lined up by itself, as a field of
+  `signback_add_scan` (flat, with `again` for the scan that was refused), and picked in the window.
+  The checks of `content.rs` decide whether to take them. The answer can offer it through `ScanHint`.
+- Real paper scans, if the owner has some. Speed on long PDFs (every page is drawn and compared for a
+  content check; merging draws each signed page twice).
+- The guide page has the content check, the ticks and what can't be signed; add lining up by hand. Its
+  picture still shows a marks check, which is right.
+- Phase end: full checks in the small session after it. The Windows sample folder of CI has two more
+  files (`other-program*`).
 
 ## Known limits
 
@@ -81,3 +106,7 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 - Asian text whose font uses a built-in character map (`embed-cmaps`, off) may be drawn without it.
 - Very thin lines on a coarse photo are reported as missing print.
 - Not tried on real paper: all scans in the tests are made by the tests.
+- The check after merging uses DocuGrid's own drawing of the page. What that can't draw (very rare
+  fonts, some CJK) is the same before and after, so it can't be compared there.
+- Whether Acrobat calls a digital signature broken after ink is added wasn't tried; the warning says
+  that readers will say the file was changed.
