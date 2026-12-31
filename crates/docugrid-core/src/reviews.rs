@@ -319,6 +319,7 @@ mod tests {
             check: Check {
                 page,
                 quarter_turns: 0,
+                lined_up_by: signback_core::LinedUpBy::Content,
                 marks_found: 4,
                 match_score: 0.98,
                 outside_share: 0.0,

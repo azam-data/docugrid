@@ -34,7 +34,11 @@ pub fn paper(pdf: &[u8], index: usize) -> Rgb {
 /// in the picture (`fill`), with uneven light, blur and noise.
 pub fn photo(page: &Rgb, quarter: usize, degrees: f64, tilt: f64, fill: f64) -> Vec<u8> {
     let (w, h) = (page.w as f64, page.h as f64);
-    let (cw, ch) = if quarter.is_multiple_of(2) { (w, h) } else { (h, w) };
+    let (cw, ch) = if quarter.is_multiple_of(2) {
+        (w, h)
+    } else {
+        (h, w)
+    };
     let (cw, ch) = (cw * 1.15, ch * 1.15);
     let turn = (quarter as f64 * 90.0 + degrees).to_radians();
     let (s, c) = turn.sin_cos();
