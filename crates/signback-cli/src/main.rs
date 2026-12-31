@@ -1,25 +1,28 @@
 //! `signback`: DocuGrid Smart Sign-Back from the command line.
 //!
 //! ```text
-//! signback check  <exported.pdf> <scan.png|jpg> [--page N] [--ink ink.png] [--aligned aligned.png] [--json]
-//! signback merge  <exported.pdf> <scan>[:N]... -o <signed.pdf> [--allow-findings]
+//! signback check  <file.pdf> <scan.png|jpg> [--page N] [--line-up marks|content] [--ink ink.png] [--aligned aligned.png] [--json]
+//! signback merge  <file.pdf> <scan>[:N]... -o <signed.pdf> [--line-up marks|content] [--allow-findings]
 //! signback verify <signed.pdf> [--json]
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use signback_core::{Check, Exported, SignedPage, Verified};
+use signback_core::{Check, Exported, LineUp, LinedUpBy, SignedPage, Verified};
 
 const USAGE: &str = "\
 DocuGrid sign-back
 
-  signback check  <exported.pdf> <scan> [--page N] [--ink ink.png] [--aligned aligned.png] [--json]
-      Finds the corner marks on a scan or photo (PNG or JPEG) of a printed page,
-      lines it up with the exported PDF, and reports the ink and any changes
-      to the printed content.
+  signback check  <file.pdf> <scan> [--page N] [--line-up marks|content]
+                  [--ink ink.png] [--aligned aligned.png] [--json]
+      Lines a scan or photo (PNG or JPEG) of a printed page up with the PDF, and
+      reports the ink and any changes to the printed content. A DocuGrid export
+      is lined up by its corner marks, any other PDF by what is printed on the
+      page, which is a weaker check. --line-up picks one.
 
-  signback merge  <exported.pdf> <scan>[:N] [<scan>[:N] ...] -o <signed.pdf> [--allow-findings]
+  signback merge  <file.pdf> <scan>[:N] [<scan>[:N] ...] -o <signed.pdf> [--allow-findings]
+                  [--line-up marks|content]
       Checks each scan and merges its ink into the PDF on a locked layer named
       \"Signed Validation Overlay\". :N picks the page (1-based). Stops if a scan
       shows marks over or missing printed content, unless --allow-findings.
@@ -126,14 +129,24 @@ fn page_arg(s: &str) -> Result<usize, String> {
     }
 }
 
+fn line_up(a: &Args) -> Result<LineUp, String> {
+    a.value("line-up").map_or(Ok(LineUp::Auto), |v| {
+        LineUp::named(v).ok_or(format!(
+            "--line-up can't be \"{v}\". It is one of: marks, content"
+        ))
+    })
+}
+
 fn check(raw: &[String]) -> Result<ExitCode, String> {
-    let a = Args::parse(raw, &["page", "ink", "aligned"])?;
-    a.only(&["page", "ink", "aligned", "json"])?;
+    let a = Args::parse(raw, &["page", "ink", "aligned", "line-up"])?;
+    a.only(&["page", "ink", "aligned", "json", "line-up"])?;
     let [pdf, scan] = a.positional.as_slice() else {
         return Err(format!("check needs <exported.pdf> <scan>\n\n{USAGE}"));
     };
     let page = a.value("page").map(page_arg).transpose()?;
-    let c = signback_core::check(&read(pdf)?, &read(scan)?, page).map_err(|e| e.to_string())?;
+    let exported = Exported::open(&read(pdf)?).map_err(|e| e.to_string())?;
+    let c = signback_core::check_by(&exported, &read(scan)?, page, line_up(&a)?)
+        .map_err(|e| e.to_string())?;
     if let Some(p) = a.value("ink") {
         match &c.ink {
             Some(ink) => write(Path::new(p), &ink.png())?,
@@ -166,11 +179,11 @@ fn print_check(scan: &str, c: &Check) {
         2 => "upside down",
         _ => "turned a quarter anticlockwise",
     };
-    println!(
-        "  marks found {} of 4, {turn}, match {:.0} %",
-        c.marks_found,
-        c.match_score * 100.0
-    );
+    let by = match c.lined_up_by {
+        LinedUpBy::Marks => format!("marks found {} of 4", c.marks_found),
+        LinedUpBy::Content => "lined up by content".to_owned(),
+    };
+    println!("  {by}, {turn}, match {:.0} %", c.match_score * 100.0);
     match &c.ink {
         Some(i) => println!(
             "  ink: {:.0} x {:.0} mm at {:.0} mm from the left, {:.0} mm from the top",
@@ -198,8 +211,8 @@ fn print_check(scan: &str, c: &Check) {
 }
 
 fn merge(raw: &[String]) -> Result<ExitCode, String> {
-    let a = Args::parse(raw, &["o", "output"])?;
-    a.only(&["o", "output", "allow-findings"])?;
+    let a = Args::parse(raw, &["o", "output", "line-up"])?;
+    a.only(&["o", "output", "allow-findings", "line-up"])?;
     let out = a
         .value("o")
         .or_else(|| a.value("output"))
@@ -219,6 +232,7 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
     let pdf = read(pdf_path)?;
     let exported = Exported::open(&pdf).map_err(|e| e.to_string())?;
     let rounds = signback_core::rounds(&pdf).map_err(|e| e.to_string())?;
+    let by = line_up(&a)?;
     let mut pages = Vec::new();
     let mut blocked = false;
     for s in scans {
@@ -229,7 +243,7 @@ fn merge(raw: &[String]) -> Result<ExitCode, String> {
             }
             _ => (s.as_str(), None),
         };
-        let c = signback_core::check_signed(&exported, &pdf, &rounds, &read(path)?, page)
+        let c = signback_core::check_signed(&exported, &pdf, &rounds, &read(path)?, page, by)
             .map_err(|e| format!("{path}: {e}"))?;
         print_check(path, &c);
         if c.has_tamper_findings() {
@@ -297,12 +311,16 @@ fn print_verify(path: &str, v: &Verified) {
     println!("  overlay layer locked: {}", yes(v.overlay_locked));
     for (round, p) in v.pages() {
         println!(
-            "  round {round}, page {}: scan {}..., ink {}..., match {:.0} %, findings {}",
+            "  round {round}, page {}: scan {}..., ink {}..., match {:.0} %, findings {}{}",
             p.page,
             &p.scan_sha256[..p.scan_sha256.len().min(12)],
             &p.ink_sha256[..p.ink_sha256.len().min(12)],
             p.match_score * 100.0,
-            p.findings
+            p.findings,
+            match p.lined_up_by {
+                LinedUpBy::Marks => "",
+                LinedUpBy::Content => ", lined up by content (a weaker check)",
+            }
         );
     }
     println!("  signed file SHA-256: {}", v.signed_sha256);

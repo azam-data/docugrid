@@ -24,6 +24,7 @@ use docugrid_typeset::theme::{
 use serde::{Deserialize, Serialize};
 
 use crate::sql_history::SqlRun;
+use signback_core::{LineUp, LinedUpBy};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
@@ -1243,10 +1244,15 @@ pub enum Request {
     /// gave it, and its ink as it is now.
     SignbackShowScan { scan: u32 },
     /// Step 1: pick a scan or photo of a signed page and check it against
-    /// the PDF. `page` (1-based) skips the search for the page.
+    /// the PDF. `page` (1-based) skips the search for the page. The scan is
+    /// lined up by the corner marks of a DocuGrid export, and by the print on
+    /// the page for any other PDF, which is a weaker check (`lined_up_by`
+    /// and `notes` say so). `line_up`: `marks` or `content` picks one.
     SignbackAddScan {
         #[serde(default)]
         page: Option<u32>,
+        #[serde(default)]
+        line_up: Option<LineUpBy>,
     },
     /// Step 2: clear specks from a scan's ink with brush strokes.
     SignbackErase {
@@ -3496,6 +3502,9 @@ pub struct ScanInfo {
     pub page_height_mm: f64,
     /// How far the picture was turned, in quarter turns clockwise.
     pub quarter_turns: u8,
+    /// `content` is a weaker check than `marks`.
+    pub lined_up_by: LineUpBy,
+    /// 0 when it was lined up by content.
     pub marks_found: usize,
     /// How well the straightened scan matches the page (0 to 1).
     pub match_score: f64,
@@ -3536,6 +3545,35 @@ pub struct FindingView {
     pub w_mm: f64,
     pub h_mm: f64,
     pub area_mm2: f64,
+}
+
+/// What a scan is lined up with its page by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum LineUpBy {
+    /// The four corner marks of a DocuGrid export.
+    Marks,
+    /// What is printed on the page.
+    Content,
+}
+
+impl From<LineUpBy> for LineUp {
+    fn from(by: LineUpBy) -> Self {
+        match by {
+            LineUpBy::Marks => Self::Marks,
+            LineUpBy::Content => Self::Content,
+        }
+    }
+}
+
+impl From<LinedUpBy> for LineUpBy {
+    fn from(by: LinedUpBy) -> Self {
+        match by {
+            LinedUpBy::Marks => Self::Marks,
+            LinedUpBy::Content => Self::Content,
+        }
+    }
 }
 
 /// The ink kept from a scan, placed on the page (mm from the top-left).
@@ -3581,6 +3619,8 @@ pub struct SignbackPageRecord {
     pub match_score: f64,
     pub findings: usize,
     pub ink_edits: usize,
+    /// `content` is a weaker check than `marks`.
+    pub lined_up_by: LineUpBy,
 }
 
 /// A picture.

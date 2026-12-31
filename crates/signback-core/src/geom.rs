@@ -20,6 +20,62 @@ impl Homography {
     /// The map taking each `from[i]` to `to[i]`: projective for four or
     /// more pairs (least squares), affine for three.
     pub fn fit(from: &[(f64, f64)], to: &[(f64, f64)]) -> Option<Self> {
+        Self::solved(from, to, from.len() >= 4)
+    }
+
+    /// The affine map (no perspective) that fits three or more pairs best.
+    pub fn affine(from: &[(f64, f64)], to: &[(f64, f64)]) -> Option<Self> {
+        Self::solved(from, to, false)
+    }
+
+    /// The best map of two or more pairs that only turns, resizes and moves.
+    pub fn similar(from: &[(f64, f64)], to: &[(f64, f64)]) -> Option<Self> {
+        if from.len() != to.len() || from.len() < 2 {
+            return None;
+        }
+        let n = from.len() as f64;
+        let mean = |p: &[(f64, f64)]| {
+            let s = p.iter().fold((0.0, 0.0), |a, q| (a.0 + q.0, a.1 + q.1));
+            (s.0 / n, s.1 / n)
+        };
+        let (f, t) = (mean(from), mean(to));
+        let (mut c, mut s, mut all) = (0.0, 0.0, 0.0);
+        for (p, q) in from.iter().zip(to) {
+            let (x, y) = (p.0 - f.0, p.1 - f.1);
+            let (u, v) = (q.0 - t.0, q.1 - t.1);
+            c += x * u + y * v;
+            s += x * v - y * u;
+            all += x * x + y * y;
+        }
+        if all < 1e-9 {
+            return None;
+        }
+        let (c, s) = (c / all, s / all);
+        let (dx, dy) = (t.0 - c * f.0 + s * f.1, t.1 - s * f.0 - c * f.1);
+        Some(Self {
+            m: [c, -s, dx, s, c, dy, 0.0, 0.0, 1.0],
+        })
+    }
+
+    /// This map for points measured in pixels `k` times as large.
+    pub fn after_scaling(&self, k: f64) -> Self {
+        let m = &self.m;
+        Self {
+            m: [
+                m[0] * k,
+                m[1] * k,
+                m[2],
+                m[3] * k,
+                m[4] * k,
+                m[5],
+                m[6] * k,
+                m[7] * k,
+                m[8],
+            ],
+        }
+    }
+
+    fn solved(from: &[(f64, f64)], to: &[(f64, f64)], perspective: bool) -> Option<Self> {
         if from.len() != to.len() || from.len() < 3 {
             return None;
         }
@@ -34,7 +90,7 @@ impl Homography {
             .iter()
             .map(|&(x, y)| ((x - tx) * ts, (y - ty) * ts))
             .collect();
-        let n = if from.len() >= 4 { 8 } else { 6 };
+        let n = if perspective { 8 } else { 6 };
         let mut ata = vec![0.0f64; n * n];
         let mut atb = vec![0.0f64; n];
         for (&(x, y), &(u, v)) in f.iter().zip(&t) {
@@ -159,5 +215,17 @@ mod tests {
         let h = Homography::fit(&from, &to).expect("fit");
         let (x, y) = h.apply(100.0, 100.0);
         assert!((x - 105.0).abs() < 1e-9 && (y - 125.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_similar_map_turns_resizes_and_moves() {
+        let from = [(0.0, 0.0), (100.0, 0.0), (40.0, 90.0)];
+        // A quarter turn, twice the size, moved.
+        let to = from.map(|(x, y)| (300.0 - 2.0 * y, 10.0 + 2.0 * x));
+        let h = Homography::similar(&from, &to).expect("fit");
+        let (x, y) = h.apply(7.0, 9.0);
+        assert!((x - 282.0).abs() < 1e-9 && (y - 24.0).abs() < 1e-9);
+        let (x, y) = h.after_scaling(0.5).apply(14.0, 18.0);
+        assert!((x - 282.0).abs() < 1e-9 && (y - 24.0).abs() < 1e-9);
     }
 }

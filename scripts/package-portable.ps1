@@ -58,7 +58,19 @@ if ($LASTEXITCODE -ne 0) { throw 'third-party notices failed' }
 
 $zip = Join-Path $out "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path $folder -DestinationPath $zip -CompressionLevel Optimal
+# 7-Zip packs the same Deflate zip, which Windows opens by itself, about 4 %
+# smaller (some 3 MB). It is on GitHub's Windows machines; without it, the zip
+# is only larger.
+$sevenZip = @('7z', (Join-Path $env:ProgramFiles '7-Zip\7z.exe')) |
+    ForEach-Object { Get-Command $_ -CommandType Application -ErrorAction SilentlyContinue } |
+    Select-Object -First 1
+if ($sevenZip) {
+    & $sevenZip.Source a -tzip -mm=Deflate -mx=9 -bso0 -bsp0 $zip $folder
+    if ($LASTEXITCODE -ne 0) { throw "7-Zip failed: $LASTEXITCODE" }
+} else {
+    Write-Host 'Note: 7-Zip is not installed, so the zip is packed less tightly'
+    Compress-Archive -Path $folder -DestinationPath $zip -CompressionLevel Optimal
+}
 $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
 "$hash  $name.zip" | Out-File -FilePath "$zip.sha256" -Encoding ascii
 

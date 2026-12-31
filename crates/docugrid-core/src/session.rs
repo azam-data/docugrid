@@ -1333,7 +1333,7 @@ impl<H: Host> Session<H> {
             Request::SignbackDropReview { id } => reply(self.signback_drop_review(&id)?),
             Request::SignbackState => reply(self.signback_state()?),
             Request::SignbackShowScan { scan } => reply(self.signback_show_scan(scan)?),
-            Request::SignbackAddScan { page } => self.signback_add_scan(page),
+            Request::SignbackAddScan { page, line_up } => self.signback_add_scan(page, line_up),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
             Request::SignbackUndoErase { scan } => reply(self.signback_undo_erase(scan)?),
             Request::SignbackRemoveScan { scan } => reply(self.signback_remove_scan(scan)?),

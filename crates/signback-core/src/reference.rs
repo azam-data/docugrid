@@ -1,7 +1,8 @@
 //! The exported PDF as a picture: each page drawn with hayro (a pure-Rust
-//! PDF rasteriser), plus where its corner marks are.
+//! PDF rasteriser), plus where its corner marks are, if it has them.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
@@ -10,7 +11,7 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{RenderCache, RenderSettings};
 
 use crate::raster::Rgb;
-use crate::{MARK_INSET_MM, SignbackError};
+use crate::{MARK_INSET_MM, MARK_SIZE_MM, SignbackError};
 
 pub const PT_PER_MM: f64 = 72.0 / 25.4;
 /// Largest PDF the tool opens.
@@ -56,6 +57,8 @@ impl PageBox {
 pub struct Exported {
     pdf: Pdf,
     boxes: Vec<PageBox>,
+    /// A page drawn so far uses a font that is not in the file.
+    lacks_fonts: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Exported {
@@ -82,7 +85,7 @@ impl Exported {
         for page in pdf.pages().iter() {
             if !matches!(page.rotation(), Rotation::None) {
                 return Err(SignbackError::Pdf(
-                    "the PDF has rotated pages; sign-back works on DocuGrid exports".into(),
+                    "the PDF has rotated pages, which sign-back can't line up".into(),
                 ));
             }
             let r = page.intersected_crop_box();
@@ -96,7 +99,17 @@ impl Exported {
         if boxes.is_empty() {
             return Err(SignbackError::Pdf("the PDF has no pages".into()));
         }
-        Ok(Self { pdf, boxes })
+        Ok(Self {
+            pdf,
+            boxes,
+            lacks_fonts: Arc::default(),
+        })
+    }
+
+    /// A page drawn so far uses a font that the PDF doesn't carry, so another
+    /// one stands in for it.
+    pub fn lacks_fonts(&self) -> bool {
+        self.lacks_fonts.load(Ordering::Relaxed)
     }
 
     pub fn page_count(&self) -> usize {
@@ -105,6 +118,33 @@ impl Exported {
 
     pub fn page_box(&self, index: usize) -> Option<PageBox> {
         self.boxes.get(index).copied()
+    }
+
+    /// Do `pages` carry the corner marks of a DocuGrid export? An export has
+    /// them on every page, so the first few tell.
+    pub fn has_marks(&self, pages: &[usize]) -> bool {
+        const DPI: f64 = 100.0;
+        !pages.is_empty()
+            && pages.iter().take(3).all(|&p| {
+                let (Some(pb), Some(page)) = (self.page_box(p), self.render(p, DPI)) else {
+                    return false;
+                };
+                let g = page.gray();
+                let half = f64::from(MARK_SIZE_MM) / 2.0 / 25.4 * DPI;
+                // Dark in the middle, blank paper all around.
+                let at = |x: f64, y: f64| {
+                    let (x, y) = (x as usize, y as usize);
+                    (x < g.w && y < g.h).then(|| g.get(x, y))
+                };
+                pb.marks_px(DPI).iter().all(|&(x, y)| {
+                    at(x, y).is_some_and(|v| v < 0.3)
+                        && (0..16).all(|k| {
+                            let a = f64::from(k) / 16.0 * std::f64::consts::TAU;
+                            let r = half * 2.2;
+                            at(x + r * a.cos(), y + r * a.sin()).is_some_and(|v| v > 0.8)
+                        })
+                })
+            })
     }
 
     /// Draws page `index` (0-based) at `dpi` on white.
@@ -137,7 +177,13 @@ impl Exported {
             bg_color: WHITE,
         };
         let cache = RenderCache::new();
-        let pixmap = hayro::render(page, &cache, &InterpreterSettings::default(), &settings);
+        let mut interpreter = InterpreterSettings::default();
+        let (stand_in, lacks) = (interpreter.font_resolver, Arc::clone(&self.lacks_fonts));
+        interpreter.font_resolver = Arc::new(move |query| {
+            lacks.store(true, Ordering::Relaxed);
+            stand_in(query)
+        });
+        let pixmap = hayro::render(page, &cache, &interpreter, &settings);
         Some((w, h, pixmap.data_as_u8_slice().to_vec()))
     }
 }

@@ -33,7 +33,7 @@ use lopdf::{Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream,
 use serde::{Deserialize, Serialize};
 
 use crate::reference::PT_PER_MM;
-use crate::{Check, Ink, SignbackError, sha256_hex};
+use crate::{Check, Ink, LinedUpBy, SignbackError, sha256_hex};
 
 /// Name of the layer that holds the signed ink of the first round.
 pub const OVERLAY_LAYER: &str = "Signed Validation Overlay";
@@ -54,6 +54,7 @@ pub struct SignedPage {
     pub findings: usize,
     /// Brush strokes the reviewer used to clear specks from the ink.
     pub ink_edits: usize,
+    pub lined_up_by: LinedUpBy,
 }
 
 impl SignedPage {
@@ -66,6 +67,7 @@ impl SignedPage {
             match_score: c.match_score,
             findings: c.findings.len(),
             ink_edits: 0,
+            lined_up_by: c.lined_up_by,
         })
     }
 }
@@ -84,6 +86,10 @@ pub struct PageRecord {
     /// findings above are counted from the scan before any clean-up).
     #[serde(default)]
     pub ink_edits: usize,
+    /// What the scan was lined up by. Left out for the corner marks, as in
+    /// the records written before there was another way.
+    #[serde(default, skip_serializing_if = "LinedUpBy::is_marks")]
+    pub lined_up_by: LinedUpBy,
 }
 
 /// The layer that holds the ink of `round` (1 is the first).
@@ -140,6 +146,7 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
             match_score: (p.match_score * 1000.0).round() / 1000.0,
             findings: p.findings,
             ink_edits: p.ink_edits,
+            lined_up_by: p.lined_up_by,
         })
         .collect();
     let xmp = new_xmp(&doc, catalog_id, pdf, &records, &layer)?;
@@ -161,7 +168,7 @@ pub fn merge(pdf: &[u8], pages: &[SignedPage]) -> Result<Vec<u8>, SignbackError>
 
     for p in pages {
         let page_id = page_ids[&(p.page as u32 + 1)];
-        let [x0, _y0, _x1, y1] = media_box(inc.get_prev_documents(), page_id)
+        let [x0, _y0, _x1, y1] = shown_box(inc.get_prev_documents(), page_id)
             .ok_or_else(|| fail(format!("page {} has no MediaBox", p.page + 1)))?;
         let image = ink_image(&mut inc.new_document, &p.ink);
         let n = p.page + 1;
@@ -598,11 +605,32 @@ fn add_property(
 
 // ---- Pages and images ----------------------------------------------------
 
-fn media_box(doc: &Document, page: ObjectId) -> Option<[f64; 4]> {
+/// The part of the page that is shown and printed, which the ink was placed
+/// on: its crop box, within the media box.
+fn shown_box(doc: &Document, page: ObjectId) -> Option<[f64; 4]> {
+    let media = page_box(doc, page, b"MediaBox")?;
+    let Some(crop) = page_box(doc, page, b"CropBox") else {
+        return Some(media);
+    };
+    let both = [
+        media[0].max(crop[0]),
+        media[1].max(crop[1]),
+        media[2].min(crop[2]),
+        media[3].min(crop[3]),
+    ];
+    Some(if both[0] < both[2] && both[1] < both[3] {
+        both
+    } else {
+        media
+    })
+}
+
+/// The box `key` of the page, its own or its parent's.
+fn page_box(doc: &Document, page: ObjectId, key: &[u8]) -> Option<[f64; 4]> {
     let mut id = page;
     for _ in 0..32 {
         let dict = doc.get_dictionary(id).ok()?;
-        if let Ok(b) = dict.get(b"MediaBox") {
+        if let Ok(b) = dict.get(key) {
             let list = deref(doc, b)?.as_array().ok()?;
             if list.len() != 4 {
                 return None;

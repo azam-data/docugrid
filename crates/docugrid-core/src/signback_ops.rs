@@ -23,13 +23,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use dgd_vault::{read_limited, write_atomic};
 use signback_core::reference::MAX_PDF_BYTES;
 use signback_core::scan::{MAX_SCAN_BYTES, preview_png};
-use signback_core::{Exported, Ink, Round, SignedPage, Verified, raster::Rgb};
+use signback_core::{Exported, Ink, LineUp, LinedUpBy, Round, SignedPage, Verified, raster::Rgb};
 
 use super::calc_ops::no_such;
 use super::{Host, Response, Result, Session, Step};
 use crate::host::FileKind;
 use crate::ipc::{
-    BrushStroke, FindingView, InkView, ScanInfo, ScanView, SignbackPageRecord, SignbackRecord,
+    BrushStroke, FindingView, InkView, LineUpBy, ScanInfo, ScanView, SignbackPageRecord,
+    SignbackRecord,
 };
 use crate::reviews::{ReviewScan, Reviews, clear};
 use crate::util::{base64, file_name};
@@ -150,6 +151,7 @@ impl Studio {
             page_width_mm,
             page_height_mm,
             quarter_turns: check.quarter_turns,
+            lined_up_by: check.lined_up_by.into(),
             marks_found: check.marks_found,
             match_score: check.match_score,
             outside_share: check.outside_share,
@@ -229,7 +231,15 @@ impl Studio {
         let (was, now) = (old.scan_list(), self.scan_list());
         for (id, (page, strokes)) in &now {
             match was.get(id) {
-                None => out.push(format!("Add a scan of page {page} to the sign-back studio.")),
+                None => {
+                    let mut text = format!("Add a scan of page {page} to the sign-back studio.");
+                    let scan = self.scans.iter().find(|s| s.id == *id);
+                    if scan.is_some_and(|s| s.check.lined_up_by == LinedUpBy::Content) {
+                        text += " It is lined up by what is printed on the page, a weaker check \
+                                 than corner marks.";
+                    }
+                    out.push(text);
+                }
                 Some((_, before)) if before < strokes => {
                     let n = strokes - before;
                     let strokes = if n == 1 { "stroke" } else { "strokes" };
@@ -346,7 +356,11 @@ impl<H: Host> Session<H> {
         }))
     }
 
-    pub(super) fn signback_add_scan(&mut self, page: Option<u32>) -> Result<Step> {
+    pub(super) fn signback_add_scan(
+        &mut self,
+        page: Option<u32>,
+        line_up: Option<LineUpBy>,
+    ) -> Result<Step> {
         let (reference, pages) = {
             let st = lock(&self.studio);
             let pdf = st.pdf()?;
@@ -363,16 +377,17 @@ impl<H: Host> Session<H> {
         let page = match page {
             None => None,
             Some(p) if p >= 1 && (p as usize) <= pages => Some(p as usize - 1),
-            Some(p) => return Err(format!("The PDF has no page {p}.")),
+            Some(p) => return Err(format!("The PDF has no page {p}. Its pages: 1 to {pages}.")),
         };
         let Some(path) = self.host.pick_open(FileKind::Scan) else {
             return Ok(Step::Reply(Response::Cancelled));
         };
         let name = file_name(&path);
         let scan = read_limited(&path, MAX_SCAN_BYTES).map_err(|e| e.to_string())?;
+        let by = line_up.map_or(LineUp::Auto, Into::into);
         let studio = Arc::clone(&self.studio);
         Ok(Step::Later(Box::new(move || {
-            check_scan(&studio, &reference, &scan, page, name).unwrap_or_else(Response::error)
+            check_scan(&studio, &reference, &scan, (page, by), name).unwrap_or_else(Response::error)
         })))
     }
 
@@ -591,11 +606,11 @@ fn check_scan(
     studio: &SharedStudio,
     pdf: &Reference,
     scan: &[u8],
-    page: Option<usize>,
+    (page, by): (Option<usize>, LineUp),
     name: String,
 ) -> Result<Response> {
     let exported = Exported::open(&pdf.bytes).map_err(|e| e.to_string())?;
-    let mut check = signback_core::check_signed(&exported, &pdf.bytes, &pdf.rounds, scan, page)
+    let mut check = signback_core::check_signed(&exported, &pdf.bytes, &pdf.rounds, scan, page, by)
         .map_err(|e| e.to_string())?;
     let aligned_png = preview_png(&check.aligned, PREVIEW_WIDTH);
     // The straightened scan is large; only its preview is kept.
@@ -674,6 +689,7 @@ fn record(v: &Verified) -> SignbackRecord {
                 match_score: p.match_score,
                 findings: p.findings,
                 ink_edits: p.ink_edits,
+                lined_up_by: p.lined_up_by.into(),
             })
             .collect(),
     }
