@@ -25,6 +25,7 @@ use signback_core::reference::MAX_PDF_BYTES;
 use signback_core::scan::{MAX_SCAN_BYTES, preview_png};
 use signback_core::{Exported, Ink, Round, SignedPage, Verified, raster::Rgb};
 
+use super::calc_ops::no_such;
 use super::{Host, Response, Result, Session, Step};
 use crate::host::FileKind;
 use crate::ipc::{
@@ -87,10 +88,10 @@ impl Studio {
 
     /// Where the scan `id` stands among `scans`.
     fn find(&self, id: u32) -> Result<usize> {
-        self.scans
-            .iter()
-            .position(|s| s.id == id)
-            .ok_or_else(|| "That scan is no longer in the studio.".into())
+        self.scans.iter().position(|s| s.id == id).ok_or_else(|| {
+            let here: Vec<String> = self.scans.iter().map(|s| s.id.to_string()).collect();
+            no_such("scan", &id.to_string(), "Scans here", &here)
+        })
     }
 
     fn add(&mut self, mut scan: ReviewScan) -> u32 {

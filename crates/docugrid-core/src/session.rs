@@ -75,6 +75,8 @@ use paste_ops::{Clip, PasteTo};
 #[path = "pivot_ops.rs"]
 mod pivot_ops;
 use pivot_ops::PivotAsk;
+#[path = "known_ops.rs"]
+mod known_ops;
 #[path = "print_ops.rs"]
 mod print_ops;
 #[path = "proof_ops.rs"]
@@ -124,6 +126,7 @@ use crate::samples::{self, Samples};
 use crate::sql_history::SqlHistory;
 use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
+use calc_ops::no_column;
 use export_ops::{ExportOf, PdfLook};
 use safety_ops::{Changes, Draft, Stamp};
 use text_ops::{ParagraphLook, WordLook, Words};
@@ -766,7 +769,10 @@ impl<H: Host> Session<H> {
             std::mem::discriminant(&req),
             self.marks(),
         );
-        let step = self.views_by_name(req).and_then(|req| self.dispatch(req));
+        let step = self
+            .check_known(&req)
+            .and_then(|()| self.views_by_name(req))
+            .and_then(|req| self.dispatch(req));
         // Rule 6: every change to the file is a step of undo. The tests run
         // with this check.
         #[cfg(debug_assertions)]
@@ -3063,6 +3069,11 @@ impl<H: Host> Session<H> {
     fn data_remove_source(&mut self, source: &str) -> Result<Response> {
         let id = Id::new(source).map_err(|e| e.to_string())?;
         let mut q = self.doc.queries.clone();
+        if let Some(PipelineInput::Source(from)) = q.pipeline(&id).map(|p| &p.input) {
+            return Err(format!(
+                "{source} comes straight from the source {from}. Remove {from}, and it goes too."
+            ));
+        }
         q.sources.retain(|s| s.id != id);
         // The source's pipelines (or the view itself), then every
         // view built on something removed.
@@ -3782,7 +3793,7 @@ pub(crate) fn fill_from_table(
             .columns
             .iter()
             .position(|x| x.to_lowercase() == lower)
-            .ok_or_else(|| format!("{} has no column {cat}", b.table))?;
+            .ok_or_else(|| no_column(&t.name, cat, &t.columns))?;
         let col = t.left_col + i32::try_from(c).unwrap_or(0);
         spec.categories = (0..t.rows)
             .filter(|r| keep(usize::try_from(*r).unwrap_or(0)))
@@ -3855,7 +3866,7 @@ fn fill_from_rows(rows: &Rows, b: &ChartBinding, spec: &mut ChartSpec) -> Result
         rows.columns
             .iter()
             .position(|c| c.to_lowercase() == lower)
-            .ok_or_else(|| format!("the view has no column {name}"))
+            .ok_or_else(|| no_column("The view", name, &rows.columns))
     };
     let is_total = |r: &Vec<Cell>| {
         r.iter()

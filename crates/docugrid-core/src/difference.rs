@@ -45,6 +45,7 @@ fn shown(value: &Value) -> String {
             let all: Vec<String> = all.iter().map(shown).collect();
             listed(&all, LIST_ITEMS)
         }
+        Value::Array(all) if all.len() == 1 => "1 entry".into(),
         Value::Array(all) => format!("{} entries", all.len()),
         Value::Object(_) => "set".into(),
     }
@@ -122,6 +123,20 @@ fn walk(path: &str, old: &Value, new: &Value, out: &mut Vec<String>) {
         }
         return;
     }
+    // As many as before, with nothing to tell them apart: by their place.
+    if let (Value::Array(before), Value::Array(after)) = (old, new)
+        && before.len() == after.len()
+        && before.iter().chain(after).all(Value::is_object)
+    {
+        for (i, (was, is)) in before.iter().zip(after).enumerate() {
+            let place = match after.len() {
+                1 => path.to_owned(),
+                _ => format!("{path} {}", i + 1),
+            };
+            walk(&place, was, is, out);
+        }
+        return;
+    }
     // A switch that is off is often left out.
     let shown = |value: &Value, other: &Value| match (value, other) {
         (Value::Null, Value::Bool(true)) => "off".to_owned(),
@@ -180,6 +195,22 @@ mod tests {
         assert_eq!(
             differences(&json!([{"id": "a"}, {"id": "b"}]), &turned),
             ["another order"]
+        );
+    }
+
+    #[test]
+    fn entries_with_no_name_are_told_by_their_place() {
+        let page = |w: i32| json!({"frames": [{"id": "f", "rect": {"w": w}}]});
+        assert_eq!(
+            differences(
+                &json!({"pages": [page(1), page(1)]}),
+                &json!({"pages": [page(1), page(2)]})
+            ),
+            ["pages 2 frames: \"f\" rect w: 1 → 2"]
+        );
+        assert_eq!(
+            differences(&json!({"pages": [page(1)]}), &json!({"pages": [page(2)]})),
+            ["pages frames: \"f\" rect w: 1 → 2"]
         );
     }
 

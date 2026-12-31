@@ -797,7 +797,10 @@ impl CalcWorkbook {
             .columns
             .iter()
             .position(|x| x.to_lowercase() == lower)
-            .ok_or_else(|| CalcError::Table(format!("{table} has no column {column}")))?;
+            .ok_or_else(|| {
+                let here = choices("Its columns", &t.columns, "It has no columns.");
+                CalcError::Table(format!("{table} has no column {column}. {here}"))
+            })?;
         let col = t.left_col + i32::try_from(c).unwrap_or(0);
         let mut out = Vec::with_capacity(usize::try_from(t.rows).unwrap_or(0));
         for r in 0..t.rows {

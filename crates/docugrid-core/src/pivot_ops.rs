@@ -230,8 +230,13 @@ impl<H: Host> Session<H> {
     /// its name or SQL name too, as `add_pivot` does; this puts the ID in
     /// its place, and refuses a name that is no view's with the choices.
     pub(super) fn views_by_name(&self, mut req: Request) -> Result<Request> {
-        let given = match &mut req {
-            Request::DataUpdateView { view, .. } | Request::ChartFromView { view, .. } => view,
+        let given: Vec<&mut String> = match &mut req {
+            Request::DataUpdateView { view, .. } | Request::ChartFromView { view, .. } => {
+                vec![view]
+            }
+            Request::DataAddView { input, .. } => vec![input],
+            Request::DataAddRelationship { many, one, .. }
+            | Request::DataCheckRelationship { many, one, .. } => vec![many, one],
             Request::DataSetSteps { pipeline, .. }
             | Request::DataStepsText { pipeline }
             | Request::DataSetStepsText { pipeline, .. }
@@ -240,11 +245,14 @@ impl<H: Host> Session<H> {
             | Request::DataDistinct { pipeline, .. }
             | Request::DataJoinSummary { pipeline, .. }
             | Request::DataSummary { pipeline, .. }
-            | Request::DataSendToCalc { pipeline, .. } => pipeline,
+            | Request::DataSendToCalc { pipeline, .. } => vec![pipeline],
             _ => return Ok(req),
         };
         let q = &self.doc.queries;
-        if !q.pipelines.iter().any(|p| p.id.as_str() == given.as_str()) {
+        for given in given {
+            if q.pipelines.iter().any(|p| p.id.as_str() == given.as_str()) {
+                continue;
+            }
             let Some(id) = self.find_view(given) else {
                 let names: Vec<String> = sql_names(q)
                     .into_iter()
@@ -252,7 +260,7 @@ impl<H: Host> Session<H> {
                     .collect();
                 return Err(no_such("Data view", given, "Data views here", &names));
             };
-            *given = id.as_str().to_owned();
+            id.as_str().clone_into(given);
         }
         Ok(req)
     }

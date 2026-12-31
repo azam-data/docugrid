@@ -146,6 +146,13 @@ pub(super) fn no_such(kind: &str, name: &str, lead: &str, names: &[String]) -> S
     )
 }
 
+/// The same for a column, of the table or view called `of`.
+pub(super) fn no_column(of: &str, column: &str, columns: &[String]) -> String {
+    let list = no_such("column", column, "Its columns", columns);
+    let list = list.split_once(". ").map_or("", |(_, rest)| rest);
+    format!("{of} has no column {column}. {list}")
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }

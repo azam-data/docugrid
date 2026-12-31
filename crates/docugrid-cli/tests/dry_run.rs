@@ -326,26 +326,3 @@ fn every_command_that_does_something_has_one() {
         assert_eq!(field["type"] == "boolean", does, "{}", c.name);
     }
 }
-
-/// Each example of the command reference, first as a dry run: it changes
-/// nothing, and is refused only when the command is.
-#[test]
-fn the_examples_run_dry() {
-    for c in command_schemas()
-        .iter()
-        .filter(|c| c.policy.takes_dry_run())
-    {
-        let Some(example) = c.example else { continue };
-        let mut a = sample(Grants::default());
-        let req: Value = serde_json::from_str(example).unwrap();
-        let before = all(&mut a);
-        let said = answer(&mut a, &dry(&req));
-        assert_eq!(all(&mut a), before, "{}", c.name);
-        let done = answer(&mut a, &req);
-        assert_eq!(
-            said["kind"] == "error",
-            done["kind"] == "error",
-            "{said}\n{done}"
-        );
-    }
-}

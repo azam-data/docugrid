@@ -508,7 +508,10 @@ impl<H: Host> Session<H> {
         let gone = page
             .checked_sub(1)
             .and_then(|i| canvas.pages.get(i))
-            .ok_or("That section has no such page.")?;
+            .ok_or_else(|| match canvas.pages.len() {
+                1 => "That section has only page 1.".to_owned(),
+                n => format!("That section has no page {page}. Pages here: 1 to {n}."),
+            })?;
         if gone.frames.iter().any(|f| f.locked) {
             return Err(
                 "A frame on that page is locked. Unlock it with change_frame first.".into(),
