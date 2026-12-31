@@ -670,12 +670,12 @@
     /**
     Deserialize a fragment from its JSON representation.
     */
-    static fromJSON(schema3, value2) {
+    static fromJSON(schema2, value2) {
       if (!value2)
         return _Fragment.empty;
       if (!Array.isArray(value2))
         throw new RangeError("Invalid input for Fragment.fromJSON");
-      return _Fragment.fromArray(value2.map(schema3.nodeFromJSON));
+      return _Fragment.fromArray(value2.map(schema2.nodeFromJSON));
     }
     /**
     Build a fragment from an array of nodes. Ensures that adjacent
@@ -830,10 +830,10 @@
     /**
     Deserialize a mark from JSON.
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (!json)
         throw new RangeError("Invalid input for Mark.fromJSON");
-      let type = schema3.marks[json.type];
+      let type = schema2.marks[json.type];
       if (!type)
         throw new RangeError(`There is no mark type ${json.type} in this schema`);
       let mark5 = type.create(json.attrs);
@@ -934,13 +934,13 @@
     /**
     Deserialize a slice from its JSON representation.
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (!json)
         return _Slice.empty;
       let openStart = json.openStart || 0, openEnd = json.openEnd || 0;
       if (typeof openStart != "number" || typeof openEnd != "number")
         throw new RangeError("Invalid input for Slice.fromJSON");
-      return new _Slice(Fragment.fromJSON(schema3, json.content), openStart, openEnd);
+      return new _Slice(Fragment.fromJSON(schema2, json.content), openStart, openEnd);
     }
     /**
     Create a slice from a fragment by taking the maximum possible
@@ -1783,22 +1783,22 @@
     /**
     Deserialize a node from its JSON representation.
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (!json)
         throw new RangeError("Invalid input for Node.fromJSON");
       let marks = void 0;
       if (json.marks) {
         if (!Array.isArray(json.marks))
           throw new RangeError("Invalid mark data for Node.fromJSON");
-        marks = json.marks.map(schema3.markFromJSON);
+        marks = json.marks.map(schema2.markFromJSON);
       }
       if (json.type == "text") {
         if (typeof json.text != "string")
           throw new RangeError("Invalid text node in JSON");
-        return schema3.text(json.text, marks);
+        return schema2.text(json.text, marks);
       }
-      let content = Fragment.fromJSON(schema3, json.content);
-      let node = schema3.nodeType(json.type).create(json.attrs, content, marks);
+      let content = Fragment.fromJSON(schema2, json.content);
+      let node = schema2.nodeType(json.type).create(json.attrs, content, marks);
       return node;
     }
   };
@@ -2313,9 +2313,9 @@
     /**
     @internal
     */
-    constructor(name, schema3, spec) {
+    constructor(name, schema2, spec) {
       this.name = name;
-      this.schema = schema3;
+      this.schema = schema2;
       this.spec = spec;
       this.markSet = null;
       this.groups = spec.group ? spec.group.split(" ") : [];
@@ -2500,10 +2500,10 @@
     /**
     @internal
     */
-    static compile(nodes, schema3) {
+    static compile(nodes, schema2) {
       let result = /* @__PURE__ */ Object.create(null);
-      nodes.forEach((name, spec) => result[name] = new _NodeType(name, schema3, spec));
-      let topType = schema3.spec.topNode || "doc";
+      nodes.forEach((name, spec) => result[name] = new _NodeType(name, schema2, spec));
+      let topType = schema2.spec.topNode || "doc";
       if (!result[topType])
         throw new RangeError("Schema is missing its top node type ('" + topType + "')");
       if (!result.text)
@@ -2535,10 +2535,10 @@
     /**
     @internal
     */
-    constructor(name, rank, schema3, spec) {
+    constructor(name, rank, schema2, spec) {
       this.name = name;
       this.rank = rank;
-      this.schema = schema3;
+      this.schema = schema2;
       this.spec = spec;
       this.attrs = initAttrs(name, spec.attrs);
       this.excluded = null;
@@ -2558,9 +2558,9 @@
     /**
     @internal
     */
-    static compile(marks, schema3) {
+    static compile(marks, schema2) {
       let result = /* @__PURE__ */ Object.create(null), rank = 0;
-      marks.forEach((name, spec) => result[name] = new _MarkType(name, rank++, schema3, spec));
+      marks.forEach((name, spec) => result[name] = new _MarkType(name, rank++, schema2, spec));
       return result;
     }
     /**
@@ -2669,15 +2669,15 @@
       return found2;
     }
   };
-  function gatherMarks(schema3, marks) {
+  function gatherMarks(schema2, marks) {
     let found2 = [];
     for (let i2 = 0; i2 < marks.length; i2++) {
-      let name = marks[i2], mark5 = schema3.marks[name], ok = mark5;
+      let name = marks[i2], mark5 = schema2.marks[name], ok = mark5;
       if (mark5) {
         found2.push(mark5);
       } else {
-        for (let prop in schema3.marks) {
-          let mark6 = schema3.marks[prop];
+        for (let prop in schema2.marks) {
+          let mark6 = schema2.marks[prop];
           if (name == "_" || mark6.spec.group && mark6.spec.group.split(" ").indexOf(name) > -1)
             found2.push(ok = mark6);
         }
@@ -2698,8 +2698,8 @@
     Create a parser that targets the given schema, using the given
     parsing rules.
     */
-    constructor(schema3, rules) {
-      this.schema = schema3;
+    constructor(schema2, rules) {
+      this.schema = schema2;
       this.rules = rules;
       this.tags = [];
       this.styles = [];
@@ -2717,7 +2717,7 @@
       this.normalizeLists = !this.tags.some((r) => {
         if (!/^(ul|ol)\b/.test(r.tag) || !r.node)
           return false;
-        let node = schema3.nodes[r.node];
+        let node = schema2.nodes[r.node];
         return node.contentMatch.matchType(node);
       });
     }
@@ -2782,7 +2782,7 @@
     /**
     @internal
     */
-    static schemaRules(schema3) {
+    static schemaRules(schema2) {
       let result = [];
       function insert2(rule) {
         let priority = rule.priority == null ? 50 : rule.priority, i2 = 0;
@@ -2793,8 +2793,8 @@
         }
         result.splice(i2, 0, rule);
       }
-      for (let name in schema3.marks) {
-        let rules = schema3.marks[name].spec.parseDOM;
+      for (let name in schema2.marks) {
+        let rules = schema2.marks[name].spec.parseDOM;
         if (rules)
           rules.forEach((rule) => {
             insert2(rule = copy(rule));
@@ -2802,8 +2802,8 @@
               rule.mark = name;
           });
       }
-      for (let name in schema3.nodes) {
-        let rules = schema3.nodes[name].spec.parseDOM;
+      for (let name in schema2.nodes) {
+        let rules = schema2.nodes[name].spec.parseDOM;
         if (rules)
           rules.forEach((rule) => {
             insert2(rule = copy(rule));
@@ -2818,8 +2818,8 @@
     schema's [node specs](https://prosemirror.net/docs/ref/#model.NodeSpec.parseDOM), reordered by
     [priority](https://prosemirror.net/docs/ref/#model.GenericParseRule.priority).
     */
-    static fromSchema(schema3) {
-      return schema3.cached.domParser || (schema3.cached.domParser = new _DOMParser(schema3, _DOMParser.schemaRules(schema3)));
+    static fromSchema(schema2) {
+      return schema2.cached.domParser || (schema2.cached.domParser = new _DOMParser(schema2, _DOMParser.schemaRules(schema2)));
     }
   };
   var blockTags = {
@@ -2962,7 +2962,7 @@
     addTextNode(dom, marks) {
       let value2 = dom.nodeValue;
       let top = this.top, preserveWS = top.options & OPT_PRESERVE_WS_FULL ? "full" : this.localPreserveWS || (top.options & OPT_PRESERVE_WS) > 0;
-      let { schema: schema3 } = this.parser;
+      let { schema: schema2 } = this.parser;
       if (preserveWS === "full" || top.inlineContext(dom) || /[^ \t\r\n\u000c]/.test(value2)) {
         if (!preserveWS) {
           value2 = value2.replace(/[ \t\r\n\u000c]+/g, " ");
@@ -2974,20 +2974,20 @@
           }
         } else if (preserveWS === "full") {
           value2 = value2.replace(/\r\n?/g, "\n");
-        } else if (schema3.linebreakReplacement && /[\r\n]/.test(value2) && this.top.findWrapping(schema3.linebreakReplacement.create())) {
+        } else if (schema2.linebreakReplacement && /[\r\n]/.test(value2) && this.top.findWrapping(schema2.linebreakReplacement.create())) {
           let lines = value2.split(/\r?\n|\r/);
           for (let i2 = 0; i2 < lines.length; i2++) {
             if (i2)
-              this.insertNode(schema3.linebreakReplacement.create(), marks, true);
+              this.insertNode(schema2.linebreakReplacement.create(), marks, true);
             if (lines[i2])
-              this.insertNode(schema3.text(lines[i2]), marks, !/\S/.test(lines[i2]));
+              this.insertNode(schema2.text(lines[i2]), marks, !/\S/.test(lines[i2]));
           }
           value2 = "";
         } else {
           value2 = value2.replace(/\r?\n|\r/g, " ");
         }
         if (value2)
-          this.insertNode(schema3.text(value2), marks, !/\S/.test(value2));
+          this.insertNode(schema2.text(value2), marks, !/\S/.test(value2));
         this.findInText(dom);
       } else {
         this.findInside(dom);
@@ -3462,15 +3462,15 @@
     Build a serializer using the [`toDOM`](https://prosemirror.net/docs/ref/#model.NodeSpec.toDOM)
     properties in a schema's node and mark specs.
     */
-    static fromSchema(schema3) {
-      return schema3.cached.domSerializer || (schema3.cached.domSerializer = new _DOMSerializer(this.nodesFromSchema(schema3), this.marksFromSchema(schema3)));
+    static fromSchema(schema2) {
+      return schema2.cached.domSerializer || (schema2.cached.domSerializer = new _DOMSerializer(this.nodesFromSchema(schema2), this.marksFromSchema(schema2)));
     }
     /**
     Gather the serializers in a schema's node specs into an object.
     This can be useful as a base to build a custom serializer from.
     */
-    static nodesFromSchema(schema3) {
-      let result = gatherToDOM(schema3.nodes);
+    static nodesFromSchema(schema2) {
+      let result = gatherToDOM(schema2.nodes);
       if (!result.text)
         result.text = (node) => node.text;
       return result;
@@ -3478,8 +3478,8 @@
     /**
     Gather the serializers in a schema's mark specs into an object.
     */
-    static marksFromSchema(schema3) {
-      return gatherToDOM(schema3.marks);
+    static marksFromSchema(schema2) {
+      return gatherToDOM(schema2.marks);
     }
   };
   function gatherToDOM(obj) {
@@ -3967,13 +3967,13 @@
     Deserialize a step from its JSON representation. Will call
     through to the step class' own implementation of this method.
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (!json || !json.stepType)
         throw new RangeError("Invalid input for Step.fromJSON");
       let type = stepsByID[json.stepType];
       if (!type)
         throw new RangeError(`No step type ${json.stepType} defined`);
-      return type.fromJSON(schema3, json);
+      return type.fromJSON(schema2, json);
     }
     /**
     To be able to serialize steps to JSON, each step needs a string
@@ -4094,10 +4094,10 @@
     /**
     @internal
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.from != "number" || typeof json.to != "number")
         throw new RangeError("Invalid input for AddMarkStep.fromJSON");
-      return new _AddMarkStep(json.from, json.to, schema3.markFromJSON(json.mark));
+      return new _AddMarkStep(json.from, json.to, schema2.markFromJSON(json.mark));
     }
   };
   Step.jsonID("addMark", AddMarkStep);
@@ -4148,10 +4148,10 @@
     /**
     @internal
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.from != "number" || typeof json.to != "number")
         throw new RangeError("Invalid input for RemoveMarkStep.fromJSON");
-      return new _RemoveMarkStep(json.from, json.to, schema3.markFromJSON(json.mark));
+      return new _RemoveMarkStep(json.from, json.to, schema2.markFromJSON(json.mark));
     }
   };
   Step.jsonID("removeMark", RemoveMarkStep);
@@ -4200,10 +4200,10 @@
     toJSON() {
       return { stepType: "markSet", steps: this.steps.map((s) => s.toJSON()) };
     }
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (!Array.isArray(json.steps) || !json.steps.every((s) => s.stepType == "addMark" || s.stepType == "removeMark"))
         throw new RangeError("Invalid JSON for MarkSetStep");
-      return new _MarkSetStep(json.steps.map((s) => Step.fromJSON(schema3, s)));
+      return new _MarkSetStep(json.steps.map((s) => Step.fromJSON(schema2, s)));
     }
   };
   Step.jsonID("markSet", MarkSetStep);
@@ -4246,10 +4246,10 @@
     /**
     @internal
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.pos != "number")
         throw new RangeError("Invalid input for AddNodeMarkStep.fromJSON");
-      return new _AddNodeMarkStep(json.pos, schema3.markFromJSON(json.mark));
+      return new _AddNodeMarkStep(json.pos, schema2.markFromJSON(json.mark));
     }
   };
   Step.jsonID("addNodeMark", AddNodeMarkStep);
@@ -4285,10 +4285,10 @@
     /**
     @internal
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.pos != "number")
         throw new RangeError("Invalid input for RemoveNodeMarkStep.fromJSON");
-      return new _RemoveNodeMarkStep(json.pos, schema3.markFromJSON(json.mark));
+      return new _RemoveNodeMarkStep(json.pos, schema2.markFromJSON(json.mark));
     }
   };
   Step.jsonID("removeNodeMark", RemoveNodeMarkStep);
@@ -4351,10 +4351,10 @@
     /**
     @internal
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.from != "number" || typeof json.to != "number")
         throw new RangeError("Invalid input for ReplaceStep.fromJSON");
-      return new _ReplaceStep(json.from, json.to, Slice.fromJSON(schema3, json.slice), !!json.structure);
+      return new _ReplaceStep(json.from, json.to, Slice.fromJSON(schema2, json.slice), !!json.structure);
     }
   };
   ReplaceStep.MAP_BIAS = 1;
@@ -4427,10 +4427,10 @@
     /**
     @internal
     */
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.from != "number" || typeof json.to != "number" || typeof json.gapFrom != "number" || typeof json.gapTo != "number" || typeof json.insert != "number")
         throw new RangeError("Invalid input for ReplaceAroundStep.fromJSON");
-      return new _ReplaceAroundStep(json.from, json.to, json.gapFrom, json.gapTo, Slice.fromJSON(schema3, json.slice), json.insert, !!json.structure);
+      return new _ReplaceAroundStep(json.from, json.to, json.gapFrom, json.gapTo, Slice.fromJSON(schema2, json.slice), json.insert, !!json.structure);
     }
   };
   Step.jsonID("replaceAround", ReplaceAroundStep);
@@ -5210,7 +5210,7 @@
     toJSON() {
       return { stepType: "attr", pos: this.pos, attr: this.attr, value: this.value };
     }
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.pos != "number" || typeof json.attr != "string")
         throw new RangeError("Invalid input for AttrStep.fromJSON");
       return new _AttrStep(json.pos, json.attr, json.value);
@@ -5246,7 +5246,7 @@
     toJSON() {
       return { stepType: "docAttr", attr: this.attr, value: this.value };
     }
-    static fromJSON(schema3, json) {
+    static fromJSON(schema2, json) {
       if (typeof json.attr != "string")
         throw new RangeError("Invalid input for DocAttrStep.fromJSON");
       return new _DocAttrStep(json.attr, json.value);
@@ -6108,11 +6108,11 @@
     with a text node containing the given string.
     */
     insertText(text, from, to) {
-      let schema3 = this.doc.type.schema;
+      let schema2 = this.doc.type.schema;
       if (from == null) {
         if (!text)
           return this.deleteSelection();
-        return this.replaceSelectionWith(schema3.text(text), true);
+        return this.replaceSelectionWith(schema2.text(text), true);
       } else {
         if (to == null)
           to = from;
@@ -6123,7 +6123,7 @@
           let $from = this.doc.resolve(from);
           marks = to == from ? $from.marks() : $from.marksAcross(this.doc.resolve(to));
         }
-        this.replaceRangeWith(from, to, schema3.text(text, marks));
+        this.replaceRangeWith(from, to, schema2.text(text, marks));
         if (!this.selection.empty && this.selection.to == from + text.length)
           this.setSelection(Selection.near(this.selection.$to));
         return this;
@@ -6212,8 +6212,8 @@
     })
   ];
   var Configuration = class {
-    constructor(schema3, plugins2) {
-      this.schema = schema3;
+    constructor(schema2, plugins2) {
+      this.schema = schema2;
       this.plugins = [];
       this.pluginsByKey = /* @__PURE__ */ Object.create(null);
       this.fields = baseFields.slice();
@@ -8762,12 +8762,12 @@
         slice = parsed;
       } else {
         let marks = $context.marks();
-        let { schema: schema3 } = view2.state, serializer = DOMSerializer.fromSchema(schema3);
+        let { schema: schema2 } = view2.state, serializer = DOMSerializer.fromSchema(schema2);
         dom = document.createElement("div");
         text.split(/(?:\r\n?|\n)+/).forEach((block2) => {
           let p = dom.appendChild(document.createElement("p"));
           if (block2)
-            p.appendChild(serializer.serializeNode(schema3.text(block2, marks)));
+            p.appendChild(serializer.serializeNode(schema2.text(block2, marks)));
         });
       }
     } else {
@@ -8953,7 +8953,7 @@
   function addContext(slice, context) {
     if (!slice.size)
       return slice;
-    let schema3 = slice.content.firstChild.type.schema, array;
+    let schema2 = slice.content.firstChild.type.schema, array;
     try {
       array = JSON.parse(context);
     } catch (e) {
@@ -8961,7 +8961,7 @@
     }
     let { content, openStart, openEnd } = slice;
     for (let i2 = array.length - 2; i2 >= 0; i2 -= 2) {
-      let type = schema3.nodes[array[i2]];
+      let type = schema2.nodes[array[i2]];
       if (!type || type.hasRequiredAttrs() || !type.createAndFill(null, content))
         break;
       try {
@@ -13476,7 +13476,7 @@
   var keptAttrs = ({ attrs: { id, dir, lang, span, format: format3, sidebar, track: track2 } }) => ({ id, dir, lang, span, format: format3, sidebar, track: track2 });
   var forOthers = (format3) => cleanFormat({ ...format3, tabs: void 0, drop_cap_lines: void 0 });
   function listOf(node, ordered, content = node.content, look2 = null) {
-    const { nodes } = schema2;
+    const { nodes } = schema;
     const { track: track2, format: format3, ...kept2 } = keptAttrs(node);
     const ends = track2 && { ...track2 };
     if (ends) delete ends.formatted;
@@ -13584,7 +13584,7 @@
       toDOM: ({ attrs }) => ["span", { class: cls, title: `${what} by ${attrs.author}`, "data-by": attrs.author }, 0]
     };
   }
-  var schema2 = new Schema({
+  var schema = new Schema({
     nodes: {
       doc: { content: "section+" },
       section: {
@@ -13912,7 +13912,7 @@
     };
     doc4.forEach(
       (section, from) => section.forEach((block2, offset) => {
-        if (block2.type !== schema2.nodes.list) return;
+        if (block2.type !== schema.nodes.list) return;
         const { look: look2, ordered } = block2.attrs;
         const kind = markerAt(look2, ordered, 0);
         const first = look2?.start ?? (look2?.continues && next2.get(kind) || 1);
@@ -13926,7 +13926,7 @@
   function withUnder(item2, more) {
     if (!more.length) return item2;
     const under2 = item2.childCount > 1 ? item2.child(1).content.content : [];
-    return item2.type.create(item2.attrs, [item2.firstChild, schema2.nodes.sublist.create(null, [...under2, ...more])]);
+    return item2.type.create(item2.attrs, [item2.firstChild, schema.nodes.sublist.create(null, [...under2, ...more])]);
   }
   function moved(list2, path, inwards) {
     const [i2, ...rest] = path;
@@ -13941,12 +13941,12 @@
     if (!inwards && rest.length === 1) {
       const [k] = rest;
       const left = under2.slice(0, k);
-      const parent = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, ...left.length ? [schema2.nodes.sublist.create(null, left)] : []]);
+      const parent = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, ...left.length ? [schema.nodes.sublist.create(null, left)] : []]);
       return { items: put5(i2, 1, parent, withUnder(under2[k], under2.slice(k + 1))), path: [i2 + 1] };
     }
     const inner = moved(under2, rest, inwards);
     if (!inner) return null;
-    const item2 = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, schema2.nodes.sublist.create(null, inner.items)]);
+    const item2 = list2[i2].type.create(list2[i2].attrs, [list2[i2].firstChild, schema.nodes.sublist.create(null, inner.items)]);
     return { items: put5(i2, 1, item2), path: [i2, ...inner.path] };
   }
   function moveItem(node, path, inwards) {
@@ -13956,7 +13956,7 @@
   }
   var flatItems = (list2) => list2.content.content.flatMap((item2) => [item2, ...item2.childCount > 1 ? flatItems(item2.child(1)) : []]);
   function listHere({ selection: { $from } }) {
-    if ($from.depth < 2 || $from.node(2).type !== schema2.nodes.list) return null;
+    if ($from.depth < 2 || $from.node(2).type !== schema.nodes.list) return null;
     const path = [];
     for (let d = 2; d < $from.depth; d += 2) path.push($from.index(d));
     return { node: $from.node(2), pos: $from.before(2), path };
@@ -13988,7 +13988,7 @@
     }
     return true;
   };
-  var atItemStart = ({ selection: { $from, empty: empty2 } }) => empty2 && $from.parent.type === schema2.nodes.item_text && $from.parentOffset === 0;
+  var atItemStart = ({ selection: { $from, empty: empty2 } }) => empty2 && $from.parent.type === schema.nodes.item_text && $from.parentOffset === 0;
   function markedAs({ ordered, look: look2 }, level, { marker, ...from }) {
     if (marker) return withMarker({ ordered, look: look2 }, level, marker);
     return { ordered: true, look: cleanLook({ markers: ordered ? look2?.markers : [], ...from }, true) };
@@ -14032,54 +14032,54 @@
   function marksFrom(m) {
     if (!m) return [];
     const out = [];
-    if (m.style) out.push(schema2.marks.own_style.create({ id: m.style }));
-    if (m.bold) out.push(schema2.marks.bold.create());
-    if (m.italic) out.push(schema2.marks.italic.create());
-    if (m.underline) out.push(schema2.marks.underline.create());
-    if (m.strike) out.push(schema2.marks.strike.create());
-    if (m.color) out.push(schema2.marks.color.create({ value: m.color }));
-    if (m.highlight) out.push(schema2.marks.highlight.create({ value: m.highlight }));
-    if (m.font) out.push(schema2.marks.font.create({ value: m.font }));
-    if (m.size_half_pt) out.push(schema2.marks.size.create({ value: m.size_half_pt }));
-    if (m.script) out.push(schema2.marks.script.create({ value: m.script }));
-    if (m.small_caps) out.push(schema2.marks.small_caps.create());
-    if (m.letter_spacing_tenths_pt) out.push(schema2.marks.letter_spacing.create({ value: m.letter_spacing_tenths_pt }));
-    if (m.link) out.push(schema2.marks.link.create({ href: m.link }));
-    if (m.index) out.push(schema2.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
-    for (const id of m.comments || []) out.push(schema2.marks.comment.create({ id }));
+    if (m.style) out.push(schema.marks.own_style.create({ id: m.style }));
+    if (m.bold) out.push(schema.marks.bold.create());
+    if (m.italic) out.push(schema.marks.italic.create());
+    if (m.underline) out.push(schema.marks.underline.create());
+    if (m.strike) out.push(schema.marks.strike.create());
+    if (m.color) out.push(schema.marks.color.create({ value: m.color }));
+    if (m.highlight) out.push(schema.marks.highlight.create({ value: m.highlight }));
+    if (m.font) out.push(schema.marks.font.create({ value: m.font }));
+    if (m.size_half_pt) out.push(schema.marks.size.create({ value: m.size_half_pt }));
+    if (m.script) out.push(schema.marks.script.create({ value: m.script }));
+    if (m.small_caps) out.push(schema.marks.small_caps.create());
+    if (m.letter_spacing_tenths_pt) out.push(schema.marks.letter_spacing.create({ value: m.letter_spacing_tenths_pt }));
+    if (m.link) out.push(schema.marks.link.create({ href: m.link }));
+    if (m.index) out.push(schema.marks.index_term.create({ term: m.index.term, sub: m.index.sub ?? null }));
+    for (const id of m.comments || []) out.push(schema.marks.comment.create({ id }));
     out.push(...trackFrom(m.track));
-    if (m.formatted) out.push(schema2.marks.formatted.create({ author: m.formatted.author, at: m.formatted.at, was: m.formatted.was || {} }));
+    if (m.formatted) out.push(schema.marks.formatted.create({ author: m.formatted.author, at: m.formatted.at, was: m.formatted.was || {} }));
     return out;
   }
-  var trackFrom = (track2) => ["inserted", "deleted"].filter((k) => track2?.[k]).map((k) => schema2.marks[k].create(track2[k]));
+  var trackFrom = (track2) => ["inserted", "deleted"].filter((k) => track2?.[k]).map((k) => schema.marks[k].create(track2[k]));
   function inlinesToNodes(inlines) {
     const out = [];
     for (const i2 of inlines || []) {
       const add = (node) => out.push(i2.track ? node.mark(trackFrom(i2.track)) : node);
       switch (i2.type) {
         case "text":
-          if (i2.text) out.push(schema2.text(i2.text, marksFrom(i2.marks)));
+          if (i2.text) out.push(schema.text(i2.text, marksFrom(i2.marks)));
           break;
         case "data_pill":
-          add(schema2.nodes.data_pill.create({ reference: i2.reference }));
+          add(schema.nodes.data_pill.create({ reference: i2.reference }));
           break;
         case "citation":
-          add(schema2.nodes.citation.create({ source: i2.source, pages: i2.pages ?? null }));
+          add(schema.nodes.citation.create({ source: i2.source, pages: i2.pages ?? null }));
           break;
         case "sparkline":
-          add(schema2.nodes.sparkline.create({ reference: i2.reference, style: i2.style || "line", color: i2.color || null }));
+          add(schema.nodes.sparkline.create({ reference: i2.reference, style: i2.style || "line", color: i2.color || null }));
           break;
         case "math":
-          add(schema2.nodes.math_inline.create({ latex: i2.latex }));
+          add(schema.nodes.math_inline.create({ latex: i2.latex }));
           break;
         case "cross_ref":
-          add(schema2.nodes.cross_ref.create({ target: i2.target }));
+          add(schema.nodes.cross_ref.create({ target: i2.target }));
           break;
         case "footnote":
-          add(schema2.nodes.footnote.create({ inlines: i2.inlines, endnote: Boolean(i2.endnote) }));
+          add(schema.nodes.footnote.create({ inlines: i2.inlines, endnote: Boolean(i2.endnote) }));
           break;
         case "line_break":
-          add(schema2.nodes.line_break.create());
+          add(schema.nodes.line_break.create());
           break;
         default:
           break;
@@ -14089,9 +14089,9 @@
   }
   function itemsToNodes(items) {
     return items.map((it) => {
-      const parts = [schema2.nodes.item_text.create({ track: it.track ?? null }, inlinesToNodes(it.inlines))];
-      if (it.children && it.children.length) parts.push(schema2.nodes.sublist.create(null, itemsToNodes(it.children)));
-      return schema2.nodes.list_item.create(null, parts);
+      const parts = [schema.nodes.item_text.create({ track: it.track ?? null }, inlinesToNodes(it.inlines))];
+      if (it.children && it.children.length) parts.push(schema.nodes.sublist.create(null, itemsToNodes(it.children)));
+      return schema.nodes.list_item.create(null, parts);
     });
   }
   function blockToNode(b) {
@@ -14100,40 +14100,40 @@
     const c = b.content;
     switch (c.type) {
       case "paragraph":
-        return schema2.nodes.paragraph.create({ ...text, style: c.style || "normal", align: c.align || "start" }, inlinesToNodes(c.inlines));
+        return schema.nodes.paragraph.create({ ...text, style: c.style || "normal", align: c.align || "start" }, inlinesToNodes(c.inlines));
       case "heading":
-        return schema2.nodes.heading.create({ ...text, level: c.level, align: c.align || "start" }, inlinesToNodes(c.inlines));
+        return schema.nodes.heading.create({ ...text, level: c.level, align: c.align || "start" }, inlinesToNodes(c.inlines));
       case "list":
-        return schema2.nodes.list.create({ ...text, ordered: c.ordered, look: cleanLook(c.look, c.ordered) }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
+        return schema.nodes.list.create({ ...text, ordered: c.ordered, look: cleanLook(c.look, c.ordered) }, itemsToNodes(c.items.length ? c.items : [{ inlines: [] }]));
       case "table":
-        return schema2.nodes.table_ref.create({ ...base2, table: c.table, layout: c.layout || "fit_margin", lines: c.lines || "all", caption: c.caption || [] });
+        return schema.nodes.table_ref.create({ ...base2, table: c.table, layout: c.layout || "fit_margin", lines: c.lines || "all", caption: c.caption || [] });
       case "chart":
-        return schema2.nodes.chart_ref.create({ ...base2, chart: c.chart, width: c.width || "full_margin", place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
+        return schema.nodes.chart_ref.create({ ...base2, chart: c.chart, width: c.width || "full_margin", place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
       case "equation":
-        return schema2.nodes.equation.create({ ...base2, latex: c.latex });
+        return schema.nodes.equation.create({ ...base2, latex: c.latex });
       case "image":
-        return schema2.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, rotate: c.rotate || 0, border: c.border || null, width: c.width || null, place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
+        return schema.nodes.image.create({ ...base2, asset: c.asset, alt: c.alt, crop: c.crop || null, rotate: c.rotate || 0, border: c.border || null, width: c.width || null, place: c.place || "center", wrap: Boolean(c.wrap), caption: c.caption || [] });
       case "page_break":
-        return schema2.nodes.page_break.create(base2);
+        return schema.nodes.page_break.create(base2);
       case "column_break":
-        return schema2.nodes.column_break.create(base2);
+        return schema.nodes.column_break.create(base2);
       case "index":
-        return schema2.nodes.index.create(base2);
+        return schema.nodes.index.create(base2);
       case "contents":
-        return schema2.nodes.contents.create({ ...base2, list: c.list || "headings", title: c.title ?? null, levels: c.levels ?? null });
+        return schema.nodes.contents.create({ ...base2, list: c.list || "headings", title: c.title ?? null, levels: c.levels ?? null });
       case "bibliography":
-        return schema2.nodes.bibliography.create({ ...base2, all: Boolean(c.all) });
+        return schema.nodes.bibliography.create({ ...base2, all: Boolean(c.all) });
       default:
-        return schema2.nodes.paragraph.create(base2);
+        return schema.nodes.paragraph.create(base2);
     }
   }
   function docToNode(doc4) {
     const sections = doc4.sections.map((s) => {
       const blocks = s.blocks.map(blockToNode);
-      if (!blocks.length) blocks.push(schema2.nodes.paragraph.create({ id: null }));
-      return schema2.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null, canvas: s.canvas ?? null }, blocks);
+      if (!blocks.length) blocks.push(schema.nodes.paragraph.create({ id: null }));
+      return schema.nodes.section.create({ id: s.id, master_page: s.master_page, title: s.title ?? null, columns: s.columns ?? null, canvas: s.canvas ?? null }, blocks);
     });
-    return schema2.nodes.doc.create(null, sections);
+    return schema.nodes.doc.create(null, sections);
   }
   function marksTo(marks) {
     const m = {};
@@ -14528,7 +14528,7 @@
   }
 
   // src/trackblocks.js
-  var { inserted, formatted } = schema2.marks;
+  var { inserted, formatted } = schema.marks;
   function same2(a, b) {
     if (a === b) return true;
     if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
@@ -14582,7 +14582,7 @@
     const $pos = tr.doc.resolve(pos);
     let [a, b] = [pos, pos + tr.doc.nodeAt(pos).nodeSize];
     for (let d = $pos.depth; $pos.node(d).childCount === 1 && !$pos.node(d).type.spec.isolating; d -= 1) [a, b] = [$pos.before(d), $pos.after(d)];
-    if (a < from || b > from + size || tr.doc.resolve(a).parent.type === schema2.nodes.list_item) return false;
+    if (a < from || b > from + size || tr.doc.resolve(a).parent.type === schema.nodes.list_item) return false;
     tr.delete(a, b);
     return true;
   }
@@ -14663,7 +14663,7 @@
   // src/trackmodel.js
   var NO_NAME = "Author";
   var ONE_CHANGE_MS = 10 * 60 * 1e3;
-  var { inserted: inserted2, deleted, formatted: formatted2 } = schema2.marks;
+  var { inserted: inserted2, deleted, formatted: formatted2 } = schema.marks;
   var CHANGES = [inserted2, deleted, formatted2];
   var isDeleted = (node) => Boolean(deleted.isInSet(node.marks));
   function isGone(node) {
@@ -14779,20 +14779,20 @@
       if (!(step2 instanceof ReplaceStep) || step2.from === step2.to || inText(doc4, step2)) return;
       doc4.nodesBetween(step2.from, step2.to, (node, pos) => {
         if (node.attrs.id && pos >= step2.from && pos + node.nodeSize <= step2.to) taken.add(node.attrs.id);
-        return node.type === schema2.nodes.section;
+        return node.type === schema.nodes.section;
       });
     });
     if (!taken.size) return false;
     let any = false;
     tr.doc.descendants((node) => {
       any = any || taken.has(node.attrs.id);
-      return !any && node.type === schema2.nodes.section;
+      return !any && node.type === schema.nodes.section;
     });
     return any;
   }
   function isFiller(content) {
     const only = content.childCount === 1 && content.firstChild;
-    if (only?.type === schema2.nodes.section) return isFiller(only.content);
+    if (only?.type === schema.nodes.section) return isFiller(only.content);
     return Boolean(only?.isTextblock) && !only.content.size;
   }
   function remake(tr, state, each) {
@@ -17287,7 +17287,7 @@
   var setFrames = (canvas2, page3, frames2) => ({ ...canvas2, pages: canvas2.pages.map((p, i2) => i2 === page3 ? { ...p, frames: frames2 } : p) });
   function addSection(state, pos, master, line) {
     const id = newSectionId();
-    const node = schema2.nodes.section.create({ id, master_page: master, canvas: { pages: [{ frames: [] }] } }, [line]);
+    const node = schema.nodes.section.create({ id, master_page: master, canvas: { pages: [{ frames: [] }] } }, [line]);
     return { tr: state.tr.insert(pos, node).setMeta("label", "Add free-layout page"), section: id };
   }
   function addPage(state, section, page3) {
@@ -17378,7 +17378,7 @@
     const last = chainOf(canvas2, source).at(-1).frame;
     const named2 = (frame2) => {
       const own = blocksOf(section, frame2);
-      const blank = own.length === 1 && own[0].node.type === schema2.nodes.paragraph && own[0].node.content.size === 0;
+      const blank = own.length === 1 && own[0].node.type === schema.nodes.paragraph && own[0].node.content.size === 0;
       return { ids: own.map(({ node }) => node.attrs.id), blank };
     };
     const [mine, theirs] = [named2(head2), named2(target)];
@@ -17407,7 +17407,7 @@
     const block2 = newBlockId();
     const last = blocksOf(section, chain[0].frame).at(-1);
     const tr = setCanvas(state.tr, section, withContents(canvas2, /* @__PURE__ */ new Map([[cut2.id, { type: "blocks", blocks: [block2] }]])), "Unlink frame");
-    return tr.insert(last.pos + last.node.nodeSize, schema2.nodes.paragraph.create({ id: block2 }));
+    return tr.insert(last.pos + last.node.nodeSize, schema.nodes.paragraph.create({ id: block2 }));
   }
   var setLayers = (state, section, page3, frames2) => setCanvas(state.tr, section, setFrames(section.canvas, page3, frames2), "Change layers");
   function removeFrame(state, section, id, line) {
@@ -17447,7 +17447,7 @@
     let at = pos + doc4.nodeAt(pos).nodeSize;
     for (let next2 = doc4.nodeAt(at); next2?.attrs.sidebar && at < doc4.resolve(pos).end(); next2 = doc4.nodeAt(at)) at += next2.nodeSize;
     const sidebar = cleanSidebar(newSidebar(kind, color2));
-    tr.insert(at, schema2.nodes.paragraph.create({ id, sidebar }, text ? schema2.text(text) : null));
+    tr.insert(at, schema.nodes.paragraph.create({ id, sidebar }, text ? schema.text(text) : null));
     tr.setSelection(TextSelection.create(tr.doc, at + 1 + text.length));
     return tr.setMeta("label", { sidebar: "Insert sidebar", quote: "Insert pull quote", key_figure: "Insert key figure" }[kind]);
   }
@@ -17461,13 +17461,13 @@
     const from = blocks[0].pos;
     const last = blocks.at(-1);
     const to = last.pos + last.node.nodeSize;
-    if (blocks.length === section.childCount) tr.replaceWith(from, to, schema2.nodes.paragraph.create());
+    if (blocks.length === section.childCount) tr.replaceWith(from, to, schema.nodes.paragraph.create());
     else tr.delete(from, to);
     return tr.setMeta("label", "Delete sidebar");
   }
   function leaveSidebar(state, dispatch) {
     const { empty: empty2, $from } = state.selection;
-    const run2 = empty2 && $from.depth === 2 && $from.parent.type === schema2.nodes.paragraph && !$from.parent.content.size && here(state);
+    const run2 = empty2 && $from.depth === 2 && $from.parent.type === schema.nodes.paragraph && !$from.parent.content.size && here(state);
     if (!run2 || run2.blocks.length < 2 || run2.blocks.at(-1).pos !== $from.before(2)) return false;
     dispatch?.(state.tr.setNodeAttribute($from.before(2), "sidebar", null).scrollIntoView());
     return true;
@@ -19365,10 +19365,10 @@
   }
   function textPlace($pos) {
     const node = $pos.parent;
-    if ($pos.depth === 2 && (node.type === schema2.nodes.paragraph || node.type === schema2.nodes.heading)) {
+    if ($pos.depth === 2 && (node.type === schema.nodes.paragraph || node.type === schema.nodes.heading)) {
       return { block: node.attrs.id, slot: "body", offset: $pos.parentOffset };
     }
-    if (node.type !== schema2.nodes.item_text || $pos.depth < 4 || $pos.depth % 2 || $pos.node(2).type !== schema2.nodes.list) return null;
+    if (node.type !== schema.nodes.item_text || $pos.depth < 4 || $pos.depth % 2 || $pos.node(2).type !== schema.nodes.list) return null;
     const path = [];
     for (let d = 2; d < $pos.depth; d += 2) path.push($pos.index(d));
     return { block: $pos.node(2).attrs.id, slot: { item: path }, offset: $pos.parentOffset };
@@ -19398,7 +19398,7 @@
   var asksWords = (tr, from, to, look2) => asks(tr, { cmd: "format_text", places: placesIn(tr.doc, from, to), ...look2 });
   function wordsMarked(state, type, attrs, range = null) {
     const { from, to } = range ?? state.selection;
-    const mark5 = schema2.marks[type];
+    const mark5 = schema.marks[type];
     const { tr } = state;
     if (from === to) return attrs ? tr.addStoredMark(mark5.create(attrs)) : tr.removeStoredMark(mark5);
     tr.removeMark(from, to, mark5);
@@ -19410,21 +19410,21 @@
     const { from, to } = state.selection;
     const give = (tr) => {
       if (!tr.docChanged) return dispatch(tr);
-      const on2 = tr.steps.some((s) => s instanceof AddMarkStep && s.mark.type === schema2.marks[type]);
+      const on2 = tr.steps.some((s) => s instanceof AddMarkStep && s.mark.type === schema.marks[type]);
       return dispatch(asksWords(tr, from, to, { [type]: on2 }));
     };
-    return toggleMark(schema2.marks[type])(state, dispatch && give, view2);
+    return toggleMark(schema.marks[type])(state, dispatch && give, view2);
   };
   function wordsCleared(state) {
     const { from, to } = state.selection;
     const { tr } = state;
-    for (const name of [...SWITCHES, ...Object.keys(FIELDS)]) if (name !== "link") tr.removeMark(from, to, schema2.marks[name]);
+    for (const name of [...SWITCHES, ...Object.keys(FIELDS)]) if (name !== "link") tr.removeMark(from, to, schema.marks[name]);
     return asksWords(tr, from, to, { clear: true });
   }
   function blocksIn({ doc: doc4, selection }, has) {
     const out = [];
     doc4.nodesBetween(selection.from, selection.to, (node, pos) => {
-      if (node.type === schema2.nodes.section) return true;
+      if (node.type === schema.nodes.section) return true;
       if (has(node.type.spec.attrs ?? {})) out.push({ node, pos });
       return false;
     });
@@ -19485,8 +19485,8 @@
     for (const { node, pos } of blocks) {
       const starts = shownFormat(node.attrs.format, styles)?.page_break_before;
       const format3 = cleanFormat({ style: id, page_break_before: starts && !style.format?.page_break_before });
-      if (node.type === schema2.nodes.list) tr.setNodeAttribute(pos, "format", format3);
-      else tr.setNodeMarkup(pos, schema2.nodes.paragraph, { ...keptAttrs(node), format: format3 });
+      if (node.type === schema.nodes.list) tr.setNodeAttribute(pos, "format", format3);
+      else tr.setNodeMarkup(pos, schema.nodes.paragraph, { ...keptAttrs(node), format: format3 });
       uncover(tr, node, pos, style.text);
     }
     return asksParagraphs(tr, blocks, { style: id }).setMeta("label", "Style");
@@ -19506,10 +19506,10 @@
     const { align } = node.attrs;
     if (value2.startsWith("h")) {
       const level = Number(value2.slice(1));
-      tr.setNodeMarkup(pos, schema2.nodes.heading, { ...keptAttrs(node), format: forOthers(format3), level, align });
+      tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), format: forOthers(format3), level, align });
       return asksKind(tr, node, `heading_${level}`).setMeta("label", "Heading");
     }
-    tr.setNodeMarkup(pos, schema2.nodes.paragraph, { ...keptAttrs(node), format: format3, style: value2, align });
+    tr.setNodeMarkup(pos, schema.nodes.paragraph, { ...keptAttrs(node), format: format3, style: value2, align });
     return asksKind(tr, node, value2 === "normal" ? "paragraph" : value2).setMeta("label", "Paragraph");
   }
   function listToggled(state, { node, pos }, ordered) {
@@ -19529,7 +19529,7 @@
     const ids = items.slice(1).map(newBlockId);
     const paras = items.map((li, i2) => {
       const own = { ...kept2, track: li.firstChild.attrs.track, format: listPart(kept2.format, i2, items.length) };
-      return schema2.nodes.paragraph.create(i2 === 0 ? own : { ...own, id: ids[i2 - 1], span: null }, li.firstChild.content);
+      return schema.nodes.paragraph.create(i2 === 0 ? own : { ...own, id: ids[i2 - 1], span: null }, li.firstChild.content);
     });
     tr.replaceWith(pos, pos + node.nodeSize, paras);
     return asksKind(tr, node, "paragraph", ids).setMeta("label", "Paragraph");
@@ -19651,7 +19651,7 @@
     make() {
       const id = newBlockId();
       placeholderIds.add(id);
-      return schema2.nodes.paragraph.create({ id });
+      return schema.nodes.paragraph.create({ id });
     },
     is: (node) => isUntouchedPlaceholder({ id: node.attrs.id, node })
   };
@@ -20011,22 +20011,22 @@
   }
   function toggleList(ordered) {
     const b = currentBlock(view.state);
-    if (b && (b.node.isTextblock || b.node.type === schema2.nodes.list)) view.dispatch(listToggled(view.state, b, ordered));
+    if (b && (b.node.isTextblock || b.node.type === schema.nodes.list)) view.dispatch(listToggled(view.state, b, ordered));
     view.focus();
   }
   function splitListItem(state, dispatch) {
     const { $from, empty: empty2 } = state.selection;
-    if ($from.parent.type !== schema2.nodes.item_text || !empty2) return false;
+    if ($from.parent.type !== schema.nodes.item_text || !empty2) return false;
     const item2 = $from.node($from.depth - 1);
     if ($from.parent.content.size === 0 && item2.childCount === 1) {
       const listDepth = $from.depth - 2;
       const list2 = $from.node(listDepth);
-      if (list2.type !== schema2.nodes.list) return moveItemBy(false)(state, dispatch);
+      if (list2.type !== schema.nodes.list) return moveItemBy(false)(state, dispatch);
       if (dispatch) {
         const itemStart = $from.before($from.depth - 1);
         const listEnd = $from.after(listDepth);
         const tr = state.tr;
-        tr.insert(listEnd, schema2.nodes.paragraph.create());
+        tr.insert(listEnd, schema.nodes.paragraph.create());
         if (list2.childCount > 1) tr.delete(itemStart, itemStart + item2.nodeSize);
         else tr.delete($from.before(listDepth), listEnd);
         const pos = tr.mapping.map(listEnd);
@@ -20041,7 +20041,7 @@
   var enter = chainCommands(
     splitListItem,
     leaveSidebar,
-    splitBlockAs((node, atEnd) => atEnd && node.type === schema2.nodes.paragraph && node.attrs.format ? { type: node.type, attrs: { format: node.attrs.format } } : null)
+    splitBlockAs((node, atEnd) => atEnd && node.type === schema.nodes.paragraph && node.attrs.format ? { type: node.type, attrs: { format: node.attrs.format } } : null)
   );
   var insertRunner = (command) => command();
   var insertRect = () => null;
@@ -20075,7 +20075,7 @@
     const lineAfter = !node.isTextblock && ($after.nodeAfter === null || !$after.nodeAfter.isTextblock);
     if (lineAfter) {
       ids.push(newBlockId());
-      tr.insert(after, schema2.nodes.paragraph.create({ id: ids[1] }));
+      tr.insert(after, schema.nodes.paragraph.create({ id: ids[1] }));
     }
     const ask = before && insertAsk(nodeToBlock(node));
     if (ask) tr.setMeta("ask", { cmd: "insert", ...ask, after: before.attrs.id, ids, ...lineAfter && { line_after: true } });
@@ -20092,7 +20092,7 @@
       let to = from;
       if (b) {
         to = b.pos + b.node.nodeSize;
-        from = b.node.type === schema2.nodes.paragraph && !b.node.content.size ? b.pos : to;
+        from = b.node.type === schema.nodes.paragraph && !b.node.content.size ? b.pos : to;
       }
       tr.replaceWith(from, to, nodes);
       tr.setSelection(TextSelection.near(tr.doc.resolve(from + nodes.size), -1));
@@ -20118,7 +20118,7 @@
   }
   function hasScript({ doc: doc4, selection, storedMarks }, value2) {
     const { from, to, empty: empty2, $from } = selection;
-    const has = (marks) => marks.some((m) => m.type === schema2.marks.script && m.attrs.value === value2);
+    const has = (marks) => marks.some((m) => m.type === schema.marks.script && m.attrs.value === value2);
     if (empty2) return has(storedMarks || $from.marks());
     let all2 = true;
     doc4.nodesBetween(from, to, (node) => {
@@ -20160,16 +20160,16 @@
       toast(`Text direction: ${next2 === "auto" ? "automatic" : next2.toUpperCase()}`);
     },
     lang: (v) => setBlockLook({ lang: v || null }),
-    pageBreak: () => insertBlockAfter(schema2.nodes.page_break.create()),
+    pageBreak: () => insertBlockAfter(schema.nodes.page_break.create()),
     /** A divider line (Phase WP): an empty paragraph with a line below. */
-    divider: () => insertBlockAfter(schema2.nodes.paragraph.create({ format: DIVIDER })),
+    divider: () => insertBlockAfter(schema.nodes.paragraph.create({ format: DIVIDER })),
     columnBreak: () => {
       const sec = currentSection();
       if (!sec || !sec.node.attrs.columns) {
         toast("Set page columns for this section first (Layout > Columns).");
         return;
       }
-      insertBlockAfter(schema2.nodes.column_break.create());
+      insertBlockAfter(schema.nodes.column_break.create());
     },
     /** Opens the page columns menu for the section the cursor is in. */
     columnsMenu: (e) => openColumnsMenu(e && e.currentTarget),
@@ -20201,22 +20201,22 @@
     equation: (piece2) => openMath(cursorRect(), { inline: false, latex: "", piece: piece2 }),
     inlineMath: () => openMath(cursorRect(), { inline: true, latex: "" }),
     value: () => openValuePicker(),
-    sparkline: () => openSparkline(null, (attrs) => insertInline(schema2.nodes.sparkline.create(attrs))),
-    citation: () => openCitation(null, (attrs) => insertInline(schema2.nodes.citation.create(attrs))),
-    bibliography: () => insertBlockAfter(schema2.nodes.bibliography.create({ id: null, all: false })),
+    sparkline: () => openSparkline(null, (attrs) => insertInline(schema.nodes.sparkline.create(attrs))),
+    citation: () => openCitation(null, (attrs) => insertInline(schema.nodes.citation.create(attrs))),
+    bibliography: () => insertBlockAfter(schema.nodes.bibliography.create({ id: null, all: false })),
     markIndex: () => insertRunner(markIndex, "selection"),
-    index: () => insertBlockAfter(schema2.nodes.index.create({ id: null })),
+    index: () => insertBlockAfter(schema.nodes.index.create({ id: null })),
     /** A footnote or an endnote after the cursor or the selected words. */
-    note: (endnote) => openNote({ inlines: [], endnote }, (attrs) => insertInline(schema2.nodes.footnote.create(attrs), true), false),
-    crossRef: () => openCrossRef(reportBlocks(), null, (attrs) => insertInline(schema2.nodes.cross_ref.create(attrs))),
-    contents: () => openContents({ list: "headings" }, (attrs) => insertBlockAfter(schema2.nodes.contents.create({ id: null, ...attrs })), false),
-    table: (name) => insertBlockAfter(schema2.nodes.table_ref.create({ table: name })),
-    chart: (id, caption2) => insertBlockAfter(schema2.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
+    note: (endnote) => openNote({ inlines: [], endnote }, (attrs) => insertInline(schema.nodes.footnote.create(attrs), true), false),
+    crossRef: () => openCrossRef(reportBlocks(), null, (attrs) => insertInline(schema.nodes.cross_ref.create(attrs))),
+    contents: () => openContents({ list: "headings" }, (attrs) => insertBlockAfter(schema.nodes.contents.create({ id: null, ...attrs })), false),
+    table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
+    chart: (id, caption2) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
     image: async () => {
       const r = await call("insert_image");
       if (r.kind === "image") {
         rememberPicture(r);
-        insertBlockAfter(schema2.nodes.image.create({ asset: r.asset, alt: "" }), r.height ? r.width / r.height : 0);
+        insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: "" }), r.height ? r.width / r.height : 0);
         absorb(await call("state"));
       } else if (r.kind === "error") toast(r.message, "error");
     },
@@ -20228,7 +20228,7 @@
     tableLook: (id, change3 = {}) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
-      if (!node || node.type !== schema2.nodes.table_ref) return null;
+      if (!node || node.type !== schema.nodes.table_ref) return null;
       const next2 = { layout: node.attrs.layout, lines: node.attrs.lines, ...change3 };
       if (next2.layout !== node.attrs.layout || next2.lines !== node.attrs.lines) {
         const label2 = next2.lines !== node.attrs.lines ? "Table lines" : "Table layout";
@@ -20246,7 +20246,7 @@
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
       if (!node) return null;
-      const kind = node.type === schema2.nodes.image ? "image" : node.type === schema2.nodes.chart_ref ? "chart" : null;
+      const kind = node.type === schema.nodes.image ? "image" : node.type === schema.nodes.chart_ref ? "chart" : null;
       if (!kind) return null;
       const { width, place: place4, wrap: wrap2 } = node.attrs;
       const next2 = figureAfter(kind, { width, place: place4, wrap: wrap2 }, change3, shown3);
@@ -20264,7 +20264,7 @@
     picture: (id) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
-      if (!node || node.type !== schema2.nodes.image) return null;
+      if (!node || node.type !== schema.nodes.image) return null;
       const { asset, crop, rotate, border, width } = node.attrs;
       return { asset, crop, rotate, border, width };
     },
@@ -20272,7 +20272,7 @@
     altText: (id, text = null) => {
       const at = blockPosById(id);
       const node = at >= 0 ? view.state.doc.nodeAt(at) : null;
-      if (!node || node.type !== schema2.nodes.image) return null;
+      if (!node || node.type !== schema.nodes.image) return null;
       if (text !== null && text !== node.attrs.alt) {
         view.dispatch(view.state.tr.setNodeMarkup(at, null, { ...node.attrs, alt: text }).setMeta("label", "Alt text"));
       }
@@ -20379,9 +20379,9 @@
     let text = null;
     let start2 = at + 1;
     const slot2 = place4.slot || "body";
-    if (slot2 === "body" && (block2.type === schema2.nodes.paragraph || block2.type === schema2.nodes.heading)) {
+    if (slot2 === "body" && (block2.type === schema.nodes.paragraph || block2.type === schema.nodes.heading)) {
       text = block2;
-    } else if (slot2.item && slot2.item.length && block2.type === schema2.nodes.list) {
+    } else if (slot2.item && slot2.item.length && block2.type === schema.nodes.list) {
       let list2 = block2;
       for (const [n, index] of slot2.item.entries()) {
         if (!list2 || index >= list2.childCount) return null;
@@ -20400,7 +20400,7 @@
     if (!text || place4.offset > text.content.size) return null;
     return start2 + place4.offset;
   }
-  var CAPTIONED = () => [schema2.nodes.table_ref, schema2.nodes.chart_ref, schema2.nodes.image];
+  var CAPTIONED = () => [schema.nodes.table_ref, schema.nodes.chart_ref, schema.nodes.image];
   var pageText = {
     /** Selects from `anchor` to `head` (text places, see `textPlace`),
      * without focus or scrolling; false when either is not in such text. */
@@ -20451,7 +20451,7 @@
     split() {
       wordEnds();
       const sel = view.state.selection;
-      if (!sel.empty && sel.$from.parent.type === schema2.nodes.item_text && !runInText(deleteSelection)) return false;
+      if (!sel.empty && sel.$from.parent.type === schema.nodes.item_text && !runInText(deleteSelection)) return false;
       return runInText(enter);
     },
     /** Tab, or with `back` Shift+Tab: at the start of a list item it moves
@@ -20465,7 +20465,7 @@
     lineBreak() {
       wordEnds();
       return runInText((state, dispatch) => {
-        if (dispatch) dispatch(state.tr.replaceSelectionWith(schema2.nodes.line_break.create()));
+        if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()));
         return true;
       });
     },
@@ -20501,9 +20501,9 @@
         if (start2 >= to || start2 + child.nodeSize <= from) return;
         if (isDeleted(child)) return;
         if (child.isText) line += child.text.slice(Math.max(0, from - start2), to - start2);
-        else if (child.type === schema2.nodes.data_pill) line += store.pills.get(child.attrs.reference) || "";
-        else if (child.type === schema2.nodes.line_break) line += "\n";
-        else if (child.type === schema2.nodes.footnote) lines.push(plain3(child.attrs.inlines));
+        else if (child.type === schema.nodes.data_pill) line += store.pills.get(child.attrs.reference) || "";
+        else if (child.type === schema.nodes.line_break) line += "\n";
+        else if (child.type === schema.nodes.footnote) lines.push(plain3(child.attrs.inlines));
       });
       lines.push(line);
       return false;
@@ -20616,7 +20616,7 @@
       let text = "";
       $head.parent.nodesBetween(0, at, (node) => {
         if (node.isText && !isDeleted(node)) text += node.text;
-        else text += node.type === schema2.nodes.line_break ? "\n" : "￼".repeat(node.nodeSize);
+        else text += node.type === schema.nodes.line_break ? "\n" : "￼".repeat(node.nodeSize);
       });
       return {
         text: text.slice(Math.max(0, at - most), at),
@@ -20729,7 +20729,7 @@
       const out = [];
       view.state.doc.descendants((node, pos) => {
         if (!node.isText) return;
-        const ids = node.marks.filter((m) => m.type === schema2.marks.comment).map((m) => m.attrs.id);
+        const ids = node.marks.filter((m) => m.type === schema.marks.comment).map((m) => m.attrs.id);
         if (ids.length) out.push({ ids, from: pos, to: pos + node.nodeSize, place: wordsPlace(pos, pos + node.nodeSize) });
       });
       return out;
@@ -20792,7 +20792,7 @@
       if (!mark5) return false;
       const { doc: doc4, tr } = view.state;
       const { words: words3 } = mark5.spec;
-      if (words3) tr.addMark(mark5.from, mark5.to, schema2.marks.comment.create({ id: comment.id }));
+      if (words3) tr.addMark(mark5.from, mark5.to, schema.marks.comment.create({ id: comment.id }));
       const block2 = words3 ? doc4.resolve(mark5.from).node(2).attrs.id : mark5.spec.id;
       tr.setMeta(draftKey, DecorationSet.empty).setMeta("label", "Comment");
       view.dispatch(tr.setMeta("commands", [{ op: "add_comment", comment: { ...comment, block: block2 } }]));
@@ -20803,7 +20803,7 @@
     },
     remove(id) {
       const { tr } = view.state;
-      for (const w of reportComments.words()) if (w.ids.includes(id)) tr.removeMark(w.from, w.to, schema2.marks.comment.create({ id }));
+      for (const w of reportComments.words()) if (w.ids.includes(id)) tr.removeMark(w.from, w.to, schema.marks.comment.create({ id }));
       view.dispatch(tr.setMeta("label", "Delete comment").setMeta("commands", [{ op: "remove_comment", comment: id }]));
     },
     /** Colours `spots` (`{ from, to, now }`; `to` null: the whole block) in
@@ -20821,7 +20821,7 @@
       return whole3 ? view.nodeDOM(pos)?.getBoundingClientRect() : view.coordsAtPos(pos);
     }
   };
-  var listsOf = (doc4) => doc4.content.content.flatMap((section) => section.content.content.filter((b) => b.type === schema2.nodes.list));
+  var listsOf = (doc4) => doc4.content.content.flatMap((section) => section.content.content.filter((b) => b.type === schema.nodes.list));
   var listPlugin = new Plugin({
     key: new PluginKey("lists"),
     state: {
@@ -20863,7 +20863,7 @@
       for (const { node, pos } of blocks) {
         node.descendants((child, offset) => {
           const at = pos + 1 + offset;
-          if (child.type === schema2.nodes.line_break) marks.push(Decoration.widget(at, lineBreakSign, { side: -1, ignoreSelection: true, key: "line" }));
+          if (child.type === schema.nodes.line_break) marks.push(Decoration.widget(at, lineBreakSign, { side: -1, ignoreSelection: true, key: "line" }));
           if (!child.isText) return;
           for (const { index, 0: c } of child.text.matchAll(/[ \u00a0]/g)) {
             marks.push(Decoration.inline(at + index, at + index + 1, { class: c === " " ? "hidden-space" : "hidden-space fixed" }));
@@ -20967,7 +20967,7 @@
   }
   function withNewIds(slice) {
     const blocks = [];
-    slice.content.forEach((node) => blocks.push("id" in node.attrs && node.type !== schema2.nodes.section ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node));
+    slice.content.forEach((node) => blocks.push("id" in node.attrs && node.type !== schema.nodes.section ? node.type.create({ ...node.attrs, id: null }, node.content, node.marks) : node));
     return new Slice(Fragment.from(blocks), slice.openStart, slice.openEnd);
   }
   function caretBox() {
@@ -21014,15 +21014,15 @@
   }
   function headingRule(state, start2, end, level) {
     const $s = state.doc.resolve(start2);
-    if ($s.parent.type !== schema2.nodes.paragraph) return null;
+    if ($s.parent.type !== schema.nodes.paragraph) return null;
     const tr = state.tr.delete(start2, end);
     const pos = $s.before();
     const node = tr.doc.nodeAt(pos);
-    return tr.setNodeMarkup(pos, schema2.nodes.heading, { ...keptAttrs(node), align: node.attrs.align, level });
+    return tr.setNodeMarkup(pos, schema.nodes.heading, { ...keptAttrs(node), align: node.attrs.align, level });
   }
   function listRule(state, start2, end, ordered, marker = null) {
     const $s = state.doc.resolve(start2);
-    if ($s.parent.type !== schema2.nodes.paragraph || $s.depth !== 2) return null;
+    if ($s.parent.type !== schema.nodes.paragraph || $s.depth !== 2) return null;
     const para = $s.parent;
     const pos = $s.before();
     const rest = para.content.cut(end - $s.start());
@@ -21080,7 +21080,7 @@
         },
         "Shift-Enter": afterWord(
           chainCommands(exitCode, (state, dispatch) => {
-            if (dispatch) dispatch(state.tr.replaceSelectionWith(schema2.nodes.line_break.create()).scrollIntoView());
+            if (dispatch) dispatch(state.tr.replaceSelectionWith(schema.nodes.line_break.create()).scrollIntoView());
             return true;
           })
         ),
@@ -21091,7 +21091,7 @@
         // At the start of a list item, it moves the item in, as in Word.
         Tab: (state, dispatch) => {
           if (atItemStart(state)) return moveItemBy(true)(state, dispatch) || true;
-          if (state.selection.$from.parent.type !== schema2.nodes.paragraph) return false;
+          if (state.selection.$from.parent.type !== schema.nodes.paragraph) return false;
           if (dispatch) dispatch(state.tr.insertText("	").scrollIntoView());
           return true;
         },
@@ -21230,8 +21230,8 @@
     if (b) {
       const own = paragraphStyle(b.node.attrs.format, store.state?.styles) && `own:${b.node.attrs.format.style}`;
       if (own) style.value = own;
-      else if (b.node.type === schema2.nodes.heading) style.value = `h${b.node.attrs.level}`;
-      else if (b.node.type === schema2.nodes.paragraph) style.value = b.node.attrs.style;
+      else if (b.node.type === schema.nodes.heading) style.value = `h${b.node.attrs.level}`;
+      else if (b.node.type === schema.nodes.paragraph) style.value = b.node.attrs.style;
       else style.value = "normal";
       $("fmt-dir").textContent = { auto: "⇄ Auto", ltr: "⇄ LTR", rtl: "⇄ RTL" }[b.node.attrs.dir || "auto"];
       $("fmt-lang").value = b.node.attrs.lang || "";
@@ -21243,7 +21243,7 @@
     for (const name of ["bold", "italic", "underline", "strike"]) {
       $(`fmt-${name}`).classList.toggle("btn-active", look2[name] === true);
     }
-    const script = marks.find((m) => m.type === schema2.marks.script)?.attrs.value;
+    const script = marks.find((m) => m.type === schema.marks.script)?.attrs.value;
     $("fmt-superscript").classList.toggle("btn-active", script === "super");
     $("fmt-subscript").classList.toggle("btn-active", script === "sub");
   }
@@ -21264,7 +21264,7 @@
   function updateEmptyLine(v) {
     const plus = $("empty-line-plus");
     const { $from, empty: empty2 } = v.state.selection;
-    const inEmpty = empty2 && $from.parent.type === schema2.nodes.paragraph && $from.parent.content.size === 0 && v.hasFocus();
+    const inEmpty = empty2 && $from.parent.type === schema.nodes.paragraph && $from.parent.content.size === 0 && v.hasFocus();
     if (!inEmpty) {
       show(plus, false);
       return;
@@ -21327,7 +21327,7 @@
     view.state.doc.forEach((section) => section.children.filter((b) => !isGone(b)).forEach((b) => out.push({ type: b.type.name, id: b.attrs.id, text: liveText(b), attrs: b.attrs })));
     return out;
   }
-  function linkRange($pos, type = schema2.marks.link) {
+  function linkRange($pos, type = schema.marks.link) {
     const isLinked = (n) => n && n.isText ? type.isInSet(n.marks) : null;
     const mark5 = isLinked($pos.nodeAfter) || isLinked($pos.nodeBefore);
     if (!mark5) return null;
@@ -21360,27 +21360,27 @@
     const side = dx > 0 !== rtl ? 1 : -1;
     const node = side > 0 ? $c.nodeAfter : $c.nodeBefore;
     const pos = node && side < 0 ? $c.pos - node.nodeSize : $c.pos;
-    if (node && node.type === schema2.nodes.math_inline) {
+    if (node && node.type === schema.nodes.math_inline) {
       openMath(cursorRect(), { inline: true, latex: node.attrs.latex, pos });
       return true;
     }
-    if (node && node.type === schema2.nodes.data_pill) {
+    if (node && node.type === schema.nodes.data_pill) {
       openValuePicker({ pos, reference: node.attrs.reference });
       return true;
     }
-    if (node && node.type === schema2.nodes.sparkline) {
+    if (node && node.type === schema.nodes.sparkline) {
       editSparkline(pos);
       return true;
     }
-    if (node && node.type === schema2.nodes.citation) {
+    if (node && node.type === schema.nodes.citation) {
       editCitation(pos);
       return true;
     }
-    if (node && node.type === schema2.nodes.footnote) {
+    if (node && node.type === schema.nodes.footnote) {
       editNote(pos);
       return true;
     }
-    if (node && node.type === schema2.nodes.cross_ref) {
+    if (node && node.type === schema.nodes.cross_ref) {
       editCrossRef(pos);
       return true;
     }
@@ -21390,7 +21390,7 @@
   function openEquation(id, rect) {
     const pos = blockPosById(id);
     const node = pos >= 0 ? view.state.doc.nodeAt(pos) : null;
-    if (!node || node.type !== schema2.nodes.equation) return false;
+    if (!node || node.type !== schema.nodes.equation) return false;
     openMath(rect, { inline: false, latex: node.attrs.latex, pos });
     return true;
   }
@@ -21408,7 +21408,7 @@
     editAtom(pos, openSparkline, "Change sparkline");
   }
   function markIndex() {
-    const type = schema2.marks.index_term;
+    const type = schema.marks.index_term;
     const { selection } = view.state;
     const { from, to } = selection.empty && linkRange(selection.$head, type) || selection;
     const words3 = view.state.doc.textBetween(from, to, " ", " ").trim();
@@ -21441,7 +21441,7 @@
     }
     let current6 = "";
     view.state.doc.nodesBetween(from, to, (n) => {
-      const m = n.marks && n.marks.find((x) => x.type === schema2.marks.link);
+      const m = n.marks && n.marks.find((x) => x.type === schema.marks.link);
       if (m) current6 = m.attrs.href;
     });
     promptText("Link (https:// or mailto:)", current6, (value2) => {
@@ -21505,7 +21505,7 @@
   }
   function insertLiveValue(reference) {
     store.pills.delete(reference);
-    insertInline(schema2.nodes.data_pill.create({ reference }));
+    insertInline(schema.nodes.data_pill.create({ reference }));
     schedulePills(0);
   }
   async function openValuePicker(edit2 = null) {
@@ -21549,7 +21549,7 @@
       if (!ref) return;
       store.pills.delete(ref);
       const node = edit2 ? view.state.doc.nodeAt(edit2.pos) : null;
-      if (node && node.type === schema2.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit2.pos, null, { reference: ref }));
+      if (node && node.type === schema.nodes.data_pill) view.dispatch(view.state.tr.setNodeMarkup(edit2.pos, null, { reference: ref }));
       else if (!edit2) insertLiveValue(ref);
       schedulePills(0);
     };
@@ -21558,7 +21558,7 @@
       if (e.key === "Enter") insert2();
       if (e.key === "Escape") {
         show(pop, false);
-        if (!edit2) insertInline(schema2.text("="));
+        if (!edit2) insertInline(schema.text("="));
       }
     };
     hideOnOutsideClick(pop);
@@ -21568,8 +21568,8 @@
       if (pos !== void 0) {
         const node = view.state.doc.nodeAt(pos);
         if (node) view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, latex: value2 }));
-      } else if (inline2) insertInline(schema2.nodes.math_inline.create({ latex: value2 }));
-      else insertBlockAfter(schema2.nodes.equation.create({ latex: value2 }));
+      } else if (inline2) insertInline(schema.nodes.math_inline.create({ latex: value2 }));
+      else insertBlockAfter(schema.nodes.equation.create({ latex: value2 }));
     };
     openEquationBox(rect, { inline: inline2, latex, piece: piece2, done: done2 });
   }
@@ -21577,7 +21577,7 @@
     const out = [];
     doc4.forEach((sec) => {
       const levels = [];
-      sec.forEach((b) => levels.push(b.type === schema2.nodes.heading ? b.attrs.level : 0));
+      sec.forEach((b) => levels.push(b.type === schema.nodes.heading ? b.attrs.level : 0));
       out.push(levels);
     });
     return out;
@@ -21622,7 +21622,7 @@
   }
   var moveLabel = (doc4, from) => {
     const node = doc4.child(from.section).child(from.start);
-    return node.type === schema2.nodes.heading && from.end - from.start > 1 ? "Move heading and its content" : "Move block";
+    return node.type === schema.nodes.heading && from.end - from.start > 1 ? "Move heading and its content" : "Move block";
   };
   var blockMoves = {
     /** One step up (-1) or down (+1); a heading takes its content along. */
@@ -21687,7 +21687,7 @@
       const pos = blockPos(doc4, at.si, at.i);
       const node = doc4.nodeAt(pos);
       const tr = view.state.tr;
-      if (doc4.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, doc4.child(at.si).attrs.canvas ? emptyLines.make() : schema2.nodes.paragraph.create());
+      if (doc4.child(at.si).childCount === 1) tr.replaceWith(pos, pos + node.nodeSize, doc4.child(at.si).attrs.canvas ? emptyLines.make() : schema.nodes.paragraph.create());
       else tr.delete(pos, pos + node.nodeSize);
       tr.setMeta("label", "Delete block");
       view.dispatch(tr);
@@ -21941,7 +21941,7 @@
   function addSection2() {
     const sec = currentSection();
     const pos = sec ? sec.pos + sec.node.nodeSize : view.state.doc.content.size;
-    const node = schema2.nodes.section.create({ id: newSectionId(), master_page: "report-body" }, [schema2.nodes.paragraph.create({ id: newBlockId() })]);
+    const node = schema.nodes.section.create({ id: newSectionId(), master_page: "report-body" }, [schema.nodes.paragraph.create({ id: newBlockId() })]);
     const tr = view.state.tr.insert(pos, node);
     tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 2)));
     view.dispatch(tr.scrollIntoView());
@@ -22087,7 +22087,7 @@
     let found2 = -1;
     view.state.doc.descendants((node, pos) => {
       if (found2 >= 0) return false;
-      if (node.attrs && node.attrs.id === id && node.type !== schema2.nodes.section) {
+      if (node.attrs && node.attrs.id === id && node.type !== schema.nodes.section) {
         found2 = pos;
         return false;
       }
@@ -22099,7 +22099,7 @@
     if (!view) return true;
     const { doc: doc4 } = view.state;
     const block2 = doc4.childCount === 1 && doc4.firstChild.childCount === 1 && doc4.firstChild.firstChild;
-    return Boolean(block2) && block2.type === schema2.nodes.paragraph && block2.content.size === 0;
+    return Boolean(block2) && block2.type === schema.nodes.paragraph && block2.content.size === 0;
   }
   function editorView() {
     return view;
@@ -29673,7 +29673,7 @@
   }
 
   // src/quickdoc.js
-  var words2 = (node, from = 0, to = node.content.size) => node.textBetween(from, to, null, (leaf) => leaf.type === schema2.nodes.line_break ? "\n" : "￼");
+  var words2 = (node, from = 0, to = node.content.size) => node.textBetween(from, to, null, (leaf) => leaf.type === schema.nodes.line_break ? "\n" : "￼");
   function eachText(doc4, from, to, visit) {
     doc4.nodesBetween(from, to, (node, pos) => {
       if (!node.isTextblock) return true;
@@ -29689,7 +29689,7 @@
       const nodes = [];
       fragment.forEach((n, _o, i2) => {
         const cut2 = copy2 || open4.start && i2 === 0 || open4.end && i2 === last;
-        const inner = n.type === schema2.nodes.section ? n.copy(deep(n.content, open4)) : n;
+        const inner = n.type === schema.nodes.section ? n.copy(deep(n.content, open4)) : n;
         nodes.push(strip(inner, cut2));
       });
       return Fragment.from(nodes);
@@ -29715,7 +29715,7 @@
       if (put5.takeBefore) cutFrom -= 1;
       if (put5.takeAfter) cutTo += 1;
       const inline2 = $from.parent.content.cut($from.parentOffset, $to.parentOffset);
-      const space = (s, beside) => s ? [schema2.text(s, beside.isText ? beside.marks : [])] : [];
+      const space = (s, beside) => s ? [schema.text(s, beside.isText ? beside.marks : [])] : [];
       const all2 = [...space(put5.lead, inline2.firstChild), ...inline2.content, ...space(put5.trail, inline2.lastChild)];
       slice = new Slice(Fragment.from(all2), 0, 0);
     }
@@ -29752,7 +29752,7 @@
         const put5 = units.slice(start2 - a, end - a).join("");
         if (put5 === child.text.slice(start2 - offset, end - offset)) return;
         const [f2, t2] = [start2, end].map((o) => tr.mapping.map(pos + 1 + o));
-        tr.replaceWith(f2, t2, schema2.text(put5, child.marks));
+        tr.replaceWith(f2, t2, schema.text(put5, child.marks));
       });
     }
     if (!tr.docChanged) return true;
@@ -29761,7 +29761,7 @@
     view2.dispatch(tr.setMeta("label", "Change case"));
     return true;
   }
-  var PAINTED = Object.values(schema2.marks).filter((m) => !["link", "index_term", "comment", "inserted", "deleted", "formatted"].includes(m.name));
+  var PAINTED = Object.values(schema.marks).filter((m) => !["link", "index_term", "comment", "inserted", "deleted", "formatted"].includes(m.name));
   function lookHere(view2) {
     const { selection, doc: doc4, storedMarks } = view2.state;
     let marks = storedMarks || selection.$from.marks();
@@ -29776,8 +29776,8 @@
     const { parent } = selection.$from;
     const { level, style, align, format: format3 } = parent.attrs;
     let block2 = null;
-    if (parent.type === schema2.nodes.heading) block2 = { type: parent.type, attrs: { level, align, format: format3 } };
-    if (parent.type === schema2.nodes.paragraph) block2 = { type: parent.type, attrs: { style, align, format: format3 } };
+    if (parent.type === schema.nodes.heading) block2 = { type: parent.type, attrs: { level, align, format: format3 } };
+    if (parent.type === schema.nodes.paragraph) block2 = { type: parent.type, attrs: { style, align, format: format3 } };
     return { marks: marks.filter((m) => PAINTED.includes(m.type)), block: block2 };
   }
   function paint5(view2, look2) {
@@ -29791,7 +29791,7 @@
     }
     eachText(doc4, from, to, (node, pos, a, b) => {
       const whole3 = a === 0 && b === node.content.size;
-      if (!look2.block || !whole3 || node.type === schema2.nodes.item_text) return;
+      if (!look2.block || !whole3 || node.type === schema.nodes.item_text) return;
       tr.setNodeMarkup(pos, look2.block.type, { ...keptAttrs(node), ...look2.block.attrs });
     });
     if (from < to) {
@@ -29802,8 +29802,8 @@
   }
   function savable(node, from, to) {
     if (node.isTextblock) return node.cut(Math.max(0, from), Math.min(node.content.size, to));
-    if (node.type === schema2.nodes.equation) return node;
-    if (node.type !== schema2.nodes.list) return null;
+    if (node.type === schema.nodes.equation) return node;
+    if (node.type !== schema.nodes.list) return null;
     const items = [];
     node.forEach((item2, offset) => {
       if (offset < to && offset + item2.nodeSize > from) items.push(item2);
@@ -49140,7 +49140,7 @@
       }
       tr.doc.descendants((n, pos) => {
         if (typing && n.attrs.id === block2) tr.setSelection(Selection.near(tr.doc.resolve(pos + 1)));
-        return n.type === schema2.nodes.section;
+        return n.type === schema.nodes.section;
       });
       return tr;
     });
@@ -49156,7 +49156,7 @@
       else emit("new-chart");
       return;
     }
-    put3(kind, rect || usualRect(kind, pageSize(now), { at }), kind === "text" ? schema2.nodes.paragraph.create() : null);
+    put3(kind, rect || usualRect(kind, pageSize(now), { at }), kind === "text" ? schema.nodes.paragraph.create() : null);
   }
   var pageSize = (now) => {
     const p = pagesCanvas.pages()[now.index];
@@ -51885,7 +51885,7 @@ ${command.tip}`;
     view2.focus();
   }
   function giveWords(id) {
-    const has = lookHere(editorView()).marks.some((m) => m.type === schema2.marks.own_style && m.attrs.id === id);
+    const has = lookHere(editorView()).marks.some((m) => m.type === schema.marks.own_style && m.attrs.id === id);
     editorCommands.wordStyle(has ? null : id);
   }
   function giveStyle(id) {
@@ -51934,7 +51934,7 @@ ${command.tip}`;
   function uses(id) {
     let count2 = 0;
     editorView().state.doc.descendants((node) => {
-      if (node.attrs.format?.style === id || node.marks.some((m) => m.type === schema2.marks.own_style && m.attrs.id === id)) count2 += 1;
+      if (node.attrs.format?.style === id || node.marks.some((m) => m.type === schema.marks.own_style && m.attrs.id === id)) count2 += 1;
     });
     return count2;
   }

@@ -10,6 +10,7 @@ import { formFields, heading, row, ticks } from './pageform.js';
 import { BORDER_STYLES, borderEdges, DROP_CAPS, FIRST_LINES, FLOWS, formatChange, formatFromForm, formFromFormat, indentBy, LINE_SPACINGS, spaceToggle, TAB_LEADERS, tabAligns, tabRows, withFormat } from './paragraphmodel.js';
 import { shownFormat } from './ownstylesmodel.js';
 import { spaced, textBlocks } from './restyle.js';
+import { schema } from './schema.js';
 import { store } from './store.js';
 import { lengthInput, readLength, windowUnit } from './units.js';
 import { lengthText, unitName } from './unitsmodel.js';

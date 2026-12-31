@@ -371,3 +371,10 @@ a failure. Typing is untouched: no speed test.
 - `docugrid-cli` has five of our own crates more as dev-dependencies (for the sign-back sample). No new package.
 - A full `target` folder fills the cloud machine (59 GB): build with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`,
   in every shell; without them all is built a second time.
+
+### What the full checks found (2026-12-31, pull request #75)
+
+- The 14 cases ran, here too: `scripts/fetch-duckdb.sh` and `scripts/fetch-dictionaries.sh` work on the cloud machine.
+  One line was wrong: `data_sql_undo` is an undo itself, so `redo` takes it back.
+- The Paragraph window didn't open: `paragraph.js` had lost its import of `schema` in session 2. Only the browser tests
+  see such a slip; `npm test` and the build don't.
