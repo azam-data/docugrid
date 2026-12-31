@@ -49,19 +49,14 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 
 ## Room in the download
 
-- The last build was 84.0 of 85 MB (201.4 MB unzipped): `docugrid.exe` 62.1,
+- **The limit is 150 MB** (the owner, 2026-12-31: "dont trim anything just to be within 85 mb.
+  raise the bar to 150mb"). It was 85. Leave nothing out to save room; the spare layout engine in
+  `docugrid.exe` stays.
+- The last build was 84.0 MB (201.4 MB unzipped): `docugrid.exe` 62.1,
   `docugrid-renderworker.exe` 44.0, `dgd.exe` 35.4, `duckdb.dll` 35.0, dictionaries 10.7,
-  `signback.exe` 5.6, `docugrid-dataworker.exe` 4.5, guide 2.2, notices 1.5. Since PR #74,
-  `dgd.exe` grew by 1.3 and `docugrid.exe` by 0.8 (the new commands), 1 MB in the zip.
-- **Done:** `package-portable.ps1` packs with 7-Zip (still a plain Deflate zip): 4 % smaller,
-  measured on the real `duckdb.dll` and Linux builds of three programs, so about 3.3 MB.
-  With the fonts above, the estimate for the phase's end is **81 to 82 MB**. The real figure
-  is in the Windows release log.
-- **For the owner to choose, not done:** take the spare layout engine out of `docugrid.exe`
-  (it is there for when `docugrid-renderworker.exe` is missing or blocked). Estimate 6 to 8 MB
-  in the zip. Without it, the app could show no pages then, and would say why.
-- Left for when room runs short again, with nothing lost: the editor window's fonts are in
-  `docugrid.exe` twice (about 1 MB).
+  `signback.exe` 5.6, `docugrid-dataworker.exe` 4.5, guide 2.2, notices 1.5.
+- `package-portable.ps1` packs with 7-Zip (still a plain Deflate zip): about 4 % smaller with
+  everything in it. The real figure is in the Windows release log.
 
 ## For session 2
 

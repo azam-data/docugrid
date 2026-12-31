@@ -198,7 +198,7 @@ jobs:
       - name: The user guide as a PDF, made by DocuGrid from docs/guide (shipped in the portable zip)
         run: target/release/examples/guide_pdf.exe "target/release/DocuGrid User Guide.pdf"
 
-      - name: Phase 6 part 2b gate (portable zip with licences and dictionaries, at most 85 MB)
+      - name: Phase 6 part 2b gate (portable zip with licences and dictionaries, at most 150 MB)
         shell: pwsh
         run: ./scripts/package-portable.ps1
 
