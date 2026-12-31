@@ -75,6 +75,19 @@ fn name_of(path: &Path) -> String {
     )
 }
 
+/// A resolved path on Windows reads `\\?\C:\...`. A data source takes only
+/// `C:\...`, and refuses all that starts with `\\` as a network or device
+/// path (`ExternalPath`, which checks each name after this). Network paths
+/// (`\\?\UNC\...`) stay as they are, and so are refused there.
+fn plain_drive(path: PathBuf) -> PathBuf {
+    let plain = path
+        .to_str()
+        .and_then(|p| p.strip_prefix(r"\\?\"))
+        .filter(|p| matches!(p.as_bytes(), [d, b':', b'\\', ..] if d.is_ascii_alphabetic()))
+        .map(PathBuf::from);
+    plain.unwrap_or(path)
+}
+
 impl Grants {
     /// Adds a folder. It must exist.
     ///
@@ -130,7 +143,10 @@ impl Grants {
                 "{name} is outside the folders this agent was given (--read, --edit or --export)"
             ));
         }
-        Ok(canon)
+        Ok(match kind {
+            FileKind::Csv | FileKind::Parquet | FileKind::Excel => plain_drive(canon),
+            _ => canon,
+        })
     }
 
     /// Checks where the agent wants a file written, and returns the
@@ -248,6 +264,20 @@ mod tests {
             g.check_write(&out.join("k.dgkey"), FileKind::Keyfile)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn only_a_resolved_path_on_a_drive_is_made_plain() {
+        for (given, plain) in [
+            (r"\\?\C:\Reports\a.csv", r"C:\Reports\a.csv"),
+            (r"C:\Reports\a.csv", r"C:\Reports\a.csv"),
+            (r"\\?\UNC\server\share\a.csv", r"\\?\UNC\server\share\a.csv"),
+            (r"\\server\share\a.csv", r"\\server\share\a.csv"),
+            (r"\\.\C:\a.csv", r"\\.\C:\a.csv"),
+            ("/reports/a.csv", "/reports/a.csv"),
+        ] {
+            assert_eq!(plain_drive(given.into()), PathBuf::from(plain));
+        }
     }
 
     #[cfg(unix)]

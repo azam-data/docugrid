@@ -378,3 +378,5 @@ a failure. Typing is untouched: no speed test.
   One line was wrong: `data_sql_undo` is an undo itself, so `redo` takes it back.
 - The Paragraph window didn't open: `paragraph.js` had lost its import of `schema` in session 2. Only the browser tests
   see such a slip; `npm test` and the build don't.
+- On Windows `dgd` could not add a data file: it hands on the resolved path (`\\?\C:\...`), which the data source refuses as
+  a network path. `grants.rs` now gives a data file's plain `C:\...` path after its own checks. The new test found it.
