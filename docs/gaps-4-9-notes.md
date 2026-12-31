@@ -330,3 +330,5 @@ is refused as a dry run only when the command is. On 1,500 paragraphs and 50,000
 - `the_examples_run_dry` in `tests/dry_run.rs` runs each example first dry, then for real, on the outline sample. It is
   a base for the missing tests: with an example for every command that runs on the sample, all are covered.
 - `examples.rs` has 19 examples. The examples test can then ask for one for each command for agents.
+
+- A full `target` folder fills the cloud machine (59 GB): build with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`.
