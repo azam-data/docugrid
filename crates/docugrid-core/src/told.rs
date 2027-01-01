@@ -934,7 +934,17 @@ fn data(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
     for p in &new.queries.pipelines {
         let Some(now) = &p.pivot else { continue };
         let was = old.queries.pipeline(&p.id).and_then(|o| o.pivot.clone());
-        let how = pivot_look(&was.unwrap_or_default(), now);
+        let was = was.unwrap_or_default();
+        let mut how = pivot_look(&was, now);
+        let shown = |l: &PivotLayout| -> Vec<String> {
+            let shown = l.values.iter().filter(|v| v.show.is_some());
+            shown.map(crate::pivot::label).collect()
+        };
+        let (before, after) = (shown(&was), shown(now));
+        let new_ones = after.iter().filter(|v| !before.contains(v));
+        how.extend(new_ones.map(|v| format!("show {v}")));
+        let gone = before.iter().filter(|v| !after.contains(v));
+        how.extend(gone.map(|v| format!("no longer show {v}")));
         if !how.is_empty() {
             let name = p.name.clone().unwrap_or_else(|| p.id.to_string());
             out.push(format!("In the report, {name}: {}.", how.join(", ")));

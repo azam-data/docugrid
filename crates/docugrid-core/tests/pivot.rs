@@ -379,3 +379,81 @@ fn totals_and_number_formats_reach_the_calc_table() {
         assert!(said.contains(why), "{req}: {said}");
     }
 }
+
+#[test]
+fn values_are_shown_as_differences_and_ranks() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    // Refused, and nothing changes.
+    for (values, said) in [
+        (
+            json!(["Sum of Amount as share of nothing"]),
+            "share of nothing is no way to show values. Ways: share of grand total",
+        ),
+        (
+            json!(["Count of Branch as share of grand total", "Max of Branch as share of grand total"]),
+            "Max of Branch doesn't hold numbers, so it can't be shown as share of grand total.",
+        ),
+        (
+            json!(["Sum of Amount as difference from Region = East"]),
+            "No column called Region.",
+        ),
+        (
+            json!(["Sum of Amount as difference from Month = Jan"]),
+            "in neither rows nor columns",
+        ),
+    ] {
+        let said_now = refused(
+            &mut s,
+            &json!({"cmd": "add_pivot", "from": "Sales", "rows": ["Branch"], "values": values}),
+        );
+        assert!(said_now.contains(said), "{said_now}");
+    }
+    let said = refused(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "rows": ["Branch"], "columns": ["Month"],
+            "values": ["Sum of Amount as difference from Month = Mar"]}),
+    );
+    assert!(said.contains("No item of Month called Mar"), "{said}");
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "Moves", "rows": ["Branch"],
+            "columns": ["Month"], "totals": "grand",
+            "values": ["Sum of Amount as difference from month = jan", "Sum of Amount as rank"]}),
+    );
+    let view = r["view"].clone();
+    assert_eq!(
+        rows(&mut s, &view),
+        json!([
+            [
+                "Branch",
+                "Feb · Sum of Amount as difference from Month = Jan",
+                "Jan · Sum of Amount as difference from Month = Jan",
+                "Feb · Sum of Amount as rank",
+                "Jan · Sum of Amount as rank"
+            ],
+            [
+                ["Dhaka", "10", null, "1", "1"],
+                ["Sylhet", null, null, null, "2"],
+                ["Total", "5", null, null, null]
+            ]
+        ])
+    );
+    // Told in words before it runs, and taken back in one step.
+    let ask = json!({"cmd": "change_pivot", "pivot": "Moves",
+        "values": ["Sum of Amount as share of row total"]});
+    let (told, _) = s.dry_run(serde_json::from_value(ask.clone()).unwrap());
+    let told = serde_json::to_value(told).unwrap();
+    assert!(
+        told.to_string().contains("show Sum of Amount as share of row total"),
+        "{told}"
+    );
+    let before = data(&mut s);
+    ok(&mut s, &ask);
+    assert_ne!(data(&mut s), before);
+    ok(&mut s, &json!({"cmd": "undo"}));
+    assert_eq!(data(&mut s), before);
+}

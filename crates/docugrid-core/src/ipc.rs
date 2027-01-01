@@ -1707,7 +1707,11 @@ pub enum Request {
         #[serde(default)]
         columns: Vec<String>,
         /// Sum, Average, Count, Distinct count, Min, Max or Median, "of" and a
-        /// column. Left out: a count of the rows.
+        /// column. Left out: a count of the rows. After "as", how its values
+        /// are shown: share of grand total, share of row total, share of
+        /// column total, share of parent total, difference from Month = Jan,
+        /// % difference from Month = Jan, rank, or rank smallest first, as in
+        /// "Sum of Amount as share of grand total". That is then its name.
         #[serde(default)]
         values: Vec<String>,
         /// Which rows of the table count: a column and the values to `keep`,
