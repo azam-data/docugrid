@@ -25,6 +25,9 @@ pub struct TableColumn {
     pub align: ColumnAlign,
 }
 
+/// The row (0 the column names) and column of a cell in its Calc table.
+pub type CellPlace = Option<(usize, usize)>;
+
 /// A calculation table as it is shown in the document: formatted text.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TableData {
@@ -42,7 +45,7 @@ pub struct TableData {
     /// For a table that isn't laid out as in Calc (a pivot table's own look):
     /// the row (0 the column names) and column there that each cell shows.
     /// `None` for a cell that is only in the report.
-    pub places: Option<Vec<Vec<Option<(usize, usize)>>>>,
+    pub places: Option<Vec<Vec<CellPlace>>>,
 }
 
 /// A merged cell of a table. Row 0 is the column names, which are only ever

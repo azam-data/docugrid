@@ -14,7 +14,7 @@
 
 use docugrid_calc::{CalcWorkbook, TableGeometry};
 use docugrid_pipeline::{DataQueries, GroupTotals, Id, PivotForm, PivotLayout};
-use docugrid_typeset::{CellStyle, ColumnAlign, Merges, TableColumn, TableData};
+use docugrid_typeset::{CellPlace, CellStyle, ColumnAlign, Merges, TableColumn, TableData};
 
 use crate::pivot::as_shown;
 
@@ -132,18 +132,17 @@ pub(crate) fn group_name(path: &[String]) -> String {
     path.join(INSIDE)
 }
 
+/// A group's path, and its first and last row.
+type GroupRows = (Vec<String>, std::ops::RangeInclusive<usize>);
+
 /// The groups of the pivot table in Calc table `t`, in order, each with its
 /// path and the rows (0 the first under the names) that it holds.
 pub(crate) fn groups_in(
     calc: &CalcWorkbook,
     t: &TableGeometry,
     layout: &PivotLayout,
-) -> Option<Vec<(Vec<String>, std::ops::RangeInclusive<usize>)>> {
-    fn walk(
-        nodes: &[Node],
-        path: &mut Vec<String>,
-        out: &mut Vec<(Vec<String>, std::ops::RangeInclusive<usize>)>,
-    ) -> usize {
+) -> Option<Vec<GroupRows>> {
+    fn walk(nodes: &[Node], path: &mut Vec<String>, out: &mut Vec<GroupRows>) -> usize {
         let mut last = 0;
         for n in nodes {
             last = match n {
@@ -431,7 +430,7 @@ fn drop_in(data: &TableData, lines: &[Line], deep: usize, layout: &PivotLayout) 
                 ..look(line.label_row, from(c))
             })
             .collect();
-        let mut place: Vec<Option<(usize, usize)>> = (0..texts.len())
+        let mut place: Vec<CellPlace> = (0..texts.len())
             .map(|c| line.label_row.map(|r| (r + 1, from(c))))
             .collect();
         for c in deep..data.columns.len() {

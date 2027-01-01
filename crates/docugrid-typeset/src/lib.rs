@@ -53,8 +53,8 @@ pub use compile::{
     faded_picture,
 };
 pub use data::{
-    CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellStyle, CellVAlign, ColumnAlign,
-    DocumentData, INDENT_MM, Merges, NoData, TableColumn, TableData,
+    CellAlign, CellEdge, CellEdges, CellLine, CellPlace, CellSpan, CellStyle, CellVAlign,
+    ColumnAlign, DocumentData, INDENT_MM, Merges, NoData, TableColumn, TableData,
 };
 pub use docugrid_media::ExportPreset;
 pub use equation::{EquationDrawing, EquationPlace};
