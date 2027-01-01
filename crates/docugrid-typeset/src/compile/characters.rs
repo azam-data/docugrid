@@ -67,6 +67,7 @@ impl Ctx<'_> {
     /// A text of the document with its marks as markup, recorded as runs of
     /// block `id` in the live compile.
     pub(super) fn marked_text(&mut self, t: &str, marks: &Marks, id: &BlockId) -> String {
+        self.note_letters(t, marks);
         let mut out = String::new();
         let mut from = 0;
         if let Some(drop) = self.drop.take() {

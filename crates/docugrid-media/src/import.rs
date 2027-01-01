@@ -1,24 +1,40 @@
 use std::io::Cursor;
 
 use fast_image_resize as fr;
+use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 
+use crate::asis::{bare_jpeg, bare_png};
+use crate::colour::to_srgb;
 use crate::{
-    Asset, Format, MAX_DECODE_ALLOC, MAX_DIMENSION, MAX_INPUT_BYTES, MediaError, Track, asset_name,
+    Asset, Format, MAX_DECODE_ALLOC, MAX_DIMENSION, MAX_INPUT_BYTES, MediaError, Size, Track,
+    asset_name,
 };
+
+/// Pixels per inch of a good print: a picture never needs more of them.
+pub const PRINT_DPI: f64 = 300.0;
+/// A4, upright, in millimetres.
+pub const A4_MM: (f64, f64) = (210.0, 297.0);
+/// JPEG quality of a photo kept at full size that can't be kept as it came.
+const FULL_QUALITY: u8 = 95;
 
 /// Import settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportOptions {
-    /// Force a track; `None` lets the pipeline decide from the pixels.
+    /// Force a track; `None` lets the pipeline decide from the pixels
+    /// between [`Track::Photo`] and [`Track::Screenshot`]. A picture is
+    /// redrawn as shapes only when [`Track::Vector`] asks for it.
     pub track: Option<Track>,
-    /// Longest side kept for photos, in pixels. The default (2,480) is an A4
-    /// page width at 300 DPI: nothing larger can ever be printed sharper.
-    pub max_photo_px: u32,
+    /// Width and height of the largest page that can show the picture, in
+    /// millimetres. What it has beyond [`PRINT_DPI`] on all of that page is
+    /// left out.
+    pub page_mm: (f64, f64),
+    /// Keep all its pixels, whatever the page.
+    pub keep_full: bool,
     /// JPEG quality stored for photos (export re-encodes per preset).
     pub photo_quality: u8,
-    /// Largest SVG a vectorised logo may become before the pipeline keeps it
-    /// as PNG instead (a photo traced by mistake makes a huge SVG).
+    /// Largest SVG that a redrawn logo may become (a photo traced by mistake
+    /// makes a huge one).
     pub max_vector_bytes: usize,
 }
 
@@ -26,17 +42,20 @@ impl Default for ImportOptions {
     fn default() -> Self {
         Self {
             track: None,
-            max_photo_px: 2_480,
+            page_mm: A4_MM,
+            keep_full: false,
             photo_quality: 90,
             max_vector_bytes: 256 * 1024,
         }
     }
 }
 
-/// Imports an image file through the 3-track pipeline.
+/// Imports an image file through the 3-track pipeline. [`Asset::came`] of the
+/// result says what the file was.
 ///
 /// # Errors
-/// [`MediaError`] for unsupported, oversized, corrupt or hostile input.
+/// [`MediaError`] for unsupported, oversized, corrupt or hostile input, and
+/// for a picture that can't be redrawn as shapes when that was asked.
 pub fn import(bytes: &[u8], options: &ImportOptions) -> Result<Asset, MediaError> {
     if bytes.len() > MAX_INPUT_BYTES {
         return Err(MediaError::TooLarge(format!(
@@ -44,40 +63,137 @@ pub fn import(bytes: &[u8], options: &ImportOptions) -> Result<Asset, MediaError
             bytes.len()
         )));
     }
-    match Format::sniff(bytes).ok_or(MediaError::Unsupported)? {
-        Format::Svg => import_svg(bytes),
-        Format::Png | Format::Jpeg => {
-            let img = decode(bytes)?;
-            let track = options.track.unwrap_or_else(|| classify(&img));
-            match track {
-                Track::Vector => match vectorise(&img, options) {
-                    Ok(asset) => Ok(asset),
-                    // Too complex to trace well: keep the pixels.
-                    Err(_) => encode_png(&img, Track::Screenshot),
-                },
-                Track::Photo if has_alpha(&img) => encode_png(&img, Track::Screenshot),
-                Track::Photo => {
-                    let img = downsample(img, options.max_photo_px)?;
-                    encode_jpeg(&img, options.photo_quality, Track::Photo)
-                }
-                Track::Screenshot => encode_png(&img, Track::Screenshot),
-            }
-        }
+    let format = Format::sniff(bytes).ok_or(MediaError::Unsupported)?;
+    if format == Format::Svg {
+        return import_svg(bytes);
     }
+    let read = read(bytes)?;
+    let (width, height) = (read.img.width(), read.img.height());
+    let mut asset = match options.track {
+        Some(Track::Vector) => vectorise(&read.img, options)?,
+        track => import_pixels(bytes, format, read, track, options)?,
+    };
+    asset.came = Size {
+        bytes: bytes.len(),
+        width,
+        height,
+    };
+    Ok(asset)
+}
+
+/// Whether the bytes are a picture that [`import`] takes.
+///
+/// # Errors
+/// As [`import`].
+pub fn check(bytes: &[u8]) -> Result<(), MediaError> {
+    match Format::sniff(bytes).ok_or(MediaError::Unsupported)? {
+        Format::Svg => docugrid_svg::sanitize_bytes(bytes).map(drop)?,
+        Format::Png | Format::Jpeg => read(bytes).map(drop)?,
+    }
+    Ok(())
+}
+
+fn import_pixels(
+    bytes: &[u8],
+    format: Format,
+    read: Read,
+    track: Option<Track>,
+    options: &ImportOptions,
+) -> Result<Asset, MediaError> {
+    let Read { img, as_it_came } = read;
+    let (w, h) = (img.width(), img.height());
+    let track = track.unwrap_or_else(|| classify(&img));
+    // A JPEG never becomes a PNG: what its packing did to flat colours would
+    // make that many times larger.
+    let photo = format == Format::Jpeg || (track == Track::Photo && !has_alpha(&img));
+    let as_it_came = || {
+        let bare = match format {
+            _ if !as_it_came => None,
+            Format::Jpeg => bare_jpeg(bytes),
+            _ => bare_png(bytes),
+        }?;
+        let track = match format {
+            Format::Jpeg => Track::Photo,
+            _ => Track::Screenshot,
+        };
+        Some(packed(bare, format, track, w, h))
+    };
+    if options.keep_full {
+        return match as_it_came() {
+            Some(asset) => Ok(asset),
+            None if format == Format::Jpeg => encode_jpeg(&img, FULL_QUALITY, Track::Photo),
+            None => encode_png(&img, Track::Screenshot),
+        };
+    }
+    let (fit_w, fit_h) = fit((w, h), options.page_mm);
+    let shrunk = (fit_w, fit_h) != (w, h);
+    let img = if shrunk {
+        resize_exact(img, fit_w, fit_h)?
+    } else {
+        img
+    };
+    let made = if photo {
+        encode_jpeg(&img, options.photo_quality, Track::Photo)?
+    } else {
+        encode_png(&img, Track::Screenshot)?
+    };
+    let keep = match format {
+        // Packing a photo again costs a little of it: that has to be worth it.
+        Format::Jpeg if !shrunk => made.bytes.len() > bytes.len() / 5 * 4,
+        // Thin lines can take more when shrunk, which only packing both tells.
+        _ if shrunk && !photo => true,
+        _ => made.bytes.len() > bytes.len(),
+    };
+    if keep
+        && let Some(bare) = as_it_came()
+        && (bare.bytes.len() <= made.bytes.len() || (format == Format::Jpeg && !shrunk))
+    {
+        return Ok(bare);
+    }
+    Ok(made)
+}
+
+/// The size in pixels that a picture of `size` is kept at: as large as fits on
+/// all of a page at [`PRINT_DPI`], and never larger than it is.
+fn fit(size: (u32, u32), page_mm: (f64, f64)) -> (u32, u32) {
+    let room = |mm: f64, px: u32| (mm / 25.4 * PRINT_DPI).round() / f64::from(px);
+    let scale = room(page_mm.0, size.0).min(room(page_mm.1, size.1));
+    if !(scale > 0.0 && scale < 1.0) {
+        return size;
+    }
+    let part = |px: u32| ((f64::from(px) * scale).round() as u32).max(1);
+    (part(size.0), part(size.1))
 }
 
 fn import_svg(bytes: &[u8]) -> Result<Asset, MediaError> {
     let clean = docugrid_svg::sanitize_bytes(bytes)?;
     let (width, height) = svg_size(&clean.svg).unwrap_or((0, 0));
-    let out = clean.svg.into_bytes();
-    Ok(Asset {
-        name: asset_name(&out, Format::Svg),
-        bytes: out,
-        track: Track::Vector,
-        format: Format::Svg,
+    let mut asset = packed(
+        clean.svg.into_bytes(),
+        Format::Svg,
+        Track::Vector,
         width,
         height,
-    })
+    );
+    asset.came.bytes = bytes.len();
+    Ok(asset)
+}
+
+/// Encoded bytes as an asset.
+fn packed(bytes: Vec<u8>, format: Format, track: Track, width: u32, height: u32) -> Asset {
+    Asset {
+        name: asset_name(&bytes, format),
+        track,
+        format,
+        width,
+        height,
+        came: Size {
+            bytes: bytes.len(),
+            width,
+            height,
+        },
+        bytes,
+    }
 }
 
 /// Size of an SVG from its viewBox (or width/height), rounded.
@@ -101,8 +217,20 @@ pub(crate) fn svg_size(svg: &str) -> Option<(u32, u32)> {
     Some((num("width")?.round() as u32, num("height")?.round() as u32))
 }
 
-/// Decodes PNG or JPEG under the size limits, with EXIF orientation applied.
+/// A decoded picture, upright and in sRGB.
+struct Read {
+    img: DynamicImage,
+    /// It was so already: its file can be kept with the pixels as they are.
+    as_it_came: bool,
+}
+
+/// Decodes PNG or JPEG under the size limits, turned as its EXIF data says
+/// and with the colours of its profile.
 pub(crate) fn decode(bytes: &[u8]) -> Result<DynamicImage, MediaError> {
+    read(bytes).map(|read| read.img)
+}
+
+fn read(bytes: &[u8]) -> Result<Read, MediaError> {
     // Read the size from the header first, so a "decompression bomb" is
     // refused before any decoder allocates.
     if let Some((w, h)) = header_dimensions(bytes) {
@@ -127,13 +255,19 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DynamicImage, MediaError> {
     decoder
         .set_limits(limits)
         .map_err(|e| MediaError::TooLarge(e.to_string()))?;
-    let orientation = decoder.orientation().ok();
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let profile = decoder.icc_profile().ok().flatten();
     let mut img =
         DynamicImage::from_decoder(decoder).map_err(|e| MediaError::Decode(e.to_string()))?;
-    if let Some(o) = orientation {
-        img.apply_orientation(o);
-    }
-    Ok(img)
+    img.apply_orientation(orientation);
+    let (img, recoloured) = match profile {
+        Some(profile) => to_srgb(img, &profile),
+        None => (img, false),
+    };
+    Ok(Read {
+        img,
+        as_it_came: orientation == Orientation::NoTransforms && !recoloured,
+    })
 }
 
 fn check_dimensions(w: u32, h: u32) -> Result<(), MediaError> {
@@ -233,6 +367,9 @@ fn classify(img: &DynamicImage) -> Track {
 }
 
 fn vectorise(img: &DynamicImage, options: &ImportOptions) -> Result<Asset, MediaError> {
+    if classify(img) != Track::Vector {
+        return Err(MediaError::NotALogo);
+    }
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     let colour = vtracer::ColorImage {
@@ -246,37 +383,17 @@ fn vectorise(img: &DynamicImage, options: &ImportOptions) -> Result<Asset, Media
         .and_then(|p| p.to_svg(&colour))
         .map_err(|e| MediaError::Encode(e.to_string()))?;
     if svg.len() > options.max_vector_bytes {
-        return Err(MediaError::Encode("vector too complex".into()));
+        return Err(MediaError::NotALogo);
     }
     let clean = docugrid_svg::sanitize(&svg)?;
     let out = clean.svg.into_bytes();
     if out.len() > options.max_vector_bytes {
-        return Err(MediaError::Encode("vector too complex".into()));
+        return Err(MediaError::NotALogo);
     }
-    Ok(Asset {
-        name: asset_name(&out, Format::Svg),
-        bytes: out,
-        track: Track::Vector,
-        format: Format::Svg,
-        width: w,
-        height: h,
-    })
+    Ok(packed(out, Format::Svg, Track::Vector, w, h))
 }
 
-/// Lanczos3 downsampling so the longest side is at most `max_px`.
-pub(crate) fn downsample(img: DynamicImage, max_px: u32) -> Result<DynamicImage, MediaError> {
-    let (w, h) = (img.width(), img.height());
-    let longest = w.max(h);
-    if longest <= max_px || max_px == 0 {
-        return Ok(img);
-    }
-    let scale = f64::from(max_px) / f64::from(longest);
-    let nw = ((f64::from(w) * scale).round() as u32).max(1);
-    let nh = ((f64::from(h) * scale).round() as u32).max(1);
-    resize_exact(img, nw, nh)
-}
-
-/// `img` at another size. It is taken, so that its pixels aren't kept beside
+/// `img` at another size (Lanczos3). It is taken, so that its pixels aren't kept beside
 /// the copies that resizing makes.
 pub(crate) fn resize_exact(
     img: DynamicImage,
@@ -312,14 +429,7 @@ pub(crate) fn encode_jpeg(
         .quality(quality)
         .encode_rgb(rgb.as_raw(), w, h)
         .map_err(|e| MediaError::Encode(e.to_string()))?;
-    Ok(Asset {
-        name: asset_name(&bytes, Format::Jpeg),
-        bytes,
-        track,
-        format: Format::Jpeg,
-        width: w,
-        height: h,
-    })
+    Ok(packed(bytes, Format::Jpeg, track, w, h))
 }
 
 pub(crate) fn encode_png(img: &DynamicImage, track: Track) -> Result<Asset, MediaError> {
@@ -332,16 +442,14 @@ pub(crate) fn encode_png(img: &DynamicImage, track: Track) -> Result<Asset, Medi
     };
     img.write_to(&mut Cursor::new(&mut raw), image::ImageFormat::Png)
         .map_err(|e| MediaError::Encode(e.to_string()))?;
-    let mut opts = oxipng::Options::from_preset(2);
-    opts.strip = oxipng::StripChunks::All;
-    let bytes =
-        oxipng::optimize_from_memory(&raw, &opts).map_err(|e| MediaError::Encode(e.to_string()))?;
-    Ok(Asset {
-        name: asset_name(&bytes, Format::Png),
-        bytes,
-        track,
-        format: Format::Png,
-        width: w,
-        height: h,
-    })
+    let bytes = oxipng::optimize_from_memory(&raw, &png_options())
+        .map_err(|e| MediaError::Encode(e.to_string()))?;
+    Ok(packed(bytes, Format::Png, track, w, h))
+}
+
+/// How PNGs are packed: nothing but the picture stays.
+pub(crate) fn png_options() -> oxipng::Options {
+    let mut options = oxipng::Options::from_preset(2);
+    options.strip = oxipng::StripChunks::All;
+    options
 }

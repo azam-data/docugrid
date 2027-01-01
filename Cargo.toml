@@ -97,6 +97,10 @@ zeroize = { version = "1.9", features = ["derive"] }
 getrandom = "0.4"
 zxcvbn = { version = "3.1", default-features = false }
 unicode-normalization = "0.1"
+# Fonts kept in a .dgd (Phase 17). Brotli, WOFF2's compression (BSD-3-Clause OR MIT, pure Rust);
+# skrifa, which the PDF writer uses too, reads the letter-joining rules and checks the cut copy.
+brotli = { version = "9.1", default-features = false, features = ["std"] }
+skrifa = { version = "0.42", default-features = false, features = ["std"] }
 # ZIP: only Stored and Deflate (pure-Rust zlib-rs); no AES-ZIP, bzip2, lzma, zstd.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 libc = "0.2"
@@ -112,6 +116,8 @@ mitex-spec-gen = { version = "=0.2.4", features = ["prebuilt"] }
 charts-rs = { version = "2.6", default-features = false }
 # Image pipeline (pure Rust; no C toolchain).
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# Colour profiles of photos (Phase 17; BSD-3-Clause OR Apache-2.0, pure Rust); `image` uses it too.
+moxcms = "0.8"
 fast_image_resize = { version = "6.2", default-features = false, features = ["std"] }
 mozjpeg-rs = { version = "0.9", default-features = false }
 oxipng = { version = "10.2", default-features = false }

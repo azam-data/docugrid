@@ -24,7 +24,7 @@ use docugrid_ast::{
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
-use docugrid_media::{AssetStore, ExportPreset, Format, ImportOptions};
+use docugrid_media::{AssetStore, ExportPreset};
 use docugrid_pipeline::{
     DATA_QUERIES_VERSION, DataQueries, Delimiter, ExternalPath, Id, Input as PipelineInput,
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
@@ -61,6 +61,8 @@ mod frame_ops;
 mod hidden_ops;
 #[path = "insert_ops.rs"]
 mod insert_ops;
+#[path = "kept_fonts.rs"]
+mod kept_fonts;
 #[path = "live_ops.rs"]
 mod live_ops;
 #[path = "merge_ops.rs"]
@@ -72,6 +74,8 @@ mod outline_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 use paste_ops::{Clip, PasteTo};
+#[path = "picture_ops.rs"]
+pub(crate) mod picture_ops;
 #[path = "pivot_ops.rs"]
 mod pivot_ops;
 use pivot_ops::PivotAsk;
@@ -108,14 +112,14 @@ mod versions_ops;
 
 pub use typed_ops::{TypedBefore, TypedFigures};
 
-use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
+use docugrid_typeset::pcfonts::{self, DocFonts, Font, InstalledFamily};
 
 use crate::agent_log::{AgentLog, AgentOutcome};
 use crate::data::ResolvedData;
 use crate::docsettings::calc_values;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
-    ColumnSummary, DataView, DocState, FileFormat, FileLook, ImageView, LinkedFileView, LookScope,
+    ColumnSummary, DataView, DocState, FileFormat, FileLook, LinkedFileView, LookScope,
     MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, MergeRow, PageLook, PdfLayer, PipelineView,
     RelationshipView, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView,
     SeriesColumn, SheetView, SourceView, TableView, TypeLook, UndoneView,
@@ -124,7 +128,7 @@ use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
 use crate::sql_history::SqlHistory;
-use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
+use crate::util::{file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
 use calc_ops::no_column;
 use export_ops::{ExportOf, PdfLook};
@@ -216,9 +220,6 @@ impl Default for SessionConfig {
     }
 }
 
-/// Most font bytes kept inside one `.dgd` file.
-const MAX_KEPT_FONTS: usize = 60 * 1024 * 1024;
-
 /// Work to finish after the session lock is released.
 pub type Job = Box<dyn FnOnce() -> Response + Send>;
 
@@ -277,6 +278,8 @@ struct OpenDoc {
     /// file first, then this PC (session only; cleared when fonts are
     /// listed again).
     font_faces: BTreeMap<String, Vec<Font>>,
+    /// Families that the last save had no room to keep whole.
+    no_room_for: BTreeSet<String>,
     /// What agents did to the file through `dgd` (part 6-3); saved as
     /// `agent_log.json`.
     agent_log: AgentLog,
@@ -355,6 +358,7 @@ impl OpenDoc {
             timeline: timeline::Timeline::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
+            no_room_for: BTreeSet::new(),
             agent_log: AgentLog::default(),
             sql_history: SqlHistory::default(),
             versions: versions_ops::Versions::default(),
@@ -438,6 +442,7 @@ impl OpenDoc {
             timeline: timeline::Timeline::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
+            no_room_for: BTreeSet::new(),
             agent_log,
             sql_history,
             versions,
@@ -1376,6 +1381,8 @@ impl<H: Host> Session<H> {
             Request::CheckEquation { latex, draw } => Ok(self.check_equation(&latex, draw)),
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font, scope } => reply(self.set_document_font(font, scope)?),
+            Request::SetWholeFonts { on } => reply(self.set_whole_fonts(on)?),
+            Request::SetFullPictures { on } => reply(self.set_full_pictures(on)?),
             Request::SetHyphenation { on, scope } => reply(self.set_hyphenation(on, scope)?),
             Request::SetReportLook { look, scope } => reply(self.set_report_look(look, scope)?),
             Request::SaveStyle { id, style, scope } => reply(match scope {
@@ -1403,15 +1410,18 @@ impl<H: Host> Session<H> {
                 section.as_deref(),
                 all_pages.map(|all| *all),
             )?),
-            Request::InsertImage => reply(self.insert_image()?),
-            Request::AddImage { data_base64 } => reply(self.add_image(&data_base64)?),
+            Request::InsertImage { as_shapes } => reply(self.insert_image(as_shapes)?),
+            Request::AddImage {
+                data_base64,
+                as_shapes,
+            } => reply(self.add_image(&data_base64, as_shapes)?),
             Request::Asset { name } => {
                 let bytes = self
                     .doc
                     .assets
                     .get(&name)
                     .ok_or("there is no such picture in the document")?;
-                reply(Response::Image(image_view(&name, bytes, 0, 0)))
+                reply(Response::Image(picture_ops::image_view(&name, bytes, 0, 0)))
             }
             Request::OpenLink { url } => {
                 if !is_openable_link(&url) {
@@ -1971,11 +1981,21 @@ impl<H: Host> Session<H> {
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
             sample_tables: samples.typed,
             sample_pivots: samples.pivots,
+            keep_full_pictures: doc.theme.keep_full_pictures,
         }
     }
 
     fn document_response(&mut self) -> Response {
         self.document_after(None)
+    }
+
+    /// The whole document, and `notes` on what was done.
+    fn document_with(&mut self, notes: Vec<String>) -> Response {
+        let mut response = self.document_after(None);
+        if let Response::Document { notes: to, .. } = &mut response {
+            *to = notes;
+        }
+        response
     }
 
     /// The whole document, after the step `undone` was undone or redone.
@@ -1984,6 +2004,7 @@ impl<H: Host> Session<H> {
             document: self.doc.document().clone(),
             state: self.state(),
             undone,
+            notes: Vec::new(),
         }
     }
 
@@ -2253,6 +2274,7 @@ impl<H: Host> Session<H> {
         };
         self.doc.queries.view_mark = mark;
         let kept_fonts = self.kept_fonts();
+        self.forget_old_copies(&kept_fonts);
         self.settle_settings();
         // Tables that read each other in a loop are said at the next refresh.
         let setting_views = self.setting_views().unwrap_or_default();
@@ -2407,188 +2429,6 @@ impl<H: Host> Session<H> {
 
     // ----- rendering --------------------------------------------------------
 
-    /// Families installed on this PC (listed once, then kept).
-    fn installed(&mut self) -> &[InstalledFamily] {
-        let dirs = &self.config.font_dirs;
-        self.installed.get_or_insert_with(|| pcfonts::scan(dirs))
-    }
-
-    /// The font list for the editor: bundled families, then the PC's.
-    /// Listing again picks up fonts installed since.
-    fn fonts(&mut self) -> Response {
-        self.installed = Some(pcfonts::scan(&self.config.font_dirs));
-        self.doc.font_faces.clear();
-        let installed = self.installed().to_vec();
-        Response::Fonts {
-            families: docugrid_typeset::fonts::FAMILIES
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect(),
-            installed,
-        }
-    }
-
-    /// The faces of `family`: those kept in the file, plus this PC's faces
-    /// that the file does not have yet (so a style used for the first time,
-    /// such as Bold, is still found when only Regular was kept).
-    fn find_family(&mut self, family: &str) -> Vec<Font> {
-        let mut kept = std::collections::BTreeSet::new();
-        let mut faces: Vec<Font> = Vec::new();
-        for name in self
-            .doc
-            .package
-            .part_names()
-            .filter(|n| n.starts_with("fonts/"))
-        {
-            if let Some(bytes) = self.doc.package.part(name) {
-                kept.insert(*blake3::hash(bytes).as_bytes());
-                faces.extend(pcfonts::faces_of(family, bytes));
-            }
-        }
-        if let Some(f) = self.installed().iter().find(|f| f.family == family) {
-            let files = f.files.clone();
-            for (bytes, found) in pcfonts::load_family(family, &files) {
-                if !kept.contains(blake3::hash(&bytes).as_bytes()) {
-                    faces.extend(found);
-                }
-            }
-        }
-        faces
-    }
-
-    /// The non-bundled fonts the document names, for the sandbox.
-    fn doc_fonts(&mut self) -> DocFonts {
-        self.fonts_of(self.doc.wanted_families(self.doc.document()))
-    }
-
-    fn fonts_of(&mut self, wanted: BTreeSet<String>) -> DocFonts {
-        let mut out = DocFonts::default();
-        for family in wanted {
-            let faces = match self.doc.font_faces.get(&family) {
-                Some(faces) => faces.clone(),
-                None => {
-                    let faces = self.find_family(&family);
-                    self.doc.font_faces.insert(family.clone(), faces.clone());
-                    faces
-                }
-            };
-            out.add_faces(&family, faces);
-        }
-        out
-    }
-
-    /// Font files to keep in the package: only the faces (weight and
-    /// style) that the open document, and any other changed since the last
-    /// save, draws text with when laid out, taken from the fonts already kept
-    /// or from this PC's files when the licence allows keeping them in a
-    /// document. A family's other styles stay out. At most
-    /// [`MAX_KEPT_FONTS`] bytes in all.
-    ///
-    /// For a document that cannot be laid out (an error or the time limit),
-    /// or that is as the last save left it, the faces are not known: those
-    /// already kept of its families stay, and a family of which nothing is
-    /// kept is kept whole, rather than lose a face.
-    fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
-        let families = self.doc.package.documents();
-        let families: Vec<(docugrid_ast::DocumentId, _)> = families
-            .map(|(id, d)| (id.clone(), self.doc.wanted_families(d)))
-            .collect();
-        let mut wanted = std::collections::BTreeSet::new();
-        let mut unknown = std::collections::BTreeSet::new();
-        let mut used = std::collections::BTreeSet::new();
-        for (id, its) in families {
-            if its.is_empty() {
-                continue;
-            }
-            let look =
-                id == *self.doc.package.open_id() || self.doc.edited_elsewhere().contains(&id);
-            match look.then(|| self.used_faces(&id)).flatten() {
-                Some(faces) => used.extend(faces),
-                None => unknown.extend(its.iter().cloned()),
-            }
-            wanted.extend(its);
-        }
-        let mut out = BTreeMap::new();
-        if wanted.is_empty() {
-            return out;
-        }
-        let used = |bytes: &[u8]| used.contains(blake3::hash(bytes).as_bytes());
-        let mut total = 0usize;
-        let mut covered = std::collections::BTreeSet::new();
-        let names: Vec<String> = self
-            .doc
-            .package
-            .part_names()
-            .filter(|n| n.starts_with("fonts/"))
-            .map(str::to_owned)
-            .collect();
-        for name in names {
-            let Some(bytes) = self.doc.package.part(&name) else {
-                continue;
-            };
-            let families = pcfonts::families_in(bytes);
-            if families.iter().any(|f| wanted.contains(f))
-                && (used(bytes) || families.iter().any(|f| unknown.contains(f)))
-                && total + bytes.len() <= MAX_KEPT_FONTS
-            {
-                total += bytes.len();
-                covered.extend(families);
-                out.insert(name, bytes.to_vec());
-            }
-        }
-        for family in &wanted {
-            let whole = unknown.contains(family) && !covered.contains(family);
-            let Some(f) = self.installed().iter().find(|f| &f.family == family) else {
-                continue;
-            };
-            if f.embedding != Embedding::Free {
-                continue;
-            }
-            let files = f.files.clone();
-            for (bytes, _) in pcfonts::load_family(family, &files) {
-                if !whole && !used(&bytes) {
-                    continue;
-                }
-                let name = format!(
-                    "fonts/{}.{}",
-                    blake3::hash(&bytes).to_hex(),
-                    pcfonts::extension(&bytes)
-                );
-                if out.contains_key(&name) {
-                    continue;
-                }
-                if total + bytes.len() > MAX_KEPT_FONTS {
-                    break;
-                }
-                total += bytes.len();
-                out.insert(name, bytes);
-            }
-        }
-        out
-    }
-
-    /// The font files that the document `id` draws text with, by their
-    /// BLAKE3 hash; `None` when it can't be laid out.
-    fn used_faces(&mut self, id: &docugrid_ast::DocumentId) -> Option<Vec<[u8; 32]>> {
-        let open = self.doc.package.open_id().clone();
-        self.doc.package.switch_to(id);
-        let wanted = self.doc.wanted_families(self.doc.document());
-        let input = self.snapshot(true, true);
-        self.doc.package.switch_to(&open);
-        let fonts = docugrid_typeset::used_fonts_with(
-            &*self.runner,
-            input.input(ExportPreset::Digital),
-            self.config.preview_timeout,
-        )
-        .ok()?;
-        let faces = fonts.iter().filter(|f| wanted.contains(&f.info().family));
-        Some(
-            faces
-                .map(|f| *blake3::hash(f.data().as_slice()).as_bytes())
-                .collect(),
-        )
-    }
-
     /// `lenient`: a value that can't be shown says so in its place, instead
     /// of stopping the render. The tracked changes are there with
     /// `shows_changes` only; else the text is as it is with them accepted.
@@ -2692,30 +2532,6 @@ impl<H: Host> Session<H> {
         self.doc.samples = None;
         self.doc.changes.mark();
         Ok(Response::State(self.state()))
-    }
-
-    fn insert_image(&mut self) -> Result<Response> {
-        let Some(path) = self.host.pick_open(FileKind::Image) else {
-            return Ok(Response::Cancelled);
-        };
-        let bytes = read_limited(&path, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
-        self.import_image(&bytes)
-    }
-
-    /// Brings a picture's bytes into the document through the image
-    /// pipeline (type from the bytes, size limits, re-encoded).
-    fn import_image(&mut self, bytes: &[u8]) -> Result<Response> {
-        let asset =
-            docugrid_media::import(bytes, &ImportOptions::default()).map_err(|e| e.to_string())?;
-        let view = image_view(&asset.name, &asset.bytes, asset.width, asset.height);
-        let ext = asset.format.ext();
-        self.doc
-            .package
-            .add_asset(ext, asset.bytes.clone())
-            .map_err(|e| e.to_string())?;
-        self.doc.assets.insert(asset);
-        self.doc.changes.mark();
-        Ok(Response::Image(view))
     }
 
     // ----- calc ---------------------------------------------------------------
@@ -3574,7 +3390,7 @@ fn no_undo_step(req: &Request) -> bool {
             | Request::DataSqlClearLog
             | Request::DataSqlClearHistory
             // A picture is in the file once an edit shows it.
-            | Request::InsertImage
+            | Request::InsertImage { .. }
             | Request::AddImage { .. }
     )
 }
@@ -3649,21 +3465,6 @@ fn linked_views(list: &[docugrid_pipeline::LinkedFile]) -> Vec<LinkedFileView> {
             approved: f.approved,
         })
         .collect()
-}
-
-fn image_view(name: &str, bytes: &[u8], width: u32, height: u32) -> ImageView {
-    let mime = match Format::sniff(bytes) {
-        Some(Format::Png) => "image/png",
-        Some(Format::Jpeg) => "image/jpeg",
-        Some(Format::Svg) | None => "image/svg+xml",
-    };
-    ImageView {
-        asset: name.to_owned(),
-        mime: mime.into(),
-        data_base64: base64(bytes),
-        width,
-        height,
-    }
 }
 
 /// IPC layer names to the typesetter's.

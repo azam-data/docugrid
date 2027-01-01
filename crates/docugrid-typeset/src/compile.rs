@@ -27,7 +27,7 @@ use crate::data::DocumentData;
 use crate::figcache::{CachedFile, FigureCache};
 use crate::fonts::{FAMILIES, MATH_FAMILY};
 use crate::layers::Layer;
-use crate::pcfonts::{DocFonts, Missing};
+use crate::pcfonts::{DocFonts, Missing, own_name};
 use crate::sparkline::{HEIGHT_EM, draw_sparkline};
 
 /// What an empty reference list says.
@@ -41,6 +41,7 @@ use crate::theme::{
 
 mod changes;
 mod characters;
+mod letters;
 mod linked;
 mod lists;
 mod notes;
@@ -561,6 +562,7 @@ struct Ctx<'a> {
     out: String,
     files: BTreeMap<String, Vec<u8>>,
     warnings: Vec<String>,
+    letters: letters::Letters,
     broken: BTreeSet<String>,
     targets: BTreeMap<String, Target>,
     /// Block ids that need a location label (link targets).
@@ -681,6 +683,7 @@ fn compile_with<'a>(
         out: String::new(),
         files: BTreeMap::new(),
         warnings: Vec::new(),
+        letters: letters::Letters::default(),
         broken: BTreeSet::new(),
         targets: BTreeMap::new(),
         labelled: BTreeSet::new(),
@@ -788,6 +791,7 @@ fn compile_with<'a>(
         text.set_section_starts(ctx.spans.iter().map(|s| body_start + s.start).collect());
     }
     ctx.out.push_str(&body);
+    ctx.note_left_out(&body);
     if ctx.out.len() > MAX_MARKUP_BYTES {
         return Err(CompileError::Invalid(
             "document is too large to typeset".into(),
@@ -2286,6 +2290,10 @@ impl Ctx<'_> {
     fn font_list(&mut self, family: &str) -> Option<String> {
         if self.input.fonts.has(family) {
             let mut list = vec![lit(family)];
+            let own = own_name(family);
+            if self.input.fonts.has(&own) {
+                list.push(lit(&own));
+            }
             list.extend(FAMILIES.iter().filter(|f| **f != family).map(|f| lit(f)));
             return Some(format!("({},)", list.join(", ")));
         }

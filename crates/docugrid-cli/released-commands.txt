@@ -105,6 +105,8 @@ draw_sparklines: sparklines
 check_equation: latex | draw
 fonts:
 set_document_font: | dry_run, font, scope
+set_whole_fonts: on | dry_run
+set_full_pictures: on | dry_run
 set_hyphenation: on | dry_run, scope
 set_report_look: look | dry_run, scope
 save_style: style | dry_run, id, scope
@@ -112,8 +114,8 @@ remove_style: id | dry_run
 follow_file_look: | dry_run, style
 set_running: master_page, part, running | dry_run, pages
 set_page_setup: master_page | all_pages, dry_run, new_name, section, setup
-insert_image: | dry_run, file
-add_image: data_base64 | dry_run
+insert_image: | as_shapes, dry_run, file
+add_image: data_base64 | as_shapes, dry_run
 asset: name
 calc_overview:
 calc_cells: cols, left, rows, sheet, top

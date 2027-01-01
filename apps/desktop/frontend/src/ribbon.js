@@ -26,6 +26,8 @@ import { editChecking, editWords, nextIssue } from './proofing.js';
 import { editAutoCorrect } from './autocorrect.js';
 import { savedTextMenu } from './savedtext.js';
 import { openSources } from './citations.js';
+import { openFontsInFile } from './fontsinfile.js';
+import { openPicturesInFile } from './pictures.js';
 import { openPageDesign } from './pagedesign.js';
 import { openPageSetup, toggleHyphenation } from './pagesetup.js';
 import { openReportLook } from './reportlook.js';
@@ -201,6 +203,7 @@ const PANELS = {
           pri: 1,
           items: [
             { adopt: 'ins-image', label: 'Image', icon: '▣', also: 'picture photo logo', tip: 'Insert an image' },
+            { label: 'Logo as shapes', icon: '◈', also: 'vector svg picture image', tip: 'Insert a simple logo and redraw it as shapes, which stay sharp at any size', run: () => editorCommands.image(true) },
             { adopt: 'fmt-link', label: 'Link', icon: '🔗', tip: 'Link (Ctrl+K)' },
           ],
         },
@@ -251,7 +254,11 @@ const PANELS = {
         {
           name: 'Look',
           pri: 3,
-          items: [{ label: 'Report look', icon: '🎨', also: 'theme design style', tip: 'Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks', run: () => openReportLook() }],
+          items: [
+            { label: 'Report look', icon: '🎨', also: 'theme design style', tip: 'Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks', run: () => openReportLook() },
+            { label: 'Fonts in the file', icon: 'F', also: 'keep whole fonts embed size', tip: 'How the file holds the fonts of this PC that the report uses, and whether it keeps them whole for others to write with', run: () => openFontsInFile() },
+            { label: 'Pictures in the file', icon: '▣', also: 'photo image original full size compress shrink', tip: 'Whether pictures that you add are made smaller, to what the page can show, or kept in full', run: () => openPicturesInFile() },
+          ],
         },
         {
           name: 'Document font',

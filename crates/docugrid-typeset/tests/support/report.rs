@@ -319,7 +319,10 @@ pub fn assets() -> (AssetStore, [String; 3]) {
     let opts = ImportOptions::default();
     let a = docugrid_media::import(
         &enc(&DynamicImage::ImageRgb8(logo), ImageFormat::Png),
-        &opts,
+        &ImportOptions {
+            track: Some(docugrid_media::Track::Vector),
+            ..ImportOptions::default()
+        },
     )
     .unwrap();
     let b = docugrid_media::import(

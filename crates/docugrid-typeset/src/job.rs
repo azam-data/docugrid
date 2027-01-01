@@ -61,7 +61,7 @@ pub enum Job {
     },
     /// Where each section and block lands.
     PageMap,
-    /// The font faces the laid-out document draws text with.
+    /// The font faces the laid-out document draws text with, and the letters.
     UsedFonts,
     /// One document of a group ([`crate::group`]), before the group is
     /// joined.
@@ -119,8 +119,8 @@ pub enum JobOutput {
     PageMap(PageMap),
     /// From [`Job::UsedFonts`]: positions in the world's font list, which
     /// is the bundled fonts ([`crate::fonts::bundled_fonts`]) followed by
-    /// [`Prepared::fonts`].
-    UsedFonts(Vec<usize>),
+    /// [`Prepared::fonts`], and the letters drawn with each.
+    UsedFonts(Vec<(usize, String)>),
     /// From [`Job::Part`].
     Part {
         /// The PDF file, without layers and marks.
@@ -255,23 +255,17 @@ pub fn run_job(
         }
         Job::UsedFonts => {
             let document = compile_document(&world)?;
-            let mut seen = std::collections::HashSet::new();
-            let mut used = Vec::new();
-            for page in document.pages() {
-                crate::fonts_in(&page.frame, &mut seen, &mut used);
-            }
-            let all = world.font_list();
-            Ok(JobOutput::UsedFonts(
-                used.iter()
-                    .filter_map(|f| {
-                        all.iter().position(|g| {
-                            g.data().as_ptr() == f.data().as_ptr() && g.index() == f.index()
-                        })
-                    })
-                    .collect(),
-            ))
+            let mut used = crate::UsedLetters::new();
+            crate::fonts_in(&document, &world, &mut used);
+            Ok(JobOutput::UsedFonts(used_output(used)))
         }
     }
+}
+
+pub(crate) fn used_output(used: crate::UsedLetters) -> Vec<(usize, String)> {
+    used.into_iter()
+        .map(|(font, letters)| (font, letters.into_iter().collect()))
+        .collect()
 }
 
 fn compile_document(world: &SandboxWorld) -> Result<PagedDocument, TypesetError> {

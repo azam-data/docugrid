@@ -24,11 +24,12 @@ use docugrid_ast::{
 };
 use docugrid_media::{Asset, ImportOptions};
 use docugrid_typeset::fonts::FAMILIES;
-use docugrid_typeset::theme::{MasterPage, RunningPart, Theme};
+use docugrid_typeset::theme::{MasterPage, Orientation, Paper, RunningPart, Theme};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::session::block_references;
+use crate::session::picture_ops::import_options;
 pub(crate) use data::ReportData;
 pub(crate) use fit::FileData;
 
@@ -445,6 +446,31 @@ fn read_theme(theme: Option<&Value>, report: &mut Report) -> Option<Theme> {
             None
         }
     }
+}
+
+/// How the template's pictures come in, from the pages that its sections use and
+/// the choice in its theme. What is wrong with the theme is told by [`read_theme`].
+fn picture_options(theme: Option<&Value>, document: &Value) -> ImportOptions {
+    /// The size of a Master Page, whose pictures are keys at this point.
+    #[derive(Deserialize)]
+    struct Sheet {
+        #[serde(default)]
+        paper: Paper,
+        #[serde(default)]
+        orientation: Orientation,
+    }
+    let field = |name| theme.and_then(|t| t.get(name));
+    // Without pages of its own it has the usual ones.
+    let usual = || serde_json::to_value(Theme::default().master_pages).ok();
+    let pages = field("master_pages").cloned().or_else(usual);
+    let sections = document.get("sections").and_then(Value::as_array);
+    let sizes = sections.into_iter().flatten().filter_map(|section| {
+        let p = pages.as_ref()?.get(section.get("master_page")?.as_str()?)?;
+        let sheet = Sheet::deserialize(p).ok()?;
+        Some(sheet.paper.turned_mm(sheet.orientation))
+    });
+    let keep_full = field("keep_full_pictures").and_then(Value::as_bool);
+    import_options(sizes, keep_full.unwrap_or(false))
 }
 
 /// Swaps each image block's picture key for the imported picture's name.
@@ -997,6 +1023,7 @@ pub fn check(
     }
     let mut assets = Vec::new();
     let mut names = BTreeMap::new();
+    let options = picture_options(file.theme.as_ref(), &file.document);
     for (key, path) in &file.images {
         let at = format!("images.{key}");
         if !is_name(key) {
@@ -1040,7 +1067,7 @@ pub fn check(
             );
             continue;
         }
-        match docugrid_media::import(&bytes, &ImportOptions::default()) {
+        match docugrid_media::import(&bytes, &options) {
             Ok(asset) => {
                 names.insert(key.clone(), asset.name.clone());
                 assets.push(asset);

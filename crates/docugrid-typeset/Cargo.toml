@@ -26,6 +26,10 @@ mitex-spec-gen.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+blake3.workspace = true
+brotli.workspace = true
+skrifa.workspace = true
+unicode-normalization.workspace = true
 # Same version the PDF writer uses; draws SVG text as outlines (see src/outline.rs).
 usvg.workspace = true
 # Same version again; draws chart pictures for the Word export's PNG fallback.

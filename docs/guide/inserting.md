@@ -16,6 +16,24 @@ The **Insert** tab of the ribbon adds things to the report. Each one goes in aft
 
 A copy of the picture is saved inside the report, so it does not matter if the original file is moved later.
 
+### How DocuGrid keeps pictures small
+
+A phone photo has far more in it than a page can show. When you add one, DocuGrid makes it smaller, to what fills your report's largest page at 300 dots an inch, which is as sharp as a good printer prints. A message says how large the picture was and is. This is the same for pictures that you insert or paste, and for those of a template. A picture that would not get smaller this way stays as it is.
+
+The place where a photo was taken, the camera's details and comments do not come into the report. A photo that the phone holds on its side is turned upright first, and its colours stay right.
+
+Want everything that the picture has? You may, if you will crop it closely, spread it over a whole page, or move it to a much larger page later.
+
+1. On the **Layout** tab, click **Pictures in the file**.
+2. Tick **Keep full pictures in this report** and click **Apply**.
+3. Add the picture.
+
+The choice counts for pictures that you add from then on. Those already in the report stay as they are, so add one again to have it in full. The report's file gets much larger, so untick it again when you are done.
+
+### A logo that stays sharp at any size
+
+If you have your logo as an SVG file, insert that. If you have only a PNG or JPEG of it, click **Logo as shapes** on the **Insert** tab and pick the file: DocuGrid redraws it as shapes. It works for simple logos in a few flat colours. Look closely at the result, since small letters and fine lines can change. A photo is refused.
+
 ### Make a picture or chart bigger or smaller
 
 1. On the pages, click the picture or chart. A blue frame with small squares (handles) shows round it.

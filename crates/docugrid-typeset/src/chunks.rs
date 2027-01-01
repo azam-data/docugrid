@@ -834,7 +834,7 @@ enum Out {
     Pdf(Vec<u8>),
     Svg(Vec<String>),
     Map(PageMap, Vec<String>),
-    Fonts(Vec<usize>),
+    Fonts(crate::UsedLetters),
 }
 
 /// Runs `job` on a report laid out in pieces.
@@ -918,25 +918,11 @@ pub(crate) fn run(
                         )
                     }
                     Job::PageMap => Out::Map(crate::read_page_map(&document), warnings),
-                    Job::Join { .. } => Out::Fonts(Vec::new()),
+                    Job::Join { .. } => Out::Fonts(crate::UsedLetters::new()),
                     Job::UsedFonts => {
-                        let mut seen = std::collections::HashSet::new();
-                        let mut found = Vec::new();
-                        for page in document.pages() {
-                            crate::fonts_in(&page.frame, &mut seen, &mut found);
-                        }
-                        let all = world.font_list();
-                        Out::Fonts(
-                            found
-                                .iter()
-                                .filter_map(|f| {
-                                    all.iter().position(|g| {
-                                        g.data().as_ptr() == f.data().as_ptr()
-                                            && g.index() == f.index()
-                                    })
-                                })
-                                .collect(),
-                        )
+                        let mut found = crate::UsedLetters::new();
+                        crate::fonts_in(&document, &world, &mut found);
+                        Out::Fonts(found)
                     }
                 })
             } else {
@@ -1040,17 +1026,15 @@ pub(crate) fn run(
             Ok(JobOutput::PageMap(map))
         }
         Job::UsedFonts => {
-            let mut used = Vec::new();
+            let mut used = crate::UsedLetters::new();
             for o in outs {
-                if let Out::Fonts(f) = o {
-                    for i in f {
-                        if !used.contains(&i) {
-                            used.push(i);
-                        }
+                if let Out::Fonts(found) = o {
+                    for (font, letters) in found {
+                        used.entry(font).or_default().extend(letters);
                     }
                 }
             }
-            Ok(JobOutput::UsedFonts(used))
+            Ok(JobOutput::UsedFonts(crate::job::used_output(used)))
         }
     }
 }

@@ -267,6 +267,10 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          no_line_numbers, no_hyphenation, drop_cap_lines 2 to 6 (a large first letter); an empty paragraph with a bottom border alone is a divider \
          line); the edit command set_block_format sets it alone, and what it leaves out is automatic. \
          set_hyphenation {on} breaks long English words with a hyphen in the whole report. \
+         set_whole_fonts {on} keeps the PC's fonts whole in the file, for others to go on writing with them, or \
+         only the letters used; the answer's notes, and in_file in fonts, say what comes of it. \
+         A picture with more pixels than the page can show is made smaller when it is added, and note says so; \
+         set_full_pictures {on} keeps all of them for pictures added after it. \
          set_report_look {look: {body_size_pt 6 to 24, heading_size_pt [Heading 1, 2, 3] or all six, text_color, \
          heading_color, link_color, callout_fill, number_headings, font, hyphenate}} changes the look of the whole \
          report; what is left out stays, and type_look in the state has what it is now. \

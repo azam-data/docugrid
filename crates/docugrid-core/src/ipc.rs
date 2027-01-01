@@ -1310,8 +1310,20 @@ pub enum Request {
         #[serde(default)]
         draw: Option<docugrid_typeset::EquationPlace>,
     },
-    /// Fonts the typesetter has: bundled, and installed on this PC.
+    /// Fonts the typesetter has: bundled, and installed on this PC; and how
+    /// the file holds those that the report uses.
     Fonts,
+    /// Keep the PC's fonts whole in the report's file (`true`), for others to
+    /// go on writing with them on a PC that lacks them, or only the letters
+    /// that the report uses (`false`, as for a new report), which makes a
+    /// much smaller file. It is done at the next save, as far as this PC has
+    /// the fonts: `notes` say what comes of it, font by font.
+    SetWholeFonts { on: bool },
+    /// Keep all the pixels of pictures added from now on (`true`), or only
+    /// as many as the report's largest page can show at 300 dots an inch
+    /// (`false`, as for a new report), which makes a much smaller file.
+    /// Pictures already in the report stay as they are.
+    SetFullPictures { on: bool },
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
     SetDocumentFont {
@@ -1382,12 +1394,23 @@ pub enum Request {
         #[serde(default)]
         all_pages: Option<Box<PageSetup>>,
     },
-    /// Pick a picture, import it into the document and return it.
-    InsertImage,
+    /// Pick a picture, import it into the document and return it. One with
+    /// more pixels than the page can show is made smaller (see
+    /// `set_full_pictures`), and `note` says so. `as_shapes` redraws a simple
+    /// logo as shapes, which stay sharp at any size.
+    InsertImage {
+        #[serde(default)]
+        as_shapes: bool,
+    },
     /// Import a picture given as bytes (one pasted into the report) into
     /// the document and return it: PNG, JPEG or SVG, as base64. An `image`
-    /// block then shows it.
-    AddImage { data_base64: String },
+    /// block then shows it. It is made smaller as with `insert_image`, and
+    /// `as_shapes` does the same.
+    AddImage {
+        data_base64: String,
+        #[serde(default)]
+        as_shapes: bool,
+    },
     /// A picture already in the document.
     Asset { name: String },
     /// Open an `https:` or `mailto:` link in the system browser.
@@ -2586,6 +2609,10 @@ pub enum Response {
         /// nothing when there was none.
         #[serde(skip_serializing_if = "Option::is_none")]
         undone: Option<UndoneView>,
+        /// What came of the command that the document doesn't show, in
+        /// plain words.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
     /// The templates to pick from, by name.
     Templates {
@@ -2665,6 +2692,9 @@ pub enum Response {
         /// What did not come in, and what to do about it, in words.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         left_out: Vec<String>,
+        /// What was done to its pictures, in words.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
         state: DocState,
     },
     Preview {
@@ -2979,6 +3009,10 @@ pub enum Response {
         families: Vec<String>,
         /// Families installed on this PC: name, licence, Bangla letters.
         installed: Vec<docugrid_typeset::pcfonts::InstalledFamily>,
+        /// Whether the report keeps whole fonts (`set_whole_fonts`).
+        keep_whole: bool,
+        /// The fonts that the report uses beyond the bundled ones.
+        in_file: Vec<FontInFile>,
     },
     Image(ImageView),
     CalcOverview {
@@ -3187,6 +3221,16 @@ impl Response {
     }
 }
 
+/// A font that the report uses, not one of DocuGrid's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FontInFile {
+    pub family: String,
+    /// Every style of it in the file is whole. False too when none is there.
+    pub whole: bool,
+    /// How the file holds it, or what becomes of it, in plain words.
+    pub note: String,
+}
+
 /// A step that was undone or redone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UndoneView {
@@ -3268,6 +3312,9 @@ pub struct DocState {
     /// Tables with a pivot table's result that is still that of the sample
     /// figures: `refresh_all` works them out again.
     pub sample_pivots: Vec<String>,
+    /// Pictures keep all their pixels when they are added
+    /// (`set_full_pictures`).
+    pub keep_full_pictures: bool,
 }
 
 /// Someone whose tracked changes a report has.
@@ -3725,6 +3772,9 @@ pub struct ImageView {
     pub data_base64: String,
     pub width: u32,
     pub height: u32,
+    /// What was done to it when it was added, in plain words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// A sheet in the navigator.

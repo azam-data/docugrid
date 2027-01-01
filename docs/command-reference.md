@@ -463,7 +463,7 @@ Check a LaTeX equation (and its `{{pill}}` placeholders). With `draw`, also draw
 
 ### fonts
 
-Fonts the typesetter has: bundled, and installed on this PC.
+Fonts the typesetter has: bundled, and installed on this PC; and how the file holds those that the report uses.
 
 ```json
 {"cmd":"fonts"}
@@ -1284,6 +1284,26 @@ Set the document font for body text and headings (`None` or empty: Noto Sans).
 {"cmd":"set_document_font","font":"Noto Sans Bengali"}
 ```
 
+### set_whole_fonts
+
+Keep the PC's fonts whole in the report's file (`true`), for others to go on writing with them on a PC that lacks them, or only the letters that the report uses (`false`, as for a new report), which makes a much smaller file. It is done at the next save, as far as this PC has the fonts: `notes` say what comes of it, font by font.
+
+- **`on`** (true or false)
+
+```json
+{"cmd":"set_whole_fonts","on":true}
+```
+
+### set_full_pictures
+
+Keep all the pixels of pictures added from now on (`true`), or only as many as the report's largest page can show at 300 dots an inch (`false`, as for a new report), which makes a much smaller file. Pictures already in the report stay as they are.
+
+- **`on`** (true or false)
+
+```json
+{"cmd":"set_full_pictures","on":true}
+```
+
 ### set_hyphenation
 
 Break long English words at the end of a line with a hyphen, in the whole report (Phase WP), or only in justified text (`false`).
@@ -1367,9 +1387,10 @@ Page setup (Phase WP): change a Master Page, so every section on it, or make a c
 
 ### add_image
 
-Import a picture given as bytes (one pasted into the report) into the document and return it: PNG, JPEG or SVG, as base64. An `image` block then shows it.
+Import a picture given as bytes (one pasted into the report) into the document and return it: PNG, JPEG or SVG, as base64. An `image` block then shows it. It is made smaller as with `insert_image`, and `as_shapes` does the same.
 
 - **`data_base64`** (text)
+- `as_shapes` (true or false)
 
 ```json
 {"cmd":"add_image","data_base64":"PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSIyMCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjIwIiBmaWxsPSIjMDA1YTljIi8+PC9zdmc+"}
@@ -2046,8 +2067,9 @@ Step 1: pick a scan or photo of a signed page and check it against the PDF. `pag
 
 ### insert_image
 
-Pick a picture, import it into the document and return it.
+Pick a picture, import it into the document and return it. One with more pixels than the page can show is made smaller (see `set_full_pictures`), and `note` says so. `as_shapes` redraws a simple logo as shapes, which stay sharp at any size.
 
+- `as_shapes` (true or false)
 - `file` (text): Full path of the file to open, inside a folder this agent was given.
 
 ```json

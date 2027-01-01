@@ -2658,6 +2658,7 @@ dependencies = [
  "docugrid-renderworker",
  "docugrid-spell",
  "docugrid-typeset",
+ "image",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -2727,6 +2728,7 @@ dependencies = [
  "docugrid-svg",
  "fast_image_resize",
  "image",
+ "moxcms",
  "mozjpeg-rs",
  "oxipng",
  "roxmltree",
@@ -2751,6 +2753,7 @@ name = "docugrid-redteam"
 version = "0.0.1"
 dependencies = [
  "blake3",
+ "brotli",
  "crc32fast",
  "dgd-vault",
  "docugrid-ast",
@@ -2807,6 +2810,8 @@ dependencies = [
 name = "docugrid-typeset"
 version = "0.0.1"
 dependencies = [
+ "blake3",
+ "brotli",
  "docugrid-ast",
  "docugrid-charts",
  "docugrid-media",
@@ -2819,6 +2824,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "skrifa",
  "thiserror 2.0.21",
  "typst",
  "typst-assets",
@@ -2826,6 +2832,7 @@ dependencies = [
  "typst-layout",
  "typst-pdf",
  "typst-svg",
+ "unicode-normalization",
  "usvg",
 ]
 

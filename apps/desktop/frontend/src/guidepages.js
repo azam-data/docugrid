@@ -1553,6 +1553,109 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "The size of a report"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A report that uses a font from your PC holds a copy of it with only the letters that the report uses, about 30 to 50 KB for each style of most fonts. A report saved by an older DocuGrid gets smaller when you save it again on a PC that has its fonts."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Layout"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Fonts in the file"
+      },
+      {
+       "t": "text",
+       "v": " shows how each font is held, and can keep whole fonts for others to write with. See "
+      },
+      {
+       "t": "link",
+       "v": "Fonts, Bangla and Arabic",
+       "to": "fonts-languages"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Photos are made smaller when you add them, to what the page can show. "
+      },
+      {
+       "t": "bold",
+       "v": "Layout"
+      },
+      {
+       "t": "text",
+       "v": " › "
+      },
+      {
+       "t": "bold",
+       "v": "Pictures in the file"
+      },
+      {
+       "t": "text",
+       "v": " can keep them in full. See "
+      },
+      {
+       "t": "link",
+       "v": "Add pictures",
+       "to": "inserting"
+      },
+      {
+       "t": "text",
+       "v": ". Pictures in reports that you made before stay as they are. To make such a report smaller, delete a large photo and add it again."
+      }
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Older versions."
+      },
+      {
+       "t": "text",
+       "v": " A report with "
+      },
+      {
+       "t": "bold",
+       "v": "Keep full pictures"
+      },
+      {
+       "t": "text",
+       "v": " ticked does not open in an older DocuGrid either; untick it and save. A report that was saved with a font from your PC by this version does not open in an older DocuGrid, which says that the file has an unknown part. Nothing happens to the file. Reports that use only the Noto fonts open in both."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "Title, author and keywords"
       }
      ]
@@ -4960,11 +5063,181 @@ export const GUIDE = {
      ]
     },
     {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "What the file keeps of a font"
+      }
+     ]
+    },
+    {
      "t": "p",
      "c": [
       {
        "t": "text",
-       "v": "When you use a font from your PC, DocuGrid saves a copy of the font styles the report uses (such as regular and bold) inside the file. Someone who opens the report on another PC sees the same letters."
+       "v": "When you use a font from your PC, DocuGrid saves a copy of it inside the report when you save. Someone who opens the report on another PC sees the same letters."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To keep the file small, the copy holds only:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "the font styles that the report uses, such as regular and bold,"
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "the letters that the report uses, with all English letters, digits and common signs."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The text of the report is never changed by this. If your font's licence does not allow a copy in the file, only the PDF has it."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Typing a new letter."
+      },
+      {
+       "t": "text",
+       "v": " On a PC that has the font, just type: the letter goes into the copy when you save. On a PC without the font, a letter that the copy does not have is shown in "
+      },
+      {
+       "t": "bold",
+       "v": "Noto Sans"
+      },
+      {
+       "t": "text",
+       "v": ", and a note names the font and the letter. Nothing is lost. Save the report on a PC that has the font, and the letter is in that font again."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Keep whole fonts"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Choose this when someone without your font will go on writing the report. They can then type any letter in it, and use bold and italic."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Open the "
+       },
+       {
+        "t": "bold",
+        "v": "Layout"
+       },
+       {
+        "t": "text",
+        "v": " tab and click "
+       },
+       {
+        "t": "bold",
+        "v": "Fonts in the file"
+       },
+       {
+        "t": "text",
+        "v": ". The window lists the fonts of your PC that the report uses, and how the file holds each."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Tick "
+       },
+       {
+        "t": "bold",
+        "v": "Keep whole fonts in this report"
+       },
+       {
+        "t": "text",
+        "v": " and click "
+       },
+       {
+        "t": "bold",
+        "v": "Apply"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Save the report."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Do this on a PC that has the font. A PC without it cannot make a copy whole again, and the window says so. The choice is remembered, and it is done when the report is saved on a PC that has the font."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The file gets much larger, often by 1 MB or more for a font. If the fonts together would take more than 60 MB, only the letters used are kept, and the window says so."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "To make the file small again, take the tick away and save on a PC that has the font."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "tip",
+     "c": [
+      {
+       "t": "text",
+       "v": "An older DocuGrid cannot open a report that was saved with a font from your PC by this version. To send it to someone with an older one, set the fonts to Noto and save a copy, or send the PDF."
       }
      ]
     },
@@ -6588,6 +6861,140 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "A copy of the picture is saved inside the report, so it does not matter if the original file is moved later."
+      }
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "How DocuGrid keeps pictures small"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A phone photo has far more in it than a page can show. When you add one, DocuGrid makes it smaller, to what fills your report's largest page at 300 dots an inch, which is as sharp as a good printer prints. A message says how large the picture was and is. This is the same for pictures that you insert or paste, and for those of a template. A picture that would not get smaller this way stays as it is."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The place where a photo was taken, the camera's details and comments do not come into the report. A photo that the phone holds on its side is turned upright first, and its colours stay right."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Want everything that the picture has? You may, if you will crop it closely, spread it over a whole page, or move it to a much larger page later."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "On the "
+       },
+       {
+        "t": "bold",
+        "v": "Layout"
+       },
+       {
+        "t": "text",
+        "v": " tab, click "
+       },
+       {
+        "t": "bold",
+        "v": "Pictures in the file"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Tick "
+       },
+       {
+        "t": "bold",
+        "v": "Keep full pictures in this report"
+       },
+       {
+        "t": "text",
+        "v": " and click "
+       },
+       {
+        "t": "bold",
+        "v": "Apply"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Add the picture."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The choice counts for pictures that you add from then on. Those already in the report stay as they are, so add one again to have it in full. The report's file gets much larger, so untick it again when you are done."
+      }
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "A logo that stays sharp at any size"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "If you have your logo as an SVG file, insert that. If you have only a PNG or JPEG of it, click "
+      },
+      {
+       "t": "bold",
+       "v": "Logo as shapes"
+      },
+      {
+       "t": "text",
+       "v": " on the "
+      },
+      {
+       "t": "bold",
+       "v": "Insert"
+      },
+      {
+       "t": "text",
+       "v": " tab and pick the file: DocuGrid redraws it as shapes. It works for simple logos in a few flat colours. Look closely at the result, since small letters and fine lines can change. A photo is refused."
       }
      ]
     },
@@ -16407,6 +16814,40 @@ export const GUIDE = {
       [
        {
         "t": "code",
+        "v": "{\"cmd\":\"add_image\",\"data_base64\":\"...\"}"
+       },
+       {
+        "t": "text",
+        "v": " brings a picture into the file. One with more in it than the page can show is made smaller, and "
+       },
+       {
+        "t": "code",
+        "v": "note"
+       },
+       {
+        "t": "text",
+        "v": " says so. "
+       },
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"set_full_pictures\",\"on\":true}"
+       },
+       {
+        "t": "text",
+        "v": " keeps those added after it in full, and "
+       },
+       {
+        "t": "code",
+        "v": "as_shapes"
+       },
+       {
+        "t": "text",
+        "v": " redraws a simple logo as shapes."
+       }
+      ],
+      [
+       {
+        "t": "code",
         "v": "{\"cmd\":\"insert\",\"kind\":\"table\",\"table\":\"Loans\",\"after\":\"ID\",\"caption\":\"Loans by branch\"}"
        },
        {
@@ -17745,6 +18186,32 @@ export const GUIDE = {
        {
         "t": "text",
         "v": ": save the picture in one of these types and insert it again."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "this picture has too many colours or details to be redrawn as shapes"
+       },
+       {
+        "t": "text",
+        "v": ": "
+       },
+       {
+        "t": "bold",
+        "v": "Logo as shapes"
+       },
+       {
+        "t": "text",
+        "v": " is for simple logos. Use "
+       },
+       {
+        "t": "bold",
+        "v": "Image"
+       },
+       {
+        "t": "text",
+        "v": " for this one."
        }
       ],
       [

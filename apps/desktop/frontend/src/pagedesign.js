@@ -4,9 +4,9 @@
 import { assetUrl } from './assets.js';
 import { dialog } from './calc.js';
 import { h, show, toast } from './dom.js';
-import { call } from './ipc.js';
 import { designFromForm, edgeNames, formFromDesign, LINES, sameEverywhere, WATERMARKS } from './pagedesignmodel.js';
 import { formFields, heading, row, ticks } from './pageform.js';
+import { pickPicture } from './pictures.js';
 import { sendSetup, setupTarget } from './pagesetup.js';
 
 const PARTS = ['watermark', 'background', 'border'];
@@ -30,9 +30,8 @@ function pictureField(label, input) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   };
   choose.addEventListener('click', async () => {
-    const r = await call('insert_image');
-    if (r.kind === 'error') toast(r.message, 'error');
-    else if (r.kind === 'image') put(r.asset);
+    const r = await pickPicture();
+    if (r) put(r.asset);
   });
   remove.addEventListener('click', () => put(''));
   draw();

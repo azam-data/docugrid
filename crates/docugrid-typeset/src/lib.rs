@@ -15,6 +15,7 @@
 pub mod chunks;
 mod compact;
 pub mod compile;
+pub mod cutfont;
 pub mod data;
 mod equation;
 pub mod figcache;
@@ -31,10 +32,12 @@ mod outline;
 pub mod pcfonts;
 pub mod picture;
 pub mod readback;
+mod sfnt;
 mod sparkline;
 pub mod textmap;
 pub mod theme;
 pub mod trim;
+pub mod woff2;
 pub mod world;
 
 use std::collections::BTreeSet;
@@ -353,17 +356,16 @@ pub fn page_map_with(
     }
 }
 
-/// The font faces the laid-out document draws text with, each once. Page
-/// view part 3 keeps only these faces of a PC font in the `.dgd` file, not
-/// the family's other styles. Same sandbox, same time limit as
-/// [`render_document`].
+/// The font faces the laid-out document draws text with, each once, and
+/// the letters it draws with each: what of a PC font is kept in the `.dgd`
+/// file. Same sandbox, same time limit as [`render_document`].
 ///
 /// # Errors
 /// As [`render_document`].
 pub fn used_fonts(
     input: Input<'_>,
     timeout: Duration,
-) -> Result<Vec<typst::text::Font>, TypesetError> {
+) -> Result<Vec<(typst::text::Font, BTreeSet<char>)>, TypesetError> {
     used_fonts_with(&LocalRunner, input, timeout)
 }
 
@@ -375,17 +377,17 @@ pub fn used_fonts_with(
     runner: &dyn Runner,
     input: Input<'_>,
     timeout: Duration,
-) -> Result<Vec<typst::text::Font>, TypesetError> {
+) -> Result<Vec<(typst::text::Font, BTreeSet<char>)>, TypesetError> {
     let extra = input.fonts.fonts.clone();
     let (out, _) = run_with(runner, input, None, false, &Job::UsedFonts, timeout)?;
-    let JobOutput::UsedFonts(positions) = out else {
+    let JobOutput::UsedFonts(used) = out else {
         return Err(unexpected());
     };
     let mut all = fonts::bundled_fonts();
     all.extend(extra);
-    Ok(positions
+    Ok(used
         .into_iter()
-        .filter_map(|i| all.get(i).cloned())
+        .filter_map(|(i, letters)| Some((all.get(i)?.clone(), letters.chars().collect())))
         .collect())
 }
 
@@ -393,24 +395,36 @@ fn unexpected() -> TypesetError {
     TypesetError::Compile(vec!["the layout returned an unexpected answer".into()])
 }
 
-/// Collects the fonts of a frame and its groups. Faces are told apart by
-/// where their data lives and their index, which is cheap and exact: each
-/// face the world hands out is one shared copy.
+/// The letters drawn with each font, by its place in the world's list.
+pub(crate) type UsedLetters = std::collections::BTreeMap<usize, BTreeSet<char>>;
+
+/// Collects the fonts that `document` draws text with, and the letters. A
+/// face is known by where its data lives; the first time by what it is, as
+/// Typst may hand back text it laid out before with an equal copy.
 pub(crate) fn fonts_in(
-    frame: &typst::layout::Frame,
-    seen: &mut std::collections::HashSet<(usize, u32)>,
-    out: &mut Vec<typst::text::Font>,
+    document: &PagedDocument,
+    world: &world::SandboxWorld,
+    used: &mut UsedLetters,
 ) {
-    for (_, item) in frame.items() {
-        match item {
-            typst::layout::FrameItem::Group(group) => fonts_in(&group.frame, seen, out),
-            typst::layout::FrameItem::Text(text) => {
-                let font = text.font.font();
-                if seen.insert((font.data().as_ptr() as usize, font.index())) {
-                    out.push(font.clone());
+    let mut places = std::collections::HashMap::new();
+    let mut place = |font: &typst::text::Font| -> Option<usize> {
+        *places
+            .entry((font.data().as_ptr() as usize, font.index()))
+            .or_insert_with(|| world.font_list().iter().position(|f| f == font))
+    };
+    let mut frames: Vec<&typst::layout::Frame> =
+        document.pages().iter().map(|p| &p.frame).collect();
+    while let Some(frame) = frames.pop() {
+        for (_, item) in frame.items() {
+            match item {
+                typst::layout::FrameItem::Group(group) => frames.push(&group.frame),
+                typst::layout::FrameItem::Text(text) => {
+                    if let Some(i) = place(text.font.font()) {
+                        used.entry(i).or_default().extend(text.text.chars());
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
 }

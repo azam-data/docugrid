@@ -257,10 +257,9 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
             }
         }
         PartKind::Font => {
-            let stem = name
+            let (stem, ext) = name
                 .trim_start_matches("fonts/")
                 .split_once('.')
-                .map(|(stem, _)| stem)
                 .ok_or_else(|| bad_part(name, "bad font name"))?;
             if blake3::hash(data).to_hex().as_str() != stem {
                 return Err(bad_part(name, "content does not match its BLAKE3 name"));
@@ -269,7 +268,15 @@ fn check_content(name: &str, kind: PartKind, data: &[u8]) -> Result<(), VaultErr
                 return Err(bad_part(name, "font file is too large"));
             }
             let magic = data.get(..4).unwrap_or_default();
-            if !matches!(magic, [0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf") {
+            if ext == "woff2" {
+                // Bytes 16 to 19 say how large the font is unpacked; whoever
+                // unpacks it stops at the same limit, whatever they say.
+                let unpacked = data.get(16..20).map(|b| [b[0], b[1], b[2], b[3]]);
+                let fits = unpacked.is_some_and(|b| u32::from_be_bytes(b) as usize <= MAX_FONT);
+                if magic != b"wOF2" || !fits {
+                    return Err(bad_part(name, "not a WOFF2 font"));
+                }
+            } else if !matches!(magic, [0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf") {
                 return Err(bad_part(name, "not a TrueType or OpenType font"));
             }
         }

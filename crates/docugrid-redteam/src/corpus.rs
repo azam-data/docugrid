@@ -1146,6 +1146,62 @@ fn assets(v: &mut Vec<Case>, ctx: &Ctx) {
         ),
         Expect::Contained(rendered(None)),
     ));
+    // The text asks for a font, so the packed one is unpacked and looked at.
+    let asks = || -> Vec<u8> {
+        let words = json!({"type": "text", "text": "Words", "marks": {"font": "Packed"}});
+        doc_value("Packed font", json!([para("p1", json!([words]))]))
+            .to_string()
+            .into_bytes()
+    };
+    const LARGE: usize = 32 * 1024 * 1024;
+    for (id, title, says, holds) in [
+        (
+            "packed-font-bomb",
+            "A packed font that says it is 4 KB and unpacks to 32 MB",
+            4096,
+            LARGE,
+        ),
+        (
+            "packed-font-junk",
+            "A packed font whose tables are empty of sense",
+            4096,
+            4096,
+        ),
+    ] {
+        let font = packed_font(says, holds);
+        let name = blake3_name("fonts", "woff2", &font);
+        v.push(case(
+            G,
+            id,
+            title,
+            with_parts(asks(), vec![Entry::stored(name.as_bytes(), &font)]),
+            Expect::Contained(rendered(None)),
+        ));
+    }
+}
+
+/// A WOFF2 font of one table, `says` bytes long by its list of tables, that
+/// unpacks to `holds` bytes of zeros.
+fn packed_font(says: u32, holds: usize) -> Vec<u8> {
+    use std::io::Write;
+    let mut packer = brotli::CompressorWriter::new(Vec::new(), 64 * 1024, 1, 22);
+    let zeros = vec![0u8; holds];
+    let packed = match packer.write_all(&zeros) {
+        Ok(()) => packer.into_inner(),
+        Err(_) => Vec::new(),
+    };
+    let mut font = b"wOF2\0\x01\0\0".to_vec();
+    let length = u32::try_from(packed.len()).unwrap_or(0);
+    font.extend_from_slice(&(length + 51).to_be_bytes());
+    font.extend_from_slice(&[0, 1, 0, 0]); // one table
+    font.extend_from_slice(&(says + 28).to_be_bytes());
+    font.extend_from_slice(&length.to_be_bytes());
+    font.resize(48, 0);
+    // `head`, and its length, 7 bits a byte.
+    font.extend_from_slice(&[1, (says >> 7) as u8 | 0x80]);
+    font.push((says & 0x7f) as u8);
+    font.extend(packed);
+    font
 }
 
 fn hostile_text(v: &mut Vec<Case>, ctx: &Ctx) {

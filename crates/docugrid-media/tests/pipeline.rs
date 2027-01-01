@@ -67,9 +67,187 @@ fn screenshot() -> DynamicImage {
     DynamicImage::ImageRgb8(img)
 }
 
+fn as_shapes() -> ImportOptions {
+    ImportOptions {
+        track: Some(Track::Vector),
+        ..ImportOptions::default()
+    }
+}
+
+fn full() -> ImportOptions {
+    ImportOptions {
+        keep_full: true,
+        ..ImportOptions::default()
+    }
+}
+
+/// A file with `segment` right after the start of `jpeg`.
+fn with_segment(jpeg: &[u8], marker: u8, segment: &[u8]) -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8, 0xFF, marker];
+    out.extend_from_slice(&(segment.len() as u16 + 2).to_be_bytes());
+    out.extend_from_slice(segment);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
+/// EXIF data with the orientation `turn` and a place in it.
+fn exif(turn: u8) -> Vec<u8> {
+    let mut out = b"Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+    out.extend_from_slice(&[turn, 0, 0, 0, 0, 0, 0]);
+    out.extend_from_slice(b"GPS-SECRET-PLACE");
+    out
+}
+
+fn holds(bytes: &[u8], what: &[u8]) -> bool {
+    bytes.windows(what.len()).any(|w| w == what)
+}
+
+fn pixels(bytes: &[u8]) -> RgbaImage {
+    image::load_from_memory(bytes).expect("picture").to_rgba8()
+}
+
+#[test]
+fn a_photo_keeps_what_the_largest_page_can_show() {
+    let size = |w, h, page_mm| {
+        let options = ImportOptions {
+            page_mm,
+            ..ImportOptions::default()
+        };
+        let asset = import(&jpeg_bytes(&photo(w, h)), &options).expect("photo");
+        assert_eq!((asset.came.width, asset.came.height), (w, h));
+        assert!(asset.bytes.len() < asset.came.bytes);
+        (asset.width, asset.height)
+    };
+    let a4 = (210.0, 297.0);
+    assert_eq!(size(4_000, 3_000, a4), (2_480, 1_860));
+    assert_eq!(size(3_000, 4_000, a4), (2_480, 3_307));
+    // A report with a wide page too.
+    assert_eq!(size(4_000, 3_000, (297.0, 297.0)), (3_508, 2_631));
+    // Never made larger.
+    assert_eq!(size(600, 400, a4), (600, 400));
+}
+
+#[test]
+fn a_full_picture_keeps_its_pixels_and_nothing_else() {
+    let plain = jpeg_bytes(&photo(3_000, 2_000));
+    let mut came = with_segment(&with_segment(&plain, 0xFE, b"SECRET note"), 0xE1, &exif(1));
+    came.extend_from_slice(b"SECRET film");
+    let asset = import(&came, &full()).expect("full");
+    assert!(!holds(&asset.bytes, b"SECRET"));
+    assert_eq!((asset.width, asset.height), (3_000, 2_000));
+    assert_eq!(pixels(&asset.bytes), pixels(&plain));
+
+    // A PNG photo stays a PNG.
+    let png = png_bytes(&photo(900, 600));
+    let asset = import(&png, &full()).expect("full png");
+    assert_eq!(asset.format, Format::Png);
+    assert!(asset.bytes.len() <= png.len());
+    assert_eq!(pixels(&asset.bytes), pixels(&png));
+}
+
+#[test]
+fn a_picture_that_would_get_larger_stays_as_it_is() {
+    // Packed hard already, at a size that fits.
+    let mut small = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut small, 40)
+        .encode_image(&photo(1_200, 800))
+        .expect("jpeg");
+    let asset = import(
+        &with_segment(&small, 0xE1, &exif(1)),
+        &ImportOptions::default(),
+    );
+    let asset = asset.expect("small");
+    assert!(asset.bytes.len() <= small.len());
+    assert!(!holds(&asset.bytes, b"SECRET"));
+    assert_eq!(pixels(&asset.bytes), pixels(&small));
+    // Added again, it is the same picture.
+    let again = import(&asset.bytes, &ImportOptions::default()).expect("again");
+    assert_eq!(again.name, asset.name);
+
+    // Thin lines that shrinking would blur into many more colours.
+    let lines = RgbImage::from_fn(3_000, 3_000, |x, y| {
+        let on = x % 7 == 0 || y % 11 == 0;
+        Rgb(if on { [0; 3] } else { [255; 3] })
+    });
+    let lines = png_bytes(&DynamicImage::ImageRgb8(lines));
+    let asset = import(&lines, &ImportOptions::default()).expect("lines");
+    assert!(asset.bytes.len() <= lines.len());
+    assert_eq!((asset.width, asset.height), (3_000, 3_000));
+}
+
+#[test]
+fn a_turned_phone_photo_stands_upright() {
+    let came = with_segment(&jpeg_bytes(&photo(600, 400)), 0xE1, &exif(6));
+    for options in [ImportOptions::default(), full()] {
+        let asset = import(&came, &options).expect("turned");
+        assert_eq!((asset.width, asset.height), (400, 600));
+        assert_eq!((asset.came.width, asset.came.height), (400, 600));
+        assert!(!holds(&asset.bytes, b"SECRET"));
+        let now = pixels(&asset.bytes);
+        assert_eq!(now.dimensions(), (400, 600));
+        // What was on the left is at the top.
+        assert!(now.get_pixel(200, 590).0[0] > now.get_pixel(200, 10).0[0] + 100);
+    }
+}
+
+#[test]
+fn the_colours_of_a_profile_are_kept_without_it() {
+    let red = RgbImage::from_pixel(64, 64, Rgb([200, 60, 50]));
+    let plain = jpeg_bytes(&DynamicImage::ImageRgb8(red));
+    let with = |profile: &moxcms::ColorProfile| {
+        let mut segment = b"ICC_PROFILE\0\x01\x01".to_vec();
+        segment.extend(profile.encode().expect("profile"));
+        with_segment(&plain, 0xE2, &segment)
+    };
+    let was = pixels(&plain).get_pixel(30, 30).0;
+    for options in [ImportOptions::default(), full()] {
+        // A phone's: the same numbers are a stronger red.
+        let asset = import(&with(&moxcms::ColorProfile::new_display_p3()), &options);
+        let asset = asset.expect("p3");
+        assert!(!holds(&asset.bytes, b"ICC_PROFILE"));
+        let now = pixels(&asset.bytes).get_pixel(30, 30).0;
+        assert!(now[0] > was[0] + 8 && now[1] < was[1], "{was:?} {now:?}");
+        // The usual one changes nothing.
+        let asset = import(&with(&moxcms::ColorProfile::new_srgb()), &options).expect("srgb");
+        assert!(!holds(&asset.bytes, b"ICC_PROFILE"));
+        assert!(pixels(&asset.bytes).get_pixel(30, 30).0[0].abs_diff(was[0]) <= 2);
+    }
+    // One that is broken is left out.
+    let broken = with_segment(&plain, 0xE2, b"ICC_PROFILE\0\x01\x01not a profile");
+    assert!(import(&broken, &ImportOptions::default()).is_ok());
+}
+
+#[test]
+fn a_large_picture_with_see_through_parts_keeps_them() {
+    let img = photo(3_000, 1_000).to_rgba8();
+    let img = RgbaImage::from_fn(3_000, 1_000, |x, y| {
+        let mut px = *img.get_pixel(x, y);
+        px.0[3] = if x < 1_500 { 0 } else { 255 };
+        px
+    });
+    let came = png_bytes(&DynamicImage::ImageRgba8(img));
+    let asset = import(&came, &ImportOptions::default()).expect("see-through");
+    assert_eq!((asset.format, asset.width), (Format::Png, 2_480));
+    let now = pixels(&asset.bytes);
+    assert_eq!(
+        (now.get_pixel(100, 100).0[3], now.get_pixel(2_400, 100).0[3]),
+        (0, 255)
+    );
+}
+
+#[test]
+fn only_a_simple_logo_is_redrawn_as_shapes() {
+    let asset = import(&png_bytes(&logo()), &ImportOptions::default()).expect("logo");
+    assert_eq!(asset.format, Format::Png);
+    for other in [photo(300, 200), screenshot()] {
+        let refused = import(&png_bytes(&other), &as_shapes());
+        assert!(matches!(refused, Err(MediaError::NotALogo)), "{refused:?}");
+    }
+}
+
 #[test]
 fn logo_becomes_clean_vector() {
-    let asset = import(&png_bytes(&logo()), &ImportOptions::default()).expect("logo");
+    let asset = import(&png_bytes(&logo()), &as_shapes()).expect("logo");
     assert_eq!(asset.track, Track::Vector);
     assert_eq!(asset.format, Format::Svg);
     assert!(asset.name.ends_with(".svg") && is_asset_name(&asset.name));
@@ -253,7 +431,7 @@ fn crops_are_baked_and_presets_resample() {
     assert!(prepare_for_export(&asset.bytes, 80.0, Some(bad), ExportPreset::Print).is_err());
 
     // SVG crop narrows the viewport.
-    let logo = import(&png_bytes(&logo()), &ImportOptions::default()).expect("logo");
+    let logo = import(&png_bytes(&logo()), &as_shapes()).expect("logo");
     let crop = Crop {
         left: 250,
         right: 250,

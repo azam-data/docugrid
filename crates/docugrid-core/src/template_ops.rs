@@ -12,6 +12,7 @@ use docugrid_media::Asset;
 use docugrid_pipeline::TrustGate;
 use docugrid_typeset::Theme;
 
+use super::picture_ops::{before_and_now, told};
 use super::timeline::Copies;
 use super::{OpenDoc, Result, Session, Step, documents_ops};
 use crate::host::{FileKind, Host};
@@ -213,11 +214,12 @@ impl<H: Host> Session<H> {
                 problems: problems.into_iter().map(|p| p.message).collect(),
             });
         }
+        let pictures: Vec<_> = built.assets.iter().map(before_and_now).collect();
         match add_to {
             Some(group) => self.add_from_template(built, group)?,
             None => self.start_from_template(built)?,
         }
         self.pending_template = None;
-        Ok(self.document_response())
+        Ok(self.document_with(told(&pictures).into_iter().collect()))
     }
 }

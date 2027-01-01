@@ -31,6 +31,7 @@ signback-core = { path = "../signback-core" }
 thiserror.workspace = true
 
 [dev-dependencies]
+image.workspace = true
 tempfile.workspace = true
 # Test fonts standing in for fonts installed on the PC.
 typst-assets = { version = "=0.15.1", features = ["fonts"] }

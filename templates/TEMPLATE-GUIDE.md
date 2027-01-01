@@ -139,6 +139,14 @@ DocuGrid's four: `cover`, `front-matter` (contents, lists of tables and
 figures; page numbers i, ii, iii), `report-body` (page numbers 1, 2, 3)
 and `wide-landscape`. If you give `master_pages`, they replace those four.
 
+Two more keys are for the report's file, both `false` when left out. Leave
+them out unless you are asked for them, since they make the file much larger:
+
+- `keep_full_pictures`: `true` keeps all of every picture. Otherwise a
+  picture with more in it than the page can show is made smaller.
+- `keep_whole_fonts`: `true` keeps fonts from the PC whole in the file.
+  Otherwise only the letters that the report uses are kept.
+
 ### typography
 
 Every key is optional; the default is shown.

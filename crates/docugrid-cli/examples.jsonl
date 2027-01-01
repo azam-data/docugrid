@@ -97,6 +97,8 @@
 {"cmd":"check_equation","latex":"\\frac{a}{b}"}
 {"cmd":"fonts"}
 {"cmd":"set_document_font","font":"Noto Sans Bengali"}
+{"cmd":"set_whole_fonts","on":true}
+{"cmd":"set_full_pictures","on":true}
 {"cmd":"set_hyphenation","on":true}
 {"cmd":"set_report_look","look":{"body_size_pt":12,"number_headings":true}}
 {"cmd":"save_style","style":{"name":"Remark","text":{"italic":true}}}

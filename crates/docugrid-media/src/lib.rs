@@ -2,19 +2,24 @@
 //!
 //! Every image enters a document through [`import`]:
 //!
-//! 1. **Logos, icons, line art** become vector SVG with `vtracer`, then pass
-//!    through [`docugrid_svg::sanitize`].
-//! 2. **Photographs** are downsampled with Lanczos3 (`fast_image_resize`) to
-//!    the largest size the page can show at print resolution, and encoded as
-//!    perceptual JPEG (`mozjpeg-rs`).
+//! 1. **Logos, icons, line art** become vector SVG with `vtracer` when that
+//!    is asked for, then pass through [`docugrid_svg::sanitize`].
+//! 2. **Photographs** are encoded as perceptual JPEG (`mozjpeg-rs`).
 //! 3. **Screenshots** (and anything with transparency) become optimised PNG
 //!    (`oxipng`).
 //!
+//! Of a picture with more pixels than the largest page can show at print
+//! resolution ([`PRINT_DPI`]), the rest is left out with Lanczos3
+//! (`fast_image_resize`), unless the report keeps full pictures
+//! ([`ImportOptions::keep_full`]). One that this or packing it again would
+//! make larger keeps its pixels as they came.
+//!
 //! The file type is decided from the bytes, never from the file name, and
 //! only PNG, JPEG and SVG are accepted. Decoding runs under size and memory
-//! limits. Re-encoding drops all metadata (EXIF, GPS, colour profiles,
-//! comments); the EXIF orientation is applied first so the picture stays
-//! upright.
+//! limits. All metadata goes, also from a picture kept at full size: EXIF
+//! with the place it was taken, comments, previews. The EXIF orientation and
+//! the colour profile are applied first, so that the picture stays upright
+//! and its colours as they were.
 //!
 //! The result is named by the BLAKE3 hash of its bytes
 //! (`<64 hex>.<svg|png|jpg>`), which is exactly the name `document.json` and
@@ -27,13 +32,15 @@
 
 #![forbid(unsafe_code)]
 
+mod asis;
+mod colour;
 mod export;
 mod import;
 
 use std::collections::BTreeMap;
 
 pub use export::{BLEED_MM, Crop, ExportPreset, Prepared, fade, prepare_for_export, turn};
-pub use import::{ImportOptions, import};
+pub use import::{A4_MM, ImportOptions, PRINT_DPI, check, import};
 
 /// Largest image file accepted, in bytes.
 pub const MAX_INPUT_BYTES: usize = 50 * 1024 * 1024;
@@ -109,9 +116,25 @@ pub enum MediaError {
     /// SVG refused by the sanitizer.
     #[error(transparent)]
     Svg(#[from] docugrid_svg::SvgError),
+    /// Asked to redraw a picture that isn't a simple logo as shapes.
+    #[error(
+        "this picture has too many colours or details to be redrawn as shapes: insert it as a picture"
+    )]
+    NotALogo,
     /// Bad crop or preset values.
     #[error("invalid option: {0}")]
     Invalid(&'static str),
+}
+
+/// How large a picture is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    /// Of its file.
+    pub bytes: usize,
+    /// In pixels, upright.
+    pub width: u32,
+    /// In pixels, upright.
+    pub height: u32,
 }
 
 /// An image ready to be stored in the archive.
@@ -129,6 +152,8 @@ pub struct Asset {
     pub width: u32,
     /// Pixel size (for SVG: the size of its viewBox, rounded).
     pub height: u32,
+    /// What the file was that it was made from.
+    pub came: Size,
 }
 
 impl std::fmt::Debug for Asset {
@@ -139,6 +164,7 @@ impl std::fmt::Debug for Asset {
             .field("track", &self.track)
             .field("width", &self.width)
             .field("height", &self.height)
+            .field("came", &self.came)
             .finish()
     }
 }

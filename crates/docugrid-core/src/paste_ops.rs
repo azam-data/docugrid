@@ -7,10 +7,12 @@ use docugrid_ast::{
     TableLines, TextSlot, Transaction,
 };
 use docugrid_calc::{CellInput, CellRange, MergeChange, edit::MAX_PASTE_CELLS};
+use docugrid_media::Size;
 use docugrid_typeset::pcfonts::Embedding;
 
 use super::chart_ops::{DOC_TABLES_SHEET, place_doc_table};
 use super::find_ops::live_slot;
+use super::picture_ops::{self, before_and_now};
 use super::text_ops::{insert, place_for, unknown_block};
 use super::{Result, Session};
 use crate::host::Host;
@@ -139,6 +141,7 @@ impl<H: Host> Session<H> {
         let column = self.section_column_pt(master);
         let names = self.free_table_names(copied.tables.len());
         let mut blocks = Vec::new();
+        let mut added = Vec::new();
         for part in std::mem::take(&mut copied.parts) {
             let block = match part {
                 Part::Block(block) => Some(block),
@@ -150,7 +153,7 @@ impl<H: Host> Session<H> {
                     caption: Vec::new(),
                 }),
                 Part::Picture(i) => {
-                    let block = self.place_picture(&copied.pictures[i], column);
+                    let block = self.place_picture(&copied.pictures[i], column, &mut added);
                     copied.left.other += usize::from(block.is_none());
                     block
                 }
@@ -198,6 +201,7 @@ impl<H: Host> Session<H> {
             blocks: ids.iter().filter_map(|id| doc.block(id).cloned()).collect(),
             end,
             left_out,
+            notes: picture_ops::told(&added).into_iter().collect(),
             state: self.state(),
         })
     }
@@ -246,7 +250,7 @@ impl<H: Host> Session<H> {
                 return Ok(None);
             };
             let bytes = base64_decode(&data).ok_or("the picture is not valid base64")?;
-            docugrid_media::import(&bytes, &docugrid_media::ImportOptions::default()).map_err(
+            docugrid_media::check(&bytes).map_err(
                 |_| "The picture could not be read. Save it as a PNG or JPEG file and use Insert > Image.",
             )?;
             Ok(Some(Copied {
@@ -338,11 +342,16 @@ impl<H: Host> Session<H> {
             .collect()
     }
 
-    /// Imports a picture and makes its block; `None` when it can't be.
-    fn place_picture(&mut self, picture: &CopiedPicture, column: f64) -> Option<Block> {
-        let Response::Image(view) = self.import_image(picture.bytes.as_ref()?).ok()? else {
-            return None;
-        };
+    /// Imports a picture and makes its block; `None` when it can't be. Its
+    /// size, before and now, goes to `added`.
+    fn place_picture(
+        &mut self,
+        picture: &CopiedPicture,
+        column: f64,
+        added: &mut Vec<(Size, Size)>,
+    ) -> Option<Block> {
+        let asset = self.import_picture(picture.bytes.as_ref()?, false).ok()?;
+        added.push(before_and_now(&asset));
         let width = picture.width.filter(|_| column > 0.0).map(|px| {
             let percent = (px * 0.75 / column * 100.0).round().clamp(10.0, 100.0);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 10 to 100
@@ -350,7 +359,7 @@ impl<H: Host> Session<H> {
             percent
         });
         paste::block(BlockContent::Image {
-            asset: AssetRef::new(view.asset).ok()?,
+            asset: AssetRef::new(asset.name).ok()?,
             alt: picture.alt.clone(),
             crop: None,
             rotate: 0,
@@ -419,12 +428,6 @@ impl<H: Host> Session<H> {
             end: at,
         });
         Ok((commands, ids(&made.blocks), end))
-    }
-
-    /// Imports a picture sent as base64.
-    pub(super) fn add_image(&mut self, data_base64: &str) -> Result<Response> {
-        let bytes = base64_decode(data_base64).ok_or("the picture is not valid base64")?;
-        self.import_image(&bytes)
     }
 
     /// An edit whose blocks show new tables: both or neither, one undo step.

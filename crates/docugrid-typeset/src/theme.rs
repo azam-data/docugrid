@@ -63,6 +63,14 @@ pub struct Theme {
     /// text names them by (Phase 12).
     #[serde(default, skip_serializing_if = "Styles::is_empty")]
     pub styles: Styles,
+    /// Keep this PC's fonts whole in the file, and not with the letters used
+    /// only, for others to go on writing with them (Phase 17).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_whole_fonts: bool,
+    /// Keep all the pixels of pictures when they are added, and not only what
+    /// the largest page can show (Phase 17).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_full_pictures: bool,
     /// Master Pages by name (the names sections use).
     pub master_pages: BTreeMap<String, MasterPage>,
 }
@@ -242,6 +250,16 @@ impl Paper {
                 width_mm,
                 height_mm,
             } => (width_mm, height_mm),
+        }
+    }
+
+    /// Width and height in millimetres, after turning for landscape.
+    #[must_use]
+    pub fn turned_mm(self, orientation: Orientation) -> (f64, f64) {
+        let (w, h) = self.size_mm();
+        match orientation {
+            Orientation::Portrait => (w, h),
+            Orientation::Landscape => (h, w),
         }
     }
 }
@@ -668,11 +686,7 @@ impl MasterPage {
     /// Page width and height in millimetres, after turning for landscape.
     #[must_use]
     pub fn page_size_mm(&self) -> (f64, f64) {
-        let (w, h) = self.paper.size_mm();
-        match self.orientation {
-            Orientation::Portrait => (w, h),
-            Orientation::Landscape => (h, w),
-        }
+        self.paper.turned_mm(self.orientation)
     }
 
     /// The margins as laid out, with the binding margin on its side: of
@@ -948,6 +962,8 @@ impl Default for Theme {
             },
         );
         Self {
+            keep_whole_fonts: false,
+            keep_full_pictures: false,
             styles: Styles::new(),
             typography: Typography::default(),
             master_pages,

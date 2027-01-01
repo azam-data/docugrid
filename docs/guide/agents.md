@@ -78,6 +78,7 @@ These commands do what the buttons on the **Home** tab do, and the buttons use t
 - `{"cmd":"set_text_kind","blocks":["ID"],"kind":"bullets"}` makes text that is there a heading, a list or a paragraph.
 - `{"cmd":"format_text","blocks":["ID"],"words":"net profit","bold":true}` changes how those words look; without `words`, all of the block.
 - `{"cmd":"format_paragraphs","blocks":["ID"],"align":"justify","space_after_pt":6}` sets the alignment, spacing, indents, text direction or a style of your own.
+- `{"cmd":"add_image","data_base64":"..."}` brings a picture into the file. One with more in it than the page can show is made smaller, and `note` says so. `{"cmd":"set_full_pictures","on":true}` keeps those added after it in full, and `as_shapes` redraws a simple logo as shapes.
 - `{"cmd":"insert","kind":"table","table":"Loans","after":"ID","caption":"Loans by branch"}` does what the **Insert** tab does, and its buttons use it: `kind` is `page_break`, `column_break`, `divider`, `picture` (with `picture`, an asset from `add_image` or `insert_image`), `table`, `chart` (its ID or name), `equation` (with `latex`), `contents` (with `list`, `title` and `levels`), `bibliography`, `index`, `sidebar`, `pull_quote` or `key_figure` (with `text`). A field that the kind doesn't take is refused.
 - `format_list` changes a list's numbers or bullets, and `move_list_item` moves an item a level in or out.
 

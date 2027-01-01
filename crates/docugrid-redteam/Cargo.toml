@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 blake3.workspace = true
 crc32fast = "1"
+brotli.workspace = true
 dgd-vault = { path = "../dgd-vault" }
 docugrid-ast = { path = "../docugrid-ast" }
 docugrid-calc = { path = "../docugrid-calc" }
