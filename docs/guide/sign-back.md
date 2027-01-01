@@ -18,6 +18,21 @@ If a scan can't be lined up, DocuGrid says why, and may offer buttons under the 
 
 - **Page 3**, **Page 4** and so on: these pages look the same, such as an empty form that is in the PDF twice. Click the one that was signed.
 - **Line up by its print**: the corner marks weren't found, for example because the scanner cut the corners off. This gives the weaker check.
+- **Line it up by hand**: DocuGrid couldn't line the scan up by itself. See below.
+
+### Line a scan up by hand
+
+When a scan is refused, you can show DocuGrid a few places that are on both the page and the scan.
+
+1. If the PDF has more than one page, pick the page under **Page of the scan** first.
+2. Click **Line it up by hand**. The page and the scan appear side by side.
+3. Click a sharp corner of the print on the page, such as the start of a line or the corner of a table. Then click the same place on the scan. A numbered dot marks each one.
+4. Do this for 3 places, or 4 for a phone photo. Spread them over the page, near its corners, not in a row.
+5. Click **Line up with these spots**.
+
+A click on the page again moves the dot that waits for its place on the scan; a click on the scan again moves the last dot there. **Clear spots** starts over.
+
+DocuGrid then lines the scan up from your spots and checks them against the print. If they don't agree, it says which spot is off, and you can pick it again. Nothing is taken on your spots alone, and it is still the weaker check.
 
 ![The Sign-Back Studio with a signed page lined up and its ink shown](img/sign-back.jpg)
 
@@ -58,7 +73,7 @@ Before it saves, DocuGrid draws the signed pages and checks that the ink is wher
 
 - **Encrypted PDFs**, with or without a password to open them.
 - PDFs that are put together in a way that would move the ink, or that can't be read in full. This is rare.
-- Pages with too little print to line a scan up with, when they have no corner marks.
+- Pages with too little print to line a scan up with, when they have no corner marks. Lining up by hand doesn't help there either: the print has to agree with the spots.
 
 For the first two, print or save the PDF as a new PDF in the program it came from, and open that one. The same scans fit it.
 

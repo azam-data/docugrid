@@ -741,16 +741,17 @@ struct Reference {
 
 /// What may help with a scan that was refused with `e`.
 fn hint(e: &SignbackError) -> Option<ScanHint> {
-    let (alike_pages, line_up) = match e {
-        SignbackError::Alike(pages) => (pages.iter().map(|p| p + 1).collect(), None),
-        SignbackError::Marks(_) => (Vec::new(), Some(LineUpBy::Content)),
-        SignbackError::NoMatch(_) | SignbackError::Spots(_) => (Vec::new(), None),
+    // Pages that look alike need only which one it is.
+    let (alike_pages, line_up, by_hand) = match e {
+        SignbackError::Alike(pages) => (pages.iter().map(|p| p + 1).collect(), None, false),
+        SignbackError::Marks(_) => (Vec::new(), Some(LineUpBy::Content), true),
+        SignbackError::NoMatch(_) | SignbackError::Spots(_) => (Vec::new(), None, true),
         _ => return None,
     };
     Some(ScanHint {
         alike_pages,
         line_up,
-        by_hand: true,
+        by_hand,
     })
 }
 

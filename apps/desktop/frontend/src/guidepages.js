@@ -15043,7 +15043,120 @@ export const GUIDE = {
         "t": "text",
         "v": ": the corner marks weren't found, for example because the scanner cut the corners off. This gives the weaker check."
        }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Line it up by hand"
+       },
+       {
+        "t": "text",
+        "v": ": DocuGrid couldn't line the scan up by itself. See below."
+       }
       ]
+     ]
+    },
+    {
+     "t": "h3",
+     "c": [
+      {
+       "t": "text",
+       "v": "Line a scan up by hand"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "When a scan is refused, you can show DocuGrid a few places that are on both the page and the scan."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "If the PDF has more than one page, pick the page under "
+       },
+       {
+        "t": "bold",
+        "v": "Page of the scan"
+       },
+       {
+        "t": "text",
+        "v": " first."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Line it up by hand"
+       },
+       {
+        "t": "text",
+        "v": ". The page and the scan appear side by side."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click a sharp corner of the print on the page, such as the start of a line or the corner of a table. Then click the same place on the scan. A numbered dot marks each one."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Do this for 3 places, or 4 for a phone photo. Spread them over the page, near its corners, not in a row."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Line up with these spots"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A click on the page again moves the dot that waits for its place on the scan; a click on the scan again moves the last dot there. "
+      },
+      {
+       "t": "bold",
+       "v": "Clear spots"
+      },
+      {
+       "t": "text",
+       "v": " starts over."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "DocuGrid then lines the scan up from your spots and checks them against the print. If they don't agree, it says which spot is off, and you can pick it again. Nothing is taken on your spots alone, and it is still the weaker check."
+      }
      ]
     },
     {
@@ -15384,7 +15497,7 @@ export const GUIDE = {
       [
        {
         "t": "text",
-        "v": "Pages with too little print to line a scan up with, when they have no corner marks."
+        "v": "Pages with too little print to line a scan up with, when they have no corner marks. Lining up by hand doesn't help there either: the print has to agree with the spots."
        }
       ]
      ]
