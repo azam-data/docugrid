@@ -83,22 +83,32 @@ pub(crate) fn place(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Place
         .fold(0.0, f64::max);
     let seen = scan_points(&scan.gray(), longest);
 
-    let mut empty = 0;
-    let mut first: Vec<(usize, usize, Homography)> = Vec::new();
-    for &p in pages {
+    // Each page on its own: on as many cores as there are, since a long PDF
+    // has every page drawn and compared.
+    let first_look = |p: usize| -> Look {
         let Some(page) = pdf.render(p, DPI) else {
-            continue;
+            return Look::Gone;
         };
         let page = page.gray();
         let points = points(&page, POINTS, 1.0);
         if points.len() < MIN_PAIRS {
-            empty += 1;
-            continue;
+            return Look::Empty;
         }
-        if let Some((n, map)) = agree(&pairs(&points, &seen), page.w as f64, page.h as f64) {
-            first.push((n, p, map));
+        match agree(&pairs(&points, &seen), page.w as f64, page.h as f64) {
+            Some((n, map)) => Look::Fits(n, map),
+            None => Look::Gone,
         }
-    }
+    };
+    let looks = on_cores(pages, |&p| first_look(p));
+    let empty = looks.iter().filter(|l| matches!(l, Look::Empty)).count();
+    let mut first: Vec<(usize, usize, Homography)> = pages
+        .iter()
+        .zip(looks)
+        .filter_map(|(&p, l)| match l {
+            Look::Fits(n, map) => Some((n, p, map)),
+            _ => None,
+        })
+        .collect();
     if empty == pages.len() {
         return Err(no_match(match pages {
             [p] => format!(
@@ -118,10 +128,13 @@ pub(crate) fn place(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Place
     first.retain(|f| f.0 * 2 >= most);
     first.truncate(6);
 
+    let tightened = on_cores(&first, |(_, p, map)| {
+        tighten(pdf, scan, *p, map, &[8, 5, 3])
+    });
     let mut doubt = None;
     let mut fits: Vec<Fit> = Vec::new();
-    for (_, p, map) in first {
-        match tighten(pdf, scan, p, &map, &[8, 5, 3]) {
+    for t in tightened {
+        match t {
             Ok(fit) => fits.push(fit),
             Err(e) => doubt = doubt.or(Some(e)),
         }
@@ -155,6 +168,47 @@ pub(crate) fn place(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Place
             Err(SignbackError::Alike(alike))
         }
     }
+}
+
+/// What the first look at a page found.
+enum Look {
+    Gone,
+    Empty,
+    Fits(usize, Homography),
+}
+
+/// `f` of each of `items`, in their order, on up to 8 cores.
+fn on_cores<I: Sync, T: Send>(items: &[I], f: impl Fn(&I) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .clamp(1, 8)
+        .min(items.len());
+    if threads <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut done: Vec<(usize, T)> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            return mine;
+                        };
+                        mine.push((i, f(item)));
+                    }
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    done.sort_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
 }
 
 /// A page laid on the scan.
@@ -342,18 +396,17 @@ fn crowded(spots: &[(f64, f64)]) -> Option<String> {
 
 fn scan_points(scan: &Gray, page_long: f64) -> Vec<Point> {
     let long = scan.w.max(scan.h) as f64;
-    let mut out = Vec::new();
-    for size in SIZES {
+    // A picture is not blown up by more than half: that adds nothing.
+    let sizes: Vec<f64> = SIZES
+        .into_iter()
+        .filter(|size| long / (page_long * size) >= 0.65)
+        .collect();
+    let each = on_cores(&sizes, |&size| {
         let step = long / (page_long * size);
-        // A picture is not blown up by more than half: that adds nothing.
-        if step < 0.65 {
-            continue;
-        }
-        let small = resized(scan, step);
         let most = (POINTS as f64 * 1.3 * size * size) as usize;
-        out.extend(points(&small, most, step));
-    }
-    out
+        points(&resized(scan, step), most, step)
+    });
+    each.into_iter().flatten().collect()
 }
 
 /// `img` with `step` of its pixels to each new one, averaged.
@@ -381,8 +434,14 @@ fn resized(img: &Gray, step: f64) -> Gray {
 
 /// Mean over the (2r+1)² square around each pixel.
 fn blurred(img: &Gray, r: usize) -> Gray {
-    let (w, h) = (img.w, img.h);
-    let pass = |src: &[f32], n: usize, lines: usize, at: &dyn Fn(usize, usize) -> usize| {
+    /// One pass along `lines` lines of `n` pixels; `at` gives a pixel's place.
+    fn pass(
+        src: &[f32],
+        n: usize,
+        lines: usize,
+        r: usize,
+        at: impl Fn(usize, usize) -> usize,
+    ) -> Vec<f32> {
         let mut out = vec![0.0f32; src.len()];
         for l in 0..lines {
             let mut sum = 0.0f64;
@@ -404,9 +463,10 @@ fn blurred(img: &Gray, r: usize) -> Gray {
             }
         }
         out
-    };
-    let across = pass(&img.v, w, h, &|y, x| y * w + x);
-    let v = pass(&across, h, w, &|x, y| y * w + x);
+    }
+    let (w, h) = (img.w, img.h);
+    let across = pass(&img.v, w, h, r, |y, x| y * w + x);
+    let v = pass(&across, h, w, r, |x, y| y * w + x);
     Gray { w, h, v }
 }
 
@@ -571,13 +631,23 @@ struct Pair {
 fn pairs(page: &[Point], scan: &[Point]) -> Vec<Pair> {
     page.iter()
         .filter_map(|p| {
-            let (bits, s) = scan
-                .iter()
-                .map(|s| {
-                    let bits: u32 = (0..4).map(|k| (p.bits[k] ^ s.bits[k]).count_ones()).sum();
-                    (bits, s)
-                })
-                .min_by_key(|m| m.0)?;
+            // The closest look-alike; a point is left as soon as it is
+            // further than the closest so far.
+            let mut best: Option<(u32, &Point)> = None;
+            for s in scan {
+                let most = best.map_or(u32::MAX, |b| b.0);
+                let mut bits = 0;
+                for k in 0..4 {
+                    bits += (p.bits[k] ^ s.bits[k]).count_ones();
+                    if bits >= most {
+                        break;
+                    }
+                }
+                if bits < most {
+                    best = Some((bits, s));
+                }
+            }
+            let (bits, s) = best?;
             (bits <= MAX_BITS).then_some(Pair {
                 page: (p.x, p.y),
                 scan: (s.x, s.y),
