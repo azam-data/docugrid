@@ -242,6 +242,14 @@ mod tests {
         };
         assert!(change(0, b'x').is_none());
         assert!(change(12, 0xff).is_none(), "too many tables");
+        // One that unpacks to more than it says, or says too much.
+        let tables = [(*b"head", [0u8; 4096].as_slice())];
+        let mut bomb = pack(&sfnt::build(*b"OTTO", &tables)).unwrap();
+        assert!(unpack(&bomb).is_some());
+        bomb[HEADER + 2] = 1; // 4096 is 0xa0 0x00: now 4097
+        assert!(unpack(&bomb).is_none());
+        bomb[HEADER + 1] = 0x01; // and now 1, with a stray byte
+        assert!(unpack(&bomb).is_none());
         // No damage in the list of tables may pass for more than it holds.
         for at in HEADER..HEADER + 40 {
             let _ = change(at, 0xff);

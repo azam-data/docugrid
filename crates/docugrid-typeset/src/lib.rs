@@ -398,21 +398,20 @@ fn unexpected() -> TypesetError {
 /// The letters drawn with each font, by its place in the world's list.
 pub(crate) type UsedLetters = std::collections::BTreeMap<usize, BTreeSet<char>>;
 
-/// Collects the fonts that `document` draws text with, and the letters.
-/// Faces are told apart by where their data lives and their index, which is
-/// cheap and exact: each face the world hands out is one shared copy.
+/// Collects the fonts that `document` draws text with, and the letters. A
+/// face is known by where its data lives; the first time by what it is, as
+/// Typst may hand back text it laid out before with an equal copy.
 pub(crate) fn fonts_in(
     document: &PagedDocument,
     world: &world::SandboxWorld,
     used: &mut UsedLetters,
 ) {
-    let key = |f: &typst::text::Font| (f.data().as_ptr() as usize, f.index());
-    let places: std::collections::HashMap<_, _> = world
-        .font_list()
-        .iter()
-        .enumerate()
-        .map(|(i, f)| (key(f), i))
-        .collect();
+    let mut places = std::collections::HashMap::new();
+    let mut place = |font: &typst::text::Font| -> Option<usize> {
+        *places
+            .entry((font.data().as_ptr() as usize, font.index()))
+            .or_insert_with(|| world.font_list().iter().position(|f| f == font))
+    };
     let mut frames: Vec<&typst::layout::Frame> =
         document.pages().iter().map(|p| &p.frame).collect();
     while let Some(frame) = frames.pop() {
@@ -420,8 +419,8 @@ pub(crate) fn fonts_in(
             match item {
                 typst::layout::FrameItem::Group(group) => frames.push(&group.frame),
                 typst::layout::FrameItem::Text(text) => {
-                    if let Some(i) = places.get(&key(text.font.font())) {
-                        add_letters(&text.text, used.entry(*i).or_default());
+                    if let Some(i) = place(text.font.font()) {
+                        add_letters(&text.text, used.entry(i).or_default());
                     }
                 }
                 _ => {}
