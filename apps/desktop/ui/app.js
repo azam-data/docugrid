@@ -18368,6 +18368,15 @@
     const cell = caret && caret.slot && caret.slot.cell;
     return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
   }
+  function pivotGroupItems(pivot) {
+    if (!pivot) return [];
+    const { groups, outer, closed } = pivot;
+    const items = groups.map((g) => closed.includes(g) ? [`Open group ${g}`, closed.filter((c) => c !== g)] : [`Close group ${g}`, [...closed, g]]);
+    items.reverse();
+    if (outer.some((g) => !closed.includes(g))) items.push(["Close all groups", [.../* @__PURE__ */ new Set([...closed, ...outer])]]);
+    if (closed.length) items.push(["Open all groups", []]);
+    return items;
+  }
   function addsRow(cell, key3, shift2, size) {
     return key3 === "Tab" && !shift2 && !cellStep(cell, key3, shift2, size);
   }
@@ -19786,6 +19795,15 @@
     live.cellTarget = { block: cell.block, row: area.row, col: area.col };
     relayout();
   }
+  async function closeGroups(pivot, closed) {
+    const r = await callInOrder("change_pivot", { pivot: pivot.view, closed });
+    if (r.kind !== "pivot_table") {
+      toast(r.message, "error");
+      return;
+    }
+    live.cellTarget = null;
+    relayout();
+  }
   function onContextMenu(e) {
     if (!e.target.closest(".live-page")) return;
     e.preventDefault();
@@ -19856,10 +19874,12 @@
         title: fromPipeline || (how === "merge" ? "The merged cell keeps the text of the first" : null)
       })
     );
+    const groups = pivotGroupItems(info.pivot).map(([label2, closed]) => item2(label2, () => live.keys = live.keys.then(() => closeGroups(info.pivot, closed))));
     const current6 = editorCommands.tableLook(cell.block);
     const choices2 = (key3, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key3]: value2 }), { checked: current6?.[key3] === value2 }));
     fill(
       menu,
+      groups.length ? [groups, h("div", { class: "menu-sep", role: "separator" })] : null,
       edits,
       h("div", { class: "menu-sep", role: "separator" }),
       merging.length ? [merging, h("div", { class: "menu-sep", role: "separator" })] : null,
@@ -25794,6 +25814,7 @@
   };
   var AGGREGATES = ["sum", "average", "count", "count_distinct", "min", "max", "median"];
   var TOTALS = { none: "No totals", grand: "Grand total row", subtotals: "Subtotals and grand total" };
+  var FORMS = { tabular: "Tabular: a column for each field", outline: "Outline: a row for each group’s name", compact: "Compact: all labels in one column" };
   var totalsText = (s) => [s.totals && s.totals !== "none" ? TOTALS[s.totals] + (s.subtotals_on_top ? ", subtotals on top" : "") : "", s.total_names && s.total_names.length ? "Total column" : ""].filter(Boolean).map((t) => ` · ${t}`).join("");
   function inputName(input2) {
     if (!input2 || !data.view) return "another source";
@@ -26632,8 +26653,15 @@
     const tick = (id, checked, text) => h("label", { class: "check-row" }, h("input", { type: "checkbox", id, checked }), " ", text);
     const onTop = tick("pb-subtotals-top", false, "Subtotals above their group");
     const totalColumn = tick("pb-total-column", true, "Total column");
+    const form = choice("pb-form", FORMS, "tabular", "Layout in the report");
+    const repeat = tick("pb-repeat-labels", true, "Repeat labels in every row");
+    const blankLines = tick("pb-blank-lines", false, "Blank line after each group");
     const isTicked = (label2) => label2.querySelector("input").checked;
     totals.addEventListener("change", () => draw10());
+    form.addEventListener("change", () => {
+      repeat.querySelector("input").checked = form.value === "tabular";
+      draw10();
+    });
     const listValues = async (item2, keep = null) => {
       const r = await call("pivot_fields", { from: pb.source, values_of: item2.column });
       if (r.kind !== "pivot_fields") return r.message || "Could not list the values.";
@@ -26766,6 +26794,8 @@
       show(totals.parentElement, pb.rows.length > 0);
       show(onTop, pb.rows.length > 1 && totals.value === "subtotals");
       show(totalColumn, pb.cols.length > 0);
+      show(looks, pb.rows.length > 1);
+      show(repeat, form.value !== "compact");
     }
     async function loadFields() {
       const p = data.view.pipelines.find((x) => x.id === pb.source);
@@ -26794,6 +26824,9 @@
       totals.value = saved.totals || "grand";
       onTop.querySelector("input").checked = Boolean(saved.subtotals_on_top);
       totalColumn.querySelector("input").checked = Boolean(saved.total_column);
+      form.value = saved.form || "tabular";
+      repeat.querySelector("input").checked = !saved.labels_once;
+      blankLines.querySelector("input").checked = Boolean(saved.blank_lines);
       for (const f of saved.filters.filter((x) => has(x.column))) {
         const item2 = { column: f.column, values: null, ticked: /* @__PURE__ */ new Set(), more: false, setting: f.setting };
         pb.filters.push(item2);
@@ -26805,6 +26838,13 @@
       pb.source = sourceSel.value;
       loadFields();
     });
+    const looks = h(
+      "div",
+      { id: "pb-looks", class: "pb-totals-row" },
+      h("label", { class: "pb-totals", title: "How the table stands in the report, the PDF and the Word copy. The Calc table keeps every row and label." }, caption("Layout in the report"), form),
+      repeat,
+      blankLines
+    );
     const body = h(
       "div",
       { class: "pivot-builder" },
@@ -26821,7 +26861,8 @@
           )
         )
       ),
-      h("div", { class: "pb-totals-row" }, h("label", { class: "pb-totals" }, caption("Total rows"), totals), onTop, totalColumn)
+      h("div", { class: "pb-totals-row" }, h("label", { class: "pb-totals" }, caption("Total rows"), totals), onTop, totalColumn),
+      looks
     );
     async function create(close7, thenChart = false) {
       const name = nameBox.value.trim();
@@ -26867,6 +26908,10 @@
         totals: totals.value,
         subtotals_on_top: rows2.length > 1 && totals.value === "subtotals" && isTicked(onTop),
         total_column: cols.length > 0 && isTicked(totalColumn),
+        form: form.value,
+        // The compact form has one label column: none repeats.
+        ...form.value === "compact" ? {} : { repeat_labels: isTicked(repeat) },
+        blank_lines: rows2.length > 1 && isTicked(blankLines),
         formats: pb.values.filter((v) => v.format).map((v) => `${summaryLabel(v)}: ${v.format}`)
       };
       const r = editing ? await callInOrder("change_pivot", { pivot: editing.id, ...ask }) : await callInOrder("add_pivot", ask);
@@ -44999,6 +45044,80 @@
               [
                 {
                   "t": "text",
+                  "v": "With two or more fields in Rows, choose the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Layout in the report"
+                },
+                {
+                  "t": "text",
+                  "v": ":"
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Tabular"
+                },
+                {
+                  "t": "text",
+                  "v": ": a column for each field. This is the usual one."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Outline"
+                },
+                {
+                  "t": "text",
+                  "v": ": a column for each field, and a row of its own for each group's name."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Compact"
+                },
+                {
+                  "t": "text",
+                  "v": ": all the labels in one column, each group's rows moved in under its name."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Repeat labels in every row"
+                },
+                {
+                  "t": "text",
+                  "v": ": untick it to see each group's label only once."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Blank line after each group"
+                },
+                {
+                  "t": "text",
+                  "v": " sets the groups apart."
+                }
+              ],
+              [
+                {
+                  "t": "text",
                   "v": "Click "
                 },
                 {
@@ -45106,6 +45225,81 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Close and open groups"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A closed group shows only its subtotal. On the page, right-click a row of the pivot table and pick "
+              },
+              {
+                "t": "bold",
+                "v": "Close group"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Open group"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Close all groups"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "bold",
+                "v": "Open all groups"
+              },
+              {
+                "t": "text",
+                "v": ". The table needs two or more fields in Rows, and "
+              },
+              {
+                "t": "bold",
+                "v": "Subtotals and grand total"
+              },
+              {
+                "t": "text",
+                "v": ". The PDF and the Word copy show the groups as they are on the page, and "
+              },
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " brings them back."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The layout and closed groups change only what the report shows. The table in Calc keeps every row and every label, so formulas and charts that read it stay right."
               }
             ]
           },
@@ -48277,7 +48471,31 @@
                 },
                 {
                   "t": "text",
-                  "v": " changes one; what is left out stays."
+                  "v": " changes one; what is left out stays. "
+                },
+                {
+                  "t": "code",
+                  "v": '"form":"compact"'
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": '"blank_lines":true'
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": '"closed":["East"]'
+                },
+                {
+                  "t": "text",
+                  "v": " change only how the report shows it, so they need no refresh; the table in Calc keeps every row."
                 }
               ],
               [

@@ -390,7 +390,7 @@ impl<H: Host> Session<H> {
         set_front_pages(&mut theme);
         let input = RenderInput {
             fonts: self.fonts_of(self.doc.wanted_families(&document)),
-            data: ResolvedData::from_workbook(&document, &mut self.doc.calc),
+            data: ResolvedData::from_workbook(&document, &mut self.doc.calc, &self.doc.queries),
             charts: ChartSet::default(),
             assets,
             document,

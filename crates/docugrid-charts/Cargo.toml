@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 schemars = { workspace = true, optional = true }
+docugrid-ast = { path = "../docugrid-ast" }
 docugrid-svg = { path = "../docugrid-svg" }
 charts-rs.workspace = true
 serde.workspace = true

@@ -4,11 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use docugrid_ast::{BlockContent, Document, Inline, ListItem};
 use docugrid_calc::{CalcValue, CalcWorkbook, LineStyle, TableGeometry};
+use docugrid_pipeline::DataQueries;
 use docugrid_typeset::theme::Day;
 use docugrid_typeset::{
     CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellStyle, CellVAlign, ColumnAlign,
     DocumentData, Merges, TableColumn, TableData,
 };
+
+use crate::pivot_look::{lay_out, pivot_of};
 
 /// Pill values and table contents taken from the workbook at one moment,
 /// so rendering can run without holding the session.
@@ -25,7 +28,11 @@ pub struct ResolvedData {
 
 impl ResolvedData {
     /// Resolves every pill and copies every table that the document uses.
-    pub fn from_workbook(document: &Document, calc: &mut CalcWorkbook) -> Self {
+    pub fn from_workbook(
+        document: &Document,
+        calc: &mut CalcWorkbook,
+        queries: &DataQueries,
+    ) -> Self {
         let used = references(document);
         let series = used
             .series
@@ -93,16 +100,18 @@ impl ResolvedData {
                     },
                 })
                 .collect();
-            tables.insert(
-                t.name.to_lowercase(),
-                TableData {
-                    columns,
-                    rows,
-                    styles,
-                    header_styles,
-                    merges,
-                },
-            );
+            let mut data = TableData {
+                columns,
+                rows,
+                styles,
+                header_styles,
+                merges,
+                places: None,
+            };
+            if let Some((_, layout)) = pivot_of(queries, &t) {
+                data = lay_out(&t, &layout, data);
+            }
+            tables.insert(t.name.to_lowercase(), data);
         }
         Self {
             pills,
@@ -169,10 +178,7 @@ impl DocumentData for ResolvedData {
                     header: format!("Missing table {name}"),
                     align: ColumnAlign::Start,
                 }],
-                rows: Vec::new(),
-                styles: Vec::new(),
-                header_styles: Vec::new(),
-                merges: Merges::default(),
+                ..TableData::default()
             }),
             None => None,
         }
@@ -292,6 +298,7 @@ pub(crate) fn table_spans(calc: &CalcWorkbook, t: &TableGeometry) -> Vec<CellSpa
 /// A Calc cell look as the typesetter takes it.
 fn cell_style(look: &docugrid_calc::CellLook) -> CellStyle {
     CellStyle {
+        indent: 0,
         bold: look.bold,
         italic: look.italic,
         fill: look.fill.clone(),

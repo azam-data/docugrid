@@ -245,6 +245,19 @@ export function cellOf(caret) {
   return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
 }
 
+/** What the cell menu offers for the groups of a pivot table (`pivot` of a
+ * live_cell answer): a label, and the groups that are closed after it. */
+export function pivotGroupItems(pivot) {
+  if (!pivot) return [];
+  const { groups, outer, closed } = pivot;
+  const items = groups.map((g) => (closed.includes(g) ? [`Open group ${g}`, closed.filter((c) => c !== g)] : [`Close group ${g}`, [...closed, g]]));
+  // The innermost first: it is the one round the cell.
+  items.reverse();
+  if (outer.some((g) => !closed.includes(g))) items.push(['Close all groups', [...new Set([...closed, ...outer])]]);
+  if (closed.length) items.push(['Open all groups', []]);
+  return items;
+}
+
 /** Whether Tab in `cell` adds a row: it is the table's last cell (Phase 10
  * part 2). */
 export function addsRow(cell, key, shift, size) {

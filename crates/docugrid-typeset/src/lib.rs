@@ -54,7 +54,7 @@ pub use compile::{
 };
 pub use data::{
     CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellStyle, CellVAlign, ColumnAlign,
-    DocumentData, Merges, NoData, TableColumn, TableData,
+    DocumentData, INDENT_MM, Merges, NoData, TableColumn, TableData,
 };
 pub use docugrid_media::ExportPreset;
 pub use equation::{EquationDrawing, EquationPlace};

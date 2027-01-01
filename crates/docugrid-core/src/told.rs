@@ -15,6 +15,7 @@ use docugrid_calc::moveref::Axis;
 use docugrid_calc::structref::{TableGeometry, column_letters};
 use docugrid_calc::{CalcWorkbook, CellRange};
 use docugrid_charts::ChartSet;
+use docugrid_pipeline::{PivotForm, PivotLayout};
 use serde_json::{Value, json};
 
 use super::documents_ops::Shift;
@@ -22,6 +23,7 @@ use super::outline_ops::item;
 use super::versions_ops::{Held, cells_apart};
 use super::{OpenDoc, TYPING};
 use crate::difference::{apart, differences, listed, short};
+use crate::pivot_look::group_name;
 
 /// Most things of one kind that are named; the rest are counted.
 const MOST: usize = 5;
@@ -870,13 +872,55 @@ fn charts(old: &ChartSet, new: &ChartSet) -> Vec<String> {
     out
 }
 
+/// What changes in how the report shows a pivot table.
+fn pivot_look(was: &PivotLayout, now: &PivotLayout) -> Vec<String> {
+    let mut how = Vec::new();
+    if was.form != now.form {
+        how.push(match now.form {
+            PivotForm::Tabular => "the tabular form".to_owned(),
+            PivotForm::Outline => "the outline form".to_owned(),
+            PivotForm::Compact => "the compact form".to_owned(),
+        });
+    }
+    if was.labels_once != now.labels_once {
+        how.push(if now.labels_once {
+            "each group's label once".to_owned()
+        } else {
+            "labels in every row".to_owned()
+        });
+    }
+    if was.blank_lines != now.blank_lines {
+        how.push(if now.blank_lines {
+            "a blank line after each group".to_owned()
+        } else {
+            "no blank lines".to_owned()
+        });
+    }
+    for (verb, these, others) in [
+        ("close", &now.closed, &was.closed),
+        ("open", &was.closed, &now.closed),
+    ] {
+        let names = these.iter().filter(|g| !others.contains(g));
+        how.extend(names.map(|g| format!("{verb} group {}", group_name(g))));
+    }
+    how
+}
+
 fn data(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
     let of = |doc: &OpenDoc| {
         let mut q = serde_json::to_value(&doc.queries).unwrap_or(Value::Null);
         if let Some(q) = q.as_object_mut() {
             q.remove("change_log");
             q.remove("view_mark");
-            if let Some(views) = q.remove("pipelines") {
+            if let Some(mut views) = q.remove("pipelines") {
+                for view in views.as_array_mut().into_iter().flatten() {
+                    // Told in words of its own.
+                    if let Some(pivot) = view.get_mut("pivot").and_then(Value::as_object_mut) {
+                        for look in ["form", "labels_once", "blank_lines", "closed"] {
+                            pivot.remove(look);
+                        }
+                    }
+                }
                 q.insert("views".into(), views);
             }
         }
@@ -886,6 +930,15 @@ fn data(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
     let how = differences(&of(old), &of(new));
     if !how.is_empty() {
         out.push(detailed("Change the Data panel", &how));
+    }
+    for p in &new.queries.pipelines {
+        let Some(now) = &p.pivot else { continue };
+        let was = old.queries.pipeline(&p.id).and_then(|o| o.pivot.clone());
+        let how = pivot_look(&was.unwrap_or_default(), now);
+        if !how.is_empty() {
+            let name = p.name.clone().unwrap_or_else(|| p.id.to_string());
+            out.push(format!("In the report, {name}: {}.", how.join(", ")));
+        }
     }
     for (id, bytes) in &new.snapshots {
         if old.snapshots.get(id).is_some_and(|b| b != bytes) {

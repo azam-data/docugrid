@@ -17,7 +17,8 @@ use docugrid_typeset::{
 use super::{Result, Session, Step, typeset_message};
 use crate::data::table_spans;
 use crate::host::Host;
-use crate::ipc::{LiveCaretAt, LivePos, LiveSlot, Response, SpanView};
+use crate::ipc::{CellPivot, LiveCaretAt, LivePos, LiveSlot, Response, SpanView};
+use crate::pivot_look::{group_name, groups_in, pivot_of};
 
 /// Most page pictures sent in one answer.
 pub(super) const MAX_LIVE_SVGS: usize = 20;
@@ -158,6 +159,7 @@ impl<H: Host> Session<H> {
             input,
             header: row == t.header_row,
             source: t.source.clone(),
+            pivot: self.cell_pivot(t, row - t.header_row - 1),
             merges: spans
                 .into_iter()
                 .map(|s| SpanView {
@@ -247,6 +249,28 @@ impl<H: Host> Session<H> {
 }
 
 impl<H: Host> Session<H> {
+    /// The groups round row `row` of Calc table `t` (0 the first under the
+    /// names), if a pivot table with subtotals fills it.
+    fn cell_pivot(&self, t: &docugrid_calc::TableGeometry, row: i32) -> Option<CellPivot> {
+        let (view, layout) = pivot_of(&self.doc.queries, t)?;
+        if layout.totals != docugrid_pipeline::GroupTotals::Subtotals || layout.rows.len() < 2 {
+            return None;
+        }
+        let groups = groups_in(&self.doc.calc, t, &layout)?;
+        let here = |rows: &std::ops::RangeInclusive<usize>| {
+            usize::try_from(row).is_ok_and(|r| rows.contains(&r))
+        };
+        let names = |of: &mut dyn Iterator<Item = &Vec<String>>| -> Vec<String> {
+            of.map(|path| group_name(path)).collect()
+        };
+        Some(CellPivot {
+            view: view.to_string(),
+            groups: names(&mut groups.iter().filter(|(_, r)| here(r)).map(|(p, _)| p)),
+            outer: names(&mut groups.iter().map(|(p, _)| p).filter(|p| p.len() == 1)),
+            closed: names(&mut layout.closed.iter()),
+        })
+    }
+
     /// The merged cell that a cell of a table block is part of, or itself.
     fn whole_cell(&self, content: &BlockContent, row: usize, col: usize) -> CellSpan {
         let calc = &self.doc.calc;

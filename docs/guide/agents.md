@@ -114,7 +114,7 @@ Numbers that an agent puts in Calc cells count as data, so look at those too.
 
 - `{"cmd":"paste","under":"ID","html":"<table>…</table>"}` puts in what was copied from Word, Excel or a web page, as **Ctrl+V** does. Tables become Calc tables, and the answer says what was left out. Nothing is fetched from the web.
 - `{"cmd":"add_pivot","from":"Loans","rows":["Branch"],"values":["Sum of Amount","Count"],"totals":"grand"}` makes a pivot table by the names of the columns. The app works out the figures.
-- `{"cmd":"change_pivot","pivot":"By branch","columns":["Month"]}` changes one; what is left out stays.
+- `{"cmd":"change_pivot","pivot":"By branch","columns":["Month"]}` changes one; what is left out stays. `"form":"compact"`, `"blank_lines":true` and `"closed":["East"]` change only how the report shows it, so they need no refresh; the table in Calc keeps every row.
 - `{"cmd":"pivot_fields","from":"Loans"}` lists the columns to use, and with `"values_of":"Branch"` the values to filter by.
 - `{"cmd":"data_send_to_calc","pipeline":"view2","table":"Totals"}`, with the `view` that `add_pivot` answered, makes a table of it for the report.
 

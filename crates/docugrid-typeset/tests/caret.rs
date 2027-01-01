@@ -951,6 +951,7 @@ impl DocumentData for SalesData {
             styles: Vec::new(),
             header_styles: Vec::new(),
             merges: Merges::default(),
+            places: None,
         })
     }
 }

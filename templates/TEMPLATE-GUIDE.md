@@ -590,6 +590,9 @@ holds, and no table may have the same name.
 | `totals` | no | total rows, when there are `rows`: `"none"` (the usual), `"grand"` (a last row, Total) or `"subtotals"` (one for each group too) |
 | `subtotals_on_top` | no | `true`, with `"subtotals"`: each stands above its group, not below it. Default `false` |
 | `total_column` | no | `true`, with `columns`: a last column, Total, for each of `values`. Default `false` |
+| `form` | no | how the report shows it, with two or more `rows`: `"tabular"` (the usual: a column for each), `"outline"` (with a row for each group's name too) or `"compact"` (all labels in one column). Calc keeps every row and label |
+| `repeat_labels` | no | `false`: in the report, a group's label stands only in its first row. Default `true` |
+| `blank_lines` | no | `true`: in the report, a blank line after each group. Default `false` |
 
 It needs at least one of `rows`, `columns` and `values`. The result has the
 `rows` columns first. Then, with no `columns`, one column for each of `values`,

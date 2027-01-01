@@ -96,6 +96,7 @@ import {
   editPlainText,
   scrollToShow,
   cellStep,
+  pivotGroupItems,
   cellOf,
   addsRow,
   cellAfterEdit,
@@ -1553,6 +1554,18 @@ async function mergeCells(cell, info, how, area) {
   relayout();
 }
 
+/** Closes the groups `closed` of a pivot table and opens the others: one
+ * step to undo. Only the report's table changes, not the one in Calc. */
+async function closeGroups(pivot, closed) {
+  const r = await callInOrder('change_pivot', { pivot: pivot.view, closed });
+  if (r.kind !== 'pivot_table') {
+    toast(r.message, 'error');
+    return;
+  }
+  live.cellTarget = null;
+  relayout();
+}
+
 /** A right-click on the pages: on something underlined, its menu; in a
  * table cell, the cell menu. */
 function onContextMenu(e) {
@@ -1630,10 +1643,12 @@ function cellMenu(cell, info, x, y) {
       title: fromPipeline || (how === 'merge' ? 'The merged cell keeps the text of the first' : null),
     }),
   );
+  const groups = pivotGroupItems(info.pivot).map(([label, closed]) => item(label, () => (live.keys = live.keys.then(() => closeGroups(info.pivot, closed)))));
   const current = editorCommands.tableLook(cell.block);
   const choices = (key, options) => options.map(([value, label]) => item(label, () => setTableLook(cell, { [key]: value }), { checked: current?.[key] === value }));
   fill(
     menu,
+    groups.length ? [groups, h('div', { class: 'menu-sep', role: 'separator' })] : null,
     edits,
     h('div', { class: 'menu-sep', role: 'separator' }),
     merging.length ? [merging, h('div', { class: 'menu-sep', role: 'separator' })] : null,

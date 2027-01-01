@@ -112,6 +112,31 @@ fn nums(values: &[Option<f64>]) -> Value {
     )
 }
 
+/// A chart's numbers, each moved by as little as it takes for its data label
+/// to round as in Excel: the chart library writes an exact half to the even
+/// digit, and has no more than 7 digits of a number. Nothing moves in the
+/// drawing, and the document's numbers stay as they are.
+fn labelled(values: &[Option<f64>], decimals: impl Fn(f64) -> i32) -> Vec<Option<f64>> {
+    let one = |v: f64| {
+        let places = decimals(v);
+        let wanted = docugrid_ast::round_to_show(v, places);
+        let digits = usize::try_from(places).unwrap_or(0);
+        let wanted = format!("{wanted:.digits$}");
+        #[allow(clippy::cast_possible_truncation)]
+        let near = v as f32;
+        [near, near.next_up(), near.next_down()]
+            .into_iter()
+            .find(|f| format!("{f:.digits$}") == wanted)
+            .map_or(v, f64::from)
+    };
+    values.iter().map(|v| v.map(one)).collect()
+}
+
+/// The decimals of a data label on bars, lines and heatmaps.
+fn label_decimals(v: f64) -> i32 {
+    if v < 1.1 { 2 } else { 1 }
+}
+
 /// Translates a validated spec into `charts-rs` options.
 fn to_charts_rs(spec: &ChartSpec) -> (&'static str, Value) {
     let mut o = json!({
@@ -129,13 +154,19 @@ fn to_charts_rs(spec: &ChartSpec) -> (&'static str, Value) {
         o["series_colors"] = json!(spec.palette);
     }
     let label = spec.data_labels;
+    let values = |s: &Series| {
+        if label {
+            nums(&labelled(&s.values, label_decimals))
+        } else {
+            nums(&s.values)
+        }
+    };
     let series_list = |stack: Option<&str>, combo: bool| -> Value {
         Value::Array(
             spec.series
                 .iter()
                 .map(|s| {
-                    let mut v =
-                        json!({"name": s.name, "data": nums(&s.values), "label_show": label});
+                    let mut v = json!({"name": s.name, "data": values(s), "label_show": label});
                     if let Some(st) = stack {
                         v["stack"] = json!(st);
                     }
@@ -173,8 +204,7 @@ fn to_charts_rs(spec: &ChartSpec) -> (&'static str, Value) {
         }
         ChartKind::Waterfall => {
             let s = &spec.series[0];
-            let data: Vec<Value> = s
-                .values
+            let data: Vec<Value> = labelled(&s.values, |_| 1)
                 .iter()
                 .enumerate()
                 .map(|(i, v)| json!([v.unwrap_or(0.0), spec.totals.contains(&i)]))
@@ -189,7 +219,7 @@ fn to_charts_rs(spec: &ChartSpec) -> (&'static str, Value) {
             let slices: Vec<Value> = spec
                 .categories
                 .iter()
-                .zip(&s.values)
+                .zip(labelled(&s.values, |_| 1))
                 .map(|(name, v)| json!({"name": name, "data": [v.unwrap_or(0.0)], "label_show": label}))
                 .collect();
             o["series_list"] = Value::Array(slices);
@@ -208,7 +238,7 @@ fn to_charts_rs(spec: &ChartSpec) -> (&'static str, Value) {
             let cols = spec.categories.len();
             let mut cells = Vec::new();
             for (row, s) in spec.series.iter().enumerate() {
-                for (col, v) in s.values.iter().enumerate() {
+                for (col, v) in labelled(&s.values, label_decimals).iter().enumerate() {
                     if let Some(v) = v {
                         cells.push(json!([row * cols + col, v]));
                     }

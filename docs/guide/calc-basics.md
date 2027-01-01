@@ -34,6 +34,7 @@ Select the cells, then on the **Home** tab pick a number format:
 
 - **1,234.56** two decimals, **1,235** whole thousands, **Percent**, **Taka** (৳), **Accounting** (negatives in brackets, zero as a dash) or **Date**.
 - **More decimals** and **Fewer decimals** add or take away one decimal place.
+- An exact half is shown rounded away from zero, as in Excel: with one decimal 105.25 shows as 105.3, and -105.25 as -105.3. Only what you see is rounded; formulas use the whole number.
 - **Bold**, **Italic**, **Fill** colour and alignment are on the same tab.
 
 ## Sheets

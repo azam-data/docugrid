@@ -2614,6 +2614,7 @@ name = "docugrid-charts"
 version = "0.0.1"
 dependencies = [
  "charts-rs",
+ "docugrid-ast",
  "docugrid-svg",
  "schemars 1.2.3",
  "serde",

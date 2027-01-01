@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use docugrid_ast::{Setting, setting};
 use docugrid_calc::{CalcValue, CellInput};
 use docugrid_pipeline::{
-    Aggregate, ColumnName, GroupTotals, PivotFilter, PivotLayout, PivotSummary, Step, Value,
-    is_iso_date,
+    Aggregate, ColumnName, GroupTotals, PivotFilter, PivotForm, PivotLayout, PivotSummary, Step,
+    Value, is_iso_date,
 };
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +48,21 @@ pub struct TemplatePivot {
     /// A Total column after the columns of each summary, with `columns`.
     #[serde(default)]
     pub total_column: bool,
+    /// The look in the report: a column for each of `rows` (`tabular`), with
+    /// a row for each group's name too (`outline`), or one column
+    /// (`compact`).
+    #[serde(default)]
+    pub form: PivotForm,
+    /// Whether a group's label stands in each of its rows, or only the first.
+    #[serde(default = "yes")]
+    pub repeat_labels: bool,
+    /// A blank line after each group.
+    #[serde(default)]
+    pub blank_lines: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A pivot table made: its steps, and what they give now.
@@ -75,6 +90,10 @@ impl TemplatePivot {
             totals: self.totals,
             subtotals_on_top: self.subtotals_on_top,
             total_column: self.total_column && !self.columns.is_empty(),
+            form: self.form,
+            labels_once: !self.repeat_labels,
+            blank_lines: self.blank_lines && self.rows.len() > 1,
+            closed: Vec::new(),
         }
     }
 

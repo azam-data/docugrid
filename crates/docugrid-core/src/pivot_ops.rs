@@ -9,7 +9,8 @@ use docugrid_ast::setting;
 use docugrid_pipeline::sql::sql_names;
 use docugrid_pipeline::{
     Aggregate, Cardinality, ColumnName, DataQueries, GroupTotals, Id, Input as PipelineInput,
-    JoinColumn, Pipeline, PivotFilter, PivotLayout, PivotSummary, SourceKind, Step, Value,
+    JoinColumn, Pipeline, PivotFilter, PivotForm, PivotLayout, PivotSummary, SourceKind, Step,
+    Value,
 };
 
 use super::calc_ops::no_such;
@@ -23,8 +24,10 @@ use crate::pivot::{
     read_format, summing_steps, values_or_count,
 };
 
+use crate::pivot_look::{group_name, groups_in};
+
 /// What a pivot table is to be; what is `None` stays as it is.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(super) struct PivotAsk {
     pub from: Option<String>,
     pub name: Option<String>,
@@ -36,6 +39,24 @@ pub(super) struct PivotAsk {
     pub subtotals_on_top: Option<bool>,
     pub total_column: Option<bool>,
     pub formats: Option<Vec<String>>,
+    pub form: Option<PivotForm>,
+    pub repeat_labels: Option<bool>,
+    pub blank_lines: Option<bool>,
+    pub closed: Option<Vec<String>>,
+}
+
+impl PivotAsk {
+    /// Whether it asks for another look in the report and nothing else.
+    fn is_look_only(&self) -> bool {
+        let look = Self {
+            form: self.form,
+            repeat_labels: self.repeat_labels,
+            blank_lines: self.blank_lines,
+            closed: self.closed.clone(),
+            ..Self::default()
+        };
+        look != Self::default() && *self == look
+    }
 }
 
 /// A column that a pivot table can use.
@@ -481,8 +502,101 @@ impl<H: Host> Session<H> {
             let name = ask.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
             let name = name.map_or(was, str::to_owned);
             let layout = as_shown(&old.pivot.unwrap_or_default(), &old.steps);
+            if ask.is_look_only() {
+                return s.put_look(&old.id, &ask, layout);
+            }
             s.put_pivot(&old.id, source, name, &ask, layout)
         })
+    }
+
+    /// Changes how the report shows the pivot table `id`. Its steps and rows
+    /// stay, so the data engine isn't asked.
+    fn put_look(&mut self, id: &Id, ask: &PivotAsk, was: PivotLayout) -> Result<Response> {
+        let mut fields: Vec<Field> = layout_columns(&was).map(plain_field).collect();
+        fields.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
+        fields.dedup_by(|a, b| a.name == b.name);
+        let mut layout = read_layout(ask, was.clone(), &fields, &mut Vec::new())?;
+        self.close_groups(id, ask, &was, &mut layout)?;
+        let mut q = self.doc.queries.clone();
+        if let Some(p) = q.pipelines.iter_mut().find(|p| p.id == *id) {
+            p.pivot = Some(layout);
+        }
+        self.set_queries(q)?;
+        let q = &self.doc.queries;
+        let steps = q.pipeline(id).map_or(&[][..], |p| &p.steps);
+        let (columns, total_columns) = made_columns(steps);
+        let sql = sql_names(q).into_iter().find(|(_, view)| view == id);
+        let notes = if self.doc.calc.tables().any(|t| filled_by(t, id)) {
+            Vec::new()
+        } else {
+            vec!["The report shows this once data_send_to_calc has made a Calc table of it.".into()]
+        };
+        Ok(Response::PivotTable {
+            view: id.to_string(),
+            name: table_label(q, id),
+            sql_name: sql.map(|(name, _)| name).unwrap_or_default(),
+            columns,
+            total_columns,
+            notes,
+        })
+    }
+
+    /// The groups of the pivot table `view` that is laid out as `layout`, as
+    /// its Calc table has them: their paths.
+    pub(super) fn pivot_groups(&self, view: &Id, layout: &PivotLayout) -> Option<Vec<Vec<String>>> {
+        let calc = &self.doc.calc;
+        let mut made = calc.tables().filter(|t| filled_by(t, view));
+        made.find_map(|t| groups_in(calc, t, layout))
+            .map(|groups| groups.into_iter().map(|(path, _)| path).collect())
+    }
+
+    /// Puts the groups that `ask` names in `layout.closed`.
+    fn close_groups(
+        &self,
+        view: &Id,
+        ask: &PivotAsk,
+        was: &PivotLayout,
+        layout: &mut PivotLayout,
+    ) -> Result<()> {
+        let Some(asked) = &ask.closed else {
+            return Ok(());
+        };
+        if asked.is_empty() {
+            layout.closed.clear();
+            return Ok(());
+        }
+        if layout.totals != GroupTotals::Subtotals || layout.rows.len() < 2 {
+            return Err(
+                "A closed group shows only its subtotal. Give totals: subtotals, and two or \
+                 more columns in rows."
+                    .into(),
+            );
+        }
+        if layout.rows != was.rows {
+            return Err("Other rows make other groups. Change rows first, then closed.".into());
+        }
+        let groups = self.pivot_groups(view, was).ok_or(
+            "No Calc table shows its groups yet. Use data_send_to_calc or refresh_all first.",
+        )?;
+        let mut closed: Vec<Vec<String>> = Vec::new();
+        for name in asked {
+            let is =
+                |path: &&Vec<String>| group_name(path).to_lowercase() == name.trim().to_lowercase();
+            // One that is closed stays so when its rows are gone for now.
+            let path = groups
+                .iter()
+                .find(is)
+                .or_else(|| was.closed.iter().find(is));
+            let Some(path) = path else {
+                let names: Vec<String> = groups.iter().map(|g| group_name(g)).collect();
+                return Err(no_such("group", name.trim(), "Groups here", &names));
+            };
+            if !closed.contains(path) {
+                closed.push(path.clone());
+            }
+        }
+        layout.closed = closed;
+        Ok(())
     }
 
     /// Makes the view `id` the pivot table that `ask` says, or changes it;
@@ -497,7 +611,9 @@ impl<H: Host> Session<H> {
     ) -> Result<Response> {
         let fields = self.fields_of(&source)?;
         let mut notes = Vec::new();
+        let old = was.clone();
         let mut layout = read_layout(ask, was, &fields, &mut notes)?;
+        self.close_groups(id, ask, &old, &mut layout)?;
         let names = layout.rows.iter().chain(&layout.columns);
         let names = names.chain(layout.filters.iter().map(|f| &f.column));
         let used: Vec<&ColumnName> = names
@@ -607,6 +723,59 @@ impl<H: Host> Session<H> {
     }
 }
 
+/// A column that is there, and no more known of it.
+fn plain_field(name: &ColumnName) -> Field {
+    Field {
+        name: name.clone(),
+        kind: String::new(),
+        linked: None,
+    }
+}
+
+/// Whether the view `id` fills the Calc table `t`.
+fn filled_by(t: &docugrid_calc::TableGeometry, id: &Id) -> bool {
+    t.source.as_deref() == Some(id.as_str())
+}
+
+/// The columns that a layout names.
+fn layout_columns(l: &PivotLayout) -> impl Iterator<Item = &ColumnName> {
+    let labels = l.rows.iter().chain(&l.columns);
+    labels
+        .chain(l.filters.iter().map(|f| &f.column))
+        .chain(l.values.iter().filter_map(|v| v.column.as_ref()))
+}
+
+/// The columns that a pivot table's steps give, and the Total columns.
+fn made_columns(steps: &[Step]) -> (Vec<String>, Vec<String>) {
+    let text = |names: Vec<&ColumnName>| names.into_iter().map(ColumnName::to_string).collect();
+    for s in steps.iter().rev() {
+        match s {
+            Step::Group { by, aggregates, .. } => {
+                let all = by.iter().chain(aggregates.iter().map(|a| &a.name));
+                return (text(all.collect()), Vec::new());
+            }
+            Step::Pivot {
+                rows,
+                values,
+                measures,
+                total_names,
+                ..
+            } => {
+                let mut all: Vec<&ColumnName> = rows.iter().collect();
+                all.extend(values.iter().map(|v| &v.alias));
+                all.extend(total_names.first());
+                for (i, m) in measures.iter().enumerate() {
+                    all.extend(&m.names);
+                    all.extend(total_names.get(i + 1));
+                }
+                return (text(all), text(total_names.iter().collect()));
+            }
+            _ => {}
+        }
+    }
+    (Vec::new(), Vec::new())
+}
+
 /// Gives the summaries the number formats asked for, each as "Sum of Amount:
 /// thousands"; the others have none.
 fn set_formats(values: &mut [PivotSummary], formats: &[String]) -> Result<()> {
@@ -648,6 +817,7 @@ fn read_layout(
     fields: &[Field],
     notes: &mut Vec<String>,
 ) -> Result<PivotLayout> {
+    let before = was.rows.clone();
     let mut gone: Vec<String> = Vec::new();
     let mut there = |c: &ColumnName| {
         let found = find(fields, c.as_str()).is_ok();
@@ -718,15 +888,35 @@ fn read_layout(
     if ask.total_column == Some(true) && columns.is_empty() {
         return Err("A Total column needs columns. Name at least one column in columns.".into());
     }
+    let subtotals = totals == GroupTotals::Subtotals;
+    let groups = rows.len() > 1;
+    if ask.blank_lines == Some(true) && !groups {
+        return Err(
+            "A blank line comes after each group, and groups need two columns in rows.".into(),
+        );
+    }
+    let form = ask.form.unwrap_or(was.form);
+    if ask.repeat_labels == Some(true) && form == PivotForm::Compact {
+        return Err(
+            "The compact form has all labels in one column, so none repeats. Forms with \
+             repeated labels: outline, tabular."
+                .into(),
+        );
+    }
+    // Other rows make other groups.
+    let same_groups = subtotals && groups && rows == before;
     let layout = PivotLayout {
+        form,
+        labels_once: ask.repeat_labels.map_or(was.labels_once, |r| !r),
+        blank_lines: ask.blank_lines.unwrap_or(was.blank_lines) && groups,
+        closed: if same_groups { was.closed } else { Vec::new() },
         filters,
         rows,
         total_column: ask.total_column.unwrap_or(was.total_column) && !columns.is_empty(),
         columns,
         values,
         totals,
-        subtotals_on_top: ask.subtotals_on_top.unwrap_or(was.subtotals_on_top)
-            && totals == GroupTotals::Subtotals,
+        subtotals_on_top: ask.subtotals_on_top.unwrap_or(was.subtotals_on_top) && subtotals,
     };
     if !gone.is_empty() {
         notes.push(format!(
@@ -1034,3 +1224,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "pivot_look_tests.rs"]
+mod look_tests;

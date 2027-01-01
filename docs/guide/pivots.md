@@ -14,7 +14,13 @@ A **pivot table** turns a long list into a short summary, such as total deposits
 4. Below the areas, choose the totals:
    - **Total rows**: none, a grand total at the end, or a subtotal for each group too. **Subtotals above their group** puts each one first, before the rows that it adds up.
    - **Total column**: a last column that adds up the others. It is there when a field is in Columns.
-5. Click **Create pivot table**.
+5. With two or more fields in Rows, choose the **Layout in the report**:
+   - **Tabular**: a column for each field. This is the usual one.
+   - **Outline**: a column for each field, and a row of its own for each group's name.
+   - **Compact**: all the labels in one column, each group's rows moved in under its name.
+   - **Repeat labels in every row**: untick it to see each group's label only once.
+   - **Blank line after each group** sets the groups apart.
+6. Click **Create pivot table**.
 
 ![The pivot table builder with fields placed in Rows, Columns and Values](img/pivot.jpg)
 
@@ -23,6 +29,12 @@ The pivot table appears as a new source, such as *Pivot of Sales*. Send it to Ca
 Next to each field in Values you can also pick a **number format**, such as *1,234* or *12.34%*, or **Own code…** to type one as in Excel. The table in Calc and the report shows the numbers that way, and keeps it when the data is refreshed. The Data Panel shows them as they are.
 
 To change it later, pick it and click **Edit pivot**, then **Save pivot**.
+
+## Close and open groups
+
+A closed group shows only its subtotal. On the page, right-click a row of the pivot table and pick **Close group**, **Open group**, **Close all groups** or **Open all groups**. The table needs two or more fields in Rows, and **Subtotals and grand total**. The PDF and the Word copy show the groups as they are on the page, and **Undo** brings them back.
+
+The layout and closed groups change only what the report shows. The table in Calc keeps every row and every label, so formulas and charts that read it stay right.
 
 ## A pivot chart
 

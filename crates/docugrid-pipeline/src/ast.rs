@@ -164,6 +164,41 @@ pub struct PivotLayout {
     /// columns).
     #[serde(default, skip_serializing_if = "is_false")]
     pub total_column: bool,
+    /// How the rows stand in the report. This and the fields below change
+    /// only the report's table, never the rows that the steps give.
+    #[serde(default, skip_serializing_if = "PivotForm::is_tabular")]
+    pub form: PivotForm,
+    /// A group's label stands only in its first row, not in each.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub labels_once: bool,
+    /// An empty line after each group.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blank_lines: bool,
+    /// The closed groups, which show only their subtotal: each as its label,
+    /// after those of the groups that it is in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<Vec<String>>,
+}
+
+/// How a pivot table's row labels stand in the report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum PivotForm {
+    /// A column for each field, with a group's label beside its first row.
+    #[default]
+    Tabular,
+    /// A column for each field, with a row for each group's name.
+    Outline,
+    /// One column for all fields, each group's rows moved in under its name.
+    Compact,
+}
+
+impl PivotForm {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // as serde calls it
+    fn is_tabular(&self) -> bool {
+        *self == Self::Tabular
+    }
 }
 
 /// A field in a pivot layout's Filters.
@@ -209,6 +244,7 @@ impl PivotLayout {
             (self.rows.len(), "too many row fields"),
             (self.columns.len(), "too many column fields"),
             (self.values.len(), "too many value fields"),
+            (self.closed.len(), "too many closed groups"),
         ] {
             if len > limits.max_list_items {
                 return Err(bad(what));
@@ -219,6 +255,16 @@ impl PivotLayout {
                 return Err(bad("too many kept values"));
             }
             f.keep.iter().try_for_each(|v| v.validate(limits))?;
+        }
+        for path in &self.closed {
+            if path.is_empty()
+                || path.len() >= self.rows.len().max(1)
+                || path
+                    .iter()
+                    .any(|l| l.chars().count() > limits.max_text_value_chars)
+            {
+                return Err(bad("a closed group is no group of its rows"));
+            }
         }
         for v in &self.values {
             check_agg(v.function, v.column.as_ref())

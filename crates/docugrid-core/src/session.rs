@@ -459,7 +459,7 @@ impl OpenDoc {
     }
 
     fn resolved(&mut self) -> ResolvedData {
-        ResolvedData::from_workbook(self.package.document(), &mut self.calc)
+        ResolvedData::from_workbook(self.package.document(), &mut self.calc, &self.queries)
     }
 
     fn external_paths(&self) -> Vec<PathBuf> {
@@ -1633,6 +1633,9 @@ impl<H: Host> Session<H> {
                 subtotals_on_top,
                 total_column,
                 formats,
+                form,
+                repeat_labels,
+                blank_lines,
             } => reply(self.add_pivot(PivotAsk {
                 from: Some(from),
                 name,
@@ -1644,6 +1647,11 @@ impl<H: Host> Session<H> {
                 subtotals_on_top: Some(subtotals_on_top),
                 total_column: Some(total_column),
                 formats: Some(formats),
+                form: Some(form),
+                // Said only when it is not as usual: no form refuses that.
+                repeat_labels: (!repeat_labels).then_some(false),
+                blank_lines: Some(blank_lines),
+                closed: None,
             })?),
             Request::ChangePivot {
                 pivot,
@@ -1657,6 +1665,10 @@ impl<H: Host> Session<H> {
                 subtotals_on_top,
                 total_column,
                 formats,
+                form,
+                repeat_labels,
+                blank_lines,
+                closed,
             } => {
                 let ask = PivotAsk {
                     from,
@@ -1669,6 +1681,10 @@ impl<H: Host> Session<H> {
                     subtotals_on_top,
                     total_column,
                     formats,
+                    form,
+                    repeat_labels,
+                    blank_lines,
+                    closed,
                 };
                 reply(self.change_pivot(&pivot, ask)?)
             }

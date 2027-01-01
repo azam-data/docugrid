@@ -181,6 +181,8 @@ const WINDOWS = {
 };
 const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median'];
 const TOTALS = { none: 'No totals', grand: 'Grand total row', subtotals: 'Subtotals and grand total' };
+/** How a pivot table stands in the report. */
+const FORMS = { tabular: 'Tabular: a column for each field', outline: 'Outline: a row for each group’s name', compact: 'Compact: all labels in one column' };
 /** What a Group or Pivot step says of its totals. */
 const totalsText = (s) =>
   [s.totals && s.totals !== 'none' ? TOTALS[s.totals] + (s.subtotals_on_top ? ', subtotals on top' : '') : '', s.total_names && s.total_names.length ? 'Total column' : '']
@@ -1115,8 +1117,16 @@ async function pivotBuilder(edit = null) {
   const tick = (id, checked, text) => h('label', { class: 'check-row' }, h('input', { type: 'checkbox', id, checked }), ' ', text);
   const onTop = tick('pb-subtotals-top', false, 'Subtotals above their group');
   const totalColumn = tick('pb-total-column', true, 'Total column');
+  const form = choice('pb-form', FORMS, 'tabular', 'Layout in the report');
+  const repeat = tick('pb-repeat-labels', true, 'Repeat labels in every row');
+  const blankLines = tick('pb-blank-lines', false, 'Blank line after each group');
   const isTicked = (label) => label.querySelector('input').checked;
   totals.addEventListener('change', () => draw());
+  form.addEventListener('change', () => {
+    // As in Excel: only the tabular form starts with every label.
+    repeat.querySelector('input').checked = form.value === 'tabular';
+    draw();
+  });
   // The values in a field, ticked where `keep` has them (all without it).
   const listValues = async (item, keep = null) => {
     const r = await call('pivot_fields', { from: pb.source, values_of: item.column });
@@ -1254,6 +1264,8 @@ async function pivotBuilder(edit = null) {
     show(totals.parentElement, pb.rows.length > 0);
     show(onTop, pb.rows.length > 1 && totals.value === 'subtotals');
     show(totalColumn, pb.cols.length > 0);
+    show(looks, pb.rows.length > 1);
+    show(repeat, form.value !== 'compact');
   }
 
   async function loadFields() {
@@ -1285,6 +1297,9 @@ async function pivotBuilder(edit = null) {
     totals.value = saved.totals || 'grand';
     onTop.querySelector('input').checked = Boolean(saved.subtotals_on_top);
     totalColumn.querySelector('input').checked = Boolean(saved.total_column);
+    form.value = saved.form || 'tabular';
+    repeat.querySelector('input').checked = !saved.labels_once;
+    blankLines.querySelector('input').checked = Boolean(saved.blank_lines);
     for (const f of saved.filters.filter((x) => has(x.column))) {
       const item = { column: f.column, values: null, ticked: new Set(), more: false, setting: f.setting };
       pb.filters.push(item);
@@ -1297,6 +1312,13 @@ async function pivotBuilder(edit = null) {
     loadFields();
   });
 
+  const looks = h(
+    'div',
+    { id: 'pb-looks', class: 'pb-totals-row' },
+    h('label', { class: 'pb-totals', title: 'How the table stands in the report, the PDF and the Word copy. The Calc table keeps every row and label.' }, caption('Layout in the report'), form),
+    repeat,
+    blankLines,
+  );
   const body = h(
     'div',
     { class: 'pivot-builder' },
@@ -1314,6 +1336,7 @@ async function pivotBuilder(edit = null) {
       ),
     ),
     h('div', { class: 'pb-totals-row' }, h('label', { class: 'pb-totals' }, caption('Total rows'), totals), onTop, totalColumn),
+    looks,
   );
 
   async function create(close, thenChart = false) {
@@ -1361,6 +1384,10 @@ async function pivotBuilder(edit = null) {
       totals: totals.value,
       subtotals_on_top: rows.length > 1 && totals.value === 'subtotals' && isTicked(onTop),
       total_column: cols.length > 0 && isTicked(totalColumn),
+      form: form.value,
+      // The compact form has one label column: none repeats.
+      ...(form.value === 'compact' ? {} : { repeat_labels: isTicked(repeat) }),
+      blank_lines: rows.length > 1 && isTicked(blankLines),
       formats: pb.values.filter((v) => v.format).map((v) => `${summaryLabel(v)}: ${v.format}`),
     };
     const r = editing ? await callInOrder('change_pivot', { pivot: editing.id, ...ask }) : await callInOrder('add_pivot', ask);

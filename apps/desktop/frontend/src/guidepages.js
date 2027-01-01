@@ -14095,6 +14095,80 @@ export const GUIDE = {
       [
        {
         "t": "text",
+        "v": "With two or more fields in Rows, choose the "
+       },
+       {
+        "t": "bold",
+        "v": "Layout in the report"
+       },
+       {
+        "t": "text",
+        "v": ":"
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Tabular"
+       },
+       {
+        "t": "text",
+        "v": ": a column for each field. This is the usual one."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Outline"
+       },
+       {
+        "t": "text",
+        "v": ": a column for each field, and a row of its own for each group's name."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Compact"
+       },
+       {
+        "t": "text",
+        "v": ": all the labels in one column, each group's rows moved in under its name."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Repeat labels in every row"
+       },
+       {
+        "t": "text",
+        "v": ": untick it to see each group's label only once."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Blank line after each group"
+       },
+       {
+        "t": "text",
+        "v": " sets the groups apart."
+       }
+      ],
+      [
+       {
+        "t": "text",
         "v": "Click "
        },
        {
@@ -14202,6 +14276,81 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Close and open groups"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A closed group shows only its subtotal. On the page, right-click a row of the pivot table and pick "
+      },
+      {
+       "t": "bold",
+       "v": "Close group"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Open group"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Close all groups"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "Open all groups"
+      },
+      {
+       "t": "text",
+       "v": ". The table needs two or more fields in Rows, and "
+      },
+      {
+       "t": "bold",
+       "v": "Subtotals and grand total"
+      },
+      {
+       "t": "text",
+       "v": ". The PDF and the Word copy show the groups as they are on the page, and "
+      },
+      {
+       "t": "bold",
+       "v": "Undo"
+      },
+      {
+       "t": "text",
+       "v": " brings them back."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The layout and closed groups change only what the report shows. The table in Calc keeps every row and every label, so formulas and charts that read it stay right."
       }
      ]
     },
@@ -17373,7 +17522,31 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " changes one; what is left out stays."
+        "v": " changes one; what is left out stays. "
+       },
+       {
+        "t": "code",
+        "v": "\"form\":\"compact\""
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "\"blank_lines\":true"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "\"closed\":[\"East\"]"
+       },
+       {
+        "t": "text",
+        "v": " change only how the report shows it, so they need no refresh; the table in Calc keeps every row."
        }
       ],
       [

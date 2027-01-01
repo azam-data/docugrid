@@ -22,6 +22,7 @@ pub mod merges;
 pub mod moveref;
 mod series;
 mod settings;
+mod shown;
 pub mod structref;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -778,7 +779,7 @@ impl CalcWorkbook {
                 .and_then(|r| self.locate("", r));
             out[i] = match named {
                 Some(l) => self.formatted(&l.sheet, l.range.top, l.range.left).ok(),
-                None => self.model.get_formatted_cell_value(index, row, 1).ok(),
+                None => self.shown(index, row, 1).ok(),
             };
         }
         let _ = self.model.delete_sheet(index);
@@ -944,6 +945,16 @@ impl CalcWorkbook {
     /// The value as the cell's number format shows it.
     pub fn formatted(&self, sheet: &str, row: i32, col: i32) -> Result<String> {
         let index = self.sheet_index(sheet)?;
+        self.shown(index, row, col)
+    }
+
+    /// The one place where a cell's value becomes the text that is shown.
+    fn shown(&self, index: u32, row: i32, col: i32) -> Result<String> {
+        let value = self.model.get_cell_value_by_index(index, row, col);
+        if let CellValue::Number(n) = value.map_err(engine)? {
+            let style = self.model.get_style_for_cell(index, row, col);
+            return Ok(shown::number_text(n, &style.map_err(engine)?.num_fmt));
+        }
         self.model
             .get_formatted_cell_value(index, row, col)
             .map_err(engine)

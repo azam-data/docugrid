@@ -39,6 +39,10 @@ pub struct TableData {
     pub header_styles: Vec<CellStyle>,
     /// The merged cells.
     pub merges: Merges,
+    /// For a table that isn't laid out as in Calc (a pivot table's own look):
+    /// the row (0 the column names) and column there that each cell shows.
+    /// `None` for a cell that is only in the report.
+    pub places: Option<Vec<Vec<Option<(usize, usize)>>>>,
 }
 
 /// A merged cell of a table. Row 0 is the column names, which are only ever
@@ -112,6 +116,8 @@ impl Merges {
 /// How one table cell looks, as set in Calc.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CellStyle {
+    /// How far the text is moved in, in steps.
+    pub indent: u8,
     pub bold: bool,
     pub italic: bool,
     /// Fill colour; only `#RRGGBB` is drawn.
@@ -188,7 +194,20 @@ pub struct CellEdges {
     pub right: Option<CellEdge>,
 }
 
+/// One step of a cell's indent, in millimetres.
+pub const INDENT_MM: f64 = 4.0;
+
 impl TableData {
+    /// The cell in Calc that a cell of the report shows, as its row (0 the
+    /// column names) and column in the table.
+    #[must_use]
+    pub fn place(&self, row: usize, col: usize) -> Option<(usize, usize)> {
+        match (&self.places, row.checked_sub(1)) {
+            (Some(places), Some(r)) => *places.get(r)?.get(col)?,
+            _ => Some((row, col)),
+        }
+    }
+
     /// The look of a cell; row 0 is the column names.
     #[must_use]
     pub fn style(&self, row: usize, col: usize) -> Option<&CellStyle> {

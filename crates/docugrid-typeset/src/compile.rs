@@ -2227,9 +2227,10 @@ impl Ctx<'_> {
     /// not the document's: it has one run, inline 0. An empty cell holds
     /// a no-break space (see `empty_line`), on the pages and in the PDF
     /// alike, so it can be clicked; its run has no length.
-    fn cell_text(&mut self, t: &str, id: &BlockId, row: usize, col: usize) -> String {
+    /// Without a `place`, the cell is in no Calc table and has no run.
+    fn cell_text(&mut self, t: &str, id: &BlockId, place: Option<(usize, usize)>) -> String {
         let shown = if t.is_empty() { EMPTY_LINE } else { t };
-        let Some(runs) = self.runs.as_mut() else {
+        let (Some(runs), Some((row, col))) = (self.runs.as_mut(), place) else {
             return text(shown);
         };
         runs.push((

@@ -40,3 +40,32 @@ For checks 1 to 11, type this into Excel, copy it, and paste it in the Data pane
 13. Save a report with the new totals and open it in an older build: it is refused with a message, and nothing
     happens to the file. A report without them opens there.
 14. Read **Help > Summarise with a pivot table**: does it say what you saw?
+
+## Layouts, groups and rounding (session 2)
+
+For checks 15 to 23, use the pivot table of check 2 (Region and Branch in Rows, Amount in Values, nothing in Columns,
+**Subtotals and grand total**, subtotals below). **Send to Calc**, then put that table in the report.
+
+15. **Edit pivot**: below the totals is **Layout in the report**, set to **Tabular**, with **Repeat labels in every row** ticked. Cancel:
+    the table on the page looks as it did in the last build.
+16. Set the layout to **Compact** and save. The page shows one label column, "Region / Branch", with each region in bold, its
+    branches moved in below it, and "East Total" after them. The table in **Tables & Calc** still has every row with both labels.
+17. Set it to **Outline**: two label columns, and a row of its own for each region's name.
+18. Set it to **Tabular**, untick **Repeat labels in every row**, and tick **Blank line after each group**: East stands once, and an
+    empty line follows its total. No empty line in Calc.
+19. Right-click a branch of East on the page and pick **Close group East**: only East's total is left. Right-click it again:
+    **Open group East** brings the branches back. Try **Close all groups** and **Open all groups** too.
+20. Close East, then press Ctrl+Z once: it is open again. Ctrl+Y closes it.
+21. With East closed and the Compact layout, make the PDF and the Word copy: both look like the page. In Word the branches are moved in
+    with an indent, not with spaces.
+22. Make a pivot chart from the same pivot table, and a formula in Calc that adds up its Amount column. Change the layout and close a
+    group: neither changes.
+23. Change an amount in the source and **Refresh all**: the layout and the closed group stay, and the figures are new.
+24. In the Compact layout, click a branch's amount on the page: the box that opens shows that branch's amount, not another row's.
+25. In Calc, type 105.25, -105.25, 2.5 and 1.005, and give them one, one, no and two decimals: they show as 105.3,
+    -105.3, 3 and 1.01. Click each: the formula bar still has what you typed.
+26. Put the 105.25 cell in the text as a live value, and in a table: the page, the PDF and the Word copy say 105.3.
+27. Make a bar chart with data labels of 105.25 and 20.35: the labels say 105.3 and 20.4.
+28. Open a copy of an old report and look for figures that end in a 5 in Calc's formula bar: their last shown digit can be one higher
+    than in the old PDF. Nothing else differs.
+29. Read **Help > Summarise with a pivot table**, "Close and open groups": does it say what you saw?

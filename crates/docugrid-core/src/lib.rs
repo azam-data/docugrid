@@ -26,6 +26,7 @@ pub mod ipc;
 mod layout;
 mod paste;
 mod pivot;
+mod pivot_look;
 pub mod print;
 mod recent;
 mod reviews;
