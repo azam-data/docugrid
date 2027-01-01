@@ -26,6 +26,7 @@ import { editChecking, editWords, nextIssue } from './proofing.js';
 import { editAutoCorrect } from './autocorrect.js';
 import { savedTextMenu } from './savedtext.js';
 import { openSources } from './citations.js';
+import { openFontsInFile } from './fontsinfile.js';
 import { openPageDesign } from './pagedesign.js';
 import { openPageSetup, toggleHyphenation } from './pagesetup.js';
 import { openReportLook } from './reportlook.js';
@@ -251,7 +252,10 @@ const PANELS = {
         {
           name: 'Look',
           pri: 3,
-          items: [{ label: 'Report look', icon: '🎨', also: 'theme design style', tip: 'Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks', run: () => openReportLook() }],
+          items: [
+            { label: 'Report look', icon: '🎨', also: 'theme design style', tip: 'Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks', run: () => openReportLook() },
+            { label: 'Fonts in the file', icon: 'F', also: 'keep whole fonts embed size', tip: 'How the file holds the fonts of this PC that the report uses, and whether it keeps them whole for others to write with', run: () => openFontsInFile() },
+          ],
         },
         {
           name: 'Document font',

@@ -63,6 +63,10 @@ pub struct Theme {
     /// text names them by (Phase 12).
     #[serde(default, skip_serializing_if = "Styles::is_empty")]
     pub styles: Styles,
+    /// Keep this PC's fonts whole in the file, and not with the letters used
+    /// only, for others to go on writing with them (Phase 17).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_whole_fonts: bool,
     /// Master Pages by name (the names sections use).
     pub master_pages: BTreeMap<String, MasterPage>,
 }
@@ -948,6 +952,7 @@ impl Default for Theme {
             },
         );
         Self {
+            keep_whole_fonts: false,
             styles: Styles::new(),
             typography: Typography::default(),
             master_pages,

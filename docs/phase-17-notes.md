@@ -14,7 +14,7 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 
 1. **Fonts, the engine and the rules (done):** WOFF2, cutting a font down to the report's letters, what
    is kept and when, editing on a PC without the font, older files.
-2. **Fonts, smaller still and the rest:** what session 1 left whole, tighter packing, the guide.
+2. **Fonts, the rest (done):** the choice to keep whole fonts, variable fonts, the guide.
 3. **Photos** shrunk when they are added (17-2), guide, phase end.
 
 ## What session 1 built
@@ -32,7 +32,7 @@ and `skrifa` were in `Cargo.lock` already, and are direct ones now).
 - **Features:** `never_asked` lists the OpenType features the pages never use (small capitals, old
   figures ...); what only they reach is left out, and they are renamed in the copy. **Take a feature
   out of that list before the pages start to use it.**
-- **Kept whole** (`whole`, still packed): variable and colour fonts, Apple/Graphite rules, symbol fonts,
+- **Kept whole** (`whole`, still packed): colour fonts, variable ones with PostScript drawings (`CFF2`), Apple/Graphite rules, symbol fonts,
   joined scripts without `GSUB`. One face of a collection (`.ttc`) is kept, not the file.
 - **`woff2.rs`:** writes tables as they are ("null transform") and reads only such files, 40 MB at most
   unpacked. `sfnt.rs`: the list of tables.
@@ -44,11 +44,37 @@ and `skrifa` were in `Cargo.lock` already, and are direct ones now).
   with an equal copy. Then a used font was not seen, and was dropped at a save. That was the font
   test that failed beside another.
 
+## What session 2 built
+
+- **`set_whole_fonts {on}`** (`kept_fonts.rs`), **Layout > Fonts in the file** (`fontsinfile.js`). The choice is
+  `keep_whole_fonts` in the theme, so for the whole file, off when left out, one undo step ("Keep
+  whole fonts"), and copied with the look of a file. It is done at the next save.
+- **What is kept then** (`keep_family_whole`): each style used, kept already or usual (400 and 700, upright and
+  italic), whole: the file's whole copy first, then this PC's font, else the cut copy as it came.
+- **What is said:** `fonts` answers with `keep_whole` and `in_file` (family, `whole`, `note`), the command with
+  `notes` (new in `Response::Document`, and in a dry run). One place for the words: `fonts_in_file`. The
+  window shows them as they are.
+- **Variable fonts** (Bahnschrift, Segoe UI Variable) are cut too: `gvar` loses the changes of the glyphs left
+  out (`empty_gvar`), the rest stays, so all weights and widths work. The comparison at the end
+  draws each glyph at both ends of each axis too.
+- **Fixed on the way:** with older versions in the file, two copies of one style could be there, and a PC without the
+  font could take the one with fewer letters. `fullest` picks the one with the most.
+- **Tighter packing, tried and left out:** zeros for the distances (`GPOS`) of glyphs left out saved 2.5 KB of 40 for
+  Carlito, 2.7 of 31 for Liberation Serif, 0.8 of 40 for Noto Sans Bengali, 8 of 74 for Inter, for 230 lines
+  of code. WOFF2's transform of `glyf` (about 20 KB of a copy) would save perhaps 4 and need a reader for it too. Neither
+  is worth it: the letters themselves are most of what is left.
+
 ## The points that were settled
 
 - **Licence:** `fsType` in `OS/2`, as before (`pcfonts::Embedding`). Installable or editable: cut and kept.
   Preview and print: in the PDF, not kept. Restricted, or no subsetting: not used at all, since a PDF
   takes a subset too; so there is no case of "kept whole because subsetting is forbidden".
+- **Whole fonts, switched on where copies are cut already.** *The PC has the font* (this version or another): whole from
+  the next save on. *It lacks it:* not refused, since the choice is right for the PC that has it; the copy stays
+  cut, `whole` is false, and the note says what is missing and where it can be done.
+- **Switched off:** cut at the next save where the same font is installed. Elsewhere a whole copy of a style used
+  stays, by the rule below, and the note says so; usual styles that nobody used go.
+- **No room** (60 MB in all): that family is cut as without the choice, and the note says so. The licence goes as before.
 - **Typing a letter the copy lacks.** The text is never touched, only the font it is shown in:
   - *The PC has the same font:* that one is used, and the next save puts the letter in the copy.
   - *The PC has another version of it:* the copy is used, so the look stays; its missing letters come
@@ -67,18 +93,13 @@ A one-page report with Carlito (the same measures as Calibri) in regular, bold a
 before, 119 KB now; without a font 8 KB. One style: Carlito 269 KB to 38, Liberation Serif 212 to 30,
 FreeSerif with Bangla 2.1 MB to 163 KB. Packing takes about 1 s a style in a test build, once.
 
-## For session 2
+## For session 3
 
-- **Smaller:** the two large parts of a copy are `glyf` (about 20 KB of 36) and `GPOS` (15 to 18).
-  WOFF2's own transform of `glyf` saves perhaps a fifth of it; `GPOS`, `GSUB` rules for emptied glyphs can go
-  (Inter's and Libertinus's copies are 75 KB for that, and for CFF's shared pieces). `same_pages` in
-  `tests/cutfont.rs` is the check. It is optional: the big saving is made.
-- **Variable fonts** (Bahnschrift, Segoe UI Variable) are kept whole.
-- **The guide:** `fonts-languages.md` line 16 (which letters are kept; what the note means), `files.md`.
-- **To ask the owner:** a choice "keep whole fonts in this report", for a report that others go on
-  writing without the font. Not built; it would be a command with its preview, test and example.
-- Try it with Kalpurush, SolaimanLipi, Nikosh and Nirmala UI if the owner sends or names what is used:
-  only fonts on the cloud machine were tried (Noto, FreeSerif, FreeSans for Bangla).
+- Photos shrunk when they are added (17-2 in `roadmap-v2.md`), with its guide page (`files.md` has "The size of a report" to
+  add a line to), PC checks from 17 on, and the phase end's list for the checks-and-merge session.
+- A choice that is for the whole file fits in the theme as `keep_whole_fonts` does; `notes` in `Response::Document` can say what
+  a command did that the document doesn't show.
+- **The disk here fills up** when all test programs are built: name the ones you need (`--lib --test session ...`).
 
 ## Known limits
 
@@ -87,7 +108,10 @@ FreeSerif with Bangla 2.1 MB to 163 KB. Packing takes about 1 s a style in a tes
 - The note can name a letter that is only in a picture's description, or leave one out that stands both in
   a table and in text with another font.
 - A document in a group that wasn't opened since the last save keeps its letters as they were kept.
-- Old versions of a report keep the copies they were saved with, whole ones too.
+- Old versions of a report keep the copies they were saved with, whole ones too: `in_file` can then call a
+  font whole on a PC without it because an older version's copy is.
+- Whole fonts from another version of the font than the copy's can move lines a little, as the font itself may differ.
+- A style that is neither used nor usual (light, condensed) isn't kept by the choice.
 - The editor's own text still shows only fonts installed on the PC (the pages show the copy).
 
 **Checked on the cloud machine:** tests of vault, render worker and core (the five that need the data

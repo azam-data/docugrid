@@ -25,8 +25,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use typst::foundations::Bytes;
-pub use typst::text::Font;
 use typst::text::FontInfo;
+pub use typst::text::{Font, FontStretch, FontVariant};
 
 use crate::cutfont::CutInfo;
 use crate::sfnt::{self, Tables, be16, be32};

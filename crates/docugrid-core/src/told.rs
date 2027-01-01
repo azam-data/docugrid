@@ -68,7 +68,19 @@ pub(super) struct CalcStep<'a> {
 /// workbook changed at all.
 pub(super) fn told(old: &OpenDoc, new: &OpenDoc, calc: Option<CalcStep<'_>>) -> Vec<String> {
     let mut out = documents(old, new);
-    let look = apart(&old.theme, &new.theme);
+    let mut was = old.theme.clone();
+    if was.keep_whole_fonts != new.theme.keep_whole_fonts {
+        was.keep_whole_fonts = new.theme.keep_whole_fonts;
+        out.push(
+            if was.keep_whole_fonts {
+                "Keep this PC's fonts whole in the file, which makes it larger."
+            } else {
+                "Keep only the letters used of this PC's fonts in the file, which makes it smaller."
+            }
+            .to_owned(),
+        );
+    }
+    let look = apart(&was, &new.theme);
     if !look.is_empty() {
         out.push(detailed("Change the look of the report", &look));
     }

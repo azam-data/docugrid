@@ -1,6 +1,6 @@
 //! One open document and everything around it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -276,6 +276,8 @@ struct OpenDoc {
     /// file first, then this PC (session only; cleared when fonts are
     /// listed again).
     font_faces: BTreeMap<String, Vec<Font>>,
+    /// Families that the last save had no room to keep whole.
+    no_room_for: BTreeSet<String>,
     /// What agents did to the file through `dgd` (part 6-3); saved as
     /// `agent_log.json`.
     agent_log: AgentLog,
@@ -354,6 +356,7 @@ impl OpenDoc {
             timeline: timeline::Timeline::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
+            no_room_for: BTreeSet::new(),
             agent_log: AgentLog::default(),
             sql_history: SqlHistory::default(),
             versions: versions_ops::Versions::default(),
@@ -437,6 +440,7 @@ impl OpenDoc {
             timeline: timeline::Timeline::default(),
             calc_clip: None,
             font_faces: BTreeMap::new(),
+            no_room_for: BTreeSet::new(),
             agent_log,
             sql_history,
             versions,
@@ -1375,6 +1379,7 @@ impl<H: Host> Session<H> {
             Request::CheckEquation { latex, draw } => Ok(self.check_equation(&latex, draw)),
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font, scope } => reply(self.set_document_font(font, scope)?),
+            Request::SetWholeFonts { on } => reply(self.set_whole_fonts(on)?),
             Request::SetHyphenation { on, scope } => reply(self.set_hyphenation(on, scope)?),
             Request::SetReportLook { look, scope } => reply(self.set_report_look(look, scope)?),
             Request::SaveStyle { id, style, scope } => reply(match scope {
@@ -1977,12 +1982,22 @@ impl<H: Host> Session<H> {
         self.document_after(None)
     }
 
+    /// The whole document, and `notes` on what was done.
+    fn document_with(&mut self, notes: Vec<String>) -> Response {
+        let mut response = self.document_after(None);
+        if let Response::Document { notes: to, .. } = &mut response {
+            *to = notes;
+        }
+        response
+    }
+
     /// The whole document, after the step `undone` was undone or redone.
     fn document_after(&mut self, undone: Option<UndoneView>) -> Response {
         Response::Document {
             document: self.doc.document().clone(),
             state: self.state(),
             undone,
+            notes: Vec::new(),
         }
     }
 

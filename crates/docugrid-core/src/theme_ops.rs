@@ -331,7 +331,12 @@ impl<H: Host> Session<H> {
 
     /// Makes `theme`, already checked, the report's theme, together with
     /// `edit`: one undo step. Nothing happens when neither changes anything.
-    fn change_theme(&mut self, label: &str, theme: Theme, edit: Option<Command>) -> Result<()> {
+    pub(super) fn change_theme(
+        &mut self,
+        label: &str,
+        theme: Theme,
+        edit: Option<Command>,
+    ) -> Result<()> {
         if theme == self.doc.theme && edit.is_none() {
             return Ok(());
         }

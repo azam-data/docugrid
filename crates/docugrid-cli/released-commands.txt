@@ -105,6 +105,7 @@ draw_sparklines: sparklines
 check_equation: latex | draw
 fonts:
 set_document_font: | dry_run, font, scope
+set_whole_fonts: on | dry_run
 set_hyphenation: on | dry_run, scope
 set_report_look: look | dry_run, scope
 save_style: style | dry_run, id, scope

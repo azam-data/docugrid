@@ -138,6 +138,7 @@ impl OpenDoc {
             timeline: self.timeline.clone(),
             calc_clip: self.calc_clip.clone(),
             font_faces: self.font_faces.clone(),
+            no_room_for: self.no_room_for.clone(),
             agent_log: self.agent_log.clone(),
             sql_history: self.sql_history.clone(),
             versions: self.versions.clone(),
@@ -232,6 +233,9 @@ impl<H: Host> Session<H> {
                 typed = None;
             }
             would.extend(studio_told(&self.studio, &studio));
+            if let (false, Response::Document { notes, .. }) = (would.is_empty(), response) {
+                would.extend(notes);
+            }
             if would.is_empty() {
                 would.push(NOTHING.to_owned());
             }

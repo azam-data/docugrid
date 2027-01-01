@@ -27,6 +27,14 @@ A report can keep earlier versions of itself in its own file. Click **File** ›
 
 > **Versions travel with the file.** Anyone you give the .dgd file to can open its versions. Click **Delete all versions** and save before you share it, if they should not see them. PDF and Word copies never have them.
 
+## The size of a report
+
+A report that uses a font from your PC holds a copy of it with only the letters that the report uses, about 30 to 50 KB for each style of most fonts. A report saved by an older DocuGrid gets smaller when you save it again on a PC that has its fonts.
+
+**Layout** › **Fonts in the file** shows how each font is held, and can keep whole fonts for others to write with. See [Fonts, Bangla and Arabic](fonts-languages.md).
+
+> **Older versions.** A report that was saved with a font from your PC by this version does not open in an older DocuGrid, which says that the file has an unknown part. Nothing happens to the file. Reports that use only the Noto fonts open in both.
+
 ## Title, author and keywords
 
 **File** › **Document details** sets the title, author, subject and keywords that people see in the properties of the PDF and the Word copy.

@@ -7,19 +7,20 @@
 //! conjuncts and Arabic joins in any order included, are set just as with
 //! the whole font. A letter that was left out is taken out of the font's
 //! list of letters too: it is then set in the next font, and never comes
-//! out blank.
+//! out blank. A variable font keeps all its weights and
+//! widths: how the drawings kept change stays, and the rest goes.
 //!
 //! A cut copy says so itself, in a table of its own ([`CutInfo`]): which
 //! font it was cut from and which letters that one has.
 //!
 //! [`cut`] answers `None` for a font it can't cut safely, which is then kept
-//! whole ([`whole`]): one whose licence forbids it, variable and colour
-//! fonts, symbol fonts, and fonts that join letters in an older way. At the
+//! whole ([`whole`]): one whose licence forbids it, colour fonts, variable
+//! fonts of the PostScript kind, symbol fonts, and fonts that join letters in an older way. At the
 //! end each glyph kept is drawn from both and compared.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use skrifa::instance::{LocationRef, Size};
+use skrifa::instance::{Location, LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
 use skrifa::raw::collections::IntSet;
@@ -38,15 +39,15 @@ const INFO_VERSION: u8 = 1;
 /// letters for small screens, places for text set downwards, measures for
 /// equations (always set in Noto Sans Math), a font editor's own notes, and
 /// a signature that no longer holds.
-const DROPPED: [&Tag; 15] = [
+const DROPPED: [&Tag; 16] = [
     b"DSIG", b"EBDT", b"EBLC", b"EBSC", b"hdmx", b"VDMX", b"LTSH", b"PCLT", b"JSTF", b"vhea",
-    b"vmtx", b"VORG", b"MATH", b"FFTM", b"BDF ",
+    b"vmtx", b"VVAR", b"VORG", b"MATH", b"FFTM", b"BDF ",
 ];
 
-/// Tables of fonts that are kept whole: variable and colour fonts, and
-/// those with Apple's or Graphite's rules for joining letters.
-const NOT_CUT: [&Tag; 10] = [
-    b"fvar", b"CFF2", b"COLR", b"CBDT", b"sbix", b"SVG ", b"morx", b"mort", b"Silf", b"bdat",
+/// Tables of fonts that are kept whole: colour fonts, variable ones of the
+/// PostScript kind, and those with Apple's or Graphite's rules for joining letters.
+const NOT_CUT: [&Tag; 9] = [
+    b"CFF2", b"COLR", b"CBDT", b"sbix", b"SVG ", b"morx", b"mort", b"Silf", b"bdat",
 ];
 
 /// Letters kept whatever the report says: those of English, and the signs
@@ -234,6 +235,10 @@ pub fn cut(data: &[u8], index: u32, letters: &BTreeSet<char>) -> Option<Vec<u8>>
         post
     });
     let hmtx = empty_widths(&tables, &glyphs)?;
+    let gvar = match tables.get(*b"gvar") {
+        Some(table) => Some(empty_gvar(table, &glyphs)?),
+        None => None,
+    };
 
     let mut out: Vec<(Tag, &[u8])> = vec![
         (drawings.0, &drawings.1),
@@ -243,6 +248,7 @@ pub fn cut(data: &[u8], index: u32, letters: &BTreeSet<char>) -> Option<Vec<u8>>
     ];
     out.extend(places.as_deref().map(|l| (*b"loca", l)));
     out.extend(gsub.as_deref().map(|g| (*b"GSUB", g)));
+    out.extend(gvar.as_deref().map(|g| (*b"gvar", g)));
     out.extend(post.as_deref().map(|p| (*b"post", p)));
     for (tag, table) in &tables.list {
         let unused = tag == b"kern" && spaces_by_gpos(&face);
@@ -408,6 +414,52 @@ fn empty_glyf(tables: &Tables<'_>, glyphs: &IntSet<GlyphId>) -> Option<(Vec<u8>,
         place(out.len())?;
     }
     Some((out, at))
+}
+
+/// `gvar`, the changes of a variable font's drawings, with those of `glyphs`
+/// only.
+fn empty_gvar(gvar: &[u8], glyphs: &IntSet<GlyphId>) -> Option<Vec<u8>> {
+    const HEADER: usize = 20;
+    let count = usize::from(be16(gvar.get(12..14)?));
+    let data = usize::try_from(be32(gvar.get(16..20)?)).ok()?;
+    let long = be16(gvar.get(14..16)?) & 1 != 0;
+    let size = if long { 4 } else { 2 };
+    let places: Vec<usize> = gvar
+        .get(HEADER..HEADER + (count + 1) * size)?
+        .chunks_exact(size)
+        .map(|b| {
+            if long {
+                be32(b) as usize
+            } else {
+                usize::from(be16(b)) * 2
+            }
+        })
+        .collect();
+    // The shapes that the glyphs share stand before their own data.
+    let shared = usize::try_from(be32(gvar.get(8..12)?)).ok()?;
+    if shared > data {
+        return None;
+    }
+    let mut out = gvar.get(..data)?.to_vec();
+    let place = |out: &mut Vec<u8>, i: usize| {
+        let at = out.len() - data;
+        let field = HEADER + i * size;
+        if long {
+            out[field..field + 4].copy_from_slice(&u32::try_from(at).ok()?.to_be_bytes());
+        } else {
+            out[field..field + 2].copy_from_slice(&u16::try_from(at / 2).ok()?.to_be_bytes());
+        }
+        Some(())
+    };
+    place(&mut out, 0)?;
+    for (i, (g, span)) in (0u32..).zip(places.windows(2)).enumerate() {
+        if glyphs.contains(GlyphId::new(g)) {
+            out.extend_from_slice(gvar.get(data + span[0]..data + span[1])?);
+            out.resize(data + (out.len() - data).next_multiple_of(2), 0);
+        }
+        place(&mut out, i + 1)?;
+    }
+    Some(out)
 }
 
 /// The size of the CFF list (`INDEX`) at `at`, and how many it holds.
@@ -604,26 +656,129 @@ impl OutlinePen for Steps {
 }
 
 /// Whether `copy` has the letters `kept` and draws `glyphs` as `font` does,
-/// with the same widths.
+/// with the same widths, and at the [ends](ends_of) of a variable font too.
 fn same_look(
     font: &FontRef<'_>,
     copy: &FontRef<'_>,
     kept: &BTreeMap<char, GlyphId>,
     glyphs: &IntSet<GlyphId>,
 ) -> bool {
-    let draw = |face: &FontRef<'_>, g: GlyphId| {
+    let draw = |face: &FontRef<'_>, place: LocationRef<'_>, g: GlyphId| {
         let mut steps = Steps::default();
         if let Some(glyph) = face.outline_glyphs().get(g) {
-            let plain = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+            let plain = DrawSettings::unhinted(Size::unscaled(), place);
             glyph.draw(plain, &mut steps).ok()?;
         }
-        let widths = face.glyph_metrics(Size::unscaled(), LocationRef::default());
+        let widths = face.glyph_metrics(Size::unscaled(), place);
         Some((steps, widths.advance_width(g)))
     };
     letters_of(copy) == *kept
-        && glyphs.iter().all(|g| {
-            let drawn = draw(font, g);
-            // One that the whole font can't draw either is no reason to stop.
-            drawn.is_none() || drawn == draw(copy, g)
+        && ends_of(font).iter().all(|end| {
+            glyphs.iter().all(|g| {
+                let drawn = draw(font, end.into(), g);
+                // One that the whole font can't draw either is no reason to stop.
+                drawn.is_none() || drawn == draw(copy, end.into(), g)
+            })
         })
+}
+
+/// A font as it is, and for a variable one each of its axes (weight, width
+/// ...) at its two ends.
+fn ends_of(font: &FontRef<'_>) -> Vec<Location> {
+    let axes = font.axes();
+    let ends = axes
+        .iter()
+        .flat_map(|a| [(a.tag(), a.min_value()), (a.tag(), a.max_value())]);
+    std::iter::once(Location::default())
+        .chain(ends.map(|end| axes.location([end])))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// A font made variable: one axis, weight 300 to 900, which moves every
+    /// second point of each drawing.
+    fn variable() -> Vec<u8> {
+        let font = typst_assets::fonts()
+            .find(|f| crate::pcfonts::families_in(f) == ["DejaVu Sans Mono"])
+            .unwrap();
+        let face = FontRef::new(font).unwrap();
+        let be = |list: &[u16]| -> Vec<u8> { list.iter().flat_map(|n| n.to_be_bytes()).collect() };
+        // Version, where the axes are, two axes' worth of sizes; the axis.
+        let mut fvar = be(&[1, 0, 16, 2, 1, 20, 0, 8]);
+        fvar.extend(b"wght");
+        fvar.extend(be(&[300, 0, 300, 0, 900, 0, 0, 256]));
+
+        let (loca, glyf) = (face.loca(None).unwrap(), face.glyf().unwrap());
+        let count = face.maxp().unwrap().num_glyphs();
+        let (mut places, mut data) = (vec![0u32], Vec::new());
+        for g in 0..count {
+            let points = match loca.get_glyf(GlyphId::from(g), &glyf).unwrap() {
+                None => 0,
+                Some(Glyph::Simple(s)) => s.num_points(),
+                Some(Glyph::Composite(c)) => c.components().count(),
+            };
+            if points > 0 {
+                let mut deltas = vec![0]; // for all points
+                let points: Vec<usize> = (0..points + 4).collect();
+                for run in points.chunks(64) {
+                    deltas.push(0x40 | u8::try_from(run.len() - 1).unwrap());
+                    deltas.extend(run.iter().flat_map(|i| [0, 60 * u8::from(i % 2 == 1)]));
+                }
+                for run in points.chunks(64) {
+                    deltas.push(0x80 | u8::try_from(run.len() - 1).unwrap());
+                }
+                let len = u16::try_from(deltas.len()).unwrap();
+                data.extend(be(&[1, 8, len, 0x2000]));
+                data.extend(deltas);
+                data.resize(data.len().next_multiple_of(4), 0);
+            }
+            places.push(u32::try_from(data.len()).unwrap());
+        }
+        let start = 20 + 4 * u16::try_from(places.len()).unwrap();
+        let mut gvar = be(&[1, 0, 1, 1, 0, start, count, 1, 0, start + 2]);
+        gvar.extend(places.iter().flat_map(|p| p.to_be_bytes()));
+        gvar.extend(be(&[0x4000])); // the far end of the axis
+        gvar.extend(data);
+
+        let mut tables = Tables::read(font, 0).unwrap();
+        tables
+            .list
+            .extend([(*b"fvar", fvar.as_slice()), (*b"gvar", gvar.as_slice())]);
+        sfnt::build(tables.flavor, &tables.list)
+    }
+
+    #[test]
+    fn a_variable_font_keeps_all_its_weights() {
+        let font = variable();
+        let copy = cut(&font, 0, &"Café".chars().collect()).unwrap();
+        let size = |file| Tables::read(file, 0).unwrap().get(*b"gvar").unwrap().len();
+        assert!(size(&copy) * 2 < size(&font), "{}", size(&copy));
+        assert!(Font::new(typst::foundations::Bytes::new(copy.clone()), 0).is_some());
+
+        let steps = |file: &[u8], c: char, weight: f32| {
+            let face = FontRef::new(file).unwrap();
+            let place = face.axes().location([("wght", weight)]);
+            let mut steps = Steps::default();
+            let g = face.charmap().map(c)?;
+            let settings = DrawSettings::unhinted(Size::unscaled(), &place);
+            face.outline_glyphs()
+                .get(g)?
+                .draw(settings, &mut steps)
+                .unwrap();
+            Some(steps.0)
+        };
+        for c in ['C', 'é', 'z', '5'] {
+            let bold = steps(&copy, c, 700.0);
+            assert!(bold.is_some() && bold == steps(&font, c, 700.0), "{c}");
+            assert!(
+                bold != steps(&copy, c, 300.0),
+                "{c} changes with the weight"
+            );
+        }
+        assert!(steps(&copy, 'ő', 700.0).is_none());
+    }
 }

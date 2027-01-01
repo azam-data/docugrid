@@ -97,6 +97,7 @@
 {"cmd":"check_equation","then":[{"at":"/ok","is":true}]}
 {"cmd":"fonts","then":[{"has":"Noto Sans Bengali"}]}
 {"cmd":"set_document_font","then":[{"ask":{"cmd":"state"},"has":"Noto Sans Bengali"}],"refuses":[[{"font":"Nowhere"},"No font called Nowhere. Fonts here: "]]}
+{"cmd":"set_whole_fonts","then":[{"ask":{"cmd":"fonts"},"at":"/keep_whole","is":true}]}
 {"cmd":"set_hyphenation","then":[{"ask":{"cmd":"state"},"at":"/type_look/hyphenate","is":true}]}
 {"cmd":"set_report_look","then":[{"ask":{"cmd":"state"},"at":"/type_look/body_size_pt","is":12.0}]}
 {"cmd":"save_style","then":[{"ask":{"cmd":"state"},"has":"\"name\":\"Remark\""}]}

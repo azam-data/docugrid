@@ -240,11 +240,12 @@ fn drawn(text: &str, fonts: Vec<Font>, name: &str) -> String {
 #[test]
 fn what_cannot_be_cut_says_no() {
     let has = letters("abc");
-    // One that says it is variable (its table of maths passed off as that).
+    // One that says it has drawings of the variable PostScript kind (its table
+    // of maths passed off as that).
     let mut file = asset("New Computer Modern Math").data().to_vec();
     assert!(cutfont::cut(&file, 0, &has).is_some());
     let at = file.windows(4).position(|w| w == b"MATH").unwrap();
-    file[at..at + 4].copy_from_slice(b"fvar");
+    file[at..at + 4].copy_from_slice(b"CFF2");
     assert!(!cutfont::can_cut(&font(&file)));
     assert!(cutfont::cut(&file, 0, &has).is_none());
     // A cut copy is never cut again.

@@ -8,6 +8,12 @@
 //! with the file stays as it is where the font isn't installed, since what
 //! is cut away there could not come back.
 //!
+//! **Kept whole** where the report says so ([`Session::set_whole_fonts`]), in
+//! the styles used and the [usual ones](is_usual), as far as this PC or the
+//! file has them whole. A copy that is cut already stays cut until the
+//! report is saved on a PC with the font, and is never called whole
+//! ([`Session::fonts_in_file`]).
+//!
 //! **Used:** this PC's font where it is the one the copy was cut from. Where
 //! it is another version of it, the copy, so that the report looks as it was
 //! saved, with this PC's font for the letters the copy lacks. Without the
@@ -15,17 +21,37 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use dgd_vault::Package;
 use docugrid_ast::DocumentId;
 use docugrid_typeset::cutfont::{self, CutInfo, FaceId, face_id};
-use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
+use docugrid_typeset::pcfonts::{
+    self, DocFonts, Embedding, Font, FontStretch, FontVariant, InstalledFamily,
+};
 use docugrid_typeset::{ExportPreset, woff2};
 
-use super::Session;
+use super::{Result, Session};
 use crate::host::Host;
-use crate::ipc::Response;
+use crate::ipc::{FontInFile, Response};
 
 /// Most font bytes kept inside one `.dgd` file.
 const MAX_KEPT_FONTS: usize = 60 * 1024 * 1024;
+
+// What `fonts_in_file` says of a font.
+const ONLY_BUNDLED: &str = "The report uses only fonts that come with DocuGrid, so this changes nothing until it uses another.";
+const NOT_IN_PDF: &str = "its licence doesn't allow it in a PDF, so Noto Sans is used.";
+const NOT_IN_FILE: &str = "its licence allows it in the PDF, but not in the report's file.";
+const NOWHERE: &str = "it is neither on this PC nor in the file, so Noto Sans is used.";
+const NO_ROOM: &str =
+    "only the letters used are kept, since the whole fonts would take more than 60 MB.";
+const WHOLE: &str = "it is kept whole.";
+const WHOLE_SOON: &str = "it is kept whole from the next save on.";
+const WHOLE_PARTLY: &str =
+    "the styles that this PC has are kept whole. Of the others the file holds only some letters.";
+const WHOLE_ELSEWHERE: &str = "it is whole in the file, and is cut down to the letters used once the report is saved on a PC that has the same font.";
+const CANNOT_CUT: &str = "it is kept whole, as a font of its kind can't be cut down.";
+const CUT: &str = "only the letters that the report uses are kept.";
+const CUT_SOON: &str = "only the letters that the report uses are kept from the next save on.";
+const CUT_ELSEWHERE: &str = "the file holds only some of its letters, and this PC doesn't have the font. It is kept whole once the report is saved on a PC that has it.";
 
 /// A face kept in the file.
 struct Kept {
@@ -43,6 +69,16 @@ impl Kept {
         self.cut.as_ref().map_or(self.id, |c| c.source)
     }
 
+    fn variant(&self) -> FontVariant {
+        self.font.info().variant
+    }
+
+    /// How many letters were cut away: none from a whole font.
+    fn left_out(&self) -> u64 {
+        let ranges = self.cut.iter().flat_map(|c| &c.left_out);
+        ranges.map(|(from, to)| u64::from(to - from) + 1).sum()
+    }
+
     fn is_packed(&self) -> bool {
         has_ending(&self.part, "woff2")
     }
@@ -50,6 +86,25 @@ impl Kept {
 
 fn has_ending(part: &str, ending: &str) -> bool {
     part.rsplit_once('.').is_some_and(|(_, e)| e == ending)
+}
+
+/// Of the copies of one family, the one with the most letters for each
+/// style: older versions of the report may have others.
+fn fullest<'a>(copies: impl Iterator<Item = &'a Kept>) -> BTreeMap<FontVariant, &'a Kept> {
+    let mut best: BTreeMap<FontVariant, &Kept> = BTreeMap::new();
+    for k in copies {
+        let place = best.entry(k.variant()).or_insert(k);
+        if k.left_out() < place.left_out() {
+            *place = k;
+        }
+    }
+    best
+}
+
+/// A style that someone who goes on writing may need, used already or not:
+/// regular and bold, upright and italic.
+fn is_usual(style: FontVariant) -> bool {
+    matches!(style.weight.to_number(), 400 | 700) && style.stretch == FontStretch::NORMAL
 }
 
 /// The faces that documents draw text with, and the letters.
@@ -74,6 +129,16 @@ impl Keeping {
         self.total += bytes.len();
         self.parts.insert(name, bytes);
         true
+    }
+
+    /// Keeps a copy that the file has, packed if it isn't yet.
+    fn keep(&mut self, package: &Package, kept: &Kept) -> bool {
+        if kept.is_packed() {
+            let bytes = package.part(&kept.part).unwrap_or_default();
+            self.add(kept.part.clone(), bytes.to_vec())
+        } else {
+            cutfont::whole(kept.font.data(), kept.font.index()).is_some_and(|f| self.pack(&f))
+        }
     }
 
     /// Packs the font file `font` and keeps it.
@@ -105,6 +170,8 @@ impl<H: Host> Session<H> {
                 .map(|s| (*s).to_owned())
                 .collect(),
             installed,
+            keep_whole: self.doc.theme.keep_whole_fonts,
+            in_file: self.fonts_in_file(),
         }
     }
 
@@ -147,14 +214,16 @@ impl<H: Host> Session<H> {
         let (own, _) = self.own_faces(family);
         let mut faces: Vec<Font> = Vec::new();
         let mut copied = BTreeSet::new();
-        for k in self.faces_kept() {
-            if k.font.info().family != family || own.iter().any(|(id, _)| *id == k.source()) {
+        let kept = self.faces_kept();
+        let copies = kept.iter().filter(|k| k.font.info().family == family);
+        for (style, k) in fullest(copies) {
+            if own.iter().any(|(id, _)| *id == k.source()) {
                 continue;
             }
             if k.cut.is_some() {
-                copied.insert(k.font.info().variant);
+                copied.insert(style);
             }
-            faces.push(k.font);
+            faces.push(k.font.clone());
         }
         for (_, font) in own {
             // Beside a copy of another version, under a name of its own.
@@ -199,6 +268,9 @@ impl<H: Host> Session<H> {
     /// or that is as the last save left it, the faces and letters are not
     /// known: what is kept of its families stays, and a family of which
     /// nothing is kept is kept whole, rather than lose anything.
+    ///
+    /// Where the report keeps whole fonts, one that there is no room for is
+    /// cut all the same, and [`Self::fonts_in_file`] says so.
     pub(super) fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
         let families: Vec<(DocumentId, BTreeSet<String>)> = self
             .doc
@@ -209,6 +281,8 @@ impl<H: Host> Session<H> {
             .collect();
         let wanted: BTreeSet<String> = families.iter().flat_map(|(_, f)| f.clone()).collect();
         let mut keeping = Keeping::default();
+        let keep_whole = self.doc.theme.keep_whole_fonts;
+        self.doc.no_room_for.clear();
         if wanted.is_empty() {
             return keeping.parts;
         }
@@ -223,6 +297,7 @@ impl<H: Host> Session<H> {
             .iter()
             .filter(|(_, (faces, free))| {
                 *free
+                    && !keep_whole
                     && kept.iter().any(|k| {
                         k.cut.is_none()
                             && cutfont::can_cut(&k.font)
@@ -255,6 +330,19 @@ impl<H: Host> Session<H> {
                 .iter()
                 .filter(|k| k.font.info().family == *family)
                 .collect();
+            if keep_whole {
+                if Self::keep_family_whole(
+                    &self.doc.package,
+                    family,
+                    own,
+                    &kept,
+                    &drawn,
+                    &mut keeping,
+                ) {
+                    continue;
+                }
+                self.doc.no_room_for.insert(family.clone());
+            }
             self.keep_family(
                 family,
                 own,
@@ -310,12 +398,7 @@ impl<H: Host> Session<H> {
             if replaced || !(unknown || drawn.contains_key(&k.id)) {
                 continue;
             }
-            any |= if k.is_packed() {
-                let bytes = self.doc.package.part(&k.part).unwrap_or_default();
-                keeping.add(k.part.clone(), bytes.to_vec())
-            } else {
-                cutfont::whole(k.font.data(), k.font.index()).is_some_and(|f| keeping.pack(&f))
-            };
+            any |= keeping.keep(&self.doc.package, k);
         }
         if unknown && !any {
             for (_, font) in own {
@@ -324,6 +407,137 @@ impl<H: Host> Session<H> {
                 }
             }
         }
+    }
+
+    /// Keeps one family whole, as far as this PC (`own`) or the file has it
+    /// so. False when there is no room: then nothing was added.
+    fn keep_family_whole(
+        package: &Package,
+        family: &str,
+        own: &[(FaceId, Font)],
+        kept: &[&Kept],
+        drawn: &Drawn,
+        keeping: &mut Keeping,
+    ) -> bool {
+        let own_name = pcfonts::own_name(family);
+        let used = drawn.values().map(|(font, _)| font.info());
+        let used = used.filter(|i| i.family == *family || i.family == own_name);
+        let copies = fullest(kept.iter().copied());
+        let own: BTreeMap<FontVariant, &(FaceId, Font)> =
+            own.iter().rev().map(|f| (f.1.info().variant, f)).collect();
+        let usual = own.keys().copied().filter(|style| is_usual(*style));
+        let styles: BTreeSet<FontVariant> = used
+            .map(|i| i.variant)
+            .chain(copies.keys().copied())
+            .chain(usual)
+            .collect();
+        let mut more = Keeping {
+            total: keeping.total,
+            ..Keeping::default()
+        };
+        for style in styles {
+            let copy = copies.get(&style);
+            let fits = match (copy, own.get(&style)) {
+                (Some(k), own) if k.cut.is_none() || own.is_none() => more.keep(package, k),
+                (_, Some((_, font))) => {
+                    cutfont::whole(font.data(), font.index()).is_none_or(|f| more.pack(&f))
+                }
+                _ => true,
+            };
+            if !fits {
+                return false;
+            }
+        }
+        keeping.total = more.total;
+        keeping.parts.extend(more.parts);
+        true
+    }
+
+    /// Keeps whole fonts in the file, or only the letters used (Phase 17).
+    /// It is done at the next save; the answer says what comes of it.
+    pub(super) fn set_whole_fonts(&mut self, on: bool) -> Result<Response> {
+        let mut theme = self.doc.theme.clone();
+        theme.keep_whole_fonts = on;
+        self.change_theme("Keep whole fonts", theme, None)?;
+        let fonts = self.fonts_in_file();
+        let notes = if fonts.is_empty() {
+            vec![ONLY_BUNDLED.to_owned()]
+        } else {
+            fonts
+                .into_iter()
+                .map(|f| format!("{}: {}", f.family, f.note))
+                .collect()
+        };
+        Ok(self.document_with(notes))
+    }
+
+    /// The fonts that the report names beyond the bundled ones, and how the
+    /// file holds each, as the last save left it.
+    fn fonts_in_file(&mut self) -> Vec<FontInFile> {
+        let documents = self.doc.package.documents();
+        let wanted: BTreeSet<String> = documents
+            .flat_map(|(_, d)| self.doc.wanted_families(d))
+            .collect();
+        let kept = self.faces_kept();
+        let mut out = Vec::new();
+        for family in wanted {
+            let (own, _) = self.own_faces(&family);
+            let installed = self.installed().iter().find(|f| f.family == family);
+            let embedding = installed.map(|f| f.embedding);
+            let copies = fullest(kept.iter().filter(|k| k.font.info().family == family));
+            let whole = !copies.is_empty() && copies.values().all(|k| k.cut.is_none());
+            let on = self.doc.theme.keep_whole_fonts;
+            let note = match embedding {
+                Some(Embedding::Never) => NOT_IN_PDF,
+                Some(Embedding::PdfOnly) => NOT_IN_FILE,
+                Some(Embedding::Free) if on => {
+                    let here: BTreeSet<FontVariant> =
+                        own.iter().map(|(_, f)| f.info().variant).collect();
+                    let mut usual = here.iter().filter(|style| is_usual(**style));
+                    let stays_cut = |k: &&Kept| k.cut.is_some() && !here.contains(&k.variant());
+                    if self.doc.no_room_for.contains(&family) {
+                        NO_ROOM
+                    } else if whole && usual.all(|s| copies.contains_key(s)) {
+                        WHOLE
+                    } else if copies.values().any(stays_cut) {
+                        WHOLE_PARTLY
+                    } else {
+                        WHOLE_SOON
+                    }
+                }
+                Some(Embedding::Free) if whole => {
+                    // One that is cut already can be whole in an older version.
+                    let is_cut = kept.iter().any(|k| {
+                        k.cut.is_some()
+                            && copies.get(&k.variant()).is_some_and(|w| w.id == k.source())
+                    });
+                    if !copies.values().any(|k| cutfont::can_cut(&k.font)) {
+                        CANNOT_CUT
+                    } else if is_cut {
+                        CUT
+                    } else if copies
+                        .values()
+                        .any(|k| own.iter().any(|(id, _)| *id == k.id))
+                    {
+                        CUT_SOON
+                    } else {
+                        WHOLE_ELSEWHERE
+                    }
+                }
+                Some(Embedding::Free) => CUT,
+                None if copies.is_empty() => NOWHERE,
+                None if whole && on => WHOLE,
+                None if whole => WHOLE_ELSEWHERE,
+                None if on => CUT_ELSEWHERE,
+                None => CUT,
+            };
+            out.push(FontInFile {
+                family,
+                whole,
+                note: note.to_owned(),
+            });
+        }
+        out
     }
 
     /// Keeps this PC's `font` with `letters` only, or whole where it can't
@@ -342,8 +556,7 @@ impl<H: Host> Session<H> {
             None => k.id == id && !cutfont::can_cut(font),
         };
         if let Some(k) = kept.iter().filter(|k| k.is_packed()).find(does) {
-            let bytes = self.doc.package.part(&k.part).unwrap_or_default();
-            return keeping.add(k.part.clone(), bytes.to_vec());
+            return keeping.keep(&self.doc.package, k);
         }
         let (data, index) = (font.data(), font.index());
         cutfont::cut(data, index, letters)

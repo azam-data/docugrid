@@ -1310,8 +1310,15 @@ pub enum Request {
         #[serde(default)]
         draw: Option<docugrid_typeset::EquationPlace>,
     },
-    /// Fonts the typesetter has: bundled, and installed on this PC.
+    /// Fonts the typesetter has: bundled, and installed on this PC; and how
+    /// the file holds those that the report uses.
     Fonts,
+    /// Keep the PC's fonts whole in the report's file (`true`), for others to
+    /// go on writing with them on a PC that lacks them, or only the letters
+    /// that the report uses (`false`, as for a new report), which makes a
+    /// much smaller file. It is done at the next save, as far as this PC has
+    /// the fonts: `notes` say what comes of it, font by font.
+    SetWholeFonts { on: bool },
     /// Set the document font for body text and headings (`None` or empty:
     /// Noto Sans).
     SetDocumentFont {
@@ -2586,6 +2593,10 @@ pub enum Response {
         /// nothing when there was none.
         #[serde(skip_serializing_if = "Option::is_none")]
         undone: Option<UndoneView>,
+        /// What came of the command that the document doesn't show, in
+        /// plain words.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
     /// The templates to pick from, by name.
     Templates {
@@ -2979,6 +2990,10 @@ pub enum Response {
         families: Vec<String>,
         /// Families installed on this PC: name, licence, Bangla letters.
         installed: Vec<docugrid_typeset::pcfonts::InstalledFamily>,
+        /// Whether the report keeps whole fonts (`set_whole_fonts`).
+        keep_whole: bool,
+        /// The fonts that the report uses beyond the bundled ones.
+        in_file: Vec<FontInFile>,
     },
     Image(ImageView),
     CalcOverview {
@@ -3185,6 +3200,16 @@ impl Response {
             scan: None,
         }
     }
+}
+
+/// A font that the report uses, not one of DocuGrid's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FontInFile {
+    pub family: String,
+    /// Every style of it in the file is whole. False too when none is there.
+    pub whole: bool,
+    /// How the file holds it, or what becomes of it, in plain words.
+    pub note: String,
 }
 
 /// A step that was undone or redone.

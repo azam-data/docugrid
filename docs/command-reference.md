@@ -463,7 +463,7 @@ Check a LaTeX equation (and its `{{pill}}` placeholders). With `draw`, also draw
 
 ### fonts
 
-Fonts the typesetter has: bundled, and installed on this PC.
+Fonts the typesetter has: bundled, and installed on this PC; and how the file holds those that the report uses.
 
 ```json
 {"cmd":"fonts"}
@@ -1282,6 +1282,16 @@ Set the document font for body text and headings (`None` or empty: Noto Sans).
 
 ```json
 {"cmd":"set_document_font","font":"Noto Sans Bengali"}
+```
+
+### set_whole_fonts
+
+Keep the PC's fonts whole in the report's file (`true`), for others to go on writing with them on a PC that lacks them, or only the letters that the report uses (`false`, as for a new report), which makes a much smaller file. It is done at the next save, as far as this PC has the fonts: `notes` say what comes of it, font by font.
+
+- **`on`** (true or false)
+
+```json
+{"cmd":"set_whole_fonts","on":true}
 ```
 
 ### set_hyphenation

@@ -29917,6 +29917,111 @@
     );
   }
 
+  // src/units.js
+  var picked2 = "auto";
+  var rulerUnit = () => picked2 === "auto" ? "cm" : picked2;
+  var windowUnit = () => picked2 === "auto" ? "mm" : picked2;
+  function lengthInput(mm3, attrs) {
+    const unit = windowUnit();
+    const known2 = String(mm3 ?? "").trim() !== "";
+    return h("input", { type: "number", step: "any", ...attrs, value: known2 ? fromMm(Number(mm3), unit) : null, dataset: { mm: known2 ? mm3 : "", unit } });
+  }
+  var isLength = (input2) => input2.dataset.unit !== void 0;
+  function readLength(input2) {
+    const { mm: mm3, unit } = input2.dataset;
+    return typedMm(input2.value, mm3 === "" ? NaN : Number(mm3), unit);
+  }
+  function initUnits() {
+    const select3 = $("view-units");
+    fill(select3, UNITS.map(([value2, words3]) => h("option", { value: value2 }, words3)));
+    select3.addEventListener("change", () => askWriting("set_writing_settings", { units: select3.value }));
+    on("writing-settings", ({ units }) => {
+      select3.value = units;
+      if (units === picked2) return;
+      picked2 = units;
+      emit("units-changed");
+    });
+  }
+
+  // src/pageform.js
+  function formFields(prefix, values) {
+    const inputs = {};
+    const field = (id, label2, input2) => {
+      input2.id = `${prefix}-${id}`;
+      inputs[id] = input2;
+      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input2);
+    };
+    const pick2 = (id, label2, options2) => {
+      const select3 = h("select", null, options2.map(([value2, text2]) => h("option", { value: value2 }, text2)));
+      const row3 = field(id, label2, select3);
+      select3.value = values[id];
+      return row3;
+    };
+    const text = (id, label2) => field(id, label2, h("input", { type: "text", value: values[id], maxlength: "200" }));
+    const number = (id, label2) => field(id, label2, h("input", { type: "number", step: "any", value: values[id] }));
+    const length = (id, label2) => field(id, label2, lengthInput(values[id]));
+    const color2 = (id, label2) => field(id, label2, h("input", { type: "color", value: values[id].toLowerCase() }));
+    const tick = (id, label2) => {
+      inputs[id] = h("input", { id: `${prefix}-${id}`, type: "checkbox", checked: values[id] });
+      return h("label", { class: "check-row" }, inputs[id], " ", label2);
+    };
+    const read = () => Object.fromEntries(
+      Object.entries(inputs).map(([id, input2]) => {
+        if (input2.type === "checkbox") return [id, input2.checked];
+        if (isLength(input2)) return [id, readLength(input2)];
+        if (input2.type === "number") return [id, input2.value.trim() === "" ? NaN : Number(input2.value)];
+        return [id, input2.value];
+      })
+    );
+    return { inputs, pick: pick2, text, number, length, color: color2, tick, read };
+  }
+  var row = (...fields) => h("div", { class: "ps-row" }, fields);
+  var ticks = (...fields) => h("div", { class: "ps-ticks" }, fields);
+  var heading = (words3) => h("div", { class: "ps-heading" }, words3);
+
+  // src/themechange.js
+  async function changeTheme(cmd, args, sorry) {
+    const r = await callInOrder(cmd, args);
+    if (r.kind !== "document") {
+      toast(r.message || sorry, "error");
+      return false;
+    }
+    setState(r.state);
+    emit("theme-changed");
+    return true;
+  }
+
+  // src/fontsinfile.js
+  function fontList(fonts) {
+    if (!fonts.length) return h("p", { class: "muted" }, "This report uses only the fonts that come with DocuGrid. Every PC with DocuGrid has them, so none is kept in the file.");
+    return h("ul", { class: "fonts-in-file" }, fonts.map((f) => h("li", null, h("strong", null, f.family), `: ${f.note}`)));
+  }
+  async function openFontsInFile() {
+    const answer = await call("fonts");
+    if (answer.kind !== "fonts") {
+      toast(answer.message || "The fonts could not be listed.", "error");
+      return;
+    }
+    const { tick, read } = formFields("ff", { whole: answer.keep_whole });
+    const form = h(
+      "div",
+      { class: "page-setup" },
+      fontList(answer.in_file),
+      heading("For others who go on writing"),
+      tick("whole", "Keep whole fonts in this report"),
+      h("p", { class: "muted" }, "Someone without your fonts can then type any letter in them, and use bold and italic. The file is much larger. It is done when you save.")
+    );
+    dialog("Fonts in the file", form, [], "Apply", async () => {
+      const on2 = read().whole;
+      if (on2 !== answer.keep_whole) {
+        if (!await changeTheme("set_whole_fonts", { on: on2 }, "This could not be changed.")) return false;
+        toast(on2 ? "Whole fonts are kept from the next save on, as far as this PC has them." : "Only the letters used are kept from the next save on, where this PC has the font.");
+      }
+      window.setTimeout(focusDocument, 0);
+      return true;
+    });
+  }
+
   // src/pagedesignmodel.js
   var WATERMARKS = [
     ["none", "None"],
@@ -30020,68 +30125,6 @@
       })
     );
   }
-
-  // src/units.js
-  var picked2 = "auto";
-  var rulerUnit = () => picked2 === "auto" ? "cm" : picked2;
-  var windowUnit = () => picked2 === "auto" ? "mm" : picked2;
-  function lengthInput(mm3, attrs) {
-    const unit = windowUnit();
-    const known2 = String(mm3 ?? "").trim() !== "";
-    return h("input", { type: "number", step: "any", ...attrs, value: known2 ? fromMm(Number(mm3), unit) : null, dataset: { mm: known2 ? mm3 : "", unit } });
-  }
-  var isLength = (input2) => input2.dataset.unit !== void 0;
-  function readLength(input2) {
-    const { mm: mm3, unit } = input2.dataset;
-    return typedMm(input2.value, mm3 === "" ? NaN : Number(mm3), unit);
-  }
-  function initUnits() {
-    const select3 = $("view-units");
-    fill(select3, UNITS.map(([value2, words3]) => h("option", { value: value2 }, words3)));
-    select3.addEventListener("change", () => askWriting("set_writing_settings", { units: select3.value }));
-    on("writing-settings", ({ units }) => {
-      select3.value = units;
-      if (units === picked2) return;
-      picked2 = units;
-      emit("units-changed");
-    });
-  }
-
-  // src/pageform.js
-  function formFields(prefix, values) {
-    const inputs = {};
-    const field = (id, label2, input2) => {
-      input2.id = `${prefix}-${id}`;
-      inputs[id] = input2;
-      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input2);
-    };
-    const pick2 = (id, label2, options2) => {
-      const select3 = h("select", null, options2.map(([value2, text2]) => h("option", { value: value2 }, text2)));
-      const row3 = field(id, label2, select3);
-      select3.value = values[id];
-      return row3;
-    };
-    const text = (id, label2) => field(id, label2, h("input", { type: "text", value: values[id], maxlength: "200" }));
-    const number = (id, label2) => field(id, label2, h("input", { type: "number", step: "any", value: values[id] }));
-    const length = (id, label2) => field(id, label2, lengthInput(values[id]));
-    const color2 = (id, label2) => field(id, label2, h("input", { type: "color", value: values[id].toLowerCase() }));
-    const tick = (id, label2) => {
-      inputs[id] = h("input", { id: `${prefix}-${id}`, type: "checkbox", checked: values[id] });
-      return h("label", { class: "check-row" }, inputs[id], " ", label2);
-    };
-    const read = () => Object.fromEntries(
-      Object.entries(inputs).map(([id, input2]) => {
-        if (input2.type === "checkbox") return [id, input2.checked];
-        if (isLength(input2)) return [id, readLength(input2)];
-        if (input2.type === "number") return [id, input2.value.trim() === "" ? NaN : Number(input2.value)];
-        return [id, input2.value];
-      })
-    );
-    return { inputs, pick: pick2, text, number, length, color: color2, tick, read };
-  }
-  var row = (...fields) => h("div", { class: "ps-row" }, fields);
-  var ticks = (...fields) => h("div", { class: "ps-ticks" }, fields);
-  var heading = (words3) => h("div", { class: "ps-heading" }, words3);
 
   // src/pagesetupmodel.js
   var PAPERS = [
@@ -30237,18 +30280,6 @@
   }
   var scopeName = (state, scope) => scope === "file" ? `The whole file (${state.documents === 1 ? "1 document" : `${state.documents} documents`})` : `Only this document: ${state.document_name}`;
   var carry = (now, before, next2) => Object.fromEntries(Object.entries(next2).map(([k, v]) => [k, Object.is(now[k], before[k]) ? v : now[k]]));
-
-  // src/themechange.js
-  async function changeTheme(cmd, args, sorry) {
-    const r = await callInOrder(cmd, args);
-    if (r.kind !== "document") {
-      toast(r.message || sorry, "error");
-      return false;
-    }
-    setState(r.state);
-    emit("theme-changed");
-    return true;
-  }
 
   // src/lookscope.js
   var SCOPES = ["file", "document"];
@@ -32324,6 +32355,67 @@
               {
                 "t": "text",
                 "v": " and save before you share it, if they should not see them. PDF and Word copies never have them."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "The size of a report"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A report that uses a font from your PC holds a copy of it with only the letters that the report uses, about 30 to 50 KB for each style of most fonts. A report saved by an older DocuGrid gets smaller when you save it again on a PC that has its fonts."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Layout"
+              },
+              {
+                "t": "text",
+                "v": " › "
+              },
+              {
+                "t": "bold",
+                "v": "Fonts in the file"
+              },
+              {
+                "t": "text",
+                "v": " shows how each font is held, and can keep whole fonts for others to write with. See "
+              },
+              {
+                "t": "link",
+                "v": "Fonts, Bangla and Arabic",
+                "to": "fonts-languages"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Older versions."
+              },
+              {
+                "t": "text",
+                "v": " A report that was saved with a font from your PC by this version does not open in an older DocuGrid, which says that the file has an unknown part. Nothing happens to the file. Reports that use only the Noto fonts open in both."
               }
             ]
           },
@@ -35739,11 +35831,181 @@
             ]
           },
           {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "What the file keeps of a font"
+              }
+            ]
+          },
+          {
             "t": "p",
             "c": [
               {
                 "t": "text",
-                "v": "When you use a font from your PC, DocuGrid saves a copy of the font styles the report uses (such as regular and bold) inside the file. Someone who opens the report on another PC sees the same letters."
+                "v": "When you use a font from your PC, DocuGrid saves a copy of it inside the report when you save. Someone who opens the report on another PC sees the same letters."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "To keep the file small, the copy holds only:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "the font styles that the report uses, such as regular and bold,"
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "the letters that the report uses, with all English letters, digits and common signs."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The text of the report is never changed by this. If your font's licence does not allow a copy in the file, only the PDF has it."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Typing a new letter."
+              },
+              {
+                "t": "text",
+                "v": " On a PC that has the font, just type: the letter goes into the copy when you save. On a PC without the font, a letter that the copy does not have is shown in "
+              },
+              {
+                "t": "bold",
+                "v": "Noto Sans"
+              },
+              {
+                "t": "text",
+                "v": ", and a note names the font and the letter. Nothing is lost. Save the report on a PC that has the font, and the letter is in that font again."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Keep whole fonts"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Choose this when someone without your font will go on writing the report. They can then type any letter in it, and use bold and italic."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Open the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Layout"
+                },
+                {
+                  "t": "text",
+                  "v": " tab and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Fonts in the file"
+                },
+                {
+                  "t": "text",
+                  "v": ". The window lists the fonts of your PC that the report uses, and how the file holds each."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Tick "
+                },
+                {
+                  "t": "bold",
+                  "v": "Keep whole fonts in this report"
+                },
+                {
+                  "t": "text",
+                  "v": " and click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Apply"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Save the report."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Do this on a PC that has the font. A PC without it cannot make a copy whole again, and the window says so. The choice is remembered, and it is done when the report is saved on a PC that has the font."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The file gets much larger, often by 1 MB or more for a font. If the fonts together would take more than 60 MB, only the letters used are kept, and the window says so."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "To make the file small again, take the tick away and save on a PC that has the font."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "tip",
+            "c": [
+              {
+                "t": "text",
+                "v": "An older DocuGrid cannot open a report that was saved with a font from your PC by this version. To send it to someone with an older one, set the fonts to Noto and save a copy, or send the PDF."
               }
             ]
           },
@@ -50898,7 +51160,10 @@
           {
             name: "Look",
             pri: 3,
-            items: [{ label: "Report look", icon: "🎨", also: "theme design style", tip: "Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks", run: () => openReportLook() }]
+            items: [
+              { label: "Report look", icon: "🎨", also: "theme design style", tip: "Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks", run: () => openReportLook() },
+              { label: "Fonts in the file", icon: "F", also: "keep whole fonts embed size", tip: "How the file holds the fonts of this PC that the report uses, and whether it keeps them whole for others to write with", run: () => openFontsInFile() }
+            ]
           },
           {
             name: "Document font",

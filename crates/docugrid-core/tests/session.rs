@@ -2782,6 +2782,186 @@ fn a_font_kept_whole_by_an_older_version() {
     }
 }
 
+/// What `fonts` says of the one font that the report uses, and whether all
+/// of it in the file is whole.
+fn font_in_file(s: &mut Session<FakeHost>) -> (bool, String) {
+    let r = call(s, &json!({"cmd":"fonts"}));
+    assert_eq!(r["in_file"].as_array().unwrap().len(), 1, "{r}");
+    let font = &r["in_file"][0];
+    assert_eq!(font["family"], "Libertinus Serif");
+    let note = font["note"].as_str().unwrap();
+    (font["whole"].as_bool().unwrap(), note.to_owned())
+}
+
+fn open_with(file: &std::path::Path, dirs: Vec<std::path::PathBuf>) -> Session<FakeHost> {
+    let mut s = session_with([7; 32], dirs);
+    s.host_mut().open.push_back(file.to_owned());
+    let r = call(&mut s, &json!({"cmd":"open_document"}));
+    assert_eq!(kind(&r), "document", "{r}");
+    s
+}
+
+/// Whether each copy in the file is a cut one.
+fn cut_in(file: &std::path::Path) -> Vec<bool> {
+    let kept = kept_in(file);
+    let cut = |f| docugrid_typeset::cutfont::CutInfo::of(f).is_some();
+    kept.iter().map(|(_, f)| cut(f)).collect()
+}
+
+/// Phase 17: whole fonts are kept where the report says so, in the usual
+/// styles too, and one PC's choice holds on the next.
+#[test]
+fn whole_fonts_are_kept_for_others_to_write_with() {
+    let dir = tempfile::tempdir().unwrap();
+    let fonts = dir.path().join("Fonts");
+    std::fs::create_dir(&fonts).unwrap();
+    for (name, data) in &libertinus_faces() {
+        std::fs::write(fonts.join(name), data).unwrap();
+    }
+    let mut s = session_with([7; 32], vec![fonts.clone()]);
+    let whole = |on: bool| json!({"cmd":"set_whole_fonts","on":on});
+    let r = call(&mut s, &whole(true));
+    assert!(
+        r["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("come with DocuGrid"),
+        "{r}"
+    );
+    let r = call(&mut s, &json!({"cmd":"undo"}));
+    assert_eq!(r["undone"]["label"], "Keep whole fonts", "{r}");
+    assert_eq!(call(&mut s, &json!({"cmd":"fonts"}))["keep_whole"], false);
+
+    call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Libertinus Serif"}),
+    );
+    let file = dir.path().join("Whole.dgd");
+    s.host_mut().save.push_back(file.clone());
+    write_and_save(&mut s, "b000000000000000000000001", "Café");
+    assert!(cut_in(&file).iter().all(|cut| *cut));
+    let small = std::fs::metadata(&file).unwrap().len();
+    assert!(!font_in_file(&mut s).0);
+
+    // Said before it is done, and done at the save.
+    let (would, _) = s.dry_run(serde_json::from_value(whole(true)).unwrap());
+    let would = serde_json::to_value(would).unwrap();
+    assert_eq!(
+        would["would"],
+        json!([
+            "Keep this PC's fonts whole in the file, which makes it larger.",
+            "Libertinus Serif: it is kept whole from the next save on."
+        ])
+    );
+    let r = call(&mut s, &whole(true));
+    assert_eq!(kind(&r), "document", "{r}");
+    assert_eq!(r["state"]["dirty"], true);
+    assert!(!font_in_file(&mut s).0, "not before the save");
+    assert_eq!(kind(&call(&mut s, &json!({"cmd":"save"}))), "saved");
+    let usual = [(400, false), (400, true), (700, false), (700, true)];
+    let has = styles_in(&file);
+    assert!(usual.iter().all(|style| has.contains(style)), "{has:?}");
+    assert!(cut_in(&file).iter().all(|cut| !cut));
+    assert_eq!(font_in_file(&mut s), (true, "it is kept whole.".to_owned()));
+    let parts = kept_in(&file).into_iter().map(|k| k.0).collect::<Vec<_>>();
+    write_and_save(&mut s, "b000000000000000000000002", "More");
+    let again = kept_in(&file).into_iter().map(|k| k.0).collect::<Vec<_>>();
+    assert_eq!(parts, again, "the same copies");
+
+    // A PC without the font: any letter of it, and all styles stay.
+    let mut t = open_with(&file, vec![]);
+    assert_eq!(font_in_file(&mut t), (true, "it is kept whole.".to_owned()));
+    write_and_save(&mut t, "b000000000000000000000003", "Erdős");
+    assert_eq!(notes_of(&mut t), Vec::<String>::new());
+    assert_eq!(styles_in(&file), has);
+    // Switched off there, a whole copy can't be cut, and that is said.
+    let r = call(&mut t, &whole(false));
+    let note = r["notes"][0].as_str().unwrap();
+    assert!(
+        note.contains("once the report is saved on a PC that has"),
+        "{note}"
+    );
+    assert_eq!(kind(&call(&mut t, &json!({"cmd":"save"}))), "saved");
+    assert!(cut_in(&file).iter().all(|cut| !cut));
+
+    // Back where it is installed, the next save shrinks the file.
+    let mut s = open_with(&file, vec![fonts]);
+    let note = font_in_file(&mut s).1;
+    assert!(note.ends_with("from the next save on."), "{note}");
+    write_and_save(&mut s, "b000000000000000000000004", "Again");
+    assert!(cut_in(&file).iter().all(|cut| *cut));
+    let size = std::fs::metadata(&file).unwrap().len();
+    assert!(size < small * 3 / 2, "{size}, was {small}");
+}
+
+/// Phase 17: a copy that is cut already is never called whole. It becomes so
+/// on a PC that has the font, be it another version of it.
+#[test]
+fn a_cut_copy_is_not_called_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let (fonts, other) = (dir.path().join("Fonts"), dir.path().join("Other"));
+    for (place, fs_type) in [(&fonts, 0), (&other, 8)] {
+        std::fs::create_dir(place).unwrap();
+        let font = test_font("Libertinus Serif", fs_type);
+        std::fs::write(place.join("libertinus.otf"), font).unwrap();
+    }
+    let mut s = session_with([7; 32], vec![fonts]);
+    call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Libertinus Serif"}),
+    );
+    let file = dir.path().join("Cut.dgd");
+    s.host_mut().save.push_back(file.clone());
+    write_and_save(&mut s, "b000000000000000000000001", "Café");
+    let part = kept_in(&file).remove(0).0;
+
+    let mut t = open_with(&file, vec![]);
+    let r = call(&mut t, &json!({"cmd":"set_whole_fonts","on":true}));
+    let note = r["notes"][0].as_str().unwrap();
+    assert!(note.contains("only some of its letters"), "{note}");
+    assert_eq!(kind(&call(&mut t, &json!({"cmd":"save"}))), "saved");
+    assert_eq!(kept_in(&file).remove(0).0, part, "kept as it came");
+    let (whole, note) = font_in_file(&mut t);
+    assert!(
+        !whole && note.contains("this PC doesn't have the font"),
+        "{note}"
+    );
+
+    let mut s = open_with(&file, vec![other]);
+    write_and_save(&mut s, "b000000000000000000000002", "Same letters");
+    assert_eq!(cut_in(&file), [false]);
+    assert_eq!(font_in_file(&mut s), (true, "it is kept whole.".to_owned()));
+    assert_eq!(notes_of(&mut s), Vec::<String>::new());
+}
+
+/// Phase 17: an older version in the file has its own copy, with fewer
+/// letters. A PC without the font uses the one that has the most.
+#[test]
+fn the_fullest_copy_is_used_beside_an_older_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let fonts = dir.path().join("Fonts");
+    std::fs::create_dir(&fonts).unwrap();
+    let font = test_font("Libertinus Serif", 0);
+    std::fs::write(fonts.join("libertinus.otf"), font).unwrap();
+    let mut s = session_with([7; 32], vec![fonts]);
+    call(
+        &mut s,
+        &json!({"cmd":"set_document_font","font":"Libertinus Serif"}),
+    );
+    let file = dir.path().join("Versions.dgd");
+    s.host_mut().save.push_back(file.clone());
+    write_and_save(&mut s, "b000000000000000000000001", "Café");
+    // Each word has a letter that the copies before it lack.
+    for (i, word) in ["Erdős", "Łódź", "Škoda"].into_iter().enumerate() {
+        let r = call(&mut s, &json!({"cmd":"keep_version","name":word}));
+        assert_ne!(kind(&r), "error", "{r}");
+        write_and_save(&mut s, &format!("b00000000000000000000001{i}"), word);
+        assert_eq!(kept_in(&file).len(), i + 2, "a copy for each version");
+        let mut t = open_with(&file, vec![]);
+        assert_eq!(notes_of(&mut t), Vec::<String>::new());
+    }
+}
+
 /// Part 6-1: the shield reports where layout runs.
 #[test]
 fn security_reports_the_render_worker() {
