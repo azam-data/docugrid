@@ -7,7 +7,8 @@
 //! happen to it:
 //!
 //! * [`Embedding::Free`]: installable or editable. It may go into a PDF and
-//!   be kept inside the `.dgd` file.
+//!   be kept inside the `.dgd` file, cut down to the letters used
+//!   ([`crate::cutfont`]).
 //! * [`Embedding::PdfOnly`]: preview & print. It may go into a PDF (Typst
 //!   always embeds a subset), but is not copied into the `.dgd` file.
 //! * [`Embedding::Never`]: restricted, no subsetting, or bitmaps only. It is
@@ -26,6 +27,9 @@ use serde::Serialize;
 use typst::foundations::Bytes;
 pub use typst::text::Font;
 use typst::text::FontInfo;
+
+use crate::cutfont::CutInfo;
+use crate::sfnt::{self, Tables, be16, be32};
 
 /// Largest font file read in full when a document uses it.
 pub const MAX_FONT_FILE: u64 = 40 * 1024 * 1024;
@@ -91,38 +95,11 @@ impl Embedding {
     /// The permission of a parsed font.
     #[must_use]
     pub fn of_font(font: &Font) -> Self {
-        match table_in(font.data(), font.index(), *b"OS/2") {
-            Ok(os2) => Self::of_os2(os2),
-            Err(()) => Self::Never,
+        match Tables::read(font.data(), font.index()) {
+            Some(tables) => Self::of_os2(tables.get(*b"OS/2")),
+            None => Self::Never,
         }
     }
-}
-
-/// Finds table `tag` of face `index` in a font file held in memory.
-/// `Ok(None)`: the face has no such table. `Err`: the file is malformed.
-fn table_in(data: &[u8], index: u32, tag: [u8; 4]) -> Result<Option<&[u8]>, ()> {
-    let slice = |at: usize, len: usize| data.get(at..at.checked_add(len).ok_or(())?).ok_or(());
-    let face = if slice(0, 4)? == b"ttcf" {
-        let at = 12
-            + usize::try_from(index)
-                .map_err(|_| ())?
-                .checked_mul(4)
-                .ok_or(())?;
-        be32(slice(at, 4)?) as usize
-    } else if index == 0 {
-        0
-    } else {
-        return Err(());
-    };
-    let count = usize::from(be16(slice(face + 4, 2)?));
-    for i in 0..count {
-        let rec = slice(face + 12 + i * 16, 16)?;
-        if rec[..4] == tag {
-            let (start, len) = (be32(&rec[8..12]) as usize, be32(&rec[12..16]) as usize);
-            return slice(start, len).map(Some);
-        }
-    }
-    Ok(None)
 }
 
 /// One family installed on the PC.
@@ -216,8 +193,8 @@ fn read_faces(path: &Path) -> Option<Vec<(FontInfo, Embedding)>> {
 
 fn read_face(file: &mut File, offset: u32) -> Option<(FontInfo, Embedding)> {
     let header = read_at(file, u64::from(offset), 12)?;
-    let version = &header[..4];
-    if !matches!(version, [0, 1, 0, 0] | b"OTTO" | b"true") {
+    let version = [header[0], header[1], header[2], header[3]];
+    if !matches!(&version, [0, 1, 0, 0] | b"OTTO" | b"true") {
         return None;
     }
     let count = u32::from(be16(&header[4..6])).min(256);
@@ -239,32 +216,9 @@ fn read_face(file: &mut File, offset: u32) -> Option<(FontInfo, Embedding)> {
         .find(|(t, _)| t == b"OS/2")
         .map(|(_, d)| d.as_slice());
     let embedding = Embedding::of_os2(os2);
-    let mini = build_sfnt(version, &mut tables);
+    let tables: Vec<_> = tables.iter().map(|(t, d)| (*t, d.as_slice())).collect();
+    let mini = sfnt::build(version, &tables);
     Some((FontInfo::new(&mini, 0)?, embedding))
-}
-
-/// A font file holding only `tables` (sorted by tag, as readers expect).
-fn build_sfnt(version: &[u8], tables: &mut [([u8; 4], Vec<u8>)]) -> Vec<u8> {
-    tables.sort_by_key(|a| a.0);
-    let n = u16::try_from(tables.len()).unwrap_or(0);
-    let mut out = Vec::new();
-    out.extend_from_slice(version);
-    out.extend_from_slice(&n.to_be_bytes());
-    out.extend_from_slice(&[0; 6]); // searchRange etc.: not used by readers
-    let mut at = 12 + 16 * tables.len();
-    let mut body = Vec::new();
-    for (tag, data) in tables.iter() {
-        out.extend_from_slice(tag);
-        out.extend_from_slice(&[0; 4]); // checksum: not checked
-        out.extend_from_slice(&u32::try_from(at).unwrap_or(0).to_be_bytes());
-        out.extend_from_slice(&u32::try_from(data.len()).unwrap_or(0).to_be_bytes());
-        body.extend_from_slice(data);
-        let pad = (4 - data.len() % 4) % 4;
-        body.extend(std::iter::repeat_n(0, pad));
-        at += data.len() + pad;
-    }
-    out.extend(body);
-    out
 }
 
 fn read_at(file: &mut File, at: u64, len: u32) -> Option<Vec<u8>> {
@@ -272,14 +226,6 @@ fn read_at(file: &mut File, at: u64, len: u32) -> Option<Vec<u8>> {
     let mut buf = vec![0; usize::try_from(len).ok()?];
     file.read_exact(&mut buf).ok()?;
     Some(buf)
-}
-
-fn be16(b: &[u8]) -> u16 {
-    u16::from_be_bytes([b[0], b[1]])
-}
-
-fn be32(b: &[u8]) -> u32 {
-    u32::from_be_bytes([b[0], b[1], b[2], b[3]])
 }
 
 /// The faces of `family` from `files` read in full: each file's bytes, and
@@ -309,20 +255,78 @@ pub fn faces_of(family: &str, bytes: &[u8]) -> Vec<Font> {
         .collect()
 }
 
-/// The file extension a font file is kept under (`fonts/<hash>.<ext>`).
+/// The faces in a font file kept in a `.dgd`: WOFF2, or as older versions
+/// kept them, the file from the PC.
 #[must_use]
-pub fn extension(bytes: &[u8]) -> &'static str {
-    match bytes.get(..4) {
-        Some(b"ttcf") => "ttc",
-        Some(b"OTTO") => "otf",
-        _ => "ttf",
+pub fn kept_faces(bytes: &[u8]) -> Vec<Font> {
+    if bytes.starts_with(crate::woff2::MAGIC) {
+        let font = crate::woff2::unpack(bytes);
+        return font.map_or_else(Vec::new, |f| Font::iter(Bytes::new(f)).collect());
     }
+    Font::iter(Bytes::new(bytes.to_vec())).collect()
 }
 
-/// The family names in one font file (to read the fonts kept in a `.dgd`).
+/// The name that this PC's own `family` goes by beside a copy of it kept in
+/// the file that was cut from another version of the font. The copy comes
+/// first, so the report looks as it was saved; letters it lacks come from
+/// this PC's.
+#[must_use]
+pub fn own_name(family: &str) -> String {
+    format!("{family} (this PC)")
+}
+
+/// `font` under the name [`own_name`]. `None` when it can't be renamed.
+#[must_use]
+pub fn as_own(font: &Font) -> Option<Font> {
+    renamed(font, &own_name(&font.info().family))
+}
+
+/// `font` as a family called `family`.
+#[must_use]
+pub fn renamed(font: &Font, family: &str) -> Option<Font> {
+    use skrifa::MetadataProvider;
+    use skrifa::string::StringId;
+    let (data, index) = (font.data(), font.index());
+    let face = skrifa::FontRef::from_index(data, index).ok()?;
+    // The PDF goes by the PostScript name, which stays.
+    let postscript = face
+        .localized_strings(StringId::POSTSCRIPT_NAME)
+        .english_or_first()
+        .map(|s| s.to_string());
+    let names = [(1u16, Some(family)), (6, postscript.as_deref())];
+    let (mut records, mut texts) = (Vec::new(), Vec::new());
+    let mut count = 0u16;
+    for (id, text) in names {
+        let Some(text) = text else { continue };
+        let text: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let (len, at) = (text.len().try_into().ok()?, texts.len().try_into().ok()?);
+        // For Windows (3), in Unicode (1), in English (0x409).
+        for n in [3u16, 1, 0x409, id, len, at] {
+            records.extend_from_slice(&n.to_be_bytes());
+        }
+        texts.extend(text);
+        count += 1;
+    }
+    let mut name = Vec::new();
+    for n in [0u16, count, 6 + 12 * count] {
+        name.extend_from_slice(&n.to_be_bytes());
+    }
+    name.extend(records);
+    name.extend(texts);
+    let mut tables = Tables::read(data, index)?;
+    tables.list.retain(|(tag, _)| tag != b"name");
+    tables.list.push((*b"name", &name));
+    let font = Font::new(Bytes::new(sfnt::build(tables.flavor, &tables.list)), 0)?;
+    (font.info().family == family).then_some(font)
+}
+
+/// The family names in one font file.
 #[must_use]
 pub fn families_in(bytes: &[u8]) -> Vec<String> {
-    let mut out: Vec<String> = FontInfo::iter(bytes).map(|i| i.family).collect();
+    let mut out: Vec<String> = kept_faces(bytes)
+        .iter()
+        .map(|f| f.info().family.clone())
+        .collect();
     out.sort();
     out.dedup();
     out
@@ -336,6 +340,10 @@ pub struct DocFonts {
     pub fonts: Vec<Font>,
     /// Family name to why it falls back to Noto.
     pub missing: BTreeMap<String, Missing>,
+    /// Family name to the letters (as ranges) that the font has and the
+    /// copies used here haven't, cut down as they were to what a report
+    /// used. Not when this PC's own font is there to help out.
+    pub left_out: BTreeMap<String, Vec<(u32, u32)>>,
 }
 
 /// Why a family the document names is not used.
@@ -350,6 +358,7 @@ pub enum Missing {
 static NO_FONTS: DocFonts = DocFonts {
     fonts: Vec::new(),
     missing: BTreeMap::new(),
+    left_out: BTreeMap::new(),
 };
 
 impl DocFonts {
@@ -385,6 +394,17 @@ impl DocFonts {
             self.missing.insert(family.to_owned(), Missing::NoEmbedding);
         } else {
             self.missing.remove(family);
+            let own = own_name(family);
+            if !faces.iter().any(|f| f.info().family == own) {
+                let left: Vec<(u32, u32)> = faces
+                    .iter()
+                    .filter_map(CutInfo::of)
+                    .flat_map(|c| c.left_out)
+                    .collect();
+                if !left.is_empty() {
+                    self.left_out.insert(family.to_owned(), left);
+                }
+            }
             self.fonts.extend(faces);
         }
     }

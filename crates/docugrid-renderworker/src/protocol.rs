@@ -147,7 +147,7 @@ pub enum Response {
     /// Where each block lands.
     PageMap(PageMap),
     /// Positions of the fonts used in the world's font list.
-    UsedFonts(Vec<usize>),
+    UsedFonts(Vec<(usize, String)>),
     /// Answer to [`Request::CheckWorkbook`]: the spreadsheet loaded and
     /// calculated.
     WorkbookOk,

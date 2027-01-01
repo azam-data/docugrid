@@ -42,8 +42,9 @@ pub enum PartKind {
     Asset,
     /// `snapshots/<name>.parquet`: embedded data snapshots.
     Snapshot,
-    /// `fonts/<blake3>.<ttf|otf|ttc>`: content-addressed font files the
-    /// document uses, kept only where the font's licence allows it.
+    /// `fonts/<blake3>.<woff2|ttf|otf|ttc>`: content-addressed font files the
+    /// document uses, kept only where the font's licence allows it. WOFF2
+    /// since Phase 17; the others are in older files.
     Font,
     /// `versions.json`: the list of the report's earlier versions.
     VersionList,
@@ -60,6 +61,7 @@ impl PartKind {
         match self {
             Self::Model | Self::Snapshot | Self::Version => false,
             Self::Asset => name.ends_with(".svg"),
+            Self::Font => !name.ends_with(".woff2"),
             _ => true,
         }
     }
@@ -126,7 +128,7 @@ pub fn classify(name: &str) -> Option<PartKind> {
             && hash
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            && matches!(ext, "ttf" | "otf" | "ttc");
+            && matches!(ext, "woff2" | "ttf" | "otf" | "ttc");
         return ok.then_some(PartKind::Font);
     }
     if let Some(rest) = name.strip_prefix("snapshots/") {
@@ -167,6 +169,7 @@ mod tests {
             format!("assets/{hash}.png"),
             format!("fonts/{hash}.ttf"),
             format!("fonts/{hash}.ttc"),
+            format!("fonts/{hash}.woff2"),
             "snapshots/q1_2026-alm.parquet".to_owned(),
             "versions.json".to_owned(),
             "versions/1766640000000.zip".to_owned(),

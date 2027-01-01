@@ -1,6 +1,6 @@
 //! One open document and everything around it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,6 +61,8 @@ mod frame_ops;
 mod hidden_ops;
 #[path = "insert_ops.rs"]
 mod insert_ops;
+#[path = "kept_fonts.rs"]
+mod kept_fonts;
 #[path = "live_ops.rs"]
 mod live_ops;
 #[path = "merge_ops.rs"]
@@ -108,7 +110,7 @@ mod versions_ops;
 
 pub use typed_ops::{TypedBefore, TypedFigures};
 
-use docugrid_typeset::pcfonts::{self, DocFonts, Embedding, Font, InstalledFamily};
+use docugrid_typeset::pcfonts::{self, DocFonts, Font, InstalledFamily};
 
 use crate::agent_log::{AgentLog, AgentOutcome};
 use crate::data::ResolvedData;
@@ -215,9 +217,6 @@ impl Default for SessionConfig {
         }
     }
 }
-
-/// Most font bytes kept inside one `.dgd` file.
-const MAX_KEPT_FONTS: usize = 60 * 1024 * 1024;
 
 /// Work to finish after the session lock is released.
 pub type Job = Box<dyn FnOnce() -> Response + Send>;
@@ -2253,6 +2252,7 @@ impl<H: Host> Session<H> {
         };
         self.doc.queries.view_mark = mark;
         let kept_fonts = self.kept_fonts();
+        self.forget_old_copies(&kept_fonts);
         self.settle_settings();
         // Tables that read each other in a loop are said at the next refresh.
         let setting_views = self.setting_views().unwrap_or_default();
@@ -2406,188 +2406,6 @@ impl<H: Host> Session<H> {
     }
 
     // ----- rendering --------------------------------------------------------
-
-    /// Families installed on this PC (listed once, then kept).
-    fn installed(&mut self) -> &[InstalledFamily] {
-        let dirs = &self.config.font_dirs;
-        self.installed.get_or_insert_with(|| pcfonts::scan(dirs))
-    }
-
-    /// The font list for the editor: bundled families, then the PC's.
-    /// Listing again picks up fonts installed since.
-    fn fonts(&mut self) -> Response {
-        self.installed = Some(pcfonts::scan(&self.config.font_dirs));
-        self.doc.font_faces.clear();
-        let installed = self.installed().to_vec();
-        Response::Fonts {
-            families: docugrid_typeset::fonts::FAMILIES
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect(),
-            installed,
-        }
-    }
-
-    /// The faces of `family`: those kept in the file, plus this PC's faces
-    /// that the file does not have yet (so a style used for the first time,
-    /// such as Bold, is still found when only Regular was kept).
-    fn find_family(&mut self, family: &str) -> Vec<Font> {
-        let mut kept = std::collections::BTreeSet::new();
-        let mut faces: Vec<Font> = Vec::new();
-        for name in self
-            .doc
-            .package
-            .part_names()
-            .filter(|n| n.starts_with("fonts/"))
-        {
-            if let Some(bytes) = self.doc.package.part(name) {
-                kept.insert(*blake3::hash(bytes).as_bytes());
-                faces.extend(pcfonts::faces_of(family, bytes));
-            }
-        }
-        if let Some(f) = self.installed().iter().find(|f| f.family == family) {
-            let files = f.files.clone();
-            for (bytes, found) in pcfonts::load_family(family, &files) {
-                if !kept.contains(blake3::hash(&bytes).as_bytes()) {
-                    faces.extend(found);
-                }
-            }
-        }
-        faces
-    }
-
-    /// The non-bundled fonts the document names, for the sandbox.
-    fn doc_fonts(&mut self) -> DocFonts {
-        self.fonts_of(self.doc.wanted_families(self.doc.document()))
-    }
-
-    fn fonts_of(&mut self, wanted: BTreeSet<String>) -> DocFonts {
-        let mut out = DocFonts::default();
-        for family in wanted {
-            let faces = match self.doc.font_faces.get(&family) {
-                Some(faces) => faces.clone(),
-                None => {
-                    let faces = self.find_family(&family);
-                    self.doc.font_faces.insert(family.clone(), faces.clone());
-                    faces
-                }
-            };
-            out.add_faces(&family, faces);
-        }
-        out
-    }
-
-    /// Font files to keep in the package: only the faces (weight and
-    /// style) that the open document, and any other changed since the last
-    /// save, draws text with when laid out, taken from the fonts already kept
-    /// or from this PC's files when the licence allows keeping them in a
-    /// document. A family's other styles stay out. At most
-    /// [`MAX_KEPT_FONTS`] bytes in all.
-    ///
-    /// For a document that cannot be laid out (an error or the time limit),
-    /// or that is as the last save left it, the faces are not known: those
-    /// already kept of its families stay, and a family of which nothing is
-    /// kept is kept whole, rather than lose a face.
-    fn kept_fonts(&mut self) -> BTreeMap<String, Vec<u8>> {
-        let families = self.doc.package.documents();
-        let families: Vec<(docugrid_ast::DocumentId, _)> = families
-            .map(|(id, d)| (id.clone(), self.doc.wanted_families(d)))
-            .collect();
-        let mut wanted = std::collections::BTreeSet::new();
-        let mut unknown = std::collections::BTreeSet::new();
-        let mut used = std::collections::BTreeSet::new();
-        for (id, its) in families {
-            if its.is_empty() {
-                continue;
-            }
-            let look =
-                id == *self.doc.package.open_id() || self.doc.edited_elsewhere().contains(&id);
-            match look.then(|| self.used_faces(&id)).flatten() {
-                Some(faces) => used.extend(faces),
-                None => unknown.extend(its.iter().cloned()),
-            }
-            wanted.extend(its);
-        }
-        let mut out = BTreeMap::new();
-        if wanted.is_empty() {
-            return out;
-        }
-        let used = |bytes: &[u8]| used.contains(blake3::hash(bytes).as_bytes());
-        let mut total = 0usize;
-        let mut covered = std::collections::BTreeSet::new();
-        let names: Vec<String> = self
-            .doc
-            .package
-            .part_names()
-            .filter(|n| n.starts_with("fonts/"))
-            .map(str::to_owned)
-            .collect();
-        for name in names {
-            let Some(bytes) = self.doc.package.part(&name) else {
-                continue;
-            };
-            let families = pcfonts::families_in(bytes);
-            if families.iter().any(|f| wanted.contains(f))
-                && (used(bytes) || families.iter().any(|f| unknown.contains(f)))
-                && total + bytes.len() <= MAX_KEPT_FONTS
-            {
-                total += bytes.len();
-                covered.extend(families);
-                out.insert(name, bytes.to_vec());
-            }
-        }
-        for family in &wanted {
-            let whole = unknown.contains(family) && !covered.contains(family);
-            let Some(f) = self.installed().iter().find(|f| &f.family == family) else {
-                continue;
-            };
-            if f.embedding != Embedding::Free {
-                continue;
-            }
-            let files = f.files.clone();
-            for (bytes, _) in pcfonts::load_family(family, &files) {
-                if !whole && !used(&bytes) {
-                    continue;
-                }
-                let name = format!(
-                    "fonts/{}.{}",
-                    blake3::hash(&bytes).to_hex(),
-                    pcfonts::extension(&bytes)
-                );
-                if out.contains_key(&name) {
-                    continue;
-                }
-                if total + bytes.len() > MAX_KEPT_FONTS {
-                    break;
-                }
-                total += bytes.len();
-                out.insert(name, bytes);
-            }
-        }
-        out
-    }
-
-    /// The font files that the document `id` draws text with, by their
-    /// BLAKE3 hash; `None` when it can't be laid out.
-    fn used_faces(&mut self, id: &docugrid_ast::DocumentId) -> Option<Vec<[u8; 32]>> {
-        let open = self.doc.package.open_id().clone();
-        self.doc.package.switch_to(id);
-        let wanted = self.doc.wanted_families(self.doc.document());
-        let input = self.snapshot(true, true);
-        self.doc.package.switch_to(&open);
-        let fonts = docugrid_typeset::used_fonts_with(
-            &*self.runner,
-            input.input(ExportPreset::Digital),
-            self.config.preview_timeout,
-        )
-        .ok()?;
-        let faces = fonts.iter().filter(|f| wanted.contains(&f.info().family));
-        Some(
-            faces
-                .map(|f| *blake3::hash(f.data().as_slice()).as_bytes())
-                .collect(),
-        )
-    }
 
     /// `lenient`: a value that can't be shown says so in its place, instead
     /// of stopping the render. The tracked changes are there with
