@@ -283,6 +283,7 @@ impl<H: Host> Session<H> {
             name: alias("rows", 0)?,
             function: Aggregate::Count,
             column: None,
+            show: None,
         }];
         for (i, c) in names.iter().enumerate() {
             for (tag, function) in [
@@ -295,6 +296,7 @@ impl<H: Host> Session<H> {
                     name: alias(tag, i)?,
                     function,
                     column: Some(c.clone()),
+                    show: None,
                 });
             }
         }
@@ -693,6 +695,7 @@ impl<H: Host> Session<H> {
                         name: count.clone(),
                         function: Aggregate::Count,
                         column: None,
+                        show: None,
                     }],
                     totals: docugrid_pipeline::GroupTotals::None,
                     subtotals_on_top: false,

@@ -9,8 +9,8 @@ use docugrid_ast::setting;
 use docugrid_pipeline::sql::sql_names;
 use docugrid_pipeline::{
     Aggregate, Cardinality, ColumnName, DataQueries, GroupTotals, Id, Input as PipelineInput,
-    JoinColumn, Pipeline, PivotFilter, PivotForm, PivotLayout, PivotSummary, SourceKind, Step,
-    Value,
+    JoinColumn, Pipeline, PivotFilter, PivotForm, PivotLayout, PivotSummary, ShowAs, SourceKind,
+    Step, Value,
 };
 
 use super::calc_ops::no_such;
@@ -20,8 +20,8 @@ use super::{Result, Session, table_label};
 use crate::host::Host;
 use crate::ipc::{PivotField, Request, Response};
 use crate::pivot::{
-    SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name, key_column, label,
-    read_format, summing_steps, values_or_count,
+    SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name,
+    key_column, label, read_format, show_words, summing_steps, values_or_count,
 };
 
 use crate::pivot_look::{group_name, groups_in};
@@ -190,9 +190,122 @@ fn find<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
         })
 }
 
+/// The ways to show values, in words, for a refusal.
+const SHOW_CHOICES: &str = "share of grand total, share of row total, share of column total, \
+    share of parent total, difference from Month = Jan, % difference from Month = Jan, rank, \
+    rank smallest first";
+
+/// Words that start how values are shown, after " as ".
+const SHOW_STARTS: [&str; 6] = ["share ", "% ", "percent ", "difference ", "rank", "percentage "];
+
+/// Reads a summary and how its values are shown: "Sum of Amount as share of
+/// grand total", "Count as rank". A column's name can hold " as ", so a split
+/// counts only where the words after it start a way to show values.
+fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
+    let text = text.trim();
+    let lower = text.to_lowercase();
+    let mut at = lower.len();
+    while let Some(i) = lower[..at].rfind(" as ") {
+        let rest = &lower[i + 4..];
+        let whole = find(fields, text).is_ok();
+        if !whole
+            && text.is_char_boundary(i)
+            && SHOW_STARTS.iter().any(|w| rest.trim_start().starts_with(w))
+        {
+            let mut summary = read_plain_summary(&text[..i], fields)?;
+            let show = read_show(text[i + 4..].trim(), fields)?;
+            check_show(&summary, &show, fields)?;
+            summary.show = Some(show);
+            return Ok(summary);
+        }
+        at = i;
+    }
+    read_plain_summary(text, fields)
+}
+
+/// Reads how values are shown.
+fn read_show(text: &str, fields: &[Field]) -> Result<ShowAs> {
+    let lower = text.to_lowercase();
+    let refuse = || {
+        format!("{text} is no way to show values. Ways: {SHOW_CHOICES}.")
+    };
+    for share in ["share of ", "% of ", "percent of ", "percentage of "] {
+        if let Some(of) = lower.strip_prefix(share) {
+            let of = of.trim();
+            let of = of.strip_prefix("the ").unwrap_or(of);
+            return Ok(match of.trim_end_matches(" total").trim() {
+                "grand" | "total" => ShowAs::ShareOfGrandTotal,
+                "row" => ShowAs::ShareOfRowTotal,
+                "column" => ShowAs::ShareOfColumnTotal,
+                "parent" => ShowAs::ShareOfParentTotal,
+                _ => return Err(refuse()),
+            });
+        }
+    }
+    for (words, percent) in [
+        ("difference from ", false),
+        ("% difference from ", true),
+        ("percent difference from ", true),
+        ("percentage difference from ", true),
+    ] {
+        if lower.starts_with(words) {
+            let rest = &text[words.len()..];
+            let Some((field, item)) = rest.split_once('=') else {
+                return Err(format!(
+                    "{text}: name the field and its item, as in \u{201c}difference from Month = \
+                     Jan\u{201d}."
+                ));
+            };
+            let field = find(fields, field)?.name.clone();
+            let item = item.trim();
+            let item = item
+                .strip_prefix(['\'', '"'])
+                .and_then(|i| i.strip_suffix(['\'', '"']))
+                .unwrap_or(item)
+                .to_owned();
+            if item.is_empty() {
+                return Err(format!("{text}: give the item after =, as in Month = Jan."));
+            }
+            return Ok(if percent {
+                ShowAs::PercentDifferenceFrom { field, item }
+            } else {
+                ShowAs::DifferenceFrom { field, item }
+            });
+        }
+    }
+    match lower.as_str() {
+        "rank" | "rank largest first" => Ok(ShowAs::Rank {
+            smallest_first: false,
+        }),
+        "rank smallest first" => Ok(ShowAs::Rank {
+            smallest_first: true,
+        }),
+        _ => Err(refuse()),
+    }
+}
+
+/// A share or a difference is worked out from numbers: a summary of a column
+/// of text or dates can only be ranked.
+fn check_show(summary: &PivotSummary, show: &ShowAs, fields: &[Field]) -> Result<()> {
+    let counts = matches!(summary.function, Aggregate::Count | Aggregate::CountDistinct);
+    let numbers = summary
+        .column
+        .as_ref()
+        .and_then(|c| fields.iter().find(|f| f.name == *c))
+        .is_none_or(|f| is_number(&f.kind) || f.kind.is_empty());
+    if counts || numbers || matches!(show, ShowAs::Rank { .. }) {
+        return Ok(());
+    }
+    Err(format!(
+        "{} doesn't hold numbers, so it can't be shown as {}. It can be shown as rank.",
+        label(summary),
+        show_words(show)
+    ))
+}
+
 /// Reads "Sum of Amount", "Count" (of the rows), or only a column: its sum
 /// when it holds numbers, else how many there are.
-fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
+fn read_plain_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
     let text = text.trim();
     let lower = text.to_lowercase();
     if lower == "count" {
@@ -200,6 +313,7 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
             column: None,
             function: Aggregate::Count,
             format: None,
+            show: None,
         });
     }
     let split = lower.find(" of ").map(|at| (&lower[..at], at + 4));
@@ -222,6 +336,7 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
             column: Some(field.name.clone()),
             function,
             format: None,
+            show: None,
         });
     }
     let Some((function, at)) = known else {
@@ -249,6 +364,7 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
         column: Some(field.name.clone()),
         function,
         format: None,
+        show: None,
     })
 }
 
@@ -625,7 +741,21 @@ impl<H: Host> Session<H> {
             self.check_filter(&source, f, &fields)?;
             steps.extend(filter_step(f));
         }
-        let values = values_or_count(&layout.values);
+        // An item compared with is one of the field's values, as it has it.
+        for i in 0..layout.values.len() {
+            let Some((field, item)) = layout.values[i].show.as_ref().and_then(ShowAs::compared)
+            else {
+                continue;
+            };
+            if !layout.rows.contains(field) {
+                continue; // a column field's items are checked below
+            }
+            let (field, item) = (field.clone(), item.to_owned());
+            let (there, more) = self.values_in(&source, &field, steps.clone())?;
+            let there: Vec<String> = there.iter().map(shown).collect();
+            set_item(&mut layout.values[i], &field, &item, &there, more)?;
+        }
+        let mut values = values_or_count(&layout.values);
         let totals = Totals::from(&layout);
         let summed = if layout.columns.is_empty() {
             summing_steps(&layout.rows, None, &values, totals)?
@@ -643,6 +773,18 @@ impl<H: Host> Session<H> {
                 ));
             }
             let found: Vec<(String, Value)> = found.into_iter().map(|v| (shown(&v), v)).collect();
+            let there: Vec<String> = found.iter().map(|(t, _)| t.clone()).collect();
+            for v in &mut layout.values {
+                let Some((field, item)) = v.show.as_ref().and_then(ShowAs::compared) else {
+                    continue;
+                };
+                if layout.columns.contains(field) {
+                    let (field, item) = (field.clone(), item.to_owned());
+                    // Only the values that became columns can be compared with.
+                    set_item(v, &field, &item, &there, false)?;
+                }
+            }
+            values = values_or_count(&layout.values);
             summing_steps(&layout.rows, Some((key, &found)), &values, totals)?
         };
         steps.extend(summed.steps);
@@ -721,6 +863,40 @@ impl<H: Host> Session<H> {
         }
         Ok(())
     }
+}
+
+/// Puts the item compared with as `field` has it; refuses one that isn't
+/// there, unless there are more values than were listed.
+fn set_item(
+    v: &mut PivotSummary,
+    field: &ColumnName,
+    item: &str,
+    there: &[String],
+    more: bool,
+) -> Result<()> {
+    let found = there
+        .iter()
+        .find(|t| t.as_str() == item)
+        .or_else(|| there.iter().find(|t| t.to_lowercase() == item.to_lowercase()));
+    let item = match found {
+        Some(t) => t.clone(),
+        None if more => item.to_owned(),
+        None => {
+            return Err(no_such(
+                &format!("item of {field}"),
+                item,
+                "Items there",
+                there,
+            ));
+        }
+    };
+    if let Some(
+        ShowAs::DifferenceFrom { item: at, .. } | ShowAs::PercentDifferenceFrom { item: at, .. },
+    ) = &mut v.show
+    {
+        *at = item;
+    }
+    Ok(())
 }
 
 /// A column that is there, and no more known of it.
@@ -848,7 +1024,9 @@ fn read_layout(
                 .collect::<Result<Vec<_>>>()?;
             // A summary that stays keeps its number format.
             for v in &mut read {
-                let same = |w: &&PivotSummary| w.function == v.function && w.column == v.column;
+                let same = |w: &&PivotSummary| {
+                    w.function == v.function && w.column == v.column && w.show == v.show
+                };
                 v.format = was.values.iter().find(same).and_then(|w| w.format.clone());
             }
             read
@@ -941,6 +1119,25 @@ fn read_layout(
         return Err(format!(
             "{c} is there twice. A column is in rows or in columns, once."
         ));
+    }
+    for v in &layout.values {
+        let Some((field, _)) = v.show.as_ref().and_then(ShowAs::compared) else {
+            continue;
+        };
+        let across = layout.columns.contains(field);
+        if !layout.rows.contains(field) && !across {
+            return Err(format!(
+                "{} compares items of {field}, which is in neither rows nor columns. Put {field} \
+                 there, or give values again.",
+                label(v)
+            ));
+        }
+        if across && layout.columns.len() > 1 {
+            return Err(format!(
+                "{}: with more than one column in columns, compare items of a column in rows.",
+                label(v)
+            ));
+        }
     }
     Ok(layout)
 }

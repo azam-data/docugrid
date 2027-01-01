@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use docugrid_calc::{CalcError, CalcWorkbook, CellRange, FormatChange};
 use docugrid_pipeline::{
     Aggregate, AggregateColumn, ColumnName, CompareOp, Condition, Expr, Function, GroupTotals,
-    MAX_FORMAT_CHARS, PivotFilter, PivotLayout, PivotMeasure, PivotSummary, PivotValue, SortKey,
-    Step, Value,
+    MAX_FORMAT_CHARS, PivotFilter, PivotLayout, PivotMeasure, PivotSummary, PivotValue, ShowAs,
+    SortKey, Step, Value,
 };
 
 /// Between the parts of a column name made of several values.
@@ -54,13 +54,48 @@ pub(crate) fn words(function: Aggregate) -> &'static str {
     found.map_or("", |(_, words)| words)
 }
 
-/// "Sum of Amount", or "Count".
+/// "Sum of Amount", or "Count"; "Sum of Amount as rank" when its values are
+/// shown otherwise. It is the summary's name, in commands and as a column.
 pub(crate) fn label(v: &PivotSummary) -> String {
     let words = words(v.function);
-    match &v.column {
+    let base = match &v.column {
         Some(column) => format!("{words} of {}", column.as_str()),
         None => words.to_owned(),
+    };
+    match &v.show {
+        Some(show) => format!("{base} as {}", show_words(show)),
+        None => base,
     }
+}
+
+/// How values are shown, in words: "share of grand total", "difference from
+/// Month = Jan", "rank".
+pub(crate) fn show_words(show: &ShowAs) -> String {
+    match show {
+        ShowAs::ShareOfGrandTotal => "share of grand total".into(),
+        ShowAs::ShareOfRowTotal => "share of row total".into(),
+        ShowAs::ShareOfColumnTotal => "share of column total".into(),
+        ShowAs::ShareOfParentTotal => "share of parent total".into(),
+        ShowAs::DifferenceFrom { field, item } => format!("difference from {field} = {item}"),
+        ShowAs::PercentDifferenceFrom { field, item } => {
+            format!("% difference from {field} = {item}")
+        }
+        ShowAs::Rank {
+            smallest_first: false,
+        } => "rank".into(),
+        ShowAs::Rank {
+            smallest_first: true,
+        } => "rank smallest first".into(),
+    }
+}
+
+/// Whether values shown so are fractions, shown as percentages unless a
+/// format is asked for.
+pub(crate) fn is_fraction(show: Option<&ShowAs>) -> bool {
+    !matches!(
+        show,
+        None | Some(ShowAs::Rank { .. } | ShowAs::DifferenceFrom { .. })
+    )
 }
 
 /// What is summed up: a count of the rows when nothing is asked for.
@@ -70,6 +105,7 @@ pub(crate) fn values_or_count(values: &[PivotSummary]) -> Vec<PivotSummary> {
             column: None,
             function: Aggregate::Count,
             format: None,
+            show: None,
         }];
     }
     values.to_vec()
@@ -203,7 +239,9 @@ pub(crate) fn column_formats<'a>(
         .rfind(|s| matches!(s, Step::Pivot { .. } | Step::Group { .. }));
     let mut out = Vec::new();
     for (i, v) in layout.values.iter().enumerate() {
-        let Some(format) = v.format.as_deref() else {
+        // A share is a fraction: shown as a percentage unless asked otherwise.
+        let fraction = is_fraction(v.show.as_ref()).then_some("percent");
+        let Some(format) = v.format.as_deref().or(fraction) else {
             continue;
         };
         let names: Vec<&ColumnName> = match made {
@@ -336,11 +374,13 @@ pub(crate) fn summing_steps(
                     function: v.function,
                     column: v.column.clone(),
                     names: names.clone(),
+                    show: v.show.clone(),
                 })
                 .collect(),
             totals: total_rows,
             subtotals_on_top,
             total_names: total_names.clone(),
+            show: values[0].show.clone(),
         });
     } else {
         let aggregates = values.iter().map(|v| {
@@ -348,6 +388,7 @@ pub(crate) fn summing_steps(
                 name: new(&label(v))?,
                 function: v.function,
                 column: v.column.clone(),
+                show: v.show.clone(),
             })
         });
         steps.push(Step::Group {

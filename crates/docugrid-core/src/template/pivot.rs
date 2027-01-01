@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use docugrid_ast::{Setting, setting};
 use docugrid_calc::{CalcValue, CellInput};
 use docugrid_pipeline::{
-    Aggregate, ColumnName, GroupTotals, PivotFilter, PivotForm, PivotLayout, PivotSummary, Step,
-    Value, is_iso_date,
+    Aggregate, ColumnName, GroupTotals, PivotFilter, PivotForm, PivotLayout, PivotSummary, ShowAs,
+    Step, Value, is_iso_date,
 };
 use serde::{Deserialize, Serialize};
 
@@ -149,7 +149,35 @@ impl TemplatePivot {
             let cells = |members: &[&Vec<CalcValue>]| {
                 summaries.iter().map(|s| s.of(members)).collect::<Vec<_>>()
             };
-            Groups::new(&row_places, &cells, totals).rows(&mut Vec::new(), &kept, &mut rows);
+            let mut meta = Vec::new();
+            Groups::new(&row_places, &cells, totals).rows(
+                &mut Vec::new(),
+                &kept,
+                &mut rows,
+                &mut meta,
+            );
+            let specs: Vec<Spec> = (0..summaries.len())
+                .map(|summary| Spec {
+                    summary,
+                    item: None,
+                })
+                .collect();
+            let value = |sp: Spec, m: &[&Vec<CalcValue>]| number(&summaries[sp.summary].of(m));
+            let total = |s: usize, m: &[&Vec<CalcValue>]| number(&summaries[s].of(m));
+            let shows: Vec<Option<&ShowAs>> = values.iter().map(|v| v.show.as_ref()).collect();
+            self.check_items(&shows, &kept, source, &[])?;
+            Shows {
+                specs: &specs,
+                shows: &shows,
+                by: &row_places,
+                items: &[],
+                across: None,
+                rows_named: &self.rows,
+                all: &kept,
+                value: &value,
+                total: &total,
+            }
+            .apply(&mut rows, &meta);
         } else {
             let key = key_column(&self.columns, &source.columns, &mut steps)?;
             let label = |r: &[CalcValue]| {
@@ -193,13 +221,111 @@ impl TemplatePivot {
                 }
                 out
             };
-            Groups::new(&row_places, &cells, totals).rows(&mut Vec::new(), &kept, &mut rows);
+            let mut meta = Vec::new();
+            Groups::new(&row_places, &cells, totals).rows(
+                &mut Vec::new(),
+                &kept,
+                &mut rows,
+                &mut meta,
+            );
+            let mut specs = Vec::new();
+            for summary in 0..summaries.len() {
+                specs.extend((0..found.len()).map(|i| Spec {
+                    summary,
+                    item: Some(i),
+                }));
+                if totals.column {
+                    specs.push(Spec {
+                        summary,
+                        item: None,
+                    });
+                }
+            }
+            let value = |sp: Spec, m: &[&Vec<CalcValue>]| {
+                let rows = match sp.item {
+                    Some(i) => pick(m, |r| label(r) == found[i].0),
+                    None => pick(m, |r| !label(r).is_empty()),
+                };
+                number(&summaries[sp.summary].of(&rows))
+            };
+            let total = |s: usize, m: &[&Vec<CalcValue>]| {
+                number(&summaries[s].of(&pick(m, |r| !label(r).is_empty())))
+            };
+            let items: Vec<String> = found.iter().map(|(n, _)| n.clone()).collect();
+            let shows: Vec<Option<&ShowAs>> = values.iter().map(|v| v.show.as_ref()).collect();
+            self.check_items(&shows, &kept, source, &items)?;
+            Shows {
+                specs: &specs,
+                shows: &shows,
+                by: &row_places,
+                items: &items,
+                across: (self.columns.len() == 1).then(|| &self.columns[0]),
+                rows_named: &self.rows,
+                all: &kept,
+                value: &value,
+                total: &total,
+            }
+            .apply(&mut rows, &meta);
         }
         Ok(Made {
             steps,
             columns,
             rows,
         })
+    }
+}
+
+impl TemplatePivot {
+    /// A difference compares with an item that is there, of a field in
+    /// `rows` or of the one column in `columns` (whose values are `items`).
+    fn check_items(
+        &self,
+        shows: &[Option<&ShowAs>],
+        kept: &[&Vec<CalcValue>],
+        source: &Source,
+        items: &[String],
+    ) -> Result<(), String> {
+        for show in shows.iter().flatten() {
+            let Some((field, item)) = show.compared() else {
+                continue;
+            };
+            let there: Vec<String> = if self.rows.contains(field) {
+                let at = source.column(field)?;
+                let mut t: Vec<String> = kept.iter().map(|r| text(&r[at])).collect();
+                t.sort();
+                t.dedup();
+                t
+            } else if self.columns.len() == 1 && self.columns[0] == *field {
+                items.to_vec()
+            } else {
+                return Err(format!(
+                    "compares items of \"{}\", which is no column in \"rows\" (nor the one in \
+                     \"columns\")",
+                    field.as_str()
+                ));
+            };
+            if !there.iter().any(|t| t == item) {
+                return Err(format!(
+                    "compares with \"{item}\", which isn't a value of \"{}\"; values there: {}",
+                    field.as_str(),
+                    there.join(", ")
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The rows of `m` that `keep` keeps.
+fn pick<'x>(m: &[&'x Vec<CalcValue>], keep: impl Fn(&Vec<CalcValue>) -> bool) -> Vec<&'x Vec<CalcValue>> {
+    m.iter().copied().filter(|r| keep(r)).collect()
+}
+
+/// A summed up cell as a number, if it is one.
+fn number(c: &CellInput) -> Option<f64> {
+    match c {
+        CellInput::Number(n) => Some(*n),
+        _ => None,
     }
 }
 
@@ -321,11 +447,12 @@ impl<'a> Groups<'a> {
 
     /// Adds the rows of the groups inside `keys`, and their total below or
     /// above them; the grand total is the last.
-    fn rows(
+    fn rows<'r>(
         &self,
         keys: &mut Vec<CalcValue>,
-        members: &[&Vec<CalcValue>],
+        members: &[&'r Vec<CalcValue>],
         out: &mut Vec<Vec<CellInput>>,
+        meta: &mut Vec<Placed<'r>>,
     ) {
         let depth = keys.len();
         let inner = depth < self.by.len();
@@ -337,11 +464,12 @@ impl<'a> Groups<'a> {
         let above = inner && total && self.on_top && depth > 0;
         if above {
             out.push(self.row(keys, members));
+            meta.push((keys.clone(), members.to_vec()));
         }
         if inner {
             for (key, inside) in grouped(&self.by[depth..=depth], members) {
                 keys.extend(key.into_iter().cloned());
-                self.rows(keys, &inside, out);
+                self.rows(keys, &inside, out, meta);
                 keys.truncate(depth);
             }
             if !total || above {
@@ -349,6 +477,7 @@ impl<'a> Groups<'a> {
             }
         }
         out.push(self.row(keys, members));
+        meta.push((keys.clone(), members.to_vec()));
     }
 
     fn row(&self, keys: &[CalcValue], members: &[&Vec<CalcValue>]) -> Vec<CellInput> {
@@ -369,6 +498,147 @@ impl<'a> Groups<'a> {
 }
 
 type Group<'a> = (Vec<&'a CalcValue>, Vec<&'a Vec<CalcValue>>);
+
+/// A row made: its labels (fewer for a total) and the rows it sums up.
+type Placed<'a> = (Vec<CalcValue>, Vec<&'a Vec<CalcValue>>);
+
+/// One column of summed up values: its summary, and which of the values that
+/// became columns it is for (none for a Total column or a Group step's).
+#[derive(Clone, Copy)]
+struct Spec {
+    summary: usize,
+    item: Option<usize>,
+}
+
+/// Values shown as shares, differences and ranks, as the data engine works
+/// them out (`Compiler::shown` in `docugrid-pipeline`), for a template's
+/// first result. `value(spec, rows)` is a column's summary of some rows, and
+/// `total(summary, rows)` that of all the columns of one summary.
+struct Shows<'a, 'r> {
+    specs: &'a [Spec],
+    shows: &'a [Option<&'a ShowAs>],
+    by: &'a [usize],
+    /// The names of the values that became columns.
+    items: &'a [String],
+    /// The column whose values became columns, when it is a single one.
+    across: Option<&'a ColumnName>,
+    rows_named: &'a [ColumnName],
+    all: &'a [&'r Vec<CalcValue>],
+    value: &'a dyn Fn(Spec, &[&Vec<CalcValue>]) -> Option<f64>,
+    total: &'a dyn Fn(usize, &[&Vec<CalcValue>]) -> Option<f64>,
+}
+
+impl Shows<'_, '_> {
+    /// Changes the value cells of `rows`, which stand after the labels.
+    fn apply(&self, rows: &mut [Vec<CellInput>], meta: &[Placed<'_>]) {
+        let n = self.by.len();
+        let raw: Vec<Vec<Option<f64>>> = meta
+            .iter()
+            .map(|(_, m)| self.specs.iter().map(|&sp| (self.value)(sp, m)).collect())
+            .collect();
+        for (i, (keys, members)) in meta.iter().enumerate() {
+            for (k, spec) in self.specs.iter().enumerate() {
+                let Some(show) = self.shows.get(spec.summary).copied().flatten() else {
+                    continue;
+                };
+                let x = raw[i][k];
+                let cell = self.one(show, *spec, k, x, keys, members, &raw, meta);
+                rows[i][n + k] = cell.map_or(CellInput::Empty, CellInput::Number);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
+    fn one(
+        &self,
+        show: &ShowAs,
+        spec: Spec,
+        k: usize,
+        x: Option<f64>,
+        keys: &[CalcValue],
+        members: &[&Vec<CalcValue>],
+        raw: &[Vec<Option<f64>>],
+        meta: &[Placed<'_>],
+    ) -> Option<f64> {
+        let share = |of: Option<f64>| match (x, of) {
+            (Some(x), Some(d)) if d != 0.0 => Some(x / d),
+            _ => None,
+        };
+        let level = keys.len();
+        let under = |len: usize| -> Vec<&Vec<CalcValue>> {
+            let same = |r: &&Vec<CalcValue>| {
+                (0..len).all(|i| compare(&r[self.by[i]], &keys[i]).is_eq())
+            };
+            self.all.iter().copied().filter(same).collect()
+        };
+        match show {
+            ShowAs::ShareOfGrandTotal => share((self.total)(spec.summary, self.all)),
+            ShowAs::ShareOfColumnTotal => share((self.value)(spec, self.all)),
+            ShowAs::ShareOfRowTotal => share((self.total)(spec.summary, members)),
+            ShowAs::ShareOfParentTotal if level == 0 => share(x),
+            ShowAs::ShareOfParentTotal => share((self.value)(spec, &under(level - 1))),
+            ShowAs::Rank { smallest_first } => {
+                let x = x?;
+                if level == 0 {
+                    return None;
+                }
+                let parent = &keys[..level - 1];
+                let siblings = meta.iter().zip(raw).filter(|((ks, _), _)| {
+                    ks.len() == level
+                        && ks[..level - 1]
+                            .iter()
+                            .zip(parent)
+                            .all(|(a, b)| compare(a, b).is_eq())
+                });
+                let before = siblings
+                    .filter_map(|(_, r)| r[k])
+                    .filter(|&y| if *smallest_first { y < x } else { y > x })
+                    .count();
+                Some(before as f64 + 1.0)
+            }
+            ShowAs::DifferenceFrom { field, item }
+            | ShowAs::PercentDifferenceFrom { field, item } => {
+                let percent = matches!(show, ShowAs::PercentDifferenceFrom { .. });
+                let base = if let Some(j) = self.rows_named.iter().position(|r| r == field) {
+                    if level <= j || text(&keys[j]) == *item {
+                        return None;
+                    }
+                    let same = |r: &&Vec<CalcValue>| {
+                        (0..level).all(|i| {
+                            if i == j {
+                                text(&r[self.by[i]]) == *item
+                            } else {
+                                compare(&r[self.by[i]], &keys[i]).is_eq()
+                            }
+                        })
+                    };
+                    let rows: Vec<&Vec<CalcValue>> = self.all.iter().copied().filter(same).collect();
+                    if rows.is_empty() {
+                        return None;
+                    }
+                    (self.value)(spec, &rows)
+                } else if self.across == Some(field) {
+                    let at = self.items.iter().position(|i| i == item)?;
+                    if spec.item.is_none_or(|i| i == at) {
+                        return None;
+                    }
+                    let base = Spec {
+                        summary: spec.summary,
+                        item: Some(at),
+                    };
+                    (self.value)(base, members)
+                } else {
+                    return None;
+                };
+                match (x, base) {
+                    (Some(x), Some(b)) if percent => (b != 0.0).then(|| (x - b) / b),
+                    (Some(x), Some(b)) => Some(x - b),
+                    _ => None,
+                }
+            }
+        }
+    }
+}
 
 /// The rows by what they have in the columns `by`, in order.
 fn grouped<'a>(by: &[usize], rows: &[&'a Vec<CalcValue>]) -> Vec<Group<'a>> {
