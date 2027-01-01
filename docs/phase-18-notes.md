@@ -18,7 +18,7 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 1. **18-1, first half (done):** total rows with Column fields, a Total column, subtotals on top, number formats.
 2. **18-1, second half (done):** the three layout forms (compact, outline, tabular), repeated row labels, a blank
    line after each group, groups that open and close.
-3. **18-2, first half:** Show values as: shares, differences, ranks.
+3. **18-2, first half (done):** Show values as: shares, differences, ranks.
 4. **18-2, second half:** the rest of Show values as; standard deviation, variance, product, first, last.
 5. **18-3:** date and number grouping, sort by value, top and bottom N, value and label filters; guide, phase end.
 
@@ -57,6 +57,35 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
   goes through `CalcWorkbook::shown`) and by chart data labels (`labelled` in `docugrid-charts`). A half goes away from zero, judged on the 15 digits
   that Excel keeps, so 1.005 shows as 1.01. It also brought back the minus of a last digit of 1: the engine showed -0.1 as 0.1.
 
+## What session 3 built
+
+- **`ShowAs`** (`docugrid-pipeline/src/ast.rs`): share of grand, row, column or parent total; difference and % difference from an
+  item of a field; rank (largest or smallest first). On `PivotSummary` (the layout), `AggregateColumn` (Group step), the Pivot step
+  (`show`, for its first summary) and `PivotMeasure`. Written only when used, so other files still open in older builds.
+- **SQL** (`Compiler::shown` in `compile.rs`, taken only when a summary has a `show`; otherwise the SQL is as before): every level
+  of the row fields is grouped from the rows (`GROUPING SETS` of each prefix), window functions work the values out over those
+  sums, then the rows asked for are kept (by `__dg_up`, how many fields are summed up) and put in order. So a divisor is the
+  summary of the rows themselves (right for averages and distinct counts), worked out before any row is left out. A Pivot step
+  also sums each summary over all the values that became columns (`__dg_t{i}`), for row shares and the grand total.
+- **Rules of the values:** a share is a fraction (0 divisor: empty); parent of a first field is the grand total, the grand total's
+  own share is 1. A difference is empty for the item itself, where the field is summed up (its subtotals), in the Total column
+  when the field is the column one, and where no row has the item. A rank is among the rows of the same group at the same level
+  (subtotals among subtotals); the grand total has none.
+- **Commands:** nothing new. A value is written "Sum of Amount as share of grand total", "... as difference from Month = Jan",
+  "... as % difference from Month = Jan", "... as rank", "... as rank smallest first" (`read_summary`, `read_show`, `check_show`
+  in `pivot_ops.rs`). That is its name (`label` in `pivot.rs`), in `formats` and as a column. A split at " as " counts only where a
+  way to show values follows, and a column of that whole name wins. Shares and % differences get the `percent` format unless one
+  is given (`is_fraction`). Refused: a share or difference of text or dates (rank is fine), a field in neither rows nor columns,
+  a column field when there are several, and an item that isn't there (`set_item`; from `values_in`, so after the filters).
+- **Steps as text:** `SUM(Amount) SHOW SHARE OF GRAND TOTAL AS T`, `SHOW DIFFERENCE FROM Month = 'Jan'`,
+  `SHOW PERCENT DIFFERENCE FROM ...`, `SHOW RANK [SMALLEST FIRST]`; in a Pivot step after each summary in `USING`.
+- **Templates:** `show` on each of `values`, as the layout has it; `template/pivot.rs` (`Shows`) works out the first result the
+  same way, from the rows. `check_items` refuses an item that isn't there.
+- **Preview** (`told.rs`): "In the report, Name: show Sum of Amount as rank." **Window:** `showSelect` in `data.js` (a Show list,
+  and a field list and item box with the field's values for a difference).
+- **Tried:** every kind with each kind of totals, in PostgreSQL 16 with the same SQL (`DOUBLE` as `DOUBLE PRECISION`); the
+  template's numbers match. The window in jsdom. Scripts: `run.py` and `show.mjs` in the project folder's `.task-notes`.
+
 ## The points that were settled
 
 - **Old reports look the same.** The old window saved `totals: grand` with Column fields too, where it did nothing.
@@ -88,12 +117,18 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 - Charts still tell total rows by the word Total (`is_total` in `session.rs`).
 - **Session 5:** sorting by a value, top N and value filters must keep each subtotal last or first in its group and the grand total last, or
   `read_tree` can't read the groups and the report falls back to the plain table. Number labels in old Group steps with totals: still open.
-- Show values as needs the totals as divisors: work them out in SQL from the same `CASE` expressions, before rows are left out.
+- **Session 4:** running total fits `Compiler::shown` as another `ShowAs` (a window over the siblings, ordered like the rows);
+  add it to `read_show`, `show_words`, `showWords` and `SHOW_AS` in `data.js`, the step text and `Shows` in `template/pivot.rs`.
+  New summaries need `agg_sql`, `SUMMARIES`, `SUMMARY_LABELS` and the step text's `aggregate`.
+- **Session 5:** top N and value filters must come after `Compiler::shown`'s values (shares stay of all the rows). A difference
+  from the previous item (Excel's "(previous)") is not there yet; it needs the items' order.
+- Not done: a difference from an item of one of several Column fields (refused), and "Show values as" in the Steps Editor's form
+  (only its text).
 - With several Column fields there is one Total column, no subtotal for each of the first field's values.
 
 ## What isn't tested here
 
 The data engine isn't on the cloud machine, so these run first in CI: the pivot part of
-`dgd-dataworker/tests/engine.rs`, four tests in `docugrid-core/tests/pivot.rs`, `add_pivot` and `change_pivot` in
+`dgd-dataworker/tests/engine.rs`, five tests in `docugrid-core/tests/pivot.rs` (`values_are_shown_as_differences_and_ranks` too), `add_pivot` and `change_pivot` in
 `docugrid-cli/tests/commands.jsonl`, and the browser tests (`data.spec.mjs`). The SQL's order and totals were
 tried in PostgreSQL with the same query, and the window in jsdom with made-up answers.
