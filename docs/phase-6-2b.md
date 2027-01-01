@@ -37,7 +37,7 @@ spellcheck dictionaries.
   `THIRD-PARTY-NOTICES.txt` and a short `README.txt` (no install needed,
   unsigned, the SmartScreen "More info > Run anyway" step, how to check
   the SHA-256). A `.sha256` file is written next to the zip. CI fails if
-  the zip is over **85 MB** (blueprint: 50–85 MB).
+  the zip is over **150 MB** (raised by the owner on 2026-12-31; blueprint: 50–85 MB).
 - **Licence notices** (`scripts/third-party-notices.mjs`): every Rust
   crate built into the four shipped programs for Windows (about 560),
   with its licence and the licence files it ships, the editor's
@@ -59,7 +59,7 @@ spellcheck dictionaries.
 | Idle app, blank document | 160–240 MB | see the CI log |
 | 500,000-row Data Panel | 40–150 MB | see the CI log |
 | 1,000-page report | 300–520 MB | see the CI log |
-| Portable zip | 50–85 MB | see the CI log |
+| Portable zip | at most 150 MB (was 50–85) | see the CI log |
 
 On Linux, a 215-page report peaks at about 560 MB (app side 67 MB, render
 worker 495 MB) and a 529-page one at about 1,240 MB: about 2.2 MB a page,

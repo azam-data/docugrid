@@ -9,7 +9,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-hayro = { version = "0.7", default-features = false }
+# With stand-ins for the standard PDF fonts, which PDFs of other programs
+# often leave out.
+hayro = { version = "0.7", default-features = false, features = ["embed-fonts"] }
 image.workspace = true
 lopdf.workspace = true
 serde = { workspace = true }

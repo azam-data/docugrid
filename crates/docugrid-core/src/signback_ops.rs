@@ -23,13 +23,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use dgd_vault::{read_limited, write_atomic};
 use signback_core::reference::MAX_PDF_BYTES;
 use signback_core::scan::{MAX_SCAN_BYTES, preview_png};
-use signback_core::{Exported, Ink, Round, SignedPage, Verified, raster::Rgb};
+use signback_core::{
+    Exported, Ink, LineUp, LinedUpBy, Ready, Round, SignbackError, SignedPage, Verified,
+    raster::Rgb,
+};
 
 use super::calc_ops::no_such;
 use super::{Host, Response, Result, Session, Step};
 use crate::host::FileKind;
 use crate::ipc::{
-    BrushStroke, FindingView, InkView, ScanInfo, ScanView, SignbackPageRecord, SignbackRecord,
+    BrushStroke, FindingView, InkView, LineUpBy, ScanHint, ScanInfo, ScanSpot, ScanView,
+    SignbackPageRecord, SignbackRecord,
 };
 use crate::reviews::{ReviewScan, Reviews, clear};
 use crate::util::{base64, file_name};
@@ -43,6 +47,8 @@ const MAX_POINTS: usize = 5_000;
 const BRUSH_MM: std::ops::RangeInclusive<f64> = 0.2..=15.0;
 /// Width of the preview pictures, pixels.
 const PREVIEW_WIDTH: usize = 700;
+/// Width of the scan's picture to match spots on, pixels.
+const SPOT_PREVIEW_WIDTH: usize = 1000;
 /// Resolution the PDF page is drawn at for the preview.
 const PAGE_PREVIEW_DPI: f64 = 80.0;
 
@@ -56,6 +62,8 @@ pub(super) struct Studio {
     /// By page.
     scans: Vec<ReviewScan>,
     next: u32,
+    /// The scan refused last, to try again another way.
+    refused: Option<ScanFile>,
     reviews: Reviews,
     /// The review is written down as it is.
     kept: bool,
@@ -68,12 +76,27 @@ struct StudioPdf {
     bytes: Arc<Vec<u8>>,
     pages: PageSizes,
     sha256: String,
-    /// The sign-back rounds it went through before.
-    rounds: Arc<Vec<Round>>,
+    /// The sign-back rounds it went through before, and what else matters.
+    ready: Arc<Ready>,
     /// A signed PDF was saved since the last change.
     saved: bool,
     /// Where that was, when it was saved in this session.
     signed: Option<PathBuf>,
+}
+
+/// A scan as it was picked.
+#[derive(Clone)]
+struct ScanFile {
+    name: String,
+    bytes: Arc<Vec<u8>>,
+}
+
+/// What the person said they looked at before saving.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Accepted {
+    pub(super) findings: bool,
+    pub(super) weaker_check: bool,
+    pub(super) signature_break: bool,
 }
 
 /// Width and height of each page, mm.
@@ -127,8 +150,10 @@ impl Studio {
             pages: pdf.pages.len(),
             size_bytes: pdf.bytes.len() as u64,
             sha256: pdf.sha256.clone(),
-            round: pdf.rounds.len() + 1,
-            signed_pages: signed_pages(&pdf.rounds),
+            round: pdf.ready.rounds.len() + 1,
+            signed_pages: signed_pages(&pdf.ready.rounds),
+            digital_signatures: pdf.ready.digital_signatures,
+            warning: pdf.ready.warning(),
             scans: self.scans.iter().map(|s| self.info(s)).collect(),
             saved: pdf.saved,
             kept: self.kept,
@@ -150,7 +175,9 @@ impl Studio {
             page_width_mm,
             page_height_mm,
             quarter_turns: check.quarter_turns,
+            lined_up_by: check.lined_up_by.into(),
             marks_found: check.marks_found,
+            spots_by_hand: check.spots_by_hand,
             match_score: check.match_score,
             outside_share: check.outside_share,
             notes: check.notes.clone(),
@@ -202,6 +229,45 @@ impl Studio {
 }
 
 impl Studio {
+    /// What has to be looked at before saving and was not said to be, in
+    /// words for people and for agents.
+    fn not_looked_at(&self, yes: Accepted) -> Option<String> {
+        let mut out = Vec::new();
+        if !yes.findings && self.scans.iter().any(|s| s.check.has_tamper_findings()) {
+            out.push(
+                "Some pages have warnings about the printed content. Look at them and tick that \
+                 you have checked them before saving (accept_findings)."
+                    .to_owned(),
+            );
+        }
+        let by_content = |s: &&ReviewScan| s.check.lined_up_by == LinedUpBy::Content;
+        let weaker: Vec<String> = self
+            .scans
+            .iter()
+            .filter(by_content)
+            .map(|s| (s.check.page + 1).to_string())
+            .collect();
+        if !yes.weaker_check && !weaker.is_empty() {
+            let pages = if weaker.len() == 1 { "Page" } else { "Pages" };
+            let were = if weaker.len() == 1 { "was" } else { "were" };
+            out.push(format!(
+                "{pages} {} {were} lined up by the print, a weaker check than corner marks. \
+                 Compare with the paper and tick that you did before saving \
+                 (accept_weaker_check).",
+                weaker.join(", ")
+            ));
+        }
+        let ready = self.pdf.as_ref().map(|p| &p.ready);
+        if !yes.signature_break
+            && let Some(warning) = ready.and_then(|r| r.warning())
+        {
+            out.push(format!(
+                "{warning} Tick that this is fine before saving (accept_signature_break)."
+            ));
+        }
+        (!out.is_empty()).then(|| out.join(" "))
+    }
+
     /// One to try a command on: it writes nothing down.
     fn copy(&self) -> Self {
         Self {
@@ -229,7 +295,15 @@ impl Studio {
         let (was, now) = (old.scan_list(), self.scan_list());
         for (id, (page, strokes)) in &now {
             match was.get(id) {
-                None => out.push(format!("Add a scan of page {page} to the sign-back studio.")),
+                None => {
+                    let mut text = format!("Add a scan of page {page} to the sign-back studio.");
+                    let scan = self.scans.iter().find(|s| s.id == *id);
+                    if scan.is_some_and(|s| s.check.lined_up_by == LinedUpBy::Content) {
+                        text += " It is lined up by what is printed on the page, a weaker check \
+                                 than corner marks.";
+                    }
+                    out.push(text);
+                }
                 Some((_, before)) if before < strokes => {
                     let n = strokes - before;
                     let strokes = if n == 1 { "stroke" } else { "strokes" };
@@ -271,6 +345,7 @@ pub(super) fn new_studio(dir: Option<PathBuf>) -> SharedStudio {
         pdf: None,
         scans: Vec::new(),
         next: 0,
+        refused: None,
         reviews: Reviews::new(dir),
         kept: false,
     }))
@@ -337,6 +412,43 @@ impl<H: Host> Session<H> {
         lock(&self.studio).show(id)
     }
 
+    /// The scan refused last and page `page` (1-based), to match spots on.
+    pub(super) fn signback_refused_scan(&self, page: Option<u32>) -> Result<Response> {
+        let (bytes, scan, pages) = {
+            let st = lock(&self.studio);
+            let pdf = st.pdf()?;
+            let scan = st.refused.clone().ok_or(
+                "No scan was refused, so there is none to line up by hand. Add a scan first.",
+            )?;
+            (Arc::clone(&pdf.bytes), scan, pdf.pages.len())
+        };
+        let p = match page {
+            Some(p) if p >= 1 && (p as usize) <= pages => p as usize - 1,
+            None if pages == 1 => 0,
+            None => return Err(format!("Say which page: page 1 to {pages}.")),
+            Some(p) => return Err(format!("The PDF has no page {p}. Its pages: 1 to {pages}.")),
+        };
+        let exported = Exported::open(&bytes).map_err(|e| e.to_string())?;
+        let (picture, (w, h)) =
+            signback_core::scan::load_sized(&scan.bytes).map_err(|e| e.to_string())?;
+        let page_png = exported
+            .render(p, PAGE_PREVIEW_DPI)
+            .map(|img| signback_core::scan::png(&img))
+            .ok_or_else(|| format!("Page {} could not be drawn.", p + 1))?;
+        let size = exported.page_box(p).map(|b| (b.width_mm(), b.height_mm()));
+        let (page_width_mm, page_height_mm) = size.unwrap_or_default();
+        Ok(Response::SignbackRefused {
+            file_name: scan.name,
+            scan_png: base64(&preview_png(&picture, SPOT_PREVIEW_WIDTH)),
+            scan_width_px: w,
+            scan_height_px: h,
+            page: p + 1,
+            page_png: base64(&page_png),
+            page_width_mm,
+            page_height_mm,
+        })
+    }
+
     /// Puts the PDF at `path` in the studio, with its kept review. `sha256`
     /// is what it has to be.
     fn open_for_review(&self, path: PathBuf, sha256: Option<String>) -> Step {
@@ -346,8 +458,17 @@ impl<H: Host> Session<H> {
         }))
     }
 
-    pub(super) fn signback_add_scan(&mut self, page: Option<u32>) -> Result<Step> {
-        let (reference, pages) = {
+    pub(super) fn signback_add_scan(
+        &mut self,
+        page: Option<u32>,
+        line_up: Option<LineUpBy>,
+        again: bool,
+        spots: Vec<ScanSpot>,
+    ) -> Result<Step> {
+        if !spots.is_empty() && line_up.is_some() {
+            return Err("Give spots or line_up, not both: spots line the scan up by hand.".into());
+        }
+        let (reference, pages, refused) = {
             let st = lock(&self.studio);
             let pdf = st.pdf()?;
             if st.scans.len() >= MAX_SCANS {
@@ -355,24 +476,58 @@ impl<H: Host> Session<H> {
             }
             let reference = Reference {
                 bytes: Arc::clone(&pdf.bytes),
-                rounds: Arc::clone(&pdf.rounds),
+                ready: Arc::clone(&pdf.ready),
                 sha256: pdf.sha256.clone(),
             };
-            (reference, pdf.pages.len())
+            (reference, pdf.pages.len(), st.refused.clone())
         };
         let page = match page {
             None => None,
             Some(p) if p >= 1 && (p as usize) <= pages => Some(p as usize - 1),
-            Some(p) => return Err(format!("The PDF has no page {p}.")),
+            Some(p) => return Err(format!("The PDF has no page {p}. Its pages: 1 to {pages}.")),
         };
-        let Some(path) = self.host.pick_open(FileKind::Scan) else {
-            return Ok(Step::Reply(Response::Cancelled));
+        let scan = if again {
+            refused
+                .ok_or("No scan was refused, so there is none to try again. Pick a scan instead.")?
+        } else {
+            let Some(path) = self.host.pick_open(FileKind::Scan) else {
+                return Ok(Step::Reply(Response::Cancelled));
+            };
+            let bytes = read_limited(&path, MAX_SCAN_BYTES).map_err(|e| e.to_string())?;
+            ScanFile {
+                name: file_name(&path),
+                bytes: Arc::new(bytes),
+            }
         };
-        let name = file_name(&path);
-        let scan = read_limited(&path, MAX_SCAN_BYTES).map_err(|e| e.to_string())?;
+        let by = if spots.is_empty() {
+            line_up.map_or(LineUp::Auto, Into::into)
+        } else {
+            if page.is_none() && pages > 1 {
+                return Err(format!(
+                    "Say which page the spots are on: page 1 to {pages}."
+                ));
+            }
+            LineUp::Hand(spots.into_iter().map(Into::into).collect())
+        };
         let studio = Arc::clone(&self.studio);
         Ok(Step::Later(Box::new(move || {
-            check_scan(&studio, &reference, &scan, page, name).unwrap_or_else(Response::error)
+            match check_scan(&studio, &reference, &scan, (page, by)) {
+                Ok(response) => response,
+                Err((message, hint)) => {
+                    let mut st = lock(&studio);
+                    if st
+                        .pdf
+                        .as_ref()
+                        .is_some_and(|p| p.sha256 == reference.sha256)
+                    {
+                        st.refused = hint.is_some().then_some(scan);
+                    }
+                    Response::Error {
+                        message,
+                        scan: hint,
+                    }
+                }
+            }
         })))
     }
 
@@ -429,19 +584,15 @@ impl<H: Host> Session<H> {
         Ok(Response::Ok)
     }
 
-    pub(super) fn signback_save(&mut self, accept_findings: bool) -> Result<Step> {
+    pub(super) fn signback_save(&mut self, accepted: Accepted) -> Result<Step> {
         let (pdf_bytes, pdf_sha, pdf_path, suggested, pages) = {
             let st = lock(&self.studio);
             let pdf = st.pdf()?;
             if st.scans.is_empty() {
                 return Err("Add a scan of a signed page first.".into());
             }
-            if !accept_findings && st.scans.iter().any(|s| s.check.has_tamper_findings()) {
-                return Err(
-                    "Some pages have warnings about the printed content. Look at \
-                            them and tick that you have checked them before saving."
-                        .into(),
-                );
+            if let Some(message) = st.not_looked_at(accepted) {
+                return Err(message);
             }
             let pages: Vec<SignedPage> = st
                 .scans
@@ -462,7 +613,7 @@ impl<H: Host> Session<H> {
                 Arc::clone(&pdf.bytes),
                 pdf.sha256.clone(),
                 pdf.path.clone(),
-                signed_name(&pdf.name, pdf.rounds.len() + 1),
+                signed_name(&pdf.name, pdf.ready.rounds.len() + 1),
                 pages,
             )
         };
@@ -528,7 +679,7 @@ fn open_pdf(studio: &SharedStudio, path: PathBuf, sha256: Option<&str>) -> Resul
         return Err(MOVED.into());
     }
     let exported = Exported::open(&bytes).map_err(|e| e.to_string())?;
-    let rounds = Arc::new(signback_core::rounds(&bytes).map_err(|e| e.to_string())?);
+    let ready = Arc::new(signback_core::ready(&bytes).map_err(|e| e.to_string())?);
     let pages: PageSizes = (0..exported.page_count())
         .map(|p| {
             exported
@@ -539,12 +690,13 @@ fn open_pdf(studio: &SharedStudio, path: PathBuf, sha256: Option<&str>) -> Resul
     let mut st = lock(studio);
     let restored = st.reviews.restore(&found, pages.len());
     st.scans.clear();
+    st.refused = None;
     st.pdf = Some(StudioPdf {
         name: file_name(&path),
         bytes: Arc::new(bytes),
         pages,
         sha256: found,
-        rounds,
+        ready,
         signed: None,
         saved: restored.as_ref().is_some_and(|r| r.saved),
         path,
@@ -583,20 +735,38 @@ fn ink_view(ink: &Ink) -> Option<InkView> {
 /// The PDF a scan is checked against.
 struct Reference {
     bytes: Arc<Vec<u8>>,
-    rounds: Arc<Vec<Round>>,
+    ready: Arc<Ready>,
     sha256: String,
+}
+
+/// What may help with a scan that was refused with `e`.
+fn hint(e: &SignbackError) -> Option<ScanHint> {
+    // Pages that look alike need only which one it is.
+    let (alike_pages, line_up, by_hand) = match e {
+        SignbackError::Alike(pages) => (pages.iter().map(|p| p + 1).collect(), None, false),
+        SignbackError::Marks(_) => (Vec::new(), Some(LineUpBy::Content), true),
+        SignbackError::NoMatch(_) | SignbackError::Spots(_) => (Vec::new(), None, true),
+        _ => return None,
+    };
+    Some(ScanHint {
+        alike_pages,
+        line_up,
+        by_hand,
+    })
 }
 
 fn check_scan(
     studio: &SharedStudio,
     pdf: &Reference,
-    scan: &[u8],
-    page: Option<usize>,
-    name: String,
-) -> Result<Response> {
-    let exported = Exported::open(&pdf.bytes).map_err(|e| e.to_string())?;
-    let mut check = signback_core::check_signed(&exported, &pdf.bytes, &pdf.rounds, scan, page)
-        .map_err(|e| e.to_string())?;
+    scan: &ScanFile,
+    (page, by): (Option<usize>, LineUp),
+) -> std::result::Result<Response, (String, Option<ScanHint>)> {
+    let refused = |e: SignbackError| (e.to_string(), hint(&e));
+    let exported = Exported::open(&pdf.bytes).map_err(refused)?;
+    let rounds = &pdf.ready.rounds;
+    let mut check =
+        signback_core::check_signed(&exported, &pdf.bytes, rounds, &scan.bytes, page, by)
+            .map_err(refused)?;
     let aligned_png = preview_png(&check.aligned, PREVIEW_WIDTH);
     // The straightened scan is large; only its preview is kept.
     check.aligned = Rgb::empty();
@@ -607,27 +777,30 @@ fn check_scan(
 
     let mut st = lock(studio);
     if st.pdf.as_ref().map(|p| p.sha256.as_str()) != Some(pdf.sha256.as_str()) {
-        return Err("A different PDF was opened while the scan was being checked.".into());
+        let message = "A different PDF was opened while the scan was being checked.";
+        return Err((message.into(), None));
     }
     if let Some(other) = st.scans.iter().find(|s| s.check.page == check.page) {
-        return Err(format!(
+        let message = format!(
             "Page {} already has a scan ({}). Remove it first to use this one. If it is a copy \
              that somebody else signed, save the signed PDF and add it in the next round.",
             check.page + 1,
             other.name
-        ));
+        );
+        return Err((message, None));
     }
     let id = st.add(ReviewScan {
         id: 0,
-        name,
+        name: scan.name.clone(),
         original: check.ink.clone(),
         check,
         strokes: Vec::new(),
         aligned_png,
         page_png,
     });
+    st.refused = None;
     st.changed();
-    st.show(id)
+    st.show(id).map_err(|m| (m, None))
 }
 
 /// The pages signed in `rounds`, 1-based and in order.
@@ -674,6 +847,8 @@ fn record(v: &Verified) -> SignbackRecord {
                 match_score: p.match_score,
                 findings: p.findings,
                 ink_edits: p.ink_edits,
+                lined_up_by: p.lined_up_by.into(),
+                spots_by_hand: p.spots_by_hand,
             })
             .collect(),
     }

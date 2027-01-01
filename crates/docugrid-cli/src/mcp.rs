@@ -334,8 +334,11 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          mail_merge_table {table, name_by} says which settings the columns fill, a setting for each column \
          to add with set_document_setting, and the rows' names; preview's merge_row {table, row} (from 0) \
          shows one copy. \
-         Sign-back: signback_open_pdf takes an exported PDF, or a signed one for its next round; \
-         signback_add_scan checks a scan of a signed page against it, signback_save writes the signed PDF, \
+         Sign-back: signback_open_pdf takes an exported PDF, any other PDF, or a signed one for its next round; \
+         signback_add_scan checks a scan of a signed page against it (lined_up_by content is a weaker check \
+         than marks: pass its notes on; an error with by_hand can take spots the person points out on both \
+         pictures of signback_refused_scan), signback_save writes the signed PDF \
+         (set its accept_ options only when the person has looked at what they name), \
          and signback_next_round opens that one to add what others sign later. \
          Tools that open or write a file take \"file\": a full path inside these folders:\n",
     );

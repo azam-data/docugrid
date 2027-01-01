@@ -204,7 +204,7 @@ impl Agent {
         });
         let mut outcome = stopped.unwrap_or(AgentOutcome::Done);
         let mut note = detail;
-        if let Response::Error { message } = &response {
+        if let Response::Error { message, .. } = &response {
             if outcome == AgentOutcome::Done {
                 outcome = AgentOutcome::Failed;
             }

@@ -789,13 +789,11 @@ impl<H: Host> Session<H> {
             Err(message) => Step::Reply(Response::error(message)),
         };
         match step {
-            Step::Reply(Response::Error { message }) => {
+            Step::Reply(Response::Error { message, scan }) => {
                 let mut paths = scrub;
                 paths.extend(self.doc.external_paths());
-                Step::Reply(Response::error(scrub_paths(
-                    &message,
-                    paths.iter().map(PathBuf::as_path),
-                )))
+                let message = scrub_paths(&message, paths.iter().map(PathBuf::as_path));
+                Step::Reply(Response::Error { message, scan })
             }
             other => other,
         }
@@ -1333,11 +1331,25 @@ impl<H: Host> Session<H> {
             Request::SignbackDropReview { id } => reply(self.signback_drop_review(&id)?),
             Request::SignbackState => reply(self.signback_state()?),
             Request::SignbackShowScan { scan } => reply(self.signback_show_scan(scan)?),
-            Request::SignbackAddScan { page } => self.signback_add_scan(page),
+            Request::SignbackAddScan {
+                page,
+                line_up,
+                again,
+                spots,
+            } => self.signback_add_scan(page, line_up, again, spots),
+            Request::SignbackRefusedScan { page } => reply(self.signback_refused_scan(page)?),
             Request::SignbackErase { scan, strokes } => reply(self.signback_erase(scan, strokes)?),
             Request::SignbackUndoErase { scan } => reply(self.signback_undo_erase(scan)?),
             Request::SignbackRemoveScan { scan } => reply(self.signback_remove_scan(scan)?),
-            Request::SignbackSave { accept_findings } => self.signback_save(accept_findings),
+            Request::SignbackSave {
+                accept_findings,
+                accept_weaker_check,
+                accept_signature_break,
+            } => self.signback_save(signback_ops::Accepted {
+                findings: accept_findings,
+                weaker_check: accept_weaker_check,
+                signature_break: accept_signature_break,
+            }),
             Request::SignbackNextRound => self.signback_next_round(),
             Request::SignbackVerify => reply(self.signback_verify()?),
             Request::ResolvePills { references } => {

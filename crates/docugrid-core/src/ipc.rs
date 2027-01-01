@@ -24,6 +24,7 @@ use docugrid_typeset::theme::{
 use serde::{Deserialize, Serialize};
 
 use crate::sql_history::SqlRun;
+use signback_core::{LineUp, LinedUpBy};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Largest request accepted, in bytes (a large clipboard paste fits).
@@ -1243,8 +1244,31 @@ pub enum Request {
     /// gave it, and its ink as it is now.
     SignbackShowScan { scan: u32 },
     /// Step 1: pick a scan or photo of a signed page and check it against
-    /// the PDF. `page` (1-based) skips the search for the page.
+    /// the PDF. `page` (1-based) skips the search for the page. The scan is
+    /// lined up by the corner marks of a DocuGrid export, and by the print on
+    /// the page for any other PDF, which is a weaker check (`lined_up_by`
+    /// and `notes` say so). `line_up`: `marks` or `content` picks one. When
+    /// the answer is an error with `alike_pages`, ask the person which of
+    /// them it is; with `line_up`, the scan can be tried that way. `again`
+    /// tries the scan that was refused last, with no file to pick. With
+    /// `by_hand` in the error, the scan can be lined up by hand: `spots`
+    /// gives 3 or 4 places found on both the page and the scan
+    /// (`signback_refused_scan` shows them), with `page` and `again`; the
+    /// print still has to agree with them, and it is a weaker check.
     SignbackAddScan {
+        #[serde(default)]
+        page: Option<u32>,
+        #[serde(default)]
+        line_up: Option<LineUpBy>,
+        #[serde(default)]
+        again: bool,
+        #[serde(default)]
+        spots: Vec<ScanSpot>,
+    },
+    /// The scan refused last and a page of the PDF, as pictures with their
+    /// sizes, to find the same places on both for lining up by hand. `page`
+    /// (1-based) is needed when the PDF has more than one.
+    SignbackRefusedScan {
         #[serde(default)]
         page: Option<u32>,
     },
@@ -1257,11 +1281,18 @@ pub enum Request {
     SignbackUndoErase { scan: u32 },
     /// Drop a scan from the studio.
     SignbackRemoveScan { scan: u32 },
-    /// Step 3: merge the ink and save the signed PDF (asks where). Pages
-    /// with tamper warnings need `accept_findings`.
+    /// Step 3: merge the ink and save the signed PDF (asks where). Say yes
+    /// only for what a person looked at: `accept_findings` for pages with
+    /// tamper warnings, `accept_weaker_check` for scans lined up by content,
+    /// `accept_signature_break` for a PDF with `digital_signatures`. Without
+    /// one that is needed, nothing is saved and the answer names it.
     SignbackSave {
         #[serde(default)]
         accept_findings: bool,
+        #[serde(default)]
+        accept_weaker_check: bool,
+        #[serde(default)]
+        accept_signature_break: bool,
     },
     /// Open the signed PDF that `signback_save` just wrote, for the next
     /// sign-back round; answers like `signback_open_pdf`.
@@ -2529,6 +2560,9 @@ pub enum Response {
     /// A failure, in words for the user.
     Error {
         message: String,
+        /// For a scan that was refused: what to try.
+        #[serde(flatten, skip_serializing_if = "Option::is_none")]
+        scan: Option<ScanHint>,
     },
     /// The answer to a dry run (rule 6): what the command would do. Nothing
     /// was changed or written.
@@ -2868,6 +2902,12 @@ pub enum Response {
         round: usize,
         /// The pages signed in the rounds before (1-based).
         signed_pages: Vec<usize>,
+        /// Digital signatures in it: readers will say that the signed PDF
+        /// was changed after them.
+        digital_signatures: usize,
+        /// That warning, in words.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
         /// Its scans, by page.
         scans: Vec<ScanInfo>,
         /// A signed PDF was saved since the last change.
@@ -2883,6 +2923,21 @@ pub enum Response {
     },
     /// A checked scan.
     SignbackScan(ScanView),
+    /// The scan refused last and the page it is to be lined up with.
+    SignbackRefused {
+        file_name: String,
+        /// The scan as it is shown upright, PNG as base64, made smaller.
+        scan_png: String,
+        /// Its size before it was made smaller: what `scan_x` and `scan_y`
+        /// count in.
+        scan_width_px: u32,
+        scan_height_px: u32,
+        /// 1-based.
+        page: usize,
+        page_png: String,
+        page_width_mm: f64,
+        page_height_mm: f64,
+    },
     /// A scan's ink after brush strokes.
     SignbackInk {
         scan: u32,
@@ -3127,6 +3182,7 @@ impl Response {
     pub fn error(message: impl Into<String>) -> Self {
         Self::Error {
             message: message.into(),
+            scan: None,
         }
     }
 }
@@ -3471,6 +3527,32 @@ pub struct BrushStroke {
     pub radius_mm: f64,
 }
 
+/// A place found on both the page and the scan, to line it up by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ScanSpot {
+    /// On the page, mm from its left edge.
+    pub page_x_mm: f64,
+    /// On the page, mm from its top edge.
+    pub page_y_mm: f64,
+    /// On the scan, pixels from the left of the picture as shown upright.
+    pub scan_x: f64,
+    /// On the scan, pixels from its top.
+    pub scan_y: f64,
+}
+
+impl From<ScanSpot> for signback_core::Spot {
+    fn from(s: ScanSpot) -> Self {
+        Self {
+            page_x_mm: s.page_x_mm,
+            page_y_mm: s.page_y_mm,
+            scan_x: s.scan_x,
+            scan_y: s.scan_y,
+        }
+    }
+}
+
 /// A sign-back review kept on this PC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewView {
@@ -3485,6 +3567,20 @@ pub struct ReviewView {
     pub saved: bool,
 }
 
+/// How a scan that was refused may still be added, with `again`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScanHint {
+    /// It fits these pages (1-based) equally well: say which `page` it is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alike_pages: Vec<usize>,
+    /// The way to line it up that may work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_up: Option<LineUpBy>,
+    /// It can be lined up by hand, with `spots`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
+}
+
 /// A scan checked against the PDF.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ScanInfo {
@@ -3496,7 +3592,12 @@ pub struct ScanInfo {
     pub page_height_mm: f64,
     /// How far the picture was turned, in quarter turns clockwise.
     pub quarter_turns: u8,
+    /// `content` is a weaker check than `marks`.
+    pub lined_up_by: LineUpBy,
+    /// 0 when it was lined up by content.
     pub marks_found: usize,
+    /// Spots matched by hand to line it up; 0 when it lined itself up.
+    pub spots_by_hand: usize,
     /// How well the straightened scan matches the page (0 to 1).
     pub match_score: f64,
     /// Share of the page outside the picture.
@@ -3536,6 +3637,35 @@ pub struct FindingView {
     pub w_mm: f64,
     pub h_mm: f64,
     pub area_mm2: f64,
+}
+
+/// What a scan is lined up with its page by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum LineUpBy {
+    /// The four corner marks of a DocuGrid export.
+    Marks,
+    /// What is printed on the page.
+    Content,
+}
+
+impl From<LineUpBy> for LineUp {
+    fn from(by: LineUpBy) -> Self {
+        match by {
+            LineUpBy::Marks => Self::Marks,
+            LineUpBy::Content => Self::Content,
+        }
+    }
+}
+
+impl From<LinedUpBy> for LineUpBy {
+    fn from(by: LinedUpBy) -> Self {
+        match by {
+            LinedUpBy::Marks => Self::Marks,
+            LinedUpBy::Content => Self::Content,
+        }
+    }
 }
 
 /// The ink kept from a scan, placed on the page (mm from the top-left).
@@ -3581,6 +3711,10 @@ pub struct SignbackPageRecord {
     pub match_score: f64,
     pub findings: usize,
     pub ink_edits: usize,
+    /// `content` is a weaker check than `marks`.
+    pub lined_up_by: LineUpBy,
+    /// Spots matched by hand to line it up; 0 when it lined itself up.
+    pub spots_by_hand: usize,
 }
 
 /// A picture.

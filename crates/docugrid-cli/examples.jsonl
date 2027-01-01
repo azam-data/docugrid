@@ -85,6 +85,7 @@
 {"cmd":"signback_state"}
 {"cmd":"signback_show_scan","scan":1}
 {"cmd":"signback_add_scan","file":"C:\\Reports\\page1.png"}
+{"cmd":"signback_refused_scan","page":1}
 {"cmd":"signback_erase","scan":1,"strokes":[{"points":[[30,200],[40,200]],"radius_mm":3}]}
 {"cmd":"signback_undo_erase","scan":1}
 {"cmd":"signback_remove_scan","scan":1}

@@ -136,7 +136,7 @@ fn the_wrong_page_is_refused() {
     let p = page(1);
     let err =
         signback_core::check_with(opened(), &shoot(&p, &FLATBED), Some(0)).expect_err("wrong page");
-    assert!(matches!(err, SignbackError::NoMatch(_)), "{err}");
+    assert!(matches!(err, SignbackError::Marks(_)), "{err}");
 }
 
 #[test]
@@ -274,8 +274,15 @@ fn sign(mut sheet: Rgb, against: &[u8], x_mm: f64, pen: [f32; 3]) -> signback_co
     signature(&mut sheet, x_mm, 240.0, pen, 0.5);
     let rounds = signback_core::rounds(against).expect("can go round");
     let opened = Exported::open(against).unwrap();
-    signback_core::check_signed(&opened, against, &rounds, &shoot(&sheet, &FLATBED), None)
-        .expect("check")
+    signback_core::check_signed(
+        &opened,
+        against,
+        &rounds,
+        &shoot(&sheet, &FLATBED),
+        None,
+        signback_core::LineUp::Auto,
+    )
+    .expect("check")
 }
 
 fn merged(pdf: &[u8], check: &signback_core::Check) -> Vec<u8> {

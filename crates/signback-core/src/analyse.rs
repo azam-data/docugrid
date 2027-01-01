@@ -1,6 +1,9 @@
 //! Lining a scan up with its PDF page, keeping only the ink and checking
 //! for changes to the printed content.
 //!
+//! Steps 1 and 2 are for a PDF with corner marks; one without is lined up by
+//! its print ([`crate::content`]), and goes on from step 2.
+//!
 //! 1. **Page and turn.** The marks give up to four point pairs. Every page
 //!    whose shape fits, in each of the four quarter turns, is drawn small
 //!    and compared with the straightened scan; the best match wins.
@@ -25,9 +28,9 @@
 
 use crate::detect::{Corners, find_marks};
 use crate::geom::Homography;
-use crate::raster::{Gray, Mask, Rgb, chroma, components, luma};
+use crate::raster::{Component, Gray, Mask, Rgb, chroma, components, luma};
 use crate::reference::{Exported, PageBox};
-use crate::{Check, Finding, FindingKind, Ink, SignbackError};
+use crate::{Check, Finding, FindingKind, Ink, LineUp, LinedUpBy, SignbackError};
 
 /// Resolution the page is compared at.
 pub const DPI: f64 = 200.0;
@@ -39,6 +42,10 @@ const HALO: usize = 4;
 const TILE: usize = 160;
 /// Largest local shift searched (pixels at 200 dpi).
 const SHIFT: i64 = 6;
+/// Told with every check of a PDF without corner marks.
+pub const CONTENT_NOTE: &str = "This PDF has no corner marks, so the scan was lined up by what is \
+     printed on the page. That makes this check weaker: a small change to the print can be missed, \
+     and the ink can sit up to about a millimetre off. Compare the scan with the page yourself.";
 /// Lowest page match accepted.
 pub const MIN_MATCH: f64 = 0.55;
 
@@ -46,7 +53,117 @@ pub const MIN_MATCH: f64 = 0.55;
 /// 2 and 3 quarter turns clockwise of the page in the picture.
 const TURNS: [[usize; 4]; 4] = [[0, 1, 2, 3], [1, 3, 0, 2], [3, 2, 1, 0], [2, 0, 3, 1]];
 
-pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, SignbackError> {
+/// The largest page looked at, mm²: a little over A0. A larger one would take
+/// all the memory there is.
+const MAX_PAGE_MM2: f64 = 1.1e6;
+
+/// Lines `scan` up with a page of `pdf` in the way `by` says and checks it.
+///
+/// # Errors
+/// See [`SignbackError`].
+/// `shown` is the size of the picture before it was scaled down to `scan`,
+/// what spots given by hand count in.
+pub fn check(
+    pdf: &Exported,
+    scan: &Rgb,
+    shown: (u32, u32),
+    page: Option<usize>,
+    by: &LineUp,
+) -> Result<Check, SignbackError> {
+    let pages: Vec<usize> = match page {
+        Some(p) if p < pdf.page_count() => vec![p],
+        Some(p) => {
+            return Err(SignbackError::Pdf(format!(
+                "the PDF has {} pages, not {}",
+                pdf.page_count(),
+                p + 1
+            )));
+        }
+        None => (0..pdf.page_count()).collect(),
+    };
+    let pages: Vec<usize> = pages
+        .into_iter()
+        .filter(|&p| {
+            let size = pdf.page_box(p).map(|b| b.width_mm() * b.height_mm());
+            size.is_some_and(|mm2| mm2 <= MAX_PAGE_MM2)
+        })
+        .collect();
+    if pages.is_empty() {
+        return Err(SignbackError::Pdf(
+            "the page is larger than an A0 poster, too large for sign-back".into(),
+        ));
+    }
+
+    if let LineUp::Hand(spots) = by {
+        let p = match (page, pdf.page_count()) {
+            (Some(p), _) => p,
+            (None, 1) => 0,
+            (None, n) => {
+                return Err(SignbackError::Spots(format!(
+                    "say which page the spots are on: page 1 to {n}"
+                )));
+            }
+        };
+        let scale = scan.w as f64 / f64::from(shown.0);
+        let placed = crate::content::place_by_hand(pdf, scan, scale, p, spots)?;
+        let laid = Laid {
+            page: placed.page,
+            turn: placed.turn,
+            map: placed.map,
+            marks: 0,
+            held: placed.held,
+        };
+        let mut c = compare(pdf, scan, laid)?;
+        c.spots_by_hand = spots.len();
+        c.notes.insert(
+            1,
+            format!(
+                "It was lined up from the {} spots that were matched by hand, then checked against \
+                 the print.",
+                spots.len()
+            ),
+        );
+        return Ok(c);
+    }
+    let marked = pdf.has_marks(&pages);
+    if *by == LineUp::Marks && !marked {
+        return Err(SignbackError::Marks(
+            "this PDF has no corner marks. It can be lined up by content, which is a weaker check"
+                .into(),
+        ));
+    }
+    let laid = if marked && *by != LineUp::Content {
+        by_marks(pdf, scan, &pages)?
+    } else {
+        by_content(pdf, scan, &pages)?
+    };
+    compare(pdf, scan, laid)
+}
+
+/// Where a page lies on the scan, and how that was found.
+struct Laid {
+    page: usize,
+    turn: usize,
+    /// From page pixels at [`DPI`] to scan pixels.
+    map: Homography,
+    /// Corner marks used; 0 when it was the page's content.
+    marks: usize,
+    /// Centres of the printed parts found on the scan, mm (content only).
+    held: Vec<(f64, f64)>,
+}
+
+fn by_content(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Laid, SignbackError> {
+    let p = crate::content::place(pdf, scan, pages)?;
+    Ok(Laid {
+        page: p.page,
+        turn: p.turn,
+        map: p.map,
+        marks: 0,
+        held: p.held,
+    })
+}
+
+fn by_marks(pdf: &Exported, scan: &Rgb, pages: &[usize]) -> Result<Laid, SignbackError> {
     let long_mm = (0..pdf.page_count())
         .filter_map(|i| pdf.page_box(i))
         .map(|b| b.width_mm().max(b.height_mm()))
@@ -63,25 +180,14 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
             .collect();
         return Err(SignbackError::Marks(format!(
             "could not find the corner marks at the {} of the picture. Scan the whole page \
-             (all four corners, with a little space around them), flat and in focus",
+             (all four corners, with a little space around them), flat and in focus. If the \
+             corners are cut off, it can be lined up by content, which is a weaker check",
             missing.join(", ")
         )));
     }
-    let pages: Vec<usize> = match page {
-        Some(p) if p < pdf.page_count() => vec![p],
-        Some(p) => {
-            return Err(SignbackError::Pdf(format!(
-                "the PDF has {} pages, not {}",
-                pdf.page_count(),
-                p + 1
-            )));
-        }
-        None => (0..pdf.page_count()).collect(),
-    };
-
     // 1. Page and turn.
     let mut scored: Vec<(f64, usize, usize)> = Vec::new();
-    for &p in &pages {
+    for &p in pages {
         let Some(pb) = pdf.page_box(p) else { continue };
         let fits: Vec<usize> = (0..4).filter(|&t| shape_fits(&corners, &pb, t)).collect();
         if fits.is_empty() {
@@ -95,8 +201,7 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
             let Some(h) = homography(&corners, &pb, t, ID_DPI) else {
                 continue;
             };
-            let (warped, _) = warp(scan, &h, rg.w, rg.h, None);
-            let wn = normalise(&warped, &rg).gray();
+            let wn = normalise(&warp(scan, &h, rg.w, rg.h, None), &rg).gray();
             scored.push((match_score(&rg, &wn), p, t));
         }
     }
@@ -121,7 +226,7 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
                     continue;
                 };
                 let rg = reference.gray();
-                let (warped, _) = warp(scan, &h, rg.w, rg.h, None);
+                let warped = warp(scan, &h, rg.w, rg.h, None);
                 let s = match_score(&rg, &normalise(&warped, &rg).gray());
                 if fine.is_none_or(|(b, _, _)| s > b) {
                     fine = Some((s, p, t));
@@ -133,13 +238,17 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
         }
     }
     let Some((score, p, turn)) = best else {
-        return Err(SignbackError::NoMatch(
-            "the scan's shape does not fit any page of this PDF".into(),
+        return Err(SignbackError::Marks(
+            "the scan's corner marks do not fit any page of this PDF. If the corners are cut \
+             off, it can be lined up by content, which is a weaker check"
+                .into(),
         ));
     };
     if score < MIN_MATCH {
-        return Err(SignbackError::NoMatch(format!(
-            "the scan does not look like {} of this PDF (match {:.0} %)",
+        return Err(SignbackError::Marks(format!(
+            "lined up by its corner marks, the scan does not look like {} of this PDF (match \
+             {:.0} %). If the corners are cut off, it can be lined up by content, which is a \
+             weaker check",
             if pages.len() == 1 {
                 format!("page {}", p + 1)
             } else {
@@ -151,19 +260,34 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
     let pb = pdf
         .page_box(p)
         .ok_or_else(|| SignbackError::Pdf("page vanished".into()))?;
+    let h = homography(&corners, &pb, turn, DPI)
+        .ok_or_else(|| SignbackError::Marks("the corner marks do not form a page".into()))?;
+    Ok(Laid {
+        page: p,
+        turn,
+        map: h,
+        marks: found,
+        held: Vec::new(),
+    })
+}
+
+/// Straightens the scan and compares it with the page it was laid on.
+fn compare(pdf: &Exported, scan: &Rgb, laid: Laid) -> Result<Check, SignbackError> {
+    let (p, h, found) = (laid.page, laid.map, laid.marks);
+    let pb = pdf
+        .page_box(p)
+        .ok_or_else(|| SignbackError::Pdf("page vanished".into()))?;
     let reference = pdf
         .render(p, DPI)
         .ok_or_else(|| SignbackError::Pdf(format!("could not draw page {}", p + 1)))?;
     let rg = reference.gray();
-    let h = homography(&corners, &pb, turn, DPI)
-        .ok_or_else(|| SignbackError::Marks("the corner marks do not form a page".into()))?;
-
     // 2. Straighten, then refine locally.
-    let (first, _) = warp(scan, &h, rg.w, rg.h, None);
+    let first = warp(scan, &h, rg.w, rg.h, None);
     let field = shift_field(&rg, &normalise(&first, &rg).gray());
-    let (warped, outside) = warp(scan, &h, rg.w, rg.h, Some(&field));
+    let warped = warp(scan, &h, rg.w, rg.h, Some(&field));
     // 3. Even out the light.
     let wn = normalise(&warped, &rg);
+    let outside = warped.1;
     let wg = wn.gray();
     let match_score_full = match_score(&rg, &wg);
 
@@ -172,9 +296,30 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
     let ink = cut_ink(&ink_mask, &wn, &pb);
     // 5. Tamper checks.
     let colour = colour_ink(&reference, &wn);
-    let findings = tamper(&rg, &wg, &colour, &outside, &pb);
+    let marks = (found > 0).then(|| pb.marks_px(DPI));
+    let findings = tamper(&rg, &wg, &colour, &outside, marks.as_ref());
 
     let mut notes = Vec::new();
+    if found == 0 {
+        content_notes(&laid.held, ink.as_ref(), &mut notes);
+        if pdf.lacks_fonts() {
+            notes.push(
+                "This PDF leaves out some of its fonts, so the letters on the paper may be shaped \
+                 a little differently from those they are compared with. Small warnings can come \
+                 from that; look at each."
+                    .to_owned(),
+            );
+        }
+        let (a, b) = (h.apply(0.0, 0.0), h.apply(rg.w as f64, rg.h as f64));
+        let across = (rg.w as f64).hypot(rg.h as f64);
+        let dpi = (a.0 - b.0).hypot(a.1 - b.1) / across * DPI;
+        if dpi < 130.0 {
+            notes.push(format!(
+                "The page has only about {dpi:.0} dots per inch in this picture, so thin lines may \
+                 be reported as missing. 200 or more is better."
+            ));
+        }
+    }
     if found == 3 {
         notes.push(
             "Only three corner marks were found; the page was straightened from those three \
@@ -200,8 +345,14 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
     }
     Ok(Check {
         page: p,
-        quarter_turns: turn as u8,
+        quarter_turns: laid.turn as u8,
+        lined_up_by: if found == 0 {
+            LinedUpBy::Content
+        } else {
+            LinedUpBy::Marks
+        },
         marks_found: found,
+        spots_by_hand: 0,
         match_score: match_score_full,
         outside_share: out_share,
         ink,
@@ -210,6 +361,37 @@ pub fn check(pdf: &Exported, scan: &Rgb, page: Option<usize>) -> Result<Check, S
         scan_sha256: String::new(),
         aligned: wn,
     })
+}
+
+/// What a check without corner marks can't promise.
+fn content_notes(held: &[(f64, f64)], ink: Option<&Ink>, notes: &mut Vec<String>) {
+    /// How far from the print the place of the ink is still sure, mm.
+    const SURE_MM: f64 = 45.0;
+    notes.push(CONTENT_NOTE.to_owned());
+    let Some(ink) = ink else { return };
+    let (sx, sy) = (
+        ink.w_mm / ink.width_px as f64,
+        ink.h_mm / ink.height_px as f64,
+    );
+    let (mut all, mut far) = (0usize, 0usize);
+    for y in (0..ink.height_px).step_by(4) {
+        for x in (0..ink.width_px).step_by(4) {
+            if ink.rgba[(y * ink.width_px + x) * 4 + 3] < 128 {
+                continue;
+            }
+            all += 1;
+            let (mx, my) = (ink.x_mm + x as f64 * sx, ink.y_mm + y as f64 * sy);
+            let near = held.iter().any(|h| (h.0 - mx).hypot(h.1 - my) <= SURE_MM);
+            far += usize::from(!near);
+        }
+    }
+    if far * 10 > all {
+        notes.push(
+            "Some of the ink is far from any print, so it may sit a few millimetres off on the \
+             page. Compare its place with the paper."
+                .to_owned(),
+        );
+    }
 }
 
 /// Does the quadrilateral of found marks have this page's shape in turn
@@ -279,7 +461,7 @@ impl ShiftField {
 
 /// Samples the scan for every page pixel. Returns the picture and the mask
 /// of page pixels that fall outside the scan.
-fn warp(
+pub(crate) fn warp(
     scan: &Rgb,
     h: &Homography,
     w: usize,
@@ -307,8 +489,8 @@ fn warp(
 }
 
 /// Divides the picture by the paper brightness, measured tile by tile where
-/// the PDF page is blank.
-fn normalise(img: &Rgb, reference: &Gray) -> Rgb {
+/// the PDF page is blank and the scan reaches.
+pub(crate) fn normalise((img, outside): &(Rgb, Mask), reference: &Gray) -> Rgb {
     let tile = (img.w.max(img.h) / 24).max(8);
     let cols = img.w.div_ceil(tile);
     let rows = img.h.div_ceil(tile);
@@ -320,7 +502,7 @@ fn normalise(img: &Rgb, reference: &Gray) -> Rgb {
             for y in ty * tile..((ty + 1) * tile).min(img.h) {
                 for x in tx * tile..((tx + 1) * tile).min(img.w) {
                     let i = y * img.w + x;
-                    if reference.v[i] > 0.95 {
+                    if reference.v[i] > 0.95 && !outside.v[i] {
                         vals.push(luma(img.v[i]));
                     }
                 }
@@ -396,7 +578,7 @@ fn normalise(img: &Rgb, reference: &Gray) -> Rgb {
 
 /// How well the scan shows the PDF page: F1 of dark-pixel overlap,
 /// allowing one pixel of slack.
-fn match_score(reference: &Gray, scan: &Gray) -> f64 {
+pub(crate) fn match_score(reference: &Gray, scan: &Gray) -> f64 {
     let p = reference.threshold(0.5);
     let s = scan.threshold(0.55);
     let (pc, sc) = (p.count(), s.count());
@@ -413,6 +595,101 @@ fn match_score(reference: &Gray, scan: &Gray) -> f64 {
     } else {
         2.0 * recall * precision / (recall + precision)
     }
+}
+
+/// A printed tile of the page and where it fits best on the straightened scan.
+pub(crate) struct TileShift {
+    /// Its centre, page pixels.
+    pub x: f64,
+    pub y: f64,
+    /// How far off it is.
+    pub dx: f64,
+    pub dy: f64,
+    /// It is on the scan.
+    pub fits: bool,
+    /// Its place is sure in both directions; along a rule it isn't.
+    pub firm: bool,
+}
+
+/// Looks for each printed tile of the page, `side` pixels wide, on the
+/// straightened scan, up to `reach` pixels around its place.
+pub(crate) fn tile_shifts(page: &Gray, scan: &Gray, side: usize, reach: i64) -> Vec<TileShift> {
+    /// Correlation of a tile that is there.
+    const FITS: f64 = 0.6;
+    let n = (2 * reach + 1) as usize;
+    let mut out = Vec::new();
+    for ty in 0..page.h / side {
+        for tx in 0..page.w / side {
+            let (x0, y0) = (tx * side, ty * side);
+            let spots: Vec<(usize, usize, f64)> = (y0..y0 + side)
+                .step_by(2)
+                .flat_map(|y| (x0..x0 + side).step_by(2).map(move |x| (x, y)))
+                .map(|(x, y)| (x, y, f64::from(page.get(x, y))))
+                .collect();
+            let count = spots.len() as f64;
+            let printed = spots.iter().filter(|s| s.2 < 0.6).count();
+            let mean = spots.iter().map(|s| s.2).sum::<f64>() / count;
+            let var: f64 = spots.iter().map(|s| (s.2 - mean).powi(2)).sum();
+            // Needs some print, and some paper beside it.
+            if printed * 40 < spots.len() || var < count * 0.01 {
+                continue;
+            }
+            let mut like = vec![-1.0f64; n * n];
+            for dy in -reach..=reach {
+                for dx in -reach..=reach {
+                    let (mut s, mut ss, mut sp) = (0.0f64, 0.0f64, 0.0f64);
+                    for &(x, y, p) in &spots {
+                        let (u, v) = (x as i64 + dx, y as i64 + dy);
+                        let q = if u < 0 || v < 0 || u >= scan.w as i64 || v >= scan.h as i64 {
+                            1.0
+                        } else {
+                            f64::from(scan.get(u as usize, v as usize))
+                        };
+                        s += q;
+                        ss += q * q;
+                        sp += p * q;
+                    }
+                    let own = (ss - s * s / count).max(1e-9);
+                    like[((dy + reach) as usize) * n + (dx + reach) as usize] =
+                        (sp - mean * s) / (var * own).sqrt();
+                }
+            }
+            let Some((best, &top)) = like.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1))
+            else {
+                continue;
+            };
+            let (bx, by) = (best % n, best / n);
+            let inner = (1..n - 1).contains(&bx) && (1..n - 1).contains(&by);
+            let mut shift = (bx as f64 - reach as f64, by as f64 - reach as f64);
+            let mut firm = false;
+            if inner {
+                let peak = |l: f64, r: f64| {
+                    let den = l - 2.0 * top + r;
+                    if den.abs() < 1e-9 {
+                        0.0
+                    } else {
+                        (0.5 * (l - r) / den).clamp(-0.5, 0.5)
+                    }
+                };
+                shift.0 += peak(like[best - 1], like[best + 1]);
+                shift.1 += peak(like[best - n], like[best + n]);
+                let at = |x: usize, y: usize| like[y.min(n - 1) * n + x.min(n - 1)];
+                // Within reach; near its end, only one side can tell.
+                let across = at(bx.saturating_sub(3), by).max(at(bx + 3, by));
+                let down = at(bx, by.saturating_sub(3)).max(at(bx, by + 3));
+                firm = top - across > 0.12 && top - down > 0.12;
+            }
+            out.push(TileShift {
+                x: (x0 as f64) + side as f64 / 2.0,
+                y: (y0 as f64) + side as f64 / 2.0,
+                dx: shift.0,
+                dy: shift.1,
+                fits: top >= FITS,
+                firm,
+            });
+        }
+    }
+    out
 }
 
 /// Leftover shift per 20 mm tile, by brute-force search of whole-pixel
@@ -558,12 +835,23 @@ fn ink_mask(reference: &Rgb, rg: &Gray, scan: &Rgb, outside: &Mask) -> Mask {
         let l = luma(*c);
         m.v[i] = !outside.v[i] && ((rmin.v[i] - l > 0.28 && l < 0.75) || colour.v[i]);
     }
-    // Drop dust: specks under 0.3 mm².
+    // Drop dust: specks under 0.3 mm². Drop the desk too, where it shows as a
+    // strip along the edge of the page.
     let ppm = DPI / 25.4;
+    let strip = (6.0 * ppm) as usize;
+    let near = (1.5 * ppm) as usize;
+    let along_edge = |c: &Component| {
+        let touches = c.x0 < near || c.y0 < near || c.x1 + near >= m.w || c.y1 + near >= m.h;
+        let inner = |&&i: &&usize| {
+            let (x, y) = (i % m.w, i / m.w);
+            x >= strip && y >= strip && x + strip < m.w && y + strip < m.h
+        };
+        touches && c.pixels.iter().filter(inner).count() * 20 < c.area
+    };
     let min_area = (0.3 * ppm * ppm) as usize;
     let mut clean = Mask::new(m.w, m.h);
     for c in components(&m, usize::MAX) {
-        if c.area >= min_area {
+        if c.area >= min_area && !along_edge(&c) {
             for &p in &c.pixels {
                 clean.v[p] = true;
             }
@@ -626,12 +914,18 @@ fn cut_ink(mask: &Mask, scan: &Rgb, pb: &PageBox) -> Option<Ink> {
 }
 
 /// Marks over print and missing print.
-fn tamper(rg: &Gray, wg: &Gray, colour: &Mask, outside: &Mask, pb: &PageBox) -> Vec<Finding> {
+fn tamper(
+    rg: &Gray,
+    wg: &Gray,
+    colour: &Mask,
+    outside: &Mask,
+    marks: Option<&[(f64, f64); 4]>,
+) -> Vec<Finding> {
     let ppm = DPI / 25.4;
     // The corner marks are not content: a thumb or a fold over one is fine.
     let mut skip = outside.dilate(4);
     let r = (2.5 * ppm) as i64;
-    for (mx, my) in pb.marks_px(DPI) {
+    for &(mx, my) in marks.into_iter().flatten() {
         for y in (my as i64 - r).max(0)..(my as i64 + r).min(skip.h as i64) {
             for x in (mx as i64 - r).max(0)..(mx as i64 + r).min(skip.w as i64) {
                 skip.v[y as usize * skip.w + x as usize] = true;

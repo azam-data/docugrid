@@ -21,6 +21,7 @@ serde_json.workspace = true
 schemars.workspace = true
 
 [dev-dependencies]
+lopdf.workspace = true
 # For the sample PDF and scans of the sign-back tests.
 docugrid-ast = { path = "../docugrid-ast" }
 docugrid-charts = { path = "../docugrid-charts" }

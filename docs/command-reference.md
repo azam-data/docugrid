@@ -420,6 +420,16 @@ One scan in the studio with its pictures, as `signback_add_scan` gave it, and it
 {"cmd":"signback_show_scan","scan":1}
 ```
 
+### signback_refused_scan
+
+The scan refused last and a page of the PDF, as pictures with their sizes, to find the same places on both for lining up by hand. `page` (1-based) is needed when the PDF has more than one.
+
+- `page` (whole number)
+
+```json
+{"cmd":"signback_refused_scan","page":1}
+```
+
 ### resolve_pills
 
 Current values of Data Pill references.
@@ -2022,10 +2032,13 @@ Sign-back Review Studio, step 1: pick the exported PDF that was printed and sign
 
 ### signback_add_scan
 
-Step 1: pick a scan or photo of a signed page and check it against the PDF. `page` (1-based) skips the search for the page.
+Step 1: pick a scan or photo of a signed page and check it against the PDF. `page` (1-based) skips the search for the page. The scan is lined up by the corner marks of a DocuGrid export, and by the print on the page for any other PDF, which is a weaker check (`lined_up_by` and `notes` say so). `line_up`: `marks` or `content` picks one. When the answer is an error with `alike_pages`, ask the person which of them it is; with `line_up`, the scan can be tried that way. `again` tries the scan that was refused last, with no file to pick. With `by_hand` in the error, the scan can be lined up by hand: `spots` gives 3 or 4 places found on both the page and the scan (`signback_refused_scan` shows them), with `page` and `again`; the print still has to agree with them, and it is a weaker check.
 
+- `again` (true or false)
 - `file` (text): Full path of the file to open, inside a folder this agent was given.
+- `line_up` (`marks`, `content`)
 - `page` (whole number)
+- `spots` (list of ScanSpot)
 
 ```json
 {"cmd":"signback_add_scan","file":"C:\\Reports\\page1.png"}
@@ -2108,9 +2121,11 @@ Export an editable Word copy (asks where).
 
 ### signback_save
 
-Step 3: merge the ink and save the signed PDF (asks where). Pages with tamper warnings need `accept_findings`.
+Step 3: merge the ink and save the signed PDF (asks where). Say yes only for what a person looked at: `accept_findings` for pages with tamper warnings, `accept_weaker_check` for scans lined up by content, `accept_signature_break` for a PDF with `digital_signatures`. Without one that is needed, nothing is saved and the answer names it.
 
 - `accept_findings` (true or false)
+- `accept_signature_break` (true or false)
+- `accept_weaker_check` (true or false)
 - `file` (text): Full path of the file to write, inside a folder this agent may export to.
 
 ```json

@@ -2,6 +2,7 @@
 **/target/
 *.pdf
 !crates/**/testdata/*.pdf
+!crates/**/samples/*.pdf
 .DS_Store
 Thumbs.db
 /dictionaries/

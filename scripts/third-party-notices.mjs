@@ -95,6 +95,7 @@ for (const name of Object.keys(pkg.dependencies ?? {}).sort()) {
 // Files kept in this repository.
 const extra = [
   ['DuckDB 1.5.4 (duckdb.dll, MIT)', 'packaging/licences/duckdb-1.5.4-LICENSE.txt'],
+  ['Foxit fonts in hayro-interpret (stand-ins for the standard PDF fonts, BSD-3-Clause)', 'packaging/licences/foxit-fonts-LICENSE.txt'],
   ['typst-layout (patched copy, Apache-2.0)', 'vendor/typst-layout/LICENSE'],
   ['krilla ICC profiles (patched krilla copy)', 'vendor/krilla/icc/LICENSE'],
   ['MiTeX (LaTeX equations, Apache-2.0)', 'crates/docugrid-typeset/mitex/LICENSE'],
