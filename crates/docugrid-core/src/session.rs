@@ -24,7 +24,7 @@ use docugrid_ast::{
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
-use docugrid_media::{AssetStore, ExportPreset, Format, ImportOptions};
+use docugrid_media::{AssetStore, ExportPreset, Format};
 use docugrid_pipeline::{
     DATA_QUERIES_VERSION, DataQueries, Delimiter, ExternalPath, Id, Input as PipelineInput,
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
@@ -74,6 +74,8 @@ mod outline_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 use paste_ops::{Clip, PasteTo};
+#[path = "picture_ops.rs"]
+pub(crate) mod picture_ops;
 #[path = "pivot_ops.rs"]
 mod pivot_ops;
 use pivot_ops::PivotAsk;
@@ -1380,6 +1382,7 @@ impl<H: Host> Session<H> {
             Request::Fonts => reply(self.fonts()),
             Request::SetDocumentFont { font, scope } => reply(self.set_document_font(font, scope)?),
             Request::SetWholeFonts { on } => reply(self.set_whole_fonts(on)?),
+            Request::SetFullPictures { on } => reply(self.set_full_pictures(on)?),
             Request::SetHyphenation { on, scope } => reply(self.set_hyphenation(on, scope)?),
             Request::SetReportLook { look, scope } => reply(self.set_report_look(look, scope)?),
             Request::SaveStyle { id, style, scope } => reply(match scope {
@@ -1407,15 +1410,18 @@ impl<H: Host> Session<H> {
                 section.as_deref(),
                 all_pages.map(|all| *all),
             )?),
-            Request::InsertImage => reply(self.insert_image()?),
-            Request::AddImage { data_base64 } => reply(self.add_image(&data_base64)?),
+            Request::InsertImage { as_shapes } => reply(self.insert_image(as_shapes)?),
+            Request::AddImage {
+                data_base64,
+                as_shapes,
+            } => reply(self.add_image(&data_base64, as_shapes)?),
             Request::Asset { name } => {
                 let bytes = self
                     .doc
                     .assets
                     .get(&name)
                     .ok_or("there is no such picture in the document")?;
-                reply(Response::Image(image_view(&name, bytes, 0, 0)))
+                reply(Response::Image(picture_ops::image_view(&name, bytes, 0, 0)))
             }
             Request::OpenLink { url } => {
                 if !is_openable_link(&url) {
@@ -1975,6 +1981,7 @@ impl<H: Host> Session<H> {
             locked_file: self.locked.as_ref().map(|l| l.from.name()),
             sample_tables: samples.typed,
             sample_pivots: samples.pivots,
+            keep_full_pictures: doc.theme.keep_full_pictures,
         }
     }
 
@@ -2525,30 +2532,6 @@ impl<H: Host> Session<H> {
         self.doc.samples = None;
         self.doc.changes.mark();
         Ok(Response::State(self.state()))
-    }
-
-    fn insert_image(&mut self) -> Result<Response> {
-        let Some(path) = self.host.pick_open(FileKind::Image) else {
-            return Ok(Response::Cancelled);
-        };
-        let bytes = read_limited(&path, 64 * 1024 * 1024).map_err(|e| e.to_string())?;
-        self.import_image(&bytes)
-    }
-
-    /// Brings a picture's bytes into the document through the image
-    /// pipeline (type from the bytes, size limits, re-encoded).
-    fn import_image(&mut self, bytes: &[u8]) -> Result<Response> {
-        let asset =
-            docugrid_media::import(bytes, &ImportOptions::default()).map_err(|e| e.to_string())?;
-        let view = image_view(&asset.name, &asset.bytes, asset.width, asset.height);
-        let ext = asset.format.ext();
-        self.doc
-            .package
-            .add_asset(ext, asset.bytes.clone())
-            .map_err(|e| e.to_string())?;
-        self.doc.assets.insert(asset);
-        self.doc.changes.mark();
-        Ok(Response::Image(view))
     }
 
     // ----- calc ---------------------------------------------------------------
@@ -3407,7 +3390,7 @@ fn no_undo_step(req: &Request) -> bool {
             | Request::DataSqlClearLog
             | Request::DataSqlClearHistory
             // A picture is in the file once an edit shows it.
-            | Request::InsertImage
+            | Request::InsertImage { .. }
             | Request::AddImage { .. }
     )
 }
@@ -3482,21 +3465,6 @@ fn linked_views(list: &[docugrid_pipeline::LinkedFile]) -> Vec<LinkedFileView> {
             approved: f.approved,
         })
         .collect()
-}
-
-fn image_view(name: &str, bytes: &[u8], width: u32, height: u32) -> ImageView {
-    let mime = match Format::sniff(bytes) {
-        Some(Format::Png) => "image/png",
-        Some(Format::Jpeg) => "image/jpeg",
-        Some(Format::Svg) | None => "image/svg+xml",
-    };
-    ImageView {
-        asset: name.to_owned(),
-        mime: mime.into(),
-        data_base64: base64(bytes),
-        width,
-        height,
-    }
 }
 
 /// IPC layer names to the typesetter's.

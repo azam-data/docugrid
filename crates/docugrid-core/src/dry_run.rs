@@ -233,8 +233,14 @@ impl<H: Host> Session<H> {
                 typed = None;
             }
             would.extend(studio_told(&self.studio, &studio));
-            if let (false, Response::Document { notes, .. }) = (would.is_empty(), response) {
-                would.extend(notes);
+            if !would.is_empty() {
+                match response {
+                    Response::Document { notes, .. } | Response::Pasted { notes, .. } => {
+                        would.extend(notes);
+                    }
+                    Response::Image(picture) => would.extend(picture.note),
+                    _ => {}
+                }
             }
             if would.is_empty() {
                 would.push(NOTHING.to_owned());

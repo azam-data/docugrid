@@ -2727,6 +2727,7 @@ dependencies = [
  "docugrid-svg",
  "fast_image_resize",
  "image",
+ "moxcms",
  "mozjpeg-rs",
  "oxipng",
  "roxmltree",

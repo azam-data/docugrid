@@ -80,6 +80,17 @@ pub(super) fn told(old: &OpenDoc, new: &OpenDoc, calc: Option<CalcStep<'_>>) -> 
             .to_owned(),
         );
     }
+    if was.keep_full_pictures != new.theme.keep_full_pictures {
+        was.keep_full_pictures = new.theme.keep_full_pictures;
+        out.push(
+            if was.keep_full_pictures {
+                "Keep all the pixels of pictures added from then on, which makes the file larger."
+            } else {
+                "Make pictures added from then on smaller, to what the page can show."
+            }
+            .to_owned(),
+        );
+    }
     let look = apart(&was, &new.theme);
     if !look.is_empty() {
         out.push(detailed("Change the look of the report", &look));

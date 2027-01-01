@@ -91,7 +91,8 @@ export function toast(message, tone = 'info') {
   const t = h('div', { class: `toast toast-${tone}`, role: 'status' }, message);
   box.appendChild(t);
   window.clearTimeout(toastTimer);
-  window.setTimeout(() => t.remove(), tone === 'error' ? 7000 : 3500);
+  // Errors, and what takes longer to read, stay longer.
+  window.setTimeout(() => t.remove(), tone === 'error' || message?.length > 80 ? 7000 : 3500);
 }
 
 /**

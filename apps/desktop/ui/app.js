@@ -104,7 +104,7 @@
     const t = h("div", { class: `toast toast-${tone}`, role: "status" }, message);
     box3.appendChild(t);
     window.clearTimeout(toastTimer);
-    window.setTimeout(() => t.remove(), tone === "error" ? 7e3 : 3500);
+    window.setTimeout(() => t.remove(), tone === "error" || message?.length > 80 ? 7e3 : 3500);
   }
   function typeOver(box3, text, start2, end) {
     if (box3.value.slice(start2, end) === text) return;
@@ -17861,6 +17861,3133 @@
     $("math-insert").addEventListener("click", finish);
   }
 
+  // src/pasting.js
+  var MODES = [
+    ["keep", "Keep the formatting", "Fonts, sizes, colours and alignment come along, with tables and pictures (as Ctrl+V does)"],
+    ["match", "Match the report's style", "Headings, lists, tables, pictures, bold and italic stay; fonts and colours are the report's"],
+    ["text", "Text only", "Plain text without tables or pictures (Ctrl+Shift+V)"],
+    ["picture", "As a picture", "A picture of what was copied, when the other app gives one (Excel cells and charts, screenshots)"]
+  ];
+  var labelOf = (mode) => MODES.find((m) => m[0] === mode)[1];
+  var pasting = {
+    /** How the next paste comes in, chosen in the Paste menu, or null. */
+    next: null,
+    /** Ctrl+Shift+V is down: this paste is text only. */
+    plain: false,
+    /** The last paste, `{ clip, mode, done }`, while it can be changed. */
+    last: null
+  };
+  var runner = { run: (command) => command(), focus: () => reportPaste.focus() };
+  function setPasteRunner(own) {
+    runner = own;
+  }
+  function readClip(data2) {
+    const image = Array.from(data2.files || []).find((f) => /^image\/(png|jpeg)$/.test(f.type)) || null;
+    return {
+      html: data2.getData("text/html"),
+      text: data2.getData("text/plain"),
+      rtf: data2.getData("text/rtf"),
+      image,
+      files: (data2.files || []).length > 0
+    };
+  }
+  function takeMode() {
+    const mode = pasting.plain ? "text" : pasting.next || "keep";
+    choose2(null);
+    return mode;
+  }
+  async function clipFor(clip, mode) {
+    const { html, text, image } = clip;
+    const inRtf = /\ssrc\s*=\s*["']?(?:file|cid):/i.test(html);
+    const picture2 = image && (mode === "picture" || !text);
+    return {
+      html,
+      text,
+      ...inRtf && clip.rtf && { rtf: clip.rtf },
+      ...picture2 && { picture_base64: base64Of(new Uint8Array(await image.arrayBuffer())) }
+    };
+  }
+  async function pasteHere(clip, mode) {
+    if (clip.files && !clip.image && !clip.html && !clip.text) {
+      toast("Only PNG and JPEG pictures can be pasted as files. Use Insert > Image, or link data files in the Data panel.");
+      return;
+    }
+    const done2 = await reportPaste.insert(clipFor(clip, mode), mode);
+    pasting.last = done2 && clip.html ? { clip, mode, done: done2 } : null;
+    showOptions();
+  }
+  function pasteAgain(mode) {
+    const { last } = pasting;
+    pasting.last = null;
+    showOptions();
+    if (!last) return;
+    runner.run(async () => {
+      if (!await reportPaste.takeBack(last.done)) return false;
+      await pasteHere(last.clip, mode);
+      return true;
+    });
+  }
+  function showOptions() {
+    if (pasting.last && !reportPaste.unchanged(pasting.last.done)) pasting.last = null;
+    show($("paste-options"), pasting.last !== null);
+  }
+  function changeMenu() {
+    const { last } = pasting;
+    if (!last) return;
+    const box3 = $("paste-options").getBoundingClientRect();
+    const item2 = ([mode, label2, title]) => {
+      if (mode === last.mode) return [`✓ ${label2}`, null, "This is how it came in"];
+      if (mode === "picture" && !last.clip.image) return [label2, null, "The app you copied from gave no picture of it"];
+      return [label2, () => pasteAgain(mode), title];
+    };
+    popMenu(MODES.map(item2), box3.left, box3.top - 140, "Change this paste");
+  }
+  function choose2(mode) {
+    pasting.next = mode;
+    if (mode) $("paste-next-text").textContent = `${labelOf(mode)}: press Ctrl+V to paste`;
+    show($("paste-next"), mode !== null);
+    if (mode) runner.focus();
+  }
+  function pasteMenu2(target = null) {
+    const box3 = target ? target.getBoundingClientRect() : caretBox();
+    popMenu(MODES.map(([mode, label2, title]) => [label2, () => choose2(mode), title]), box3.left, box3.bottom + 2, "Paste");
+  }
+  function onKeyDown(e) {
+    const key3 = e.key.toLowerCase();
+    pasting.plain = (e.ctrlKey || e.metaKey) && e.shiftKey && key3 === "v";
+    if (e.key === "Escape" && (pasting.next || pasting.last)) {
+      choose2(null);
+      pasting.last = null;
+      showOptions();
+    }
+    const inReport = e.target.closest && e.target.closest("#editor, #page-editor");
+    if (inReport && e.ctrlKey && e.altKey && e.code === "KeyV" && !e.getModifierState("AltGraph")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (pasting.last) changeMenu();
+      else pasteMenu2();
+    }
+  }
+  function initPasting() {
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keyup", () => pasting.plain = false, true);
+    $("editor").addEventListener(
+      "paste",
+      (e) => {
+        if (!e.clipboardData || e.target.closest("input, textarea")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        pasteHere(readClip(e.clipboardData), takeMode());
+      },
+      true
+    );
+    $("paste-options").addEventListener("click", changeMenu);
+    $("paste-next-cancel").addEventListener("click", () => {
+      choose2(null);
+      runner.focus();
+    });
+    on("document-changed", showOptions);
+    on("document-loaded", showOptions);
+    on("show-workspace", () => {
+      choose2(null);
+      pasting.last = null;
+      showOptions();
+    });
+  }
+
+  // src/pagelook.js
+  var NUMBER_SAMPLE = {
+    none: "1",
+    arabic: "1",
+    lower_roman: "i",
+    upper_roman: "I",
+    bangla: "১",
+    arabic_indic: "١"
+  };
+  function numberSample(numbering) {
+    return NUMBER_SAMPLE[numbering] || "1";
+  }
+  function roman(n) {
+    const table2 = [
+      [1e3, "M"],
+      [900, "CM"],
+      [500, "D"],
+      [400, "CD"],
+      [100, "C"],
+      [90, "XC"],
+      [50, "L"],
+      [40, "XL"],
+      [10, "X"],
+      [9, "IX"],
+      [5, "V"],
+      [4, "IV"],
+      [1, "I"]
+    ];
+    let out = "";
+    for (const [v, s] of table2) {
+      while (n >= v) {
+        out += s;
+        n -= v;
+      }
+    }
+    return out;
+  }
+  var digits = (n, zero) => String(n).replace(/[0-9]/g, (d) => String.fromCharCode(zero + Number(d)));
+  function formatPageNumber(n, numbering) {
+    if (!Number.isInteger(n) || n < 0) return numberSample(numbering);
+    switch (numbering) {
+      case "lower_roman":
+        return n > 0 && n < 4e3 ? roman(n).toLowerCase() : String(n);
+      case "upper_roman":
+        return n > 0 && n < 4e3 ? roman(n) : String(n);
+      case "bangla":
+        return digits(n, 2534);
+      case "arabic_indic":
+        return digits(n, 1632);
+      default:
+        return String(n);
+    }
+  }
+  var MONTHS2 = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var BANGLA_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+  function formatDate(day, style) {
+    const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
+    const two2 = (n) => String(n).padStart(2, "0");
+    switch (style) {
+      case "short":
+        return `${d} ${MONTHS2[m].slice(0, 3)} ${y}`;
+      case "numeric":
+        return `${two2(d)}/${two2(m + 1)}/${y}`;
+      case "iso":
+        return `${y}-${two2(m + 1)}-${two2(d)}`;
+      case "month":
+        return `${MONTHS2[m]} ${y}`;
+      case "bangla":
+        return digits(`${d} ${BANGLA_MONTHS[m]} ${y}`, 2534);
+      default:
+        return `${d} ${MONTHS2[m]} ${y}`;
+    }
+  }
+  function runningPages(look2, page3, first) {
+    if (first && look2.first_page) return "first";
+    if (look2.even_pages && page3 % 2 === 0) return "even";
+    return "other";
+  }
+  function runningOf(look2, part, pages2) {
+    const own = { first: look2.first_page, even: look2.even_pages }[pages2];
+    return (own || look2)[part];
+  }
+  function runningPieces(parts, ctx) {
+    const out = [];
+    for (const p of parts || []) {
+      switch (p.type) {
+        case "text":
+          out.push({ kind: "text", text: p.text || "" });
+          break;
+        case "document_title":
+          out.push({ kind: "text", text: ctx.title || "" });
+          break;
+        case "section_title":
+          out.push({ kind: "text", text: ctx.sectionTitle || "" });
+          break;
+        case "page_number":
+          out.push(
+            ctx.page != null ? { kind: "field", text: formatPageNumber(ctx.page, ctx.numbering), tip: "Page number, as the PDF prints it" } : { kind: "field", text: numberSample(ctx.numbering), tip: "Page number: the PDF fills it in when it lays out the pages" }
+          );
+          break;
+        case "page_count":
+          out.push(
+            ctx.count != null ? { kind: "field", text: String(ctx.count), tip: "Number of pages, as the PDF prints it" } : { kind: "field", text: "N", tip: "Number of pages: the PDF fills it in when it lays out the pages" }
+          );
+          break;
+        case "date":
+          out.push({ kind: "field", text: formatDate(/* @__PURE__ */ new Date(), p.style), tip: "The day the PDF is made" });
+          break;
+        case "picture":
+          out.push({ kind: "picture", asset: p.asset, height_mm: p.height_mm });
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+  function runningEmpty(r) {
+    return !r || ["start", "center", "end"].every((k) => !(r[k] && r[k].length));
+  }
+  var mm2 = (v) => `${Math.round(v * 100) / 100}mm`;
+  function sheetGeometry(look2) {
+    const m = look2.margins;
+    return {
+      width: mm2(look2.width_mm),
+      minHeight: mm2(look2.height_mm),
+      padding: `${mm2(m.top)} ${mm2(m.right)} ${mm2(m.bottom)} ${mm2(m.left)}`,
+      header: { left: mm2(m.left), right: mm2(m.right), height: mm2(m.top * 0.7) },
+      footer: { left: mm2(m.left), right: mm2(m.right), height: mm2(m.bottom * 0.7) },
+      watermarkTop: mm2(look2.height_mm / 2)
+    };
+  }
+  var percent = (v) => String(Math.min(100, Math.max(0, v)) / 100);
+  var COLOR2 = /^#[0-9A-Fa-f]{6}$/;
+  var color = (c) => COLOR2.test(c) ? c : "transparent";
+  var FACING = { top: "top", bottom: "bottom", left: "right", right: "left" };
+  function oddEdge(look2, edge) {
+    return look2.mirror_margins && look2.setup.binding.side === "right" ? FACING[edge] : edge;
+  }
+  function behindBoxes(look2) {
+    const out = [];
+    const { background: b = {}, border: r, watermark: w } = look2;
+    const whole3 = { inset: "0" };
+    if (b.color) out.push({ kind: "fill", style: { ...whole3, background: color(b.color) } });
+    if (b.picture) out.push({ kind: "photo", asset: b.picture.asset, style: { ...whole3, opacity: percent(b.picture.opacity_percent) } });
+    if (b.band) {
+      const at = oddEdge(look2, b.band.edge);
+      const far = { top: "bottom", bottom: "top", left: "right", right: "left" }[at];
+      const across = at === "top" || at === "bottom" ? "height" : "width";
+      out.push({ kind: "band", style: { ...whole3, [far]: "auto", [across]: mm2(b.band.width_mm), background: color(b.band.color) } });
+    }
+    if (w && w.picture) {
+      const style = { top: mm2(look2.height_mm / 2), width: mm2(look2.width_mm * w.picture.width_percent / 100), opacity: percent(w.opacity_percent) };
+      if (w.straight) style.rotate = "35deg";
+      out.push({ kind: "logo", asset: w.picture.asset, style });
+    }
+    if (r) {
+      const style = {};
+      for (const [e, side] of [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]) {
+        const set3 = oddEdge(look2, e);
+        const drawn3 = r.edges.includes(set3);
+        style[e] = drawn3 ? mm2(r.distance_mm + look2.margins[e] - look2.setup.margins[set3]) : "0";
+        const thick = r.width_pt * (r.style === "double" ? 3 : 1);
+        style[`border${side}`] = drawn3 ? `${thick}pt ${r.style} ${color(r.color)}` : "0";
+      }
+      out.push({ kind: "border", style });
+    }
+    return out;
+  }
+  var CAP_HEIGHT_EM = 0.714;
+  function typeVars(t) {
+    if (!t) return {};
+    const pt2 = (v) => `${Math.round(v * 100) / 100}pt`;
+    return {
+      "--dg-body-size": pt2(t.body_size_pt),
+      ...Object.fromEntries(t.heading_size_pt.map((size, i2) => [`--dg-h${i2 + 1}-size`, pt2(size)])),
+      "--dg-line-height": String(Math.round((CAP_HEIGHT_EM + t.leading_em) * 1e3) / 1e3),
+      "--dg-text-color": t.text_color,
+      "--dg-heading-color": t.heading_color,
+      "--dg-link-color": t.link_color,
+      "--dg-callout-fill": t.callout_fill,
+      "--dg-font": cssFontList(t.font)
+    };
+  }
+  function sheetTag(look2, label2, columns) {
+    const name = look2 && look2.label || label2 || "Master Page";
+    const n = columns ? columns.count : look2 && look2.columns > 1 ? look2.columns : 1;
+    return n > 1 ? `${name} · ${n} columns` : name;
+  }
+  function sectionBreaks(map, sectionId, blocks) {
+    if (!map) return null;
+    const sec = (map.sections || []).find((s) => s.id === sectionId);
+    const at = new Map((map.blocks || []).map((b) => [b.id, b]));
+    let page3 = sec ? sec.page : null;
+    let first = page3;
+    let prevEnd = null;
+    let last = page3;
+    const breaks = [];
+    for (const id of blocks) {
+      const b = at.get(id);
+      if (!b) continue;
+      if (page3 == null) page3 = first = b.page;
+      if (b.page > page3) {
+        breaks.push({ id, page: b.page, runsOn: prevEnd != null && prevEnd >= b.page });
+        page3 = b.page;
+      }
+      prevEnd = b.end;
+      last = Math.max(last || 0, b.end);
+    }
+    if (page3 == null) return null;
+    return { first, last: Math.max(last || 0, page3), breaks };
+  }
+  function pageNumbers(map, page3) {
+    const n = map && map.numbers || [];
+    return { page: n[page3 - 1], count: n.length ? n[n.length - 1] : void 0 };
+  }
+
+  // src/pagemath.js
+  var PX_PER_PT = 96 / 72;
+  var MAX_SVGS = 20;
+  function toPoints(rect, size, clientX, clientY) {
+    const [w, h2] = size;
+    const x = (clientX - rect.left) / (rect.width || 1) * w;
+    const y = (clientY - rect.top) / (rect.height || 1) * h2;
+    return { x: clamp(x, 0, w), y: clamp(y, 0, h2) };
+  }
+  function clamp(v, lo, hi) {
+    return Math.min(hi, Math.max(lo, v));
+  }
+  function caretStyle(at, scale2 = PX_PER_PT) {
+    return {
+      left: `${round(at.x * scale2)}px`,
+      top: `${round(at.top * scale2)}px`,
+      height: `${round(Math.max(1, at.bottom - at.top) * scale2)}px`
+    };
+  }
+  function shadeStyle(box3, scale2 = PX_PER_PT) {
+    return {
+      left: `${round(box3.left * scale2)}px`,
+      top: `${round(box3.top * scale2)}px`,
+      width: `${round(Math.max(0, box3.right - box3.left) * scale2)}px`,
+      height: `${round(Math.max(0, box3.bottom - box3.top) * scale2)}px`
+    };
+  }
+  function round(v) {
+    return Math.round(v * 100) / 100;
+  }
+  function boxesByPage(boxes) {
+    const out = /* @__PURE__ */ new Map();
+    for (const b of boxes || []) {
+      if (!out.has(b.page)) out.set(b.page, []);
+      out.get(b.page).push(b);
+    }
+    return out;
+  }
+  function isTypingKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (isInputMethodKey(e)) return false;
+    if (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") return true;
+    return typeof e.key === "string" && [...e.key].length === 1;
+  }
+  function pagesWanting(pages2, wanted, max = MAX_SVGS) {
+    const out = [];
+    for (const i2 of wanted) {
+      const p = pages2[i2];
+      if (p && (!p.url || p.stale) && !p.loading) out.push(i2);
+      if (out.length >= max) break;
+    }
+    return out;
+  }
+  function caretKey(e) {
+    if (e.altKey || e.metaKey) return null;
+    const plain3 = {
+      ArrowLeft: "left",
+      ArrowRight: "right",
+      ArrowUp: "up",
+      ArrowDown: "down",
+      Home: "line_start",
+      End: "line_end",
+      PageUp: "page_up",
+      PageDown: "page_down"
+    };
+    const ctrl = {
+      ArrowLeft: "word_left",
+      ArrowRight: "word_right",
+      Home: "doc_start",
+      End: "doc_end"
+    };
+    const step2 = (e.ctrlKey ? ctrl : plain3)[e.key];
+    return step2 ? { step: step2, extend: e.shiftKey } : null;
+  }
+  function keepsGoal(step2) {
+    return step2 === "up" || step2 === "down" || step2 === "page_up" || step2 === "page_down";
+  }
+  function isCopyKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+    return e.key === "c" || e.key === "C" || e.key === "Insert";
+  }
+  function isCutKey(e) {
+    if (e.altKey || e.metaKey) return false;
+    if (e.ctrlKey && !e.shiftKey) return e.key === "x" || e.key === "X";
+    return e.shiftKey && !e.ctrlKey && e.key === "Delete";
+  }
+  function undoKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+    const k = e.key.toLowerCase();
+    if (k === "z") return e.shiftKey ? "redo" : "undo";
+    if (k === "y" && !e.shiftKey) return "redo";
+    return null;
+  }
+  var isEqualsKey = (e) => e.code === "Equal" || e.key === "=";
+  function formatKey(e) {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+    if (isEqualsKey(e)) return e.shiftKey ? "superscript" : "subscript";
+    if (e.shiftKey) return null;
+    const keys2 = { b: "bold", i: "italic", u: "underline", l: "alignStart", e: "alignCenter", r: "alignEnd", j: "alignJustify" };
+    return keys2[e.key.toLowerCase()] || null;
+  }
+  function editPlainText(text, anchor, head2, kind, key3 = "") {
+    const from = Math.max(0, Math.min(anchor, head2, text.length));
+    const to = Math.min(Math.max(anchor, head2), text.length);
+    const cut2 = (a, b) => ({ text: text.slice(0, a) + text.slice(b), caret: a });
+    if (kind === "text") return { text: text.slice(0, from) + key3 + text.slice(to), caret: from + key3.length };
+    if (kind !== "back" && kind !== "delete") return null;
+    if (from < to) return cut2(from, to);
+    const pair = (i2) => /[\ud800-\udbff]/.test(text[i2] || "") && /[\udc00-\udfff]/.test(text[i2 + 1] || "");
+    if (kind === "back") return from === 0 ? { text, caret: 0 } : cut2(from - (pair(from - 2) ? 2 : 1), from);
+    return from === text.length ? { text, caret: from } : cut2(from, from + (pair(from) ? 2 : 1));
+  }
+  function isSelectAllKey(e) {
+    return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
+  }
+  function scrollToShow(box3, view2, margin2 = 24) {
+    if (box3.top < view2.top + margin2) return box3.top - view2.top - margin2;
+    if (box3.bottom > view2.bottom - margin2) return box3.bottom - view2.bottom + margin2;
+    return 0;
+  }
+  function isInputMethodKey(e) {
+    return Boolean(e.isComposing) || e.key === "Process" || e.keyCode === 229;
+  }
+  function firstLetterLength(text) {
+    if (!text) return 0;
+    if (typeof Intl !== "undefined" && Intl.Segmenter) {
+      const first = new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next();
+      if (!first.done) return first.value.segment.length;
+    }
+    return text.codePointAt(0) > 65535 ? 2 : 1;
+  }
+  function spanOf({ row: row3, col: col2 }, merges = []) {
+    const over = (m) => row3 >= m.row && row3 < m.row + m.rows && col2 >= m.col && col2 < m.col + m.cols;
+    return merges.find(over) || { row: row3, col: col2, rows: 1, cols: 1 };
+  }
+  function cellStep(cell, key3, shift2, { rows: rows2, columns, merges }) {
+    const at = (row3, col2) => row3 >= 0 && row3 <= rows2 && col2 >= 0 && col2 < columns ? { row: row3, col: col2 } : null;
+    const start2 = (c) => at(spanOf(c, merges).row, spanOf(c, merges).col);
+    if (key3 === "Enter") {
+      const from = spanOf(cell, merges);
+      const next3 = at(shift2 ? from.row - 1 : from.row + from.rows, cell.col);
+      return next3 && start2(next3);
+    }
+    if (key3 !== "Tab") return null;
+    const step2 = (c) => {
+      if (shift2) return c.col > 0 ? at(c.row, c.col - 1) : at(c.row - 1, columns - 1);
+      return c.col < columns - 1 ? at(c.row, c.col + 1) : at(c.row + 1, 0);
+    };
+    let next2 = step2(cell);
+    while (next2 && (start2(next2).row !== next2.row || start2(next2).col !== next2.col)) next2 = step2(next2);
+    return next2;
+  }
+  function cellOf(caret) {
+    const cell = caret && caret.slot && caret.slot.cell;
+    return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
+  }
+  function addsRow(cell, key3, shift2, size) {
+    return key3 === "Tab" && !shift2 && !cellStep(cell, key3, shift2, size);
+  }
+  function editFrom(cell, edit2, { merges }) {
+    const span = spanOf(cell, merges);
+    return {
+      ...cell,
+      row: edit2 === "row_below" ? span.row + span.rows - 1 : cell.row,
+      col: edit2 === "column_right" ? span.col + span.cols - 1 : cell.col
+    };
+  }
+  function cellMerges(cell, { rows: rows2, columns, merges }) {
+    const span = spanOf(cell, merges);
+    const can = {};
+    if (span.col + span.cols < columns) can.merge_right = ["merge", "Merge with the cell on the right", { ...span, cols: span.cols + 1 }];
+    if (cell.row > 0 && span.row + span.rows <= rows2) can.merge_below = ["merge", "Merge with the cell below", { ...span, rows: span.rows + 1 }];
+    if (span.rows > 1 || span.cols > 1) can.unmerge = ["unmerge", "Unmerge cells", span];
+    return can;
+  }
+  var cellMenuMerges = (cell, info) => Object.values(cellMerges(cell, info));
+  function cellAfterEdit(cell, edit2, { rows: rows2, columns }) {
+    const { row: row3, col: col2 } = cell;
+    switch (edit2) {
+      case "row_above":
+        return { row: Math.max(1, row3), col: col2 };
+      case "row_below":
+        return { row: row3 + 1, col: col2 };
+      case "delete_row":
+        return { row: Math.max(0, Math.min(row3, rows2 - 1)), col: col2 };
+      case "column_right":
+        return { row: row3, col: col2 + 1 };
+      case "delete_column":
+        return { row: row3, col: Math.max(0, Math.min(col2, columns - 2)) };
+      default:
+        return { row: row3, col: col2 };
+    }
+  }
+  function cellMenuEdits(cell) {
+    const rows2 = cell.row > 0 ? [["row_above", "Insert row above"], ["row_below", "Insert row below"], ["delete_row", "Delete row"]] : [["row_below", "Insert row below"]];
+    return [...rows2, null, ["column_left", "Insert column left"], ["column_right", "Insert column right"], ["delete_column", "Delete column…"]];
+  }
+  function cellChanges(cell, info) {
+    if (info.source) return [];
+    const edits = cellMenuEdits(cell).flatMap((item2) => item2 && !(item2[0] === "delete_column" && info.columns < 2) ? [item2[0]] : []);
+    return [...edits, ...Object.keys(cellMerges(cell, info))];
+  }
+  var PT_PER_MM = 72 / 25.4;
+  function marginAt(y, height, margins) {
+    if (!margins) return null;
+    if (y < margins.top * PT_PER_MM) return "header";
+    if (y > height - margins.bottom * PT_PER_MM) return "footer";
+    return null;
+  }
+  var RUNNING_FIELDS = [
+    ["page_number", "{page}", "Page number"],
+    ["page_count", "{pages}", "Number of pages"],
+    ["document_title", "{title}", "Report title"],
+    ["section_title", "{section}", "Section title"]
+  ];
+  var DATE_STYLES = ["long", "short", "numeric", "iso", "month", "bangla"];
+  var dateToken = (style) => style === DATE_STYLES[0] ? "{date}" : `{date:${style}}`;
+  function dateChoices(day) {
+    return DATE_STYLES.map((style) => [dateToken(style), formatDate(day, style)]);
+  }
+  function runningToText(parts, pictures3 = []) {
+    return (parts || []).map((p) => {
+      if (p.type === "text") return p.text || "";
+      if (p.type === "date") return dateToken(p.style);
+      if (p.type === "picture") return `{picture ${pictures3.push({ asset: p.asset, height_mm: p.height_mm })}}`;
+      const f = RUNNING_FIELDS.find(([type]) => type === p.type);
+      return f ? f[1] : "";
+    }).join("");
+  }
+  function fieldPart(token, pictures3) {
+    const field = RUNNING_FIELDS.find(([, t]) => t === token);
+    if (field) return { type: field[0] };
+    const style = DATE_STYLES.find((d) => dateToken(d) === token);
+    if (style) return { type: "date", style };
+    const n = /^\{picture (\d+)\}$/.exec(token);
+    const picture2 = n && pictures3[n[1] - 1];
+    return picture2 ? { type: "picture", ...picture2 } : null;
+  }
+  function textToRunning(text, pictures3 = []) {
+    const out = [];
+    let words3 = "";
+    const flush = () => {
+      if (words3) out.push({ type: "text", text: words3 });
+      words3 = "";
+    };
+    for (const piece2 of String(text || "").split(/(\{[^{}]*\})/)) {
+      const part = fieldPart(piece2, pictures3);
+      if (part) {
+        flush();
+        out.push(part);
+      } else {
+        words3 += piece2;
+      }
+    }
+    flush();
+    return out;
+  }
+  var PICTURE_MM = { min: 3, max: 60, usual: 10 };
+  function sameRunning(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  var PLACES = [
+    ["left", "Left"],
+    ["center", "Centre"],
+    ["right", "Right"]
+  ];
+  var WRAP_WIDEST = 60;
+  var WRAP_WIDTH = 50;
+  function figureAfter(kind, now, change3, shown3 = 100) {
+    const next2 = { ...now, ...change3 };
+    if (change3.wrap) {
+      if (next2.place === "center") next2.place = "right";
+      if (kind === "chart") next2.width = "half";
+      else if ((next2.width ?? shown3) > WRAP_WIDEST) next2.width = WRAP_WIDTH;
+    }
+    if (next2.place === "center" || kind === "chart" && next2.width !== "half") next2.wrap = false;
+    return next2;
+  }
+  function resizedEdges(from, place4, width) {
+    if (place4 === "left") return { left: from.left, right: from.left + width };
+    if (place4 === "right") return { left: from.right - width, right: from.right };
+    const middle = (from.left + from.right) / 2;
+    return { left: middle - width / 2, right: middle + width / 2 };
+  }
+  function figureAt(figures, point, slack = 0) {
+    return (figures || []).find(
+      (f) => point.x >= f.left - slack && point.x <= f.right + slack && point.y >= f.top - slack && point.y <= f.bottom + slack
+    ) || null;
+  }
+  function picturesOf(figures) {
+    return (figures || []).filter((f) => !f.equation);
+  }
+  function equationAt(figures, point, columnOf) {
+    const boxes = (figures || []).filter((f) => f.equation).map((f) => ({ ...f, right: f.left + (columnOf(f.block) || 1e6) }));
+    return figureAt(boxes, point);
+  }
+  function columnWidthPt(look2) {
+    if (!look2 || !look2.margins) return 0;
+    const text = Math.max(10, look2.width_mm - look2.margins.left - look2.margins.right);
+    return text / Math.max(1, look2.columns || 1) * PT_PER_MM;
+  }
+  function draggedWidth(width, handle, dx, place4 = "center") {
+    const sign2 = handle.includes("w") ? -1 : 1;
+    const sides = place4 === "center" ? 2 : 1;
+    return Math.max(1, width + sides * sign2 * dx);
+  }
+  function widthPercent(widthPt, columnPt) {
+    if (!(columnPt > 0)) return 100;
+    return Math.min(100, Math.max(10, Math.round(widthPt / columnPt * 100)));
+  }
+  function chartWidthFor(percent2, was) {
+    if (percent2 < 75) return "half";
+    return was === "auto_landscape" ? "auto_landscape" : "full_margin";
+  }
+  var ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  function zoomStep(zoom, dir) {
+    if (dir > 0) return ZOOMS.find((z) => z > zoom + 1e-6) ?? ZOOMS[ZOOMS.length - 1];
+    return [...ZOOMS].reverse().find((z) => z < zoom - 1e-6) ?? ZOOMS[0];
+  }
+  function zoomKey(e) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+    if (e.code === "NumpadAdd" || e.key === "+" && !isEqualsKey(e)) return "in";
+    if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") return "out";
+    if (e.key === "0" || e.code === "Numpad0") return "reset";
+    return null;
+  }
+  var PAGE_GAP = 18;
+  function fitZoom(widths, room, two2) {
+    const widest = (from, step2) => widths.reduce((most, w, i2) => i2 % step2 === from ? Math.max(most, w) : most, 0);
+    const across = two2 ? widest(0, 2) + widest(1, 2) : widest(0, 1);
+    const gap = two2 && widths.length > 1 ? PAGE_GAP : 0;
+    const zoom = (room - gap) / (across * PX_PER_PT || 1);
+    return clamp(zoom, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
+  }
+  function pageUnder(rects, x, y) {
+    let best = -1;
+    let least = Infinity;
+    rects.forEach((r, i2) => {
+      if (y < r.top || y > r.bottom) return;
+      const off = Math.max(r.left - x, x - r.right, 0);
+      if (off < least) [best, least] = [i2, off];
+    });
+    return best;
+  }
+  function pageShown(boxes, view2) {
+    const line = view2.top + (view2.bottom - view2.top) / 3;
+    const found2 = boxes.find(([, box3]) => box3.bottom > line) || boxes[boxes.length - 1];
+    return found2 ? found2[0] : 0;
+  }
+  function thumbSize([w, h2], most = { width: 132, height: 160 }) {
+    const k = Math.min(most.width / w, most.height / h2);
+    return { width: Math.round(w * k), height: Math.round(h2 * k) };
+  }
+  function thumbStep(key3, at, count2) {
+    const to = { ArrowUp: at - 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - 5, PageDown: at + 5, Home: 0, End: count2 - 1, Enter: at, " ": at }[key3];
+    return to === void 0 || !count2 ? null : clamp(to, 0, count2 - 1);
+  }
+
+  // src/recentmodel.js
+  var DAY_MS = 24 * 60 * 60 * 1e3;
+  function midnight(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  }
+  function whenLabel(at, now) {
+    const date = new Date(at);
+    const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+    const days = Math.round((midnight(new Date(now)) - midnight(date)) / DAY_MS);
+    if (days === 0) return `Today, ${time}`;
+    if (days === 1) return `Yesterday, ${time}`;
+    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  // src/recent.js
+  async function recentFiles(request = "recent_files", args = {}) {
+    const r = await call(request, args);
+    if (r.kind === "error") toast(r.message, "error");
+    return r.kind === "recent" ? r.files : [];
+  }
+  function open(file) {
+    emit("open-recent", file.id);
+  }
+  async function recentMenu(button5) {
+    const files = await recentFiles();
+    const now = Date.now();
+    const items = files.map((f) => [f.file_name, () => open(f), `Last opened or saved: ${whenLabel(f.at, now)}`]);
+    const box3 = button5.getBoundingClientRect();
+    popMenu(
+      items.length ? [...items, null, ["Clear this list", () => recentFiles("forget_recent")]] : [["No recent reports yet", null]],
+      box3.left,
+      box3.bottom + 4,
+      "Recent reports"
+    );
+  }
+  function draw2(host, files) {
+    const now = Date.now();
+    show(host, files.length > 0);
+    fill(
+      host,
+      h("h2", { class: "start-title" }, "Recent reports"),
+      files.map(
+        (f) => h(
+          "div",
+          { class: "start-row" },
+          h(
+            "button",
+            { class: "start-file", type: "button", onclick: () => open(f) },
+            h("span", { class: "start-name", dir: "auto" }, f.file_name),
+            h("span", { class: "start-when" }, whenLabel(f.at, now))
+          ),
+          h(
+            "button",
+            {
+              class: "start-forget",
+              type: "button",
+              title: "Take off this list (the file stays)",
+              "aria-label": `Take ${f.file_name} off this list`,
+              onclick: async () => draw2(host, await recentFiles("forget_recent", { id: f.id }))
+            },
+            "✕"
+          )
+        )
+      )
+    );
+  }
+  function startList() {
+    if (store.state && store.state.file_name) return null;
+    const host = h("section", { class: "start-recent hidden", "aria-label": "Recent reports" });
+    for (const type of ["mousedown", "dblclick", "contextmenu", "paste"]) host.addEventListener(type, (e) => e.stopPropagation());
+    host.addEventListener("keydown", (e) => {
+      if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
+    });
+    recentFiles().then((files) => draw2(host, files));
+    return host;
+  }
+  function initRecent() {
+    $("btn-recent").addEventListener("click", (e) => recentMenu(e.currentTarget));
+  }
+
+  // src/pageedit.js
+  var A4 = [595.28, 841.89];
+  var RECHECK_AFTER_MS = 1500;
+  var PAGE_TOP = 12;
+  var RECHECK_POLL_MS = 250;
+  var live = {
+    mode: "pages",
+    /** The pages show the final text, only to be read (`pagesFinal`). */
+    final: false,
+    /** One entry per page: { w, h, url, stale, loading, el }. */
+    pages: [],
+    busy: false,
+    again: false,
+    timer: 0,
+    /** Lays the pages out again from nothing once typing pauses (see
+     * `recheck`). */
+    recheckTimer: 0,
+    /** Where the selection starts and the caret is (answers of live_caret
+     * and live_move). */
+    anchor: null,
+    focus: null,
+    /** The distance across (points) that Up and Down aim for while pressed
+     * in a row. */
+    goal: null,
+    /** Keys wait for the one before them, and the first ones for the first
+     * report; `pendingKeys` counts them, so a held key can't pile up work. */
+    keys: new Promise((ready) => {
+      on("document-loaded", ready);
+    }),
+    pendingKeys: 0,
+    dragging: false,
+    /** The latest point dragged to, and whether a lookup is under way. */
+    point: null,
+    tracking: false,
+    visible: /* @__PURE__ */ new Set(),
+    observer: null,
+    scrollTimer: 0,
+    /** After typing on the pages, the caret follows the classic editor's
+     * selection (see `followEditor`) until a click or a key moves it. */
+    follow: false,
+    /** While typing in a caption (part 3): `{ block, anchor, head }`, the
+     * selection in its text (UTF-16 offsets), which is not editor text. */
+    caption: null,
+    /** Bumped whenever the caret is placed, so a late answer is dropped. */
+    placeToken: 0,
+    placing: false,
+    /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
+     * and the cell the caret goes to once the pages show a cell's new
+     * value. */
+    cellBox: null,
+    cellTarget: null,
+    /** The place of a click, while the app core still looks it up. */
+    landing: null,
+    /** The latest click's caret lookup (a double-click waits for it), and
+     * all that a press of the mouse on the pages set off. */
+    click: null,
+    press: null,
+    /** Phase 11 part 6: the mouse went down on the selected text: `{ x, y,
+     * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
+     * the place under it. */
+    carry: null,
+    /** The header or footer box open on a page (Phase 10 part 3). */
+    running: null,
+    /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
+     * as last drawn (drawn again at a new zoom), each page's pictures and
+     * charts as last asked for (a Map of page to boxes, dropped when the
+     * page changes), the one selected (`{ block, page, left, top, right,
+     * bottom }`) and a handle being dragged. */
+    zoom: 1,
+    wheel: 0,
+    shade: [],
+    figures: /* @__PURE__ */ new Map(),
+    figure: null,
+    drag: null,
+    /** Phase 11: what the find bar marks: its matches, the current one, the
+     * boxes as last drawn, and whether to bring the current one on screen. */
+    found: { places: [], current: -1, marks: [], go: false },
+    /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
+    proof: { marks: [], look: null },
+    /** Phase TC: the words with comments, the same way. */
+    comments: { marks: [], look: null },
+    /** Phase 11 part 4: two pages side by side, and then the zoom before it
+     * and the one it set (`{ before, set }`), to go back to. */
+    two: null,
+    /** Counts the layouts shown, so pictures asked for by the thumbnails
+     * give way to typing. */
+    layouts: 0,
+    /** Phase 14: the page (1-based) each section starts on, `{ id, page }`,
+     * and the blocks of the frame clicked in, which a click and the
+     * selection dragged from it stay in (null: the whole page). */
+    sections: [],
+    within: null
+  };
+  var canvas = {
+    /** The mouse went down at `point`: true when that was all, or the text
+     * the caret is to stay in (as `beside`), or null on an ordinary page. */
+    press: () => null,
+    /** A key; true when it was for a frame. */
+    key: () => false,
+    /** Whether a frame, or an empty free-layout page, is in use with no caret
+     * in text. */
+    holds: () => false,
+    /** The section (`attrs`) whose free-layout page `page` is, or null. */
+    section: () => null,
+    /** The text in the same frame as `block`, `{ blocks, tries(point) }`: its
+     * blocks, and the places to look for a caret near `point`, best first.
+     * Null in ordinary text. */
+    beside: () => null,
+    /** Up or Down (`step`) went from caret `from` to `to`, `goal` across:
+     * where it goes instead in linked frames, `{ point, within, goal }`, or
+     * null. */
+    onward: () => null,
+    /** The width (points) for what is in the frame of `block`, or null. */
+    width: () => null,
+    /** The picture or chart that is all the frame in use holds, `{ kind,
+     * block }`, or null. */
+    figure: () => null
+  };
+  function setCanvasHost(host) {
+    canvas = host;
+  }
+  function scale() {
+    return PX_PER_PT * live.zoom;
+  }
+  function editorMode() {
+    return live.mode;
+  }
+  function setEditorMode(mode) {
+    live.mode = mode === "classic" ? "classic" : "pages";
+    const pages2 = live.mode === "pages";
+    if ($("back-to-pages")) show($("back-to-pages"), false);
+    show($("page-editor"), pages2);
+    show($("classic-editor"), !pages2);
+    if ($("page-zoom")) show($("page-zoom"), pages2);
+    $("btn-view-pages").classList.toggle("btn-active", pages2);
+    $("btn-view-pages").setAttribute("aria-pressed", String(pages2));
+    $("btn-view-classic").classList.toggle("btn-active", !pages2);
+    $("btn-view-classic").setAttribute("aria-pressed", String(!pages2));
+    if (pages2) {
+      window.clearTimeout(live.timer);
+      startCaret();
+      relayout();
+      focusPages();
+    } else {
+      endLive();
+      focusEditor();
+    }
+    emit("editor-mode", live.mode);
+  }
+  var picked = null;
+  var started = false;
+  function pickEditor(mode) {
+    const other = mode !== picked;
+    picked = mode;
+    started = true;
+    setEditorMode(mode);
+    if (other) askWriting("set_writing_settings", { classic_editor: mode === "classic" });
+  }
+  function takePicked({ classic_editor }) {
+    picked = classic_editor ? "classic" : "pages";
+    startPicked();
+  }
+  function startPicked() {
+    if (started || picked === null || !editorView()) return;
+    started = true;
+    if (picked !== live.mode) setEditorMode(picked);
+  }
+  function focusDocument() {
+    if (live.mode === "pages") focusPages();
+    else focusEditor();
+  }
+  async function relayout() {
+    if (live.mode !== "pages") return;
+    if (!live.pages.length) showPaper();
+    if (!editorView()) return;
+    if (live.busy) {
+      live.again = true;
+      return;
+    }
+    live.busy = true;
+    await settled();
+    const r = await call("live_layout", { accepted: live.final });
+    live.busy = false;
+    if (live.mode === "pages") {
+      if (r.kind === "live_pages") {
+        live.sections = r.sections;
+        setPages(r.sizes, r.changed);
+        show($("live-warning"), r.warnings.length > 0);
+        $("live-warning").textContent = r.warnings.join(" ");
+      } else if (r.kind === "error") {
+        show($("live-warning"), true);
+        $("live-warning").textContent = r.message;
+      }
+    }
+    if (live.again) {
+      live.again = false;
+      relayout();
+    } else if (r.kind === "live_pages") {
+      window.clearTimeout(live.recheckTimer);
+      live.recheckTimer = window.setTimeout(recheck, RECHECK_AFTER_MS);
+    }
+  }
+  async function recheck() {
+    if (live.mode !== "pages" || live.busy) return;
+    const r = await call("live_recheck");
+    if (live.mode !== "pages") return;
+    if (r.kind === "live_checking") {
+      if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
+    } else if (r.kind === "live_pages" && (r.changed.length || r.sizes.length !== live.pages.length)) {
+      live.sections = r.sections;
+      setPages(r.sizes, r.changed);
+    }
+  }
+  function showPaper() {
+    if ($("live-pages").firstChild) return;
+    const sheet2 = h("div", { class: "live-page live-paper" });
+    sizeSheet(sheet2, A4);
+    fill($("live-pages"), sheet2);
+  }
+  function showStart() {
+    const list2 = $("live-pages").querySelector(".start-recent");
+    if (!documentIsBlank() || store.state.file_name) {
+      if (list2) list2.remove();
+    } else if (!list2 && live.pages.length) {
+      const start2 = startList();
+      if (start2) live.pages[0].el.append(start2);
+    }
+  }
+  function setPages(sizes, changed2) {
+    const before = live.pages.length;
+    live.layouts += 1;
+    if (live.cellTarget) {
+      if (!live.again) placeCell(live.cellTarget);
+    } else if (live.follow) {
+      if (!live.again) followEditor();
+    } else if (changed2.length || sizes.length !== live.pages.length) placeAgain();
+    const host = $("live-pages");
+    if (host.querySelector(".live-paper")) fill(host);
+    while (live.pages.length > sizes.length) {
+      const p = live.pages.pop();
+      if (p.url) URL.revokeObjectURL(p.url);
+      live.observer.unobserve(p.el);
+      p.el.remove();
+    }
+    sizes.forEach(([w, ht], i2) => {
+      let p = live.pages[i2];
+      if (!p) {
+        const img = h("img", { class: "live-page-img", alt: `Page ${i2 + 1}`, draggable: "false" });
+        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-comments" }), h("div", { class: "live-marks" }), h("div", { class: "live-proofs" }), h("div", { class: "live-changes" }), h("div", { class: "live-hidden" }), h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
+        p = { w, h: ht, url: null, stale: true, loading: false, el, img };
+        live.pages.push(p);
+        host.append(el);
+        live.observer.observe(el);
+      }
+      p.w = w;
+      p.h = ht;
+      sizeSheet(p.el, [w, ht]);
+    });
+    showStart();
+    for (const i2 of changed2) if (live.pages[i2]) live.pages[i2].stale = true;
+    if (sizes.length !== before) live.figures.clear();
+    for (const i2 of changed2) live.figures.delete(i2);
+    if (live.figure && (changed2.length || sizes.length !== before)) refreshFigure();
+    if (live.found.places.length && !live.again) markFound();
+    emit("page-count", sizes.length);
+    emit("pages-laid");
+    fetchPictures();
+  }
+  function sizeSheet(el, [w, ht]) {
+    el.style.width = `${w * scale()}px`;
+    el.style.height = `${ht * scale()}px`;
+  }
+  async function fetchPictures(more = [], layout = live.layouts) {
+    const wanted = [...live.visible].sort((a, b) => a - b);
+    if (layout === live.layouts) wanted.push(...more);
+    const batch = pagesWanting(live.pages, wanted);
+    if (!batch.length) return;
+    for (const i2 of batch) {
+      live.pages[i2].loading = true;
+      live.pages[i2].stale = false;
+    }
+    const r = await call("live_svgs", { pages: batch });
+    batch.forEach((i2, n) => {
+      const p = live.pages[i2];
+      if (!p) return;
+      p.loading = false;
+      if (r.kind !== "live_svgs" || !r.svgs[n]) {
+        p.stale = true;
+        return;
+      }
+      if (p.url) URL.revokeObjectURL(p.url);
+      p.url = svgUrl(r.svgs[n]);
+      p.img.src = p.url;
+    });
+    if (r.kind !== "live_svgs") return;
+    emit("page-pictures");
+    fetchPictures(more, layout);
+  }
+  function forgetPages() {
+    clearCaret();
+    for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
+    live.figure = null;
+    live.drag = null;
+    live.figures.clear();
+    live.pages = [];
+    live.visible.clear();
+    if (live.observer) live.observer.disconnect();
+    fill($("live-pages"));
+  }
+  function endLive() {
+    closeRunningBox();
+    window.clearTimeout(live.timer);
+    window.clearTimeout(live.recheckTimer);
+    forgetPages();
+    call("live_end");
+  }
+  function clearCaret() {
+    live.follow = false;
+    live.placeToken += 1;
+    live.anchor = null;
+    live.focus = null;
+    live.goal = null;
+    live.dragging = false;
+    drawShade([]);
+    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+  }
+  function startCaret() {
+    clearCaret();
+    live.caption = null;
+    live.follow = true;
+  }
+  async function placeAgain() {
+    const { anchor, focus } = live;
+    const same3 = anchor === focus;
+    clearCaret();
+    if (!focus || !focus.at) return;
+    live.focus = focus;
+    const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
+    const [newFocus, newAnchor] = await Promise.all([
+      caretAt(spot(focus.at), canvas.beside(focus.block)),
+      same3 || !anchor || !anchor.at ? null : caretAt(spot(anchor.at), canvas.beside(anchor.block))
+    ]);
+    if (live.focus !== focus) return;
+    live.focus = newFocus;
+    live.anchor = same3 ? newFocus : newAnchor || newFocus;
+    if (!newFocus) {
+      live.anchor = null;
+      return;
+    }
+    drawCaret(newFocus.at);
+    if (live.anchor !== live.focus) await select();
+  }
+  function drawCaret(at) {
+    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
+    const p = at && live.pages[at.page];
+    if (!p) return;
+    const caret = p.el.querySelector(".live-caret");
+    Object.assign(caret.style, caretStyle(at, scale()));
+    caret.classList.remove("blink");
+    void caret.offsetWidth;
+    caret.classList.add("blink");
+    show(caret, true);
+    placeInput(caret);
+    emit("caret-drawn");
+  }
+  function pageInput() {
+    return $("page-input");
+  }
+  function focusPages() {
+    pageInput().focus({ preventScroll: true });
+  }
+  function placeInput(caret = null) {
+    const box3 = pageInput();
+    const editor2 = $("page-editor");
+    const outer = editor2.getBoundingClientRect();
+    if (caret) {
+      const r = caret.getBoundingClientRect();
+      box3.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft)}px`;
+      box3.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop)}px`;
+      box3.style.height = `${Math.max(12, Math.round(r.height))}px`;
+      box3.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
+    } else {
+      box3.style.left = `${Math.round(editor2.scrollLeft)}px`;
+      box3.style.top = `${Math.round(editor2.scrollTop)}px`;
+    }
+  }
+  function drawShade(boxes) {
+    live.shade = boxes;
+    emit("selection-changed");
+    const byPage = boxesByPage(boxes);
+    live.pages.forEach((p, i2) => {
+      const shade2 = p.el.querySelector(".live-shade");
+      const list2 = byPage.get(i2) || [];
+      if (!list2.length && !shade2.firstChild) return;
+      fill(
+        shade2,
+        list2.map((b) => {
+          const box3 = h("div", { class: "live-shade-box" });
+          Object.assign(box3.style, shadeStyle(b, scale()));
+          return box3;
+        })
+      );
+    });
+  }
+  function pointAt2(clientX, clientY) {
+    const rects = live.pages.map((p) => p.el.getBoundingClientRect());
+    const page3 = pageUnder(rects, clientX, clientY);
+    if (page3 < 0) return null;
+    const { w, h: ht } = live.pages[page3];
+    return { page: page3, ...toPoints(rects[page3], [w, ht], clientX, clientY) };
+  }
+  async function caretAt(point, within5 = null) {
+    for (const at of within5 ? within5.tries(point) : [point]) {
+      const r = await call("live_caret", within5 ? { ...at, blocks: within5.blocks } : at);
+      if (r.kind === "error") relayout();
+      if (r.kind !== "live_caret") return null;
+      if (r.caret) return r.caret;
+    }
+    return null;
+  }
+  async function select() {
+    if (!live.anchor || !live.focus) return;
+    const r = await call("live_select", { from: live.anchor.pos, to: live.focus.pos });
+    if (r.kind === "live_selection") drawShade(r.boxes);
+  }
+  async function onMouseDown(e) {
+    if (e.button !== 0 || !e.target.closest(".live-page")) return;
+    e.preventDefault();
+    focusPages();
+    if (!live.pages.length) return;
+    live.follow = false;
+    live.cellTarget = null;
+    live.placeToken += 1;
+    const handle = e.target.closest(".live-fig-handle");
+    if (handle && live.figure) {
+      startResize(handle.dataset.handle, e.clientX);
+      return;
+    }
+    const point = pointAt2(e.clientX, e.clientY);
+    if (!point) return;
+    live.within = null;
+    const ours = canvas.press(e, point);
+    if (ours === true) {
+      clearCaret();
+      live.caption = null;
+      selectFigure(null);
+      return;
+    }
+    live.within = ours;
+    const extend = e.shiftKey && live.anchor;
+    if (!extend && e.detail < 2 && onShade(point)) {
+      live.carry = { x: e.clientX, y: e.clientY, on: false, hit: null };
+      return;
+    }
+    live.dragging = true;
+    live.click = caretAt(point, live.within);
+    const landing = Promise.all([figuresOn(point.page), live.click]);
+    live.landing = landing;
+    let figures;
+    let hit;
+    try {
+      [figures, hit] = await landing;
+    } finally {
+      if (live.landing === landing) live.landing = null;
+    }
+    const figure = !extend && figureAt(picturesOf(figures), point);
+    if (figure) {
+      live.dragging = false;
+      selectFigure(figure);
+      return;
+    }
+    selectFigure(null);
+    if (!hit) return;
+    if (!extend) {
+      live.anchor = hit;
+      drawShade([]);
+    }
+    live.focus = hit;
+    live.goal = null;
+    drawCaret(hit.at);
+    if (extend) select();
+  }
+  function onMouseMove(e) {
+    if (live.drag) {
+      dragResize(e.clientX);
+      return;
+    }
+    if (live.carry) {
+      carryTo(e);
+      return;
+    }
+    if (!live.dragging && live.shade.length) {
+      const point = pointAt2(e.clientX, e.clientY);
+      $("page-editor").classList.toggle("over-shade", Boolean(point) && onShade(point));
+    }
+    if (!live.dragging || !live.anchor) return;
+    live.point = pointAt2(e.clientX, e.clientY);
+    edgeScroll(e.clientY);
+    track();
+  }
+  async function track() {
+    if (live.tracking || !live.point) return;
+    live.tracking = true;
+    const point = live.point;
+    live.point = null;
+    const hit = await caretAt(point, live.within);
+    if (live.carry) showDrop(hit);
+    else if (hit && live.anchor && live.dragging) {
+      live.focus = hit;
+      live.follow = false;
+      drawCaret(hit.at);
+      await select();
+    }
+    live.tracking = false;
+    if (live.point) track();
+  }
+  function edgeScroll(clientY) {
+    const box3 = $("page-editor").getBoundingClientRect();
+    const edge = 40;
+    const step2 = clientY < box3.top + edge ? -24 : clientY > box3.bottom - edge ? 24 : 0;
+    window.clearInterval(live.scrollTimer);
+    const moving = () => live.dragging || live.carry;
+    if (!step2 || !moving()) return;
+    live.scrollTimer = window.setInterval(() => {
+      if (!moving()) return window.clearInterval(live.scrollTimer);
+      $("page-editor").scrollTop += step2;
+    }, 30);
+  }
+  function onMouseUp(e) {
+    if (live.drag) endResize();
+    live.dragging = false;
+    window.clearInterval(live.scrollTimer);
+    const { press: press4, carry: carry2 } = live;
+    live.press = null;
+    if (carry2) endCarry(e);
+    else if (press4) {
+      press4.then(async () => {
+        while (live.tracking) await pause();
+        if (live.focus) emit("mouse-selected");
+      });
+    }
+  }
+  var pause = () => new Promise((done2) => window.setTimeout(done2, 10));
+  var DRAG_FROM = 4;
+  function onShade({ page: page3, x, y }) {
+    return live.shade.some((b) => b.page === page3 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+  }
+  function carryTo(e) {
+    const { carry: carry2 } = live;
+    carry2.on = carry2.on || Math.hypot(e.clientX - carry2.x, e.clientY - carry2.y) >= DRAG_FROM;
+    if (!carry2.on) return;
+    $("page-editor").classList.add("carrying");
+    $("page-editor").classList.toggle("copying", e.ctrlKey);
+    live.point = pointAt2(e.clientX, e.clientY);
+    edgeScroll(e.clientY);
+    track();
+  }
+  function showDrop(hit) {
+    if (live.carry) live.carry.hit = hit;
+    for (const el of document.querySelectorAll("#live-pages .live-drop")) el.remove();
+    const p = hit && hit.at && live.pages[hit.at.page];
+    if (!p) return;
+    const line = h("div", { class: "live-drop" });
+    Object.assign(line.style, caretStyle(hit.at, scale()));
+    p.el.append(line);
+  }
+  function dropCarry() {
+    live.carry = null;
+    live.point = null;
+    showDrop(null);
+    $("page-editor").classList.remove("carrying", "copying", "over-shade");
+  }
+  async function endCarry(e) {
+    const { carry: carry2 } = live;
+    const { clientX, clientY, ctrlKey: copy2 } = e;
+    if (!carry2.on) {
+      dropCarry();
+      const point = pointAt2(clientX, clientY);
+      live.click = point ? caretAt(point) : null;
+      const hit = await live.click;
+      if (!hit) return;
+      live.anchor = hit;
+      live.focus = hit;
+      live.goal = null;
+      drawShade([]);
+      drawCaret(hit.at);
+      emit("mouse-selected");
+      return;
+    }
+    while (live.tracking && live.carry === carry2) await pause();
+    if (live.carry !== carry2) return;
+    dropCarry();
+    if (carry2.hit) live.keys = live.keys.then(() => dropOnPage(carry2.hit, copy2));
+  }
+  async function dropOnPage(hit, copy2) {
+    await caughtUp();
+    const at = await editPlace(hit);
+    if (!at || at.slot === "caption" || !await editorTakesCaret() || live.caption) {
+      live.caption = null;
+      live.follow = false;
+      toast("Text can be dragged within paragraphs, headings and lists. Use Ctrl+X and Ctrl+V for captions.");
+      return;
+    }
+    if (!dropAt(at, copy2)) return;
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    focusPages();
+  }
+  async function onKeyDown2(e) {
+    if (isInputMethodKey(e)) return;
+    if (live.landing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      const { target, key: key4, code: code2, shiftKey } = e;
+      const again = () => target.dispatchEvent(new KeyboardEvent("keydown", { key: key4, code: code2, shiftKey, bubbles: true, cancelable: true }));
+      live.landing.then(again, again);
+      return;
+    }
+    const zoom = zoomKey(e);
+    if (zoom) {
+      e.preventDefault();
+      setZoom(zoom === "reset" ? 1 : zoomStep(live.zoom, zoom === "in" ? 1 : -1));
+      return;
+    }
+    if (live.figure && figureKey(e)) return;
+    if (canvas.key(e)) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      editorCommands.link();
+      return;
+    }
+    if (e.key === "Escape") {
+      if (live.carry) {
+        dropCarry();
+        return;
+      }
+      if (!live.focus) return;
+      live.follow = false;
+      if (live.anchor) drawShade([]);
+      live.anchor = live.focus;
+      return;
+    }
+    const cell = cellOf(live.focus);
+    if (cell && cellKey(e, cell)) return;
+    const move3 = caretKey(e);
+    if (move3) {
+      e.preventDefault();
+      queueKey(() => moveCaret(move3.step, move3.extend));
+      return;
+    }
+    if (isCopyKey(e)) {
+      e.preventDefault();
+      queueKey(copySelection);
+      return;
+    }
+    if (isSelectAllKey(e)) {
+      e.preventDefault();
+      queueKey(selectAll2);
+      return;
+    }
+    const history = undoKey(e);
+    if (history) {
+      e.preventDefault();
+      live.keys = live.keys.then(() => undoOnPage(history === "redo"));
+      return;
+    }
+    if (isCutKey(e)) {
+      e.preventDefault();
+      live.keys = live.keys.then(cutSelection);
+      return;
+    }
+    const mark5 = formatKey(e);
+    if (mark5) {
+      e.preventDefault();
+      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark5]()));
+      return;
+    }
+    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && (!e.shiftKey || live.focus?.slot?.item)) {
+      e.preventDefault();
+      const back3 = e.shiftKey;
+      live.keys = live.keys.then(() => typeOnPage(back3 ? "untab" : "tab", "	"));
+      return;
+    }
+    if (!isTypingKey(e)) return;
+    e.preventDefault();
+    const { key: key3 } = e;
+    const kind = pageEdit(e);
+    live.keys = live.keys.then(() => kind ? typeOnPage(kind, key3) : typeHere(key3));
+  }
+  function pageEdit(e) {
+    if (e.key === "Backspace") return "back";
+    if (e.key === "Delete") return "delete";
+    if (e.key === "Enter") return e.shiftKey ? "line" : "enter";
+    return "text";
+  }
+  function onPaste2(e) {
+    if (!e.clipboardData) return;
+    e.preventDefault();
+    const clip = readClip(e.clipboardData);
+    const mode = takeMode();
+    const cell = cellOf(live.focus);
+    if (cell) {
+      if (clip.text) live.keys = live.keys.then(() => editCell2(cell, clip.text.split(/\r?\n/)[0].split("	")[0]));
+      else toast("A table cell takes text only. Click in the text to paste a picture.");
+      return;
+    }
+    const insert2 = () => pasteHere(clip, mode).then(() => true);
+    live.keys = live.keys.then(() => editOnPage((caption2) => caption2 ? captionEdit(caption2, "text", clip.text.replace(/\s+/g, " ")) : insert2(), "", insert2));
+  }
+  function pasteRunner(command) {
+    if (live.mode !== "pages") return command();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (!await command()) return;
+      live.caption = null;
+      live.follow = true;
+      live.goal = null;
+      drawShade([]);
+      relayout();
+      focusPages();
+    });
+    return void 0;
+  }
+  function queueKey(work) {
+    if (live.pendingKeys >= 3) return;
+    live.pendingKeys += 1;
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (live.pages.length) live.follow = false;
+      return work();
+    }).finally(() => {
+      live.pendingKeys -= 1;
+    });
+  }
+  async function moveCaret(step2, extend) {
+    if (!live.pages.length) return;
+    const from = live.focus;
+    const vertical2 = keepsGoal(step2);
+    const before = caretScreenTop();
+    if (from && vertical2 && live.goal === null) live.goal = from.at ? from.at.x : null;
+    const args = from ? { pos: from.pos, at: from.at, step: step2, goal: vertical2 ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
+    const r = await call("live_move", args);
+    if (r.kind === "error") relayout();
+    if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
+    let to = r.caret;
+    const onward2 = canvas.onward(step2, from, to, live.goal);
+    if (onward2) {
+      to = await caretAt(onward2.point, onward2.within) || to;
+      if (live.focus !== from) return;
+      live.goal = onward2.goal;
+    }
+    if (!vertical2) live.goal = null;
+    if (!extend || !live.anchor) live.anchor = to;
+    live.focus = to;
+    drawCaret(to.at);
+    const after = caretScreenTop();
+    if ((step2 === "page_up" || step2 === "page_down") && before !== null && after !== null) {
+      $("page-editor").scrollTop += after - before;
+    }
+    revealCaret();
+    if (extend) await select();
+    else drawShade([]);
+  }
+  function caretScreenTop() {
+    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    const caret = p && p.el.querySelector(".live-caret");
+    return caret ? caret.getBoundingClientRect().top : null;
+  }
+  async function selectAll2() {
+    if (!live.pages.length) return;
+    const ask = (step2) => call("live_move", { pos: { run: 0, offset: 0 }, at: null, step: step2, goal: null });
+    const [start2, end] = [await ask("doc_start"), await ask("doc_end")];
+    if (start2.kind !== "live_caret" || end.kind !== "live_caret" || !start2.caret || !end.caret) return;
+    live.anchor = start2.caret;
+    live.focus = end.caret;
+    live.goal = null;
+    drawCaret(end.caret.at);
+    await select();
+  }
+  async function copySelection() {
+    const { anchor, focus } = live;
+    if (!anchor || !focus) return false;
+    if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
+    const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
+    let text = a && b && deletedBetween(a, b) ? selectedText(a, b) : null;
+    if (text === null) {
+      const r = await call("live_text", { from: anchor.pos, to: focus.pos });
+      if (r.kind !== "live_text") return false;
+      text = r.text;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      toast("The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).");
+      return false;
+    }
+  }
+  function revealCaret() {
+    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    if (!p) return;
+    bringIntoView(p.el.querySelector(".live-caret").getBoundingClientRect());
+  }
+  function bringIntoView(box3, margin2) {
+    const editor2 = $("page-editor");
+    const view2 = editor2.getBoundingClientRect();
+    editor2.scrollTop += scrollToShow(box3, view2, margin2);
+    if (editor2.scrollWidth <= editor2.clientWidth) return;
+    const across = ({ left, right }) => ({ top: left, bottom: right });
+    editor2.scrollLeft += scrollToShow(across(box3), across(view2));
+  }
+  async function typeOnPage(kind, key3) {
+    const edits = {
+      text: () => (pageText.insert(key3), true),
+      tab: () => pageText.tab(false),
+      untab: () => pageText.tab(true),
+      back: () => pageText.remove(true),
+      delete: () => pageText.remove(false),
+      enter: () => pageText.split(),
+      line: () => pageText.lineBreak()
+    };
+    const text = kind === "text" || kind === "tab";
+    return editOnPage((caption2) => caption2 ? captionEdit(caption2, text ? "text" : kind, key3) : edits[kind](), text ? "" : key3, text ? () => pageText.insert(key3) : null);
+  }
+  function onBeforeInput(e) {
+    if (e.isComposing || e.inputType === "insertCompositionText") return;
+    e.preventDefault();
+    const text = (e.inputType === "insertText" || e.inputType === "insertReplacementText") && e.data;
+    if (text) typeText(text);
+  }
+  function onCompositionEnd(e) {
+    const box3 = pageInput();
+    box3.classList.remove("composing");
+    window.setTimeout(() => {
+      box3.value = "";
+    }, 0);
+    if (e.data) typeText(e.data);
+  }
+  function typeText(text) {
+    const cell = cellOf(live.focus);
+    if (cell) {
+      live.keys = live.keys.then(() => editCell2(cell, text));
+      return;
+    }
+    live.keys = live.keys.then(() => typeOnPage("text", text));
+  }
+  function captionEdit(caption2, kind, key3) {
+    const text = pageText.caption(caption2.block);
+    if (text === null) return false;
+    const r = editPlainText(text, caption2.anchor, caption2.head, kind, key3);
+    if (!r) return true;
+    if (r.text !== text) pageText.setCaption(caption2.block, r.text);
+    caption2.anchor = r.caret;
+    caption2.head = r.caret;
+    return true;
+  }
+  async function formatOnPage(command) {
+    await caughtUp();
+    await editOnPage(
+      (caption2) => {
+        if (caption2) toast("A caption is plain text, so it takes no formatting.");
+        else command();
+        return true;
+      },
+      "",
+      command
+    );
+    if (live.mode === "pages") focusPages();
+  }
+  async function editOnPage(edit2, key3, there = null) {
+    if (live.mode !== "pages") return void 0;
+    if (canvas.holds()) {
+      toast("Click in a text frame first, or draw one with Frame › Text.");
+      return void 0;
+    }
+    const handOver = async () => {
+      await typeHere(key3);
+      if (there) there();
+    };
+    if (!live.follow && !await editorTakesCaret()) return handOver();
+    if (!await edit2(live.caption)) return handOver();
+    live.follow = true;
+    live.goal = null;
+    drawShade([]);
+    relayout();
+    return void 0;
+  }
+  async function cutSelection() {
+    await caughtUp();
+    const { anchor, focus } = live;
+    if (!anchor || !focus || anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
+    if (!await copySelection()) return;
+    await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
+  }
+  async function undoOnPage(again) {
+    await caughtUp();
+    const done2 = again ? await redo(true) : await undo(true);
+    if (!done2 || live.mode !== "pages") return;
+    if (done2 === "aside") {
+      relayout();
+      return;
+    }
+    live.caption = null;
+    live.follow = !canvas.holds();
+    live.goal = null;
+    drawShade([]);
+    relayout();
+  }
+  async function editPlace(c) {
+    const r = await call("live_edit_place", { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
+    return r.kind === "live_edit_place" && r.offset !== null && r.offset !== void 0 ? { block: r.block, slot: r.slot, offset: r.offset } : null;
+  }
+  async function editorTakesCaret() {
+    const { anchor, focus } = live;
+    if (!focus) return false;
+    const head2 = await editPlace(focus);
+    const tail = anchor && anchor !== focus ? await editPlace(anchor) : head2;
+    if (live.focus !== focus) return editorTakesCaret();
+    if (!head2 || !tail) return false;
+    if (head2.slot === "caption" || tail.slot === "caption") {
+      if (head2.slot !== tail.slot || head2.block !== tail.block || pageText.caption(head2.block) === null) return false;
+      live.caption = { block: head2.block, anchor: tail.offset, head: head2.offset };
+    } else {
+      if (!pageText.select(tail, head2)) return false;
+      live.caption = null;
+    }
+    live.follow = true;
+    return true;
+  }
+  async function followEditor() {
+    const c = live.caption;
+    const inCaption = (offset) => ({ block: c.block, slot: "caption", offset });
+    const sel = c ? { anchor: inCaption(c.anchor), head: inCaption(c.head) } : pageText.selection();
+    if (!sel) {
+      live.follow = false;
+      placeAgain();
+      return;
+    }
+    const token = ++live.placeToken;
+    live.placing = true;
+    const same3 = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
+    const [h2, a] = await Promise.all([call("live_place", sel.head), same3 ? null : call("live_place", sel.anchor)]);
+    if (token === live.placeToken) live.placing = false;
+    if (token !== live.placeToken || !live.follow) return;
+    const head2 = h2.kind === "live_caret" ? h2.caret : null;
+    if (!head2) return;
+    live.focus = head2;
+    live.anchor = same3 ? head2 : a && a.kind === "live_caret" && a.caret || head2;
+    drawCaret(head2.at);
+    revealCaret();
+    if (live.anchor !== head2) await select();
+    else drawShade([]);
+  }
+  async function caughtUp() {
+    for (let i2 = 0; i2 < 500 && live.follow && (live.busy || live.again || live.placing); i2 += 1) {
+      await new Promise((done2) => window.setTimeout(done2, 10));
+    }
+  }
+  async function typeHere(key3) {
+    const at = live.follow ? null : live.focus;
+    setEditorMode("classic");
+    if (at) {
+      const r = await call("live_edit_place", { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
+      if (r.kind === "live_edit_place") editorCommands.placeCaret(r.block, r.offset, r.slot);
+    }
+    const view2 = editorView();
+    if (view2 && [...key3].length === 1) view2.dispatch(view2.state.tr.insertText(key3).scrollIntoView());
+    show($("back-to-pages"), true);
+  }
+  function cellKey(e, cell) {
+    const plain3 = !e.ctrlKey && !e.altKey && !e.metaKey;
+    if (plain3 && (e.key === "Tab" || e.key === "Enter")) {
+      e.preventDefault();
+      queueKey(() => stepCell(cell, e.key, e.shiftKey));
+      return true;
+    }
+    if (plain3 && e.key === "F2") {
+      e.preventDefault();
+      live.keys = live.keys.then(() => editCell2(cell, null));
+      return true;
+    }
+    if (formatKey(e)) {
+      e.preventDefault();
+      toast("A table cell’s look (bold, colours, borders, alignment) is set in Tables & Calc.");
+      return true;
+    }
+    if (!isTypingKey(e)) return false;
+    e.preventDefault();
+    const start2 = e.key === "Backspace" ? "" : e.key;
+    live.keys = live.keys.then(() => e.key === "Delete" ? clearCell(cell) : editCell2(cell, start2));
+    return true;
+  }
+  async function cellsCaughtUp() {
+    for (let i2 = 0; i2 < 500 && (live.busy || live.again || live.cellTarget); i2 += 1) {
+      await new Promise((done2) => window.setTimeout(done2, 10));
+    }
+  }
+  async function cellInCalc(cell) {
+    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+    if (info.kind !== "live_cell") {
+      toast(info.message || "This cell can’t be changed here.", "error");
+      return null;
+    }
+    if (info.header) {
+      toast(`Column names are changed in Tables & Calc (table ${info.table}), where the report’s uses of them change too.`);
+      return null;
+    }
+    return info;
+  }
+  async function editCell2(cell, start2) {
+    await cellsCaughtUp();
+    const info = await cellInCalc(cell);
+    if (!info || !await placeCell(cell)) return;
+    if (info.source) toast(`Table ${info.table} is filled by the pipeline ${info.source}, so Refresh All puts its values back.`);
+    openCellBox(cell, info, start2 === null ? info.input : start2);
+  }
+  async function clearCell(cell) {
+    await cellsCaughtUp();
+    const info = await cellInCalc(cell);
+    if (info && info.input !== "") await commitCell({ cell, info }, "", cell);
+  }
+  async function stepCell(cell, key3, shift2) {
+    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+    if (info.kind !== "live_cell") return;
+    const next2 = cellStep(cell, key3, shift2, info);
+    if (next2) await placeCell({ block: cell.block, ...next2 });
+    else if (addsRow(cell, key3, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
+  }
+  async function placeCell(cell) {
+    live.cellTarget = null;
+    live.follow = false;
+    const token = live.placeToken += 1;
+    const r = await call("live_place", { block: cell.block, slot: { cell: { row: cell.row, col: cell.col } }, offset: 0 });
+    const hit = r.kind === "live_caret" ? r.caret : null;
+    if (token !== live.placeToken || !hit) return null;
+    live.anchor = hit;
+    live.focus = hit;
+    live.goal = null;
+    drawShade([]);
+    drawCaret(hit.at);
+    revealCaret();
+    return hit;
+  }
+  function openCellBox(cell, info, value2) {
+    closeCellBox();
+    const editor2 = $("page-editor");
+    const page3 = live.focus && live.focus.at && live.pages[live.focus.at.page];
+    if (!page3) return;
+    const caret = page3.el.querySelector(".live-caret");
+    const outer = editor2.getBoundingClientRect();
+    const r = caret.getBoundingClientRect();
+    const box3 = h("input", {
+      class: "page-cell-box",
+      type: "text",
+      dir: "auto",
+      spellcheck: "false",
+      autocomplete: "off",
+      "aria-label": `Cell ${columnLetter(info.col)}${info.row} of table ${info.table}`
+    });
+    box3.value = value2;
+    box3.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft) - 3}px`;
+    box3.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop) - 3}px`;
+    box3.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
+    live.cellBox = { box: box3, cell, info };
+    box3.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeCellBox();
+        focusPages();
+      } else if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        finishCell({ key: e.key, shift: e.shiftKey });
+      }
+    });
+    box3.addEventListener("paste", (e) => e.stopPropagation());
+    box3.addEventListener("blur", () => finishCell(null));
+    editor2.appendChild(box3);
+    box3.focus({ preventScroll: true });
+    box3.setSelectionRange(box3.value.length, box3.value.length);
+  }
+  function closeCellBox() {
+    const open3 = live.cellBox;
+    live.cellBox = null;
+    if (open3) open3.box.remove();
+  }
+  function finishCell(step2) {
+    const open3 = live.cellBox;
+    if (!open3) return;
+    const value2 = open3.box.value;
+    closeCellBox();
+    if (step2) focusPages();
+    const next2 = step2 && cellStep(open3.cell, step2.key, step2.shift, open3.info);
+    if (step2 && !next2 && addsRow(open3.cell, step2.key, step2.shift, open3.info)) {
+      live.keys = live.keys.then(async () => {
+        await commitCell(open3, value2, null);
+        await tableEdit(open3.cell, open3.info, "row_below", { row: open3.info.rows + 1, col: 0 });
+      });
+      return;
+    }
+    const target = !step2 ? null : next2 ? { block: open3.cell.block, ...next2 } : open3.cell;
+    live.keys = live.keys.then(() => commitCell(open3, value2, target));
+  }
+  async function commitCell(open3, value2, target) {
+    if (value2 === open3.info.input) {
+      if (target) await placeCell(target);
+      return;
+    }
+    const r = await setCellFromPages(open3.info.sheet, open3.info.row, open3.info.col, value2);
+    if (!r) {
+      if (target) await placeCell(open3.cell);
+      return;
+    }
+    live.cellTarget = target;
+    relayout();
+  }
+  async function tableEdit(cell, info, edit2, target = null) {
+    if (info.source) {
+      toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
+      return;
+    }
+    const from = editFrom(cell, edit2, info);
+    const r = await tableEditFromPages(info.table, edit2, from.row, from.col);
+    if (!r) return;
+    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit2, info) };
+    relayout();
+  }
+  async function mergeCells(cell, info, how, area) {
+    const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
+    const r = await mergeFromPages(info.sheet, range, how);
+    if (!r) return;
+    live.cellTarget = { block: cell.block, row: area.row, col: area.col };
+    relayout();
+  }
+  function onContextMenu(e) {
+    if (!e.target.closest(".live-page")) return;
+    e.preventDefault();
+    const point = pointAt2(e.clientX, e.clientY);
+    if (!point) return;
+    const { clientX: x, clientY: y } = e;
+    if (textMenu(point, x, y)) return;
+    live.keys = live.keys.then(async () => {
+      await cellsCaughtUp();
+      const hit = await caretAt(point);
+      const cell = cellOf(hit);
+      if (!cell) return;
+      live.follow = false;
+      live.placeToken += 1;
+      live.anchor = hit;
+      live.focus = hit;
+      live.goal = null;
+      drawShade([]);
+      drawCaret(hit.at);
+      const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+      if (info.kind === "live_cell") cellMenu(cell, info, x, y);
+    });
+  }
+  function cellMenu(cell, info, x, y) {
+    let menu = $("page-cell-menu");
+    if (!menu) {
+      menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
+      document.body.append(menu);
+    }
+    const close7 = () => {
+      show(menu, false);
+      document.removeEventListener("mousedown", outside, true);
+      document.removeEventListener("keydown", outside, true);
+    };
+    const outside = (ev) => {
+      if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
+        close7();
+        if (ev.type === "keydown") focusPages();
+      }
+    };
+    const item2 = (label2, run2, extra = {}) => h(
+      "button",
+      {
+        class: "menu-item",
+        type: "button",
+        role: extra.checked === void 0 ? "menuitem" : "menuitemradio",
+        "aria-checked": extra.checked === void 0 ? null : String(extra.checked),
+        disabled: extra.disabled || null,
+        title: extra.title || null,
+        onclick: () => {
+          close7();
+          focusPages();
+          run2();
+        }
+      },
+      extra.checked === void 0 ? label2 : `${extra.checked ? "✓ " : " "}${label2}`
+    );
+    const fromPipeline = info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there.` : null;
+    const edits = cellMenuEdits(cell).map(
+      (pair) => pair ? item2(pair[1], () => pair[0] === "delete_column" ? deleteColumn(cell, info) : live.keys = live.keys.then(() => tableEdit(cell, info, pair[0])), {
+        disabled: Boolean(fromPipeline) || pair[0] === "delete_column" && info.columns < 2,
+        title: fromPipeline
+      }) : h("div", { class: "menu-sep", role: "separator" })
+    );
+    const merging = cellMenuMerges(cell, info).map(
+      ([how, label2, area]) => item2(label2, () => live.keys = live.keys.then(() => mergeCells(cell, info, how, area)), {
+        disabled: Boolean(fromPipeline),
+        title: fromPipeline || (how === "merge" ? "The merged cell keeps the text of the first" : null)
+      })
+    );
+    const current6 = editorCommands.tableLook(cell.block);
+    const choices2 = (key3, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key3]: value2 }), { checked: current6?.[key3] === value2 }));
+    fill(
+      menu,
+      edits,
+      h("div", { class: "menu-sep", role: "separator" }),
+      merging.length ? [merging, h("div", { class: "menu-sep", role: "separator" })] : null,
+      choices2("layout", TABLE_LAYOUTS),
+      h("div", { class: "menu-sep", role: "separator" }),
+      choices2("lines", TABLE_LINES),
+      h("div", { class: "menu-sep", role: "separator" }),
+      item2(`Open ${info.table} in Calc`, () => emit("open-table", { name: info.table, back: cell.block }))
+    );
+    show(menu, true);
+    menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
+    menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
+    const first = menu.querySelector("button:not([disabled])");
+    if (first) first.focus();
+    document.addEventListener("mousedown", outside, true);
+    document.addEventListener("keydown", outside, true);
+  }
+  function deleteColumn(cell, info) {
+    const name = info.header ? info.input : null;
+    dialog(
+      "Delete column",
+      `The column${name ? ` ${name}` : ""} goes from table ${info.table}, in Tables & Calc too. Formulas, charts and values in the report that use it by name show as broken; Ctrl+Z brings it back.`,
+      [],
+      "Delete",
+      async () => {
+        live.keys = live.keys.then(() => tableEdit(cell, info, "delete_column"));
+        focusPages();
+        return true;
+      },
+      true
+    );
+  }
+  function setTableLook(cell, change3) {
+    live.keys = live.keys.then(async () => {
+      const was = editorCommands.tableLook(cell.block);
+      if (!was || Object.entries(change3).every(([key3, value2]) => was[key3] === value2)) return;
+      editorCommands.tableLook(cell.block, change3);
+      live.cellTarget = cell;
+      relayout();
+    });
+  }
+  function insertAtCaret(command, kind) {
+    if (live.mode !== "pages" || !live.focus) return command();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      await cellsCaughtUp();
+      if (!live.focus) return;
+      const inCell = Boolean(cellOf(live.focus));
+      let inText2 = !inCell && await editorTakesCaret();
+      if (inText2 && live.caption) inText2 = false;
+      live.caption = null;
+      if (!inText2) {
+        if (kind !== "block") {
+          live.follow = false;
+          toast(inCell ? "A table cell holds Calc’s text. Put the caret in the report’s text for this." : "Put the caret in text on the pages for this.");
+          return;
+        }
+        if (!editorCommands.goToBlock(live.focus.block)) return;
+      }
+      command();
+      live.follow = true;
+      live.goal = null;
+      drawShade([]);
+      relayout();
+      if (kind !== "selection") focusPages();
+    });
+    return void 0;
+  }
+  function insertRect() {
+    if (live.mode !== "pages" || !live.focus || !live.focus.at) return null;
+    const p = live.pages[live.focus.at.page];
+    const caret = p && p.el.querySelector(".live-caret");
+    if (!caret || caret.classList.contains("hidden")) return null;
+    const r = caret.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  }
+  function onDoubleClick(e) {
+    if (!e.target.closest(".live-page")) return;
+    const point = pointAt2(e.clientX, e.clientY);
+    live.keys = live.keys.then(async () => {
+      await live.click;
+      if (point && await runningAt(point)) return;
+      const cell = cellOf(live.focus);
+      if (cell) {
+        await editCell2(cell, null);
+        return;
+      }
+      if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
+    });
+  }
+  async function editItemAt(point, rect) {
+    const eq = equationAt(await figuresOn(point.page), point, figureColumn);
+    if (eq) {
+      return openEquation(eq.block, rect);
+    }
+    const focus = live.focus;
+    if (!focus || !focus.at || !await editorTakesCaret()) return false;
+    if (live.caption) {
+      live.caption = null;
+      return false;
+    }
+    if (!openItemAtCursor(point.x - focus.at.x)) return false;
+    return true;
+  }
+  function sectionOfBlock(id) {
+    const view2 = editorView();
+    if (!view2 || !id) return null;
+    let found2 = null;
+    view2.state.doc.forEach((sec) => {
+      if (found2) return;
+      sec.forEach((b) => {
+        if (!found2 && b.attrs.id === id) found2 = sec.attrs;
+      });
+    });
+    return found2;
+  }
+  async function sectionOfPage(page3) {
+    const free = canvas.section(page3);
+    if (free) return free;
+    if (live.focus && live.focus.at && live.focus.at.page === page3) {
+      const sec = sectionOfBlock(live.focus.block);
+      if (sec) return sec;
+    }
+    for (let p = page3; p < Math.min(live.pages.length, page3 + 5); p += 1) {
+      const hit = await caretAt({ page: p, x: 0, y: 0 });
+      if (hit && hit.at && hit.at.page === p) {
+        const sec = sectionOfBlock(hit.block);
+        if (sec) return sec;
+      }
+    }
+    return null;
+  }
+  async function runningAt(point) {
+    const page3 = live.pages[point.page];
+    if (!page3 || canvas.section(point.page)) return false;
+    const looks = store.state && store.state.page_looks || {};
+    const near = Object.values(looks).some((l) => marginAt(point.y, page3.h, l.margins));
+    if (!near) return false;
+    const sec = await sectionOfPage(point.page);
+    const look2 = sec && looks[sec.master_page];
+    const part = look2 && marginAt(point.y, page3.h, look2.margins);
+    if (!part) return false;
+    await openRunning(point.page, sec, look2, part);
+    return true;
+  }
+  async function openRunning(page3, sec, look2, part) {
+    const before = look2.first_page && page3 > 0 ? await sectionOfPage(page3 - 1) : null;
+    const pages2 = runningPages(look2, page3 + 1, !before || before.id !== sec.id);
+    openRunningBox(page3, sec.master_page, look2, part, pages2);
+  }
+  var pagesRunning = {
+    /** Opens the header or footer (`part`) of the page on show, as a
+     * double-click in its margin does. */
+    open(part) {
+      if (live.final) {
+        toast("The final text can only be read. Click Show the changes first.");
+        return;
+      }
+      if (live.mode !== "pages") setEditorMode("pages");
+      focusPages();
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        const page3 = pagesView.shown();
+        const sec = live.pages[page3] && (await sectionOfPage(page3) || sectionOfBlock(editorCommands.currentBlockId()));
+        const look2 = sec && store.state?.page_looks?.[sec.master_page];
+        if (!look2) {
+          toast("The pages are still being laid out. Try again in a moment.");
+          return;
+        }
+        if (canvas.section(page3)) {
+          toast("A free-layout page has no header or footer. Go to an ordinary page first.");
+          return;
+        }
+        await openRunning(page3, sec, look2, part);
+        bringIntoView(live.running.box.getBoundingClientRect());
+      });
+    }
+  };
+  function pagesInWords(look2, pages2) {
+    if (pages2 === "first") return "first page of each section";
+    if (pages2 === "even") return "even pages";
+    if (look2.even_pages) return "odd pages";
+    return look2.first_page ? "pages after the first" : null;
+  }
+  function openRunningBox(pageIndex, master, look2, part, pages2) {
+    closeRunningBox();
+    const editor2 = $("page-editor");
+    const page3 = live.pages[pageIndex];
+    const before = runningOf(look2, part, pages2);
+    const pictures3 = [];
+    const name = part === "header" ? "Header" : "Footer";
+    const inputs = ["start", "center", "end"].map((slot3) => {
+      const input2 = h("input", {
+        class: "page-running-slot",
+        type: "text",
+        dir: "auto",
+        spellcheck: "false",
+        autocomplete: "off",
+        "data-slot": slot3,
+        "aria-label": `${name} ${slot3 === "center" ? "centre" : slot3}`
+      });
+      input2.value = runningToText(before[slot3], pictures3);
+      return input2;
+    });
+    let last = inputs[0];
+    const putIn2 = (token) => {
+      const start2 = last.selectionStart ?? last.value.length;
+      const end = last.selectionEnd ?? start2;
+      last.setRangeText(token, start2, end, "end");
+      last.focus({ preventScroll: true });
+    };
+    const fieldButtons = RUNNING_FIELDS.map(([, token, label2]) => {
+      const b = h("button", { type: "button", class: "btn-subtle btn-xs", title: `Puts ${token} in: the PDF prints the ${label2.toLowerCase()} there` }, label2);
+      b.addEventListener("mousedown", (ev) => ev.preventDefault());
+      b.addEventListener("click", () => putIn2(token));
+      return b;
+    });
+    const dates = h(
+      "select",
+      { class: "mini-select", "aria-label": "Insert the date", title: "Puts the date in: the PDF prints the day it is made" },
+      h("option", { value: "" }, "Date…"),
+      dateChoices(/* @__PURE__ */ new Date()).map(([token, shown3]) => h("option", { value: token }, shown3))
+    );
+    dates.addEventListener("change", () => {
+      if (dates.value) putIn2(dates.value);
+      dates.value = "";
+    });
+    const heights = h("div", { class: "page-running-foot" });
+    const drawHeights = () => fill(
+      heights,
+      pictures3.map((p, i2) => {
+        const input2 = h("input", { type: "number", min: PICTURE_MM.min, max: PICTURE_MM.max, value: p.height_mm, "aria-label": `Height of picture ${i2 + 1} in millimetres` });
+        input2.addEventListener("input", () => {
+          const mm3 = Math.round(Number(input2.value));
+          if (mm3 >= PICTURE_MM.min && mm3 <= PICTURE_MM.max) p.height_mm = mm3;
+        });
+        return h("label", {}, `Picture ${i2 + 1}: `, input2, " mm tall");
+      })
+    );
+    drawHeights();
+    const addPicture = h("button", { type: "button", class: "btn-subtle btn-xs", title: "Puts in a picture from a file, such as a logo" }, "Picture…");
+    addPicture.addEventListener("mousedown", (ev) => ev.preventDefault());
+    addPicture.addEventListener("click", async () => {
+      const r2 = await pickPicture();
+      if (!r2 || live.running !== open3) return;
+      putIn2(`{picture ${pictures3.push({ asset: r2.asset, height_mm: PICTURE_MM.usual })}}`);
+      drawHeights();
+      place4();
+    });
+    const done2 = h("button", { type: "button", class: "btn-primary" }, "Done");
+    const cancel2 = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
+    const box3 = h(
+      "div",
+      { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look2.label}` },
+      h("div", { class: "page-running-head" }, h("strong", {}, [name, look2.label, pagesInWords(look2, pages2)].filter(Boolean).join(" · ")), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
+      h(
+        "div",
+        { class: "page-running-slots" },
+        ...inputs.map((input2, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input2))
+      ),
+      h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, dates, addPicture, h("span", { class: "page-running-gap" }), cancel2, done2),
+      heights
+    );
+    const finish2 = (keep) => {
+      if (live.running !== open3) return;
+      const after = keep ? Object.fromEntries(inputs.map((input2) => [input2.dataset.slot, textToRunning(input2.value, pictures3)])) : null;
+      closeRunningBox();
+      focusPages();
+      if (after && !sameRunning(after, before)) {
+        live.keys = live.keys.then(() => setRunning(master, part, pages2, after));
+      }
+    };
+    for (const input2 of inputs) {
+      input2.addEventListener("focus", () => {
+        last = input2;
+      });
+    }
+    box3.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.isComposing) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        finish2(false);
+      } else if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
+        ev.preventDefault();
+        finish2(true);
+      }
+    });
+    box3.addEventListener("paste", (ev) => ev.stopPropagation());
+    done2.addEventListener("click", () => finish2(true));
+    cancel2.addEventListener("click", () => finish2(false));
+    const outside = (ev) => {
+      if (!box3.contains(ev.target)) finish2(true);
+    };
+    const open3 = { box: box3, outside };
+    live.running = open3;
+    document.addEventListener("mousedown", outside, true);
+    editor2.appendChild(box3);
+    const outer = editor2.getBoundingClientRect();
+    const r = page3.el.getBoundingClientRect();
+    const left = r.left - outer.left + editor2.scrollLeft;
+    const top = r.top - outer.top + editor2.scrollTop;
+    box3.style.left = `${Math.round(left + 8)}px`;
+    box3.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
+    const place4 = () => {
+      box3.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box3.offsetHeight - 6)}px`;
+    };
+    place4();
+    const slot2 = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
+    slot2.focus({ preventScroll: true });
+    slot2.setSelectionRange(slot2.value.length, slot2.value.length);
+  }
+  function closeRunningBox() {
+    const open3 = live.running;
+    live.running = null;
+    if (!open3) return;
+    document.removeEventListener("mousedown", open3.outside, true);
+    open3.box.remove();
+  }
+  async function setRunning(master, part, pages2, running2) {
+    const r = await callInOrder("set_running", { master_page: master, part, pages: pages2, running: running2 });
+    if (r.kind === "document") {
+      setState(r.state);
+      emit("theme-changed");
+      return;
+    }
+    toast(r.kind === "error" ? r.message : "The header or footer could not be changed.", "error");
+  }
+  async function figuresOn(page3) {
+    if (live.figures.has(page3)) return live.figures.get(page3);
+    const r = await call("live_figures", { pages: [page3] });
+    const list2 = r.kind === "live_figures" ? r.figures : [];
+    if (live.pages[page3] && !live.pages[page3].stale) live.figures.set(page3, list2);
+    return list2;
+  }
+  function selectFigure(figure) {
+    if (!figure && !live.figure) return;
+    live.drag = null;
+    if (figure) {
+      clearCaret();
+      live.caption = null;
+    }
+    live.figure = figure;
+    drawFigure();
+    emit("selection-changed");
+  }
+  var HANDLES = ["nw", "ne", "sw", "se", "w", "e"];
+  function drawFigure(box3 = live.figure) {
+    for (const el of document.querySelectorAll("#live-pages .live-figure")) el.remove();
+    const p = box3 && live.pages[box3.page];
+    if (!p) return;
+    const info = editorCommands.figure(box3.block);
+    const what = info && info.kind === "chart" ? "Chart" : "Picture";
+    const frame2 = h(
+      "div",
+      { class: "live-figure", title: `${what}: drag a handle to resize, Delete removes it` },
+      HANDLES.map((handle) => h("div", { class: `live-fig-handle h-${handle}`, "data-handle": handle, "aria-hidden": "true" })),
+      h("div", { class: "live-fig-size hidden" }),
+      info && placeButtons(box3.block, what, info.place)
+    );
+    Object.assign(frame2.style, shadeStyle(box3, scale()));
+    p.el.append(frame2);
+  }
+  function placeButtons(block2, what, place4) {
+    return h(
+      "div",
+      { class: "live-fig-place", role: "group", "aria-label": `${what} place` },
+      PLACES.map(([value2, label2]) => {
+        const b = h("button", { type: "button", class: "btn-subtle btn-xs", "aria-pressed": String(value2 === place4), title: `${what} at the ${label2.toLowerCase()} of the column` }, label2);
+        b.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        });
+        b.addEventListener("click", () => changeFigure(block2, { place: value2 }));
+        return b;
+      })
+    );
+  }
+  function changeReport(change3) {
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (await change3() === false) return;
+      relayout();
+    });
+  }
+  function changeFigure(block2, change3) {
+    changeReport(() => {
+      editorCommands.figure(block2, change3);
+    });
+  }
+  function removeBlock(block2) {
+    selectFigure(null);
+    changeReport(() => blockMoves.remove(block2));
+    focusPages();
+  }
+  async function refreshFigure() {
+    const f = live.figure;
+    if (!f) return;
+    const pages2 = [f.page, f.page + 1, f.page - 1].filter((i2) => i2 >= 0 && i2 < live.pages.length);
+    for (const page3 of pages2) {
+      const found2 = (await figuresOn(page3)).find((g) => g.block === f.block);
+      if (live.figure !== f) return;
+      if (found2) {
+        live.figure = found2;
+        drawFigure();
+        return;
+      }
+    }
+    selectFigure(null);
+  }
+  function startResize(handle, clientX) {
+    const f = live.figure;
+    const info = editorCommands.figure(f.block);
+    live.drag = { handle, x: clientX, from: f, place: info && info.place, width: f.right - f.left, height: f.bottom - f.top, to: f };
+  }
+  function shownPercent(f, scaled = 1) {
+    const line = (editorCommands.picture(f.block)?.border?.width || 0) * (72 / 254);
+    const width = f.own ? f.own[0] : f.right - f.left;
+    return widthPercent((width + line) * scaled, figureColumn(f.block));
+  }
+  function dragResize(clientX) {
+    const d = live.drag;
+    const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale(), d.place);
+    const height = d.height * width / d.width;
+    d.to = { ...d.from, ...resizedEdges(d.from, d.place, width), bottom: d.from.top + height };
+    const frame2 = document.querySelector("#live-pages .live-figure");
+    if (!frame2) return;
+    Object.assign(frame2.style, shadeStyle(d.to, scale()));
+    const size = frame2.querySelector(".live-fig-size");
+    size.textContent = `${shownPercent(d.from, width / d.width)}% of the column`;
+    show(size, true);
+  }
+  function figureColumn(block2) {
+    const own = canvas.width(block2);
+    if (own) return own;
+    const sec = sectionOfBlock(block2);
+    const looks = store.state && store.state.page_looks || {};
+    return columnWidthPt(sec && looks[sec.master_page]);
+  }
+  function endResize() {
+    const d = live.drag;
+    live.drag = null;
+    const width = d.to.right - d.to.left;
+    if (Math.abs(width - d.width) < 1) {
+      drawFigure();
+      return;
+    }
+    const info = editorCommands.figure(d.from.block);
+    if (!info) return;
+    const percent2 = shownPercent(d.from, width / d.width);
+    const next2 = info.kind === "chart" ? chartWidthFor(percent2, info.width) : percent2;
+    if (next2 === info.width) {
+      drawFigure();
+      if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
+      return;
+    }
+    changeFigure(d.from.block, { width: next2 });
+  }
+  function figureKey(e) {
+    const f = live.figure;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      selectFigure(null);
+      return true;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      removeBlock(f.block);
+      return true;
+    }
+    const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
+    if (after !== void 0 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      selectFigure(null);
+      queueKey(async () => {
+        const y = after ? f.bottom + 6 : f.top - 6;
+        const hit = await caretAt({ page: f.page, x: (f.left + f.right) / 2, y });
+        if (!hit) return;
+        live.anchor = hit;
+        live.focus = hit;
+        live.goal = null;
+        drawCaret(hit.at);
+        revealCaret();
+      });
+      return true;
+    }
+    if (undoKey(e) || isCopyKey(e) || e.ctrlKey || e.metaKey || e.altKey) {
+      selectFigure(null);
+      return false;
+    }
+    if (isTypingKey(e)) {
+      e.preventDefault();
+      return true;
+    }
+    return false;
+  }
+  function drawMarks(layer2, marks, look2) {
+    const byPage = /* @__PURE__ */ new Map();
+    for (const m of marks) {
+      if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
+      byPage.get(m.at.page).push(m);
+    }
+    live.pages.forEach((p, i2) => {
+      const host = p.el.querySelector(layer2);
+      const list2 = byPage.get(i2) || [];
+      if (!list2.length && !host.firstChild) return;
+      fill(
+        host,
+        list2.map((m) => {
+          const box3 = h("div", { class: look2(m) });
+          Object.assign(box3.style, shadeStyle(m.at, scale()));
+          return box3;
+        })
+      );
+    });
+  }
+  function drawFound() {
+    drawMarks(".live-marks", live.found.marks, (m) => m.mark === live.found.current ? "live-mark found-now" : "live-mark");
+  }
+  async function markFound() {
+    const { places: places2 } = live.found;
+    const r = places2.length ? await call("live_marks", { places: places2 }) : { kind: "live_marks", marks: [] };
+    if (r.kind !== "live_marks" || live.found.places !== places2) return;
+    live.found.marks = r.marks;
+    drawFound();
+    if (!live.found.go) return;
+    const now = document.querySelector("#live-pages .live-mark.found-now");
+    if (!now) return;
+    live.found.go = false;
+    bringIntoView(now.getBoundingClientRect(), $("page-editor").clientHeight / 4);
+  }
+  function selectFound(place4) {
+    if (place4.footnote !== void 0) {
+      live.anchor = live.focus;
+      drawShade([]);
+      return;
+    }
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      if (live.mode !== "pages") return;
+      const end = (offset) => ({ block: place4.block, slot: place4.slot, offset });
+      if (place4.slot === "caption") {
+        if (pageText.caption(place4.block) === null) return;
+        live.caption = { block: place4.block, anchor: place4.start, head: place4.end };
+      } else {
+        if (!pageText.select(end(place4.start), end(place4.end))) return;
+        live.caption = null;
+      }
+      selectFigure(null);
+      live.follow = true;
+      live.goal = null;
+      followEditor();
+    });
+  }
+  var pagesFind = {
+    /** Marks `places` (matches of `find`), the `current` one stronger; `go`
+     * selects that one and brings it on screen. */
+    mark(places2, current6, go2) {
+      live.found = { places: places2, current: current6, marks: places2.length ? live.found.marks : [], go: go2 };
+      if (go2 && places2[current6]) selectFound(places2[current6]);
+      if (!places2.length) drawFound();
+      else if (!live.busy) markFound();
+    },
+    /** Where the caret (or the selection's start) is, as a position in the
+     * classic editor: a search goes on from there. */
+    async start() {
+      await caughtUp();
+      if (!live.focus) return 0;
+      if (!live.follow && !await editorTakesCaret()) live.caption = null;
+      else if (!live.caption) return reportFind.start();
+      const [block2] = reportFind.spots([{ block: live.focus.block, slot: "caption" }]);
+      return block2 ? block2.from : 0;
+    },
+    /** The report's text was replaced: the pages follow at once. */
+    changed() {
+      if (live.mode !== "pages") return;
+      live.follow = false;
+      window.clearTimeout(live.timer);
+      relayout();
+    },
+    /** The selected text, '' for none, a line for each paragraph. */
+    async selected() {
+      const { anchor, focus } = live;
+      if (!anchor || !focus || !live.shade.length) return "";
+      const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
+      const text = a && b && a.slot !== "caption" && b.slot !== "caption" ? selectedText(a, b) : null;
+      if (text !== null) return text;
+      const r = await call("live_text", { from: anchor.pos, to: focus.pos });
+      return r.kind === "live_text" ? r.text : "";
+    }
+  };
+  var pagesProof = {
+    /** The pages on or near the screen (0-based). */
+    pages: () => [...live.visible].filter((i2) => live.pages[i2]).sort((a, b) => a - b),
+    /** Where letters were just typed on the pages, or null. */
+    typedAt: () => live.follow ? reportProof.typedAt() : null,
+    /** Underlines `marks`, in place of those before; `look(mark)` gives the
+     * class. */
+    draw(marks, look2) {
+      live.proof = { marks, look: look2 };
+      drawMarks(".live-proofs", marks, look2);
+    }
+  };
+  var pagesComments = {
+    /** Colours `marks` (`{ at }`, a box on a page), in place of those before;
+     * `look(mark)` gives the class. */
+    draw(marks, look2) {
+      live.comments = { marks, look: look2 };
+      drawMarks(".live-comments", marks, look2);
+    },
+    /** How far down the scrolled pages `y` (points) on a page is, in CSS
+     * pixels; null for a page that is not there. */
+    top(page3, y) {
+      const p = live.pages[page3];
+      if (!p) return null;
+      const host = $("page-editor");
+      return p.el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop + y * scale();
+    },
+    /** The picture, chart, caption or table that is selected or has the caret,
+     * as its block's id: all of it is commented on. Null in other text. */
+    block: () => live.mode === "pages" ? live.figure?.block ?? live.caption?.block ?? cellOf(live.focus)?.block ?? null : null,
+    /** The point `{ page, x, y }` (points) at a place on screen, or null. */
+    point: (clientX, clientY) => pointAt2(clientX, clientY),
+    /** Brings a box on a page on screen. */
+    show({ page: page3, left, right, top, bottom }) {
+      const sheet2 = live.pages[page3]?.el.getBoundingClientRect();
+      if (!sheet2) return;
+      const s = scale();
+      bringIntoView({ left: sheet2.left + left * s, right: sheet2.left + right * s, top: sheet2.top + top * s, bottom: sheet2.top + bottom * s }, $("page-editor").clientHeight / 4);
+    }
+  };
+  var pagesText = {
+    /** Runs `read` on the classic editor's document with what is selected on
+     * the pages selected in it, after the keys before it, and gives its
+     * answer; null when that is not in text the pages can edit. Nothing
+     * changes. */
+    async read(read) {
+      if (live.mode !== "pages") return read();
+      let answer = null;
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        if (live.follow || await editorTakesCaret()) answer = live.caption ? null : read();
+      });
+      await live.keys;
+      return answer;
+    },
+    /** The section of the caret on the pages; null in the classic editor or
+     * with no caret there. */
+    section: () => live.mode === "pages" && live.focus ? sectionOfBlock(live.focus.block) : null,
+    /** Whether the caret is in a table cell on the pages: Calc's text. */
+    inCell: () => live.mode === "pages" && Boolean(cellOf(live.focus))
+  };
+  var pagesBlock = {
+    /** The table the caret is in (`cell`: its cell), or the picture or chart
+     * selected (`shown`: its width in percent of the column): `{ kind: 'table'
+     * | 'image' | 'chart', block, cell, shown }`, or null. */
+    selected() {
+      if (live.final) return null;
+      if (live.figure) {
+        const info = editorCommands.figure(live.figure.block);
+        return info && { kind: info.kind, block: live.figure.block, shown: shownPercent(live.figure) };
+      }
+      const cell = cellOf(live.focus);
+      return cell ? { kind: "table", block: cell.block, cell } : canvas.figure();
+    },
+    /** Where picture `block` is on the pages (`FigureBox`), or null. */
+    async boxOf(block2) {
+      const [box3] = await pagesCanvas.boxes([block2]);
+      return box3 || null;
+    },
+    /** How much of its column the figure at `box` fills, in percent. */
+    shown: (box3) => shownPercent(box3),
+    /** The block with the caret, or null. */
+    caret: () => live.final || live.figure ? null : live.focus?.block ?? null,
+    /** Whether the pages, and with them the caret, are still following a change. */
+    moving: () => live.busy || live.again || live.placing || Boolean(live.cellTarget),
+    /** Makes the change called `name` (`cellChanges` in `pagemath.js`) at the
+     * table cell with the caret, as its right-click menu does. */
+    changeCell(name) {
+      focusPages();
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        await cellsCaughtUp();
+        const cell = cellOf(live.focus);
+        const info = cell && await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+        if (!info || info.kind !== "live_cell" || !cellChanges(cell, info).includes(name)) return void 0;
+        if (name === "delete_column") return deleteColumn(cell, info);
+        const merge = cellMerges(cell, info)[name];
+        return merge ? mergeCells(cell, info, merge[0], merge[2]) : tableEdit(cell, info, name);
+      });
+    },
+    /** Sets the layout or lines of the table with the caret. */
+    tableLook(change3) {
+      focusPages();
+      const cell = cellOf(live.focus);
+      if (cell) setTableLook(cell, change3);
+    },
+    change: changeReport,
+    remove: removeBlock
+  };
+  var pagesRuler = {
+    /** The page the caret is on, as `{ page, el, w, h, scale }` (points;
+     * CSS pixels per point), or null with no caret on the pages. */
+    caretPage() {
+      const at = live.mode === "pages" && live.focus && live.focus.at;
+      const p = at && live.pages[at.page];
+      return p && !canvas.section(at.page) ? { page: at.page, el: p.el, w: p.w, h: p.h, scale: scale() } : null;
+    }
+  };
+  var pagesCanvas = {
+    /** The pages, `{ el, w, h }` (points), and the CSS pixels per point. */
+    pages: () => live.pages,
+    scale,
+    /** The page (0-based) section `id` starts on, as last laid out, or -1. */
+    start: (id) => (live.sections.find((s) => s.id === id)?.page ?? 0) - 1,
+    /** The block with the caret, or null with no caret on the pages. */
+    caretBlock: () => live.focus ? live.focus.block : null,
+    /** Where it is drawn, `{ page, x, top, bottom }` (points), or null. */
+    caretBox: () => live.focus?.at || null,
+    /** The section (`attrs`) with the caret, or null. */
+    caretSection: () => live.focus ? sectionOfBlock(live.focus.block) : null,
+    /** Where `blocks` are on the pages: the box (points) of each one's
+     * picture, chart or equation, else of its text; with an `area` (Rust's
+     * `LiveArea`), of what is in it. */
+    async boxes(blocks, area = null) {
+      await settled();
+      const r = await call("live_blocks", area ? { blocks, area } : { blocks });
+      return r.kind === "live_figures" ? r.figures : [];
+    },
+    /** Lets go of the caret and of a selected picture. */
+    letGo() {
+      clearCaret();
+      live.caption = null;
+      selectFigure(null);
+    },
+    change: changeReport,
+    /** Runs `edit` on the report after the keys before it; the caret then goes
+     * where it left the classic editor's cursor. */
+    write(edit2) {
+      live.keys = live.keys.then(async () => {
+        await caughtUp();
+        if (edit2() === false) return;
+        live.caption = null;
+        live.follow = true;
+        live.goal = null;
+        relayout();
+        focusPages();
+      });
+    },
+    /** Puts the caret in the text `within` (`canvas.beside`'s) nearest to
+     * `point`. */
+    async caret(point, within5) {
+      await caughtUp();
+      const hit = await caretAt(point, within5);
+      if (!hit) return false;
+      clearCaret();
+      live.caption = null;
+      live.anchor = hit;
+      live.focus = hit;
+      drawCaret(hit.at);
+      revealCaret();
+      return true;
+    },
+    /** Brings the screen box `box` into view. */
+    show: (box3) => bringIntoView(box3, 24)
+  };
+  function drawOver(name, marks, drawing4) {
+    live.pages.forEach((p, page3) => {
+      const layer2 = p.el.querySelector(name);
+      const own = marks.filter((m) => m.page === page3);
+      if (own.length || layer2.firstChild) fill(layer2, own.length ? drawing4(own, p.w, p.h) : null);
+    });
+  }
+  var pagesHidden = {
+    pages: pagesProof.pages,
+    /** Shows `marks` (`live_hidden`'s) in place of those before;
+     * `drawing(marks, w, h)` makes one page's picture, in points. */
+    draw: (marks, drawing4) => drawOver(".live-hidden", marks, drawing4)
+  };
+  var pagesChanges = {
+    draw: (marks, drawing4) => drawOver(".live-changes", marks, drawing4)
+  };
+  var pagesReview = {
+    /** Selects the words at `place` and brings them on screen; without one
+     * (or in a note), brings the block `id`, or the note, there. */
+    async go(place4, id) {
+      if (place4 && place4.footnote === void 0) {
+        selectFound(place4);
+        return;
+      }
+      await caughtUp();
+      const r = place4 ? await call("live_marks", { places: [place4] }) : await call("live_blocks", { blocks: [id] });
+      const box3 = r.marks?.[0]?.at || r.figures?.[0];
+      if (box3) pagesComments.show(box3);
+    }
+  };
+  var pagesFinal = {
+    on: () => live.final,
+    set(on_) {
+      live.final = on_;
+      $("page-editor").classList.toggle("final", on_);
+      if (live.mode === "pages") {
+        window.clearTimeout(live.timer);
+        relayout();
+      }
+      emit("final-text", on_);
+    }
+  };
+  var READ_KEYS = { ArrowDown: 0.1, ArrowUp: -0.1, PageDown: 0.9, PageUp: -0.9, " ": 0.9, Home: -Infinity, End: Infinity };
+  function onlyRead(e) {
+    if (!live.final) return;
+    const editor2 = $("page-editor");
+    if (e.type === "keydown") {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Tab)$/.test(e.key) || e.target.closest("#final-note")) return;
+      const far = READ_KEYS[e.key];
+      if (far) editor2.scrollTop = Math.max(0, Math.min(editor2.scrollHeight, editor2.scrollTop + far * editor2.clientHeight));
+    } else if (e.type === "mousedown" && !e.target.closest(".live-page")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  var textMenu = () => false;
+  function setTextMenu(open3) {
+    textMenu = open3;
+  }
+  var pagesView = {
+    /** Each page's size in points; an empty report shows one blank page. */
+    sizes: () => live.pages.length ? live.pages.map((p) => [p.w, p.h]) : [A4],
+    /** Page `i`'s picture as last drawn (an object URL), or null. */
+    picture: (i2) => live.pages[i2]?.url || null,
+    /** Fetches the pictures of `pages` that are missing or old; each batch
+     * that comes in emits 'page-pictures'. */
+    want(pages2) {
+      if (!live.busy) fetchPictures(pages2);
+    },
+    /** The page on show in the editor, from where the pages are now: right
+     * after a long scroll `live.visible` still has the pages from before. */
+    shown() {
+      return pageShown(
+        live.pages.map((p, i2) => [i2, p.el.getBoundingClientRect()]),
+        $("page-editor").getBoundingClientRect()
+      );
+    },
+    /** Scrolls to the top of page `i`; true when that moved the pages. */
+    go(i2) {
+      const p = live.pages[i2];
+      if (!p) return false;
+      const editor2 = $("page-editor");
+      const from = [editor2.scrollTop, editor2.scrollLeft];
+      const view2 = editor2.getBoundingClientRect();
+      const box3 = p.el.getBoundingClientRect();
+      editor2.scrollTop += box3.top - view2.top - PAGE_TOP;
+      if (box3.left < view2.left || box3.right > view2.right) editor2.scrollLeft += box3.left - view2.left - PAGE_TOP;
+      return editor2.scrollTop !== from[0] || editor2.scrollLeft !== from[1];
+    }
+  };
+  function goToPage(i2) {
+    focusPages();
+    live.keys = live.keys.then(async () => {
+      await caughtUp();
+      const hit = live.final ? null : await caretAt({ page: i2, x: 0, y: 0 });
+      if (hit && hit.at && hit.at.page === i2) {
+        clearCaret();
+        live.caption = null;
+        selectFigure(null);
+        live.anchor = hit;
+        live.focus = hit;
+        drawCaret(hit.at);
+      }
+      pagesView.go(i2);
+    });
+  }
+  function showTwoPages(two2) {
+    if (live.mode !== "pages") setEditorMode("pages");
+    if (Boolean(live.two) === two2) return;
+    const page3 = pagesView.shown();
+    const before = live.two;
+    live.two = two2 ? { before: live.zoom, set: 0 } : null;
+    $("live-pages").classList.toggle("two", two2);
+    $("btn-two-pages").classList.toggle("btn-active", two2);
+    $("btn-two-pages").setAttribute("aria-pressed", String(two2));
+    if (two2) {
+      setZoom(Math.min(live.zoom, pageWidthZoom()));
+      live.two.set = live.zoom;
+    } else if (live.zoom === before.set) setZoom(before.before);
+    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+    pagesView.go(page3);
+    focusPages();
+  }
+  function setZoom(zoom, clientX = null, clientY = null) {
+    const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], zoom));
+    if (Math.abs(z - live.zoom) < 1e-6) return;
+    const editor2 = $("page-editor");
+    const box3 = editor2.getBoundingClientRect();
+    const ox = clientX === null ? editor2.clientWidth / 2 : clientX - box3.left;
+    const oy = clientY === null ? editor2.clientHeight / 2 : clientY - box3.top;
+    const fx = (editor2.scrollLeft + ox) / Math.max(1, editor2.scrollWidth);
+    const fy = (editor2.scrollTop + oy) / Math.max(1, editor2.scrollHeight);
+    closeRunningBox();
+    if (live.cellBox) finishCell(null);
+    live.zoom = z;
+    for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
+    const paper = editor2.querySelector(".live-paper");
+    if (paper) sizeSheet(paper, A4);
+    editor2.scrollLeft = fx * editor2.scrollWidth - ox;
+    editor2.scrollTop = fy * editor2.scrollHeight - oy;
+    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
+    drawShade(live.shade);
+    drawFound();
+    drawMarks(".live-proofs", live.proof.marks, live.proof.look);
+    drawMarks(".live-comments", live.comments.marks, live.comments.look);
+    drawFigure();
+    showZoom();
+    emit("pages-zoomed");
+  }
+  function pageWidthZoom() {
+    return fitZoom(pagesView.sizes().map(([w]) => w), $("page-editor").clientWidth - 48, Boolean(live.two));
+  }
+  function onWheel(e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    live.wheel += e.deltaY;
+    if (Math.abs(live.wheel) < 40) return;
+    const dir = live.wheel < 0 ? 1 : -1;
+    live.wheel = 0;
+    setZoom(zoomStep(live.zoom, dir), e.clientX, e.clientY);
+  }
+  function showZoom() {
+    const select3 = $("page-zoom");
+    if (!select3) return;
+    const now = String(Math.round(live.zoom * 100));
+    if (![...select3.options].some((o) => o.value === now)) {
+      for (const o of [...select3.options]) if (o.dataset.extra) o.remove();
+      select3.append(h("option", { value: now, "data-extra": "1" }, `${now}%`));
+    }
+    select3.value = now;
+  }
+  function initZoom() {
+    const select3 = $("page-zoom");
+    if (!select3) return;
+    fill(
+      select3,
+      ZOOMS.map((z) => h("option", { value: String(Math.round(z * 100)) }, `${Math.round(z * 100)}%`)),
+      h("option", { value: "width" }, "Page width")
+    );
+    select3.addEventListener("change", () => {
+      setZoom(select3.value === "width" ? pageWidthZoom() : Number(select3.value) / 100);
+      showZoom();
+      focusPages();
+    });
+    showZoom();
+  }
+  function initPageEditor() {
+    const editor2 = $("page-editor");
+    live.observer = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          const i2 = Number(en.target.dataset.page);
+          if (en.isIntersecting) live.visible.add(i2);
+          else live.visible.delete(i2);
+        }
+        fetchPictures();
+        emit("pages-on-screen");
+      },
+      { root: editor2, rootMargin: "800px 0px" }
+    );
+    for (const type of ["mousedown", "dblclick", "contextmenu", "keydown", "copy", "cut", "paste", "beforeinput", "compositionstart", "compositionend"]) editor2.addEventListener(type, onlyRead, true);
+    editor2.addEventListener("mousedown", (e) => {
+      live.press = onMouseDown(e);
+    });
+    editor2.addEventListener("dblclick", onDoubleClick);
+    editor2.addEventListener("contextmenu", onContextMenu);
+    editor2.addEventListener("wheel", onWheel, { passive: false });
+    initZoom();
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    editor2.addEventListener("keydown", onKeyDown2);
+    editor2.addEventListener("paste", onPaste2);
+    const box3 = h("textarea", {
+      id: "page-input",
+      class: "page-input",
+      "aria-label": "Type on the pages",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: "false",
+      rows: 1,
+      // Part 5: Arabic being composed reads right to left in the box.
+      dir: "auto"
+    });
+    editor2.appendChild(box3);
+    editor2.addEventListener("focus", focusPages);
+    box3.addEventListener("beforeinput", onBeforeInput);
+    box3.addEventListener("compositionstart", () => box3.classList.add("composing"));
+    box3.addEventListener("compositionend", onCompositionEnd);
+    setFormatRunner((command) => {
+      if (live.mode !== "pages") return command();
+      live.keys = live.keys.then(() => formatOnPage(command));
+      return void 0;
+    });
+    setInsertRunner(insertAtCaret, insertRect);
+    setPasteRunner({ run: pasteRunner, focus: () => live.mode === "pages" ? focusPages() : reportPaste.focus() });
+    $("btn-view-pages").addEventListener("click", () => pickEditor("pages"));
+    $("btn-view-classic").addEventListener("click", () => pickEditor("classic"));
+    on("writing-settings", takePicked);
+    $("btn-two-pages").addEventListener("click", () => showTwoPages(!live.two));
+    $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
+    const later3 = () => {
+      window.clearTimeout(live.timer);
+      window.clearTimeout(live.recheckTimer);
+      live.timer = window.setTimeout(relayout, 400);
+    };
+    on("document-changed", later3);
+    on("calc-changed", later3);
+    on("document-loaded", () => {
+      startPicked();
+      startCaret();
+      $("live-pages").querySelector(".start-recent")?.remove();
+      window.clearTimeout(live.timer);
+      relayout();
+    });
+    on("theme-changed", () => {
+      if (live.mode === "pages") relayout();
+    });
+    setEditorMode("pages");
+  }
+
+  // src/units.js
+  var picked2 = "auto";
+  var rulerUnit = () => picked2 === "auto" ? "cm" : picked2;
+  var windowUnit = () => picked2 === "auto" ? "mm" : picked2;
+  function lengthInput(mm3, attrs) {
+    const unit = windowUnit();
+    const known2 = String(mm3 ?? "").trim() !== "";
+    return h("input", { type: "number", step: "any", ...attrs, value: known2 ? fromMm(Number(mm3), unit) : null, dataset: { mm: known2 ? mm3 : "", unit } });
+  }
+  var isLength = (input2) => input2.dataset.unit !== void 0;
+  function readLength(input2) {
+    const { mm: mm3, unit } = input2.dataset;
+    return typedMm(input2.value, mm3 === "" ? NaN : Number(mm3), unit);
+  }
+  function initUnits() {
+    const select3 = $("view-units");
+    fill(select3, UNITS.map(([value2, words3]) => h("option", { value: value2 }, words3)));
+    select3.addEventListener("change", () => askWriting("set_writing_settings", { units: select3.value }));
+    on("writing-settings", ({ units }) => {
+      select3.value = units;
+      if (units === picked2) return;
+      picked2 = units;
+      emit("units-changed");
+    });
+  }
+
+  // src/pageform.js
+  function formFields(prefix, values) {
+    const inputs = {};
+    const field = (id, label2, input2) => {
+      input2.id = `${prefix}-${id}`;
+      inputs[id] = input2;
+      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input2);
+    };
+    const pick2 = (id, label2, options2) => {
+      const select3 = h("select", null, options2.map(([value2, text2]) => h("option", { value: value2 }, text2)));
+      const row3 = field(id, label2, select3);
+      select3.value = values[id];
+      return row3;
+    };
+    const text = (id, label2) => field(id, label2, h("input", { type: "text", value: values[id], maxlength: "200" }));
+    const number = (id, label2) => field(id, label2, h("input", { type: "number", step: "any", value: values[id] }));
+    const length = (id, label2) => field(id, label2, lengthInput(values[id]));
+    const color2 = (id, label2) => field(id, label2, h("input", { type: "color", value: values[id].toLowerCase() }));
+    const tick = (id, label2) => {
+      inputs[id] = h("input", { id: `${prefix}-${id}`, type: "checkbox", checked: values[id] });
+      return h("label", { class: "check-row" }, inputs[id], " ", label2);
+    };
+    const read = () => Object.fromEntries(
+      Object.entries(inputs).map(([id, input2]) => {
+        if (input2.type === "checkbox") return [id, input2.checked];
+        if (isLength(input2)) return [id, readLength(input2)];
+        if (input2.type === "number") return [id, input2.value.trim() === "" ? NaN : Number(input2.value)];
+        return [id, input2.value];
+      })
+    );
+    return { inputs, pick: pick2, text, number, length, color: color2, tick, read };
+  }
+  var row = (...fields) => h("div", { class: "ps-row" }, fields);
+  var ticks = (...fields) => h("div", { class: "ps-ticks" }, fields);
+  var heading = (words3) => h("div", { class: "ps-heading" }, words3);
+
+  // src/themechange.js
+  async function changeTheme(cmd, args, sorry) {
+    const r = await callInOrder(cmd, args);
+    if (r.kind !== "document") {
+      toast(r.message || sorry, "error");
+      return false;
+    }
+    setState(r.state);
+    emit("theme-changed");
+    return true;
+  }
+
+  // src/pictures.js
+  async function pickPicture(asShapes = false) {
+    const r = await call("insert_image", { as_shapes: asShapes });
+    if (r.kind === "error") toast(r.message, "error");
+    if (r.kind !== "image") return null;
+    if (r.note) toast(r.note);
+    return r;
+  }
+  function openPicturesInFile() {
+    const full = Boolean(store.state?.keep_full_pictures);
+    const { tick, read } = formFields("pf", { full });
+    const form = h(
+      "div",
+      { class: "page-setup" },
+      h("p", null, "A picture that you add is made smaller when it has more in it than the page can show. It still prints sharply, and the report’s file stays small."),
+      tick("full", "Keep full pictures in this report"),
+      h("p", { class: "muted" }, "For a picture that you will crop closely, or spread over a whole page. The file is much larger. It counts for pictures that you add from now on, and those already in the report stay as they are.")
+    );
+    dialog("Pictures in the file", form, [], "Apply", async () => {
+      const on2 = read().full;
+      if (on2 !== full) {
+        if (!await changeTheme("set_full_pictures", { on: on2 }, "This could not be changed.")) return false;
+        toast(on2 ? "Pictures that you add now are kept in full." : "Pictures that you add now are made smaller where they can be.");
+      }
+      window.setTimeout(focusDocument, 0);
+      return true;
+    });
+  }
+
   // src/columnlist.js
   function columnList(tables, pick2) {
     if (!tables.length) return h("div", { class: "muted" }, "No tables yet. Make one in Tables & Calc or send data from the Data Panel.");
@@ -18487,223 +21614,6 @@
     return pictures2.get(asset);
   }
 
-  // src/pagelook.js
-  var NUMBER_SAMPLE = {
-    none: "1",
-    arabic: "1",
-    lower_roman: "i",
-    upper_roman: "I",
-    bangla: "১",
-    arabic_indic: "١"
-  };
-  function numberSample(numbering) {
-    return NUMBER_SAMPLE[numbering] || "1";
-  }
-  function roman(n) {
-    const table2 = [
-      [1e3, "M"],
-      [900, "CM"],
-      [500, "D"],
-      [400, "CD"],
-      [100, "C"],
-      [90, "XC"],
-      [50, "L"],
-      [40, "XL"],
-      [10, "X"],
-      [9, "IX"],
-      [5, "V"],
-      [4, "IV"],
-      [1, "I"]
-    ];
-    let out = "";
-    for (const [v, s] of table2) {
-      while (n >= v) {
-        out += s;
-        n -= v;
-      }
-    }
-    return out;
-  }
-  var digits = (n, zero) => String(n).replace(/[0-9]/g, (d) => String.fromCharCode(zero + Number(d)));
-  function formatPageNumber(n, numbering) {
-    if (!Number.isInteger(n) || n < 0) return numberSample(numbering);
-    switch (numbering) {
-      case "lower_roman":
-        return n > 0 && n < 4e3 ? roman(n).toLowerCase() : String(n);
-      case "upper_roman":
-        return n > 0 && n < 4e3 ? roman(n) : String(n);
-      case "bangla":
-        return digits(n, 2534);
-      case "arabic_indic":
-        return digits(n, 1632);
-      default:
-        return String(n);
-    }
-  }
-  var MONTHS2 = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  var BANGLA_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
-  function formatDate(day, style) {
-    const [y, m, d] = [day.getFullYear(), day.getMonth(), day.getDate()];
-    const two2 = (n) => String(n).padStart(2, "0");
-    switch (style) {
-      case "short":
-        return `${d} ${MONTHS2[m].slice(0, 3)} ${y}`;
-      case "numeric":
-        return `${two2(d)}/${two2(m + 1)}/${y}`;
-      case "iso":
-        return `${y}-${two2(m + 1)}-${two2(d)}`;
-      case "month":
-        return `${MONTHS2[m]} ${y}`;
-      case "bangla":
-        return digits(`${d} ${BANGLA_MONTHS[m]} ${y}`, 2534);
-      default:
-        return `${d} ${MONTHS2[m]} ${y}`;
-    }
-  }
-  function runningPages(look2, page3, first) {
-    if (first && look2.first_page) return "first";
-    if (look2.even_pages && page3 % 2 === 0) return "even";
-    return "other";
-  }
-  function runningOf(look2, part, pages2) {
-    const own = { first: look2.first_page, even: look2.even_pages }[pages2];
-    return (own || look2)[part];
-  }
-  function runningPieces(parts, ctx) {
-    const out = [];
-    for (const p of parts || []) {
-      switch (p.type) {
-        case "text":
-          out.push({ kind: "text", text: p.text || "" });
-          break;
-        case "document_title":
-          out.push({ kind: "text", text: ctx.title || "" });
-          break;
-        case "section_title":
-          out.push({ kind: "text", text: ctx.sectionTitle || "" });
-          break;
-        case "page_number":
-          out.push(
-            ctx.page != null ? { kind: "field", text: formatPageNumber(ctx.page, ctx.numbering), tip: "Page number, as the PDF prints it" } : { kind: "field", text: numberSample(ctx.numbering), tip: "Page number: the PDF fills it in when it lays out the pages" }
-          );
-          break;
-        case "page_count":
-          out.push(
-            ctx.count != null ? { kind: "field", text: String(ctx.count), tip: "Number of pages, as the PDF prints it" } : { kind: "field", text: "N", tip: "Number of pages: the PDF fills it in when it lays out the pages" }
-          );
-          break;
-        case "date":
-          out.push({ kind: "field", text: formatDate(/* @__PURE__ */ new Date(), p.style), tip: "The day the PDF is made" });
-          break;
-        case "picture":
-          out.push({ kind: "picture", asset: p.asset, height_mm: p.height_mm });
-          break;
-        default:
-          break;
-      }
-    }
-    return out;
-  }
-  function runningEmpty(r) {
-    return !r || ["start", "center", "end"].every((k) => !(r[k] && r[k].length));
-  }
-  var mm2 = (v) => `${Math.round(v * 100) / 100}mm`;
-  function sheetGeometry(look2) {
-    const m = look2.margins;
-    return {
-      width: mm2(look2.width_mm),
-      minHeight: mm2(look2.height_mm),
-      padding: `${mm2(m.top)} ${mm2(m.right)} ${mm2(m.bottom)} ${mm2(m.left)}`,
-      header: { left: mm2(m.left), right: mm2(m.right), height: mm2(m.top * 0.7) },
-      footer: { left: mm2(m.left), right: mm2(m.right), height: mm2(m.bottom * 0.7) },
-      watermarkTop: mm2(look2.height_mm / 2)
-    };
-  }
-  var percent = (v) => String(Math.min(100, Math.max(0, v)) / 100);
-  var COLOR2 = /^#[0-9A-Fa-f]{6}$/;
-  var color = (c) => COLOR2.test(c) ? c : "transparent";
-  var FACING = { top: "top", bottom: "bottom", left: "right", right: "left" };
-  function oddEdge(look2, edge) {
-    return look2.mirror_margins && look2.setup.binding.side === "right" ? FACING[edge] : edge;
-  }
-  function behindBoxes(look2) {
-    const out = [];
-    const { background: b = {}, border: r, watermark: w } = look2;
-    const whole3 = { inset: "0" };
-    if (b.color) out.push({ kind: "fill", style: { ...whole3, background: color(b.color) } });
-    if (b.picture) out.push({ kind: "photo", asset: b.picture.asset, style: { ...whole3, opacity: percent(b.picture.opacity_percent) } });
-    if (b.band) {
-      const at = oddEdge(look2, b.band.edge);
-      const far = { top: "bottom", bottom: "top", left: "right", right: "left" }[at];
-      const across = at === "top" || at === "bottom" ? "height" : "width";
-      out.push({ kind: "band", style: { ...whole3, [far]: "auto", [across]: mm2(b.band.width_mm), background: color(b.band.color) } });
-    }
-    if (w && w.picture) {
-      const style = { top: mm2(look2.height_mm / 2), width: mm2(look2.width_mm * w.picture.width_percent / 100), opacity: percent(w.opacity_percent) };
-      if (w.straight) style.rotate = "35deg";
-      out.push({ kind: "logo", asset: w.picture.asset, style });
-    }
-    if (r) {
-      const style = {};
-      for (const [e, side] of [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]]) {
-        const set3 = oddEdge(look2, e);
-        const drawn3 = r.edges.includes(set3);
-        style[e] = drawn3 ? mm2(r.distance_mm + look2.margins[e] - look2.setup.margins[set3]) : "0";
-        const thick = r.width_pt * (r.style === "double" ? 3 : 1);
-        style[`border${side}`] = drawn3 ? `${thick}pt ${r.style} ${color(r.color)}` : "0";
-      }
-      out.push({ kind: "border", style });
-    }
-    return out;
-  }
-  var CAP_HEIGHT_EM = 0.714;
-  function typeVars(t) {
-    if (!t) return {};
-    const pt2 = (v) => `${Math.round(v * 100) / 100}pt`;
-    return {
-      "--dg-body-size": pt2(t.body_size_pt),
-      ...Object.fromEntries(t.heading_size_pt.map((size, i2) => [`--dg-h${i2 + 1}-size`, pt2(size)])),
-      "--dg-line-height": String(Math.round((CAP_HEIGHT_EM + t.leading_em) * 1e3) / 1e3),
-      "--dg-text-color": t.text_color,
-      "--dg-heading-color": t.heading_color,
-      "--dg-link-color": t.link_color,
-      "--dg-callout-fill": t.callout_fill,
-      "--dg-font": cssFontList(t.font)
-    };
-  }
-  function sheetTag(look2, label2, columns) {
-    const name = look2 && look2.label || label2 || "Master Page";
-    const n = columns ? columns.count : look2 && look2.columns > 1 ? look2.columns : 1;
-    return n > 1 ? `${name} · ${n} columns` : name;
-  }
-  function sectionBreaks(map, sectionId, blocks) {
-    if (!map) return null;
-    const sec = (map.sections || []).find((s) => s.id === sectionId);
-    const at = new Map((map.blocks || []).map((b) => [b.id, b]));
-    let page3 = sec ? sec.page : null;
-    let first = page3;
-    let prevEnd = null;
-    let last = page3;
-    const breaks = [];
-    for (const id of blocks) {
-      const b = at.get(id);
-      if (!b) continue;
-      if (page3 == null) page3 = first = b.page;
-      if (b.page > page3) {
-        breaks.push({ id, page: b.page, runsOn: prevEnd != null && prevEnd >= b.page });
-        page3 = b.page;
-      }
-      prevEnd = b.end;
-      last = Math.max(last || 0, b.end);
-    }
-    if (page3 == null) return null;
-    return { first, last: Math.max(last || 0, page3), breaks };
-  }
-  function pageNumbers(map, page3) {
-    const n = map && map.numbers || [];
-    return { page: n[page3 - 1], count: n.length ? n[n.length - 1] : void 0 };
-  }
-
   // src/sheets.js
   var sheets = /* @__PURE__ */ new Set();
   var pageMap = null;
@@ -18971,364 +21881,6 @@
     const t = store.state && store.state.type_look;
     for (const [k, v] of Object.entries(typeVars(t))) el.style.setProperty(k, v);
     el.classList.toggle("numbered-headings", !!(t && t.number_headings));
-  }
-
-  // src/pagemath.js
-  var PX_PER_PT = 96 / 72;
-  var MAX_SVGS = 20;
-  function toPoints(rect, size, clientX, clientY) {
-    const [w, h2] = size;
-    const x = (clientX - rect.left) / (rect.width || 1) * w;
-    const y = (clientY - rect.top) / (rect.height || 1) * h2;
-    return { x: clamp(x, 0, w), y: clamp(y, 0, h2) };
-  }
-  function clamp(v, lo, hi) {
-    return Math.min(hi, Math.max(lo, v));
-  }
-  function caretStyle(at, scale2 = PX_PER_PT) {
-    return {
-      left: `${round(at.x * scale2)}px`,
-      top: `${round(at.top * scale2)}px`,
-      height: `${round(Math.max(1, at.bottom - at.top) * scale2)}px`
-    };
-  }
-  function shadeStyle(box3, scale2 = PX_PER_PT) {
-    return {
-      left: `${round(box3.left * scale2)}px`,
-      top: `${round(box3.top * scale2)}px`,
-      width: `${round(Math.max(0, box3.right - box3.left) * scale2)}px`,
-      height: `${round(Math.max(0, box3.bottom - box3.top) * scale2)}px`
-    };
-  }
-  function round(v) {
-    return Math.round(v * 100) / 100;
-  }
-  function boxesByPage(boxes) {
-    const out = /* @__PURE__ */ new Map();
-    for (const b of boxes || []) {
-      if (!out.has(b.page)) out.set(b.page, []);
-      out.get(b.page).push(b);
-    }
-    return out;
-  }
-  function isTypingKey(e) {
-    if (e.ctrlKey || e.metaKey || e.altKey) return false;
-    if (isInputMethodKey(e)) return false;
-    if (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") return true;
-    return typeof e.key === "string" && [...e.key].length === 1;
-  }
-  function pagesWanting(pages2, wanted, max = MAX_SVGS) {
-    const out = [];
-    for (const i2 of wanted) {
-      const p = pages2[i2];
-      if (p && (!p.url || p.stale) && !p.loading) out.push(i2);
-      if (out.length >= max) break;
-    }
-    return out;
-  }
-  function caretKey(e) {
-    if (e.altKey || e.metaKey) return null;
-    const plain3 = {
-      ArrowLeft: "left",
-      ArrowRight: "right",
-      ArrowUp: "up",
-      ArrowDown: "down",
-      Home: "line_start",
-      End: "line_end",
-      PageUp: "page_up",
-      PageDown: "page_down"
-    };
-    const ctrl = {
-      ArrowLeft: "word_left",
-      ArrowRight: "word_right",
-      Home: "doc_start",
-      End: "doc_end"
-    };
-    const step2 = (e.ctrlKey ? ctrl : plain3)[e.key];
-    return step2 ? { step: step2, extend: e.shiftKey } : null;
-  }
-  function keepsGoal(step2) {
-    return step2 === "up" || step2 === "down" || step2 === "page_up" || step2 === "page_down";
-  }
-  function isCopyKey(e) {
-    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-    return e.key === "c" || e.key === "C" || e.key === "Insert";
-  }
-  function isCutKey(e) {
-    if (e.altKey || e.metaKey) return false;
-    if (e.ctrlKey && !e.shiftKey) return e.key === "x" || e.key === "X";
-    return e.shiftKey && !e.ctrlKey && e.key === "Delete";
-  }
-  function undoKey(e) {
-    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
-    const k = e.key.toLowerCase();
-    if (k === "z") return e.shiftKey ? "redo" : "undo";
-    if (k === "y" && !e.shiftKey) return "redo";
-    return null;
-  }
-  var isEqualsKey = (e) => e.code === "Equal" || e.key === "=";
-  function formatKey(e) {
-    if (!e.ctrlKey || e.altKey || e.metaKey) return null;
-    if (isEqualsKey(e)) return e.shiftKey ? "superscript" : "subscript";
-    if (e.shiftKey) return null;
-    const keys2 = { b: "bold", i: "italic", u: "underline", l: "alignStart", e: "alignCenter", r: "alignEnd", j: "alignJustify" };
-    return keys2[e.key.toLowerCase()] || null;
-  }
-  function editPlainText(text, anchor, head2, kind, key3 = "") {
-    const from = Math.max(0, Math.min(anchor, head2, text.length));
-    const to = Math.min(Math.max(anchor, head2), text.length);
-    const cut2 = (a, b) => ({ text: text.slice(0, a) + text.slice(b), caret: a });
-    if (kind === "text") return { text: text.slice(0, from) + key3 + text.slice(to), caret: from + key3.length };
-    if (kind !== "back" && kind !== "delete") return null;
-    if (from < to) return cut2(from, to);
-    const pair = (i2) => /[\ud800-\udbff]/.test(text[i2] || "") && /[\udc00-\udfff]/.test(text[i2 + 1] || "");
-    if (kind === "back") return from === 0 ? { text, caret: 0 } : cut2(from - (pair(from - 2) ? 2 : 1), from);
-    return from === text.length ? { text, caret: from } : cut2(from, from + (pair(from) ? 2 : 1));
-  }
-  function isSelectAllKey(e) {
-    return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === "a" || e.key === "A");
-  }
-  function scrollToShow(box3, view2, margin2 = 24) {
-    if (box3.top < view2.top + margin2) return box3.top - view2.top - margin2;
-    if (box3.bottom > view2.bottom - margin2) return box3.bottom - view2.bottom + margin2;
-    return 0;
-  }
-  function isInputMethodKey(e) {
-    return Boolean(e.isComposing) || e.key === "Process" || e.keyCode === 229;
-  }
-  function firstLetterLength(text) {
-    if (!text) return 0;
-    if (typeof Intl !== "undefined" && Intl.Segmenter) {
-      const first = new Intl.Segmenter(void 0, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next();
-      if (!first.done) return first.value.segment.length;
-    }
-    return text.codePointAt(0) > 65535 ? 2 : 1;
-  }
-  function spanOf({ row: row3, col: col2 }, merges = []) {
-    const over = (m) => row3 >= m.row && row3 < m.row + m.rows && col2 >= m.col && col2 < m.col + m.cols;
-    return merges.find(over) || { row: row3, col: col2, rows: 1, cols: 1 };
-  }
-  function cellStep(cell, key3, shift2, { rows: rows2, columns, merges }) {
-    const at = (row3, col2) => row3 >= 0 && row3 <= rows2 && col2 >= 0 && col2 < columns ? { row: row3, col: col2 } : null;
-    const start2 = (c) => at(spanOf(c, merges).row, spanOf(c, merges).col);
-    if (key3 === "Enter") {
-      const from = spanOf(cell, merges);
-      const next3 = at(shift2 ? from.row - 1 : from.row + from.rows, cell.col);
-      return next3 && start2(next3);
-    }
-    if (key3 !== "Tab") return null;
-    const step2 = (c) => {
-      if (shift2) return c.col > 0 ? at(c.row, c.col - 1) : at(c.row - 1, columns - 1);
-      return c.col < columns - 1 ? at(c.row, c.col + 1) : at(c.row + 1, 0);
-    };
-    let next2 = step2(cell);
-    while (next2 && (start2(next2).row !== next2.row || start2(next2).col !== next2.col)) next2 = step2(next2);
-    return next2;
-  }
-  function cellOf(caret) {
-    const cell = caret && caret.slot && caret.slot.cell;
-    return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
-  }
-  function addsRow(cell, key3, shift2, size) {
-    return key3 === "Tab" && !shift2 && !cellStep(cell, key3, shift2, size);
-  }
-  function editFrom(cell, edit2, { merges }) {
-    const span = spanOf(cell, merges);
-    return {
-      ...cell,
-      row: edit2 === "row_below" ? span.row + span.rows - 1 : cell.row,
-      col: edit2 === "column_right" ? span.col + span.cols - 1 : cell.col
-    };
-  }
-  function cellMerges(cell, { rows: rows2, columns, merges }) {
-    const span = spanOf(cell, merges);
-    const can = {};
-    if (span.col + span.cols < columns) can.merge_right = ["merge", "Merge with the cell on the right", { ...span, cols: span.cols + 1 }];
-    if (cell.row > 0 && span.row + span.rows <= rows2) can.merge_below = ["merge", "Merge with the cell below", { ...span, rows: span.rows + 1 }];
-    if (span.rows > 1 || span.cols > 1) can.unmerge = ["unmerge", "Unmerge cells", span];
-    return can;
-  }
-  var cellMenuMerges = (cell, info) => Object.values(cellMerges(cell, info));
-  function cellAfterEdit(cell, edit2, { rows: rows2, columns }) {
-    const { row: row3, col: col2 } = cell;
-    switch (edit2) {
-      case "row_above":
-        return { row: Math.max(1, row3), col: col2 };
-      case "row_below":
-        return { row: row3 + 1, col: col2 };
-      case "delete_row":
-        return { row: Math.max(0, Math.min(row3, rows2 - 1)), col: col2 };
-      case "column_right":
-        return { row: row3, col: col2 + 1 };
-      case "delete_column":
-        return { row: row3, col: Math.max(0, Math.min(col2, columns - 2)) };
-      default:
-        return { row: row3, col: col2 };
-    }
-  }
-  function cellMenuEdits(cell) {
-    const rows2 = cell.row > 0 ? [["row_above", "Insert row above"], ["row_below", "Insert row below"], ["delete_row", "Delete row"]] : [["row_below", "Insert row below"]];
-    return [...rows2, null, ["column_left", "Insert column left"], ["column_right", "Insert column right"], ["delete_column", "Delete column…"]];
-  }
-  function cellChanges(cell, info) {
-    if (info.source) return [];
-    const edits = cellMenuEdits(cell).flatMap((item2) => item2 && !(item2[0] === "delete_column" && info.columns < 2) ? [item2[0]] : []);
-    return [...edits, ...Object.keys(cellMerges(cell, info))];
-  }
-  var PT_PER_MM = 72 / 25.4;
-  function marginAt(y, height, margins) {
-    if (!margins) return null;
-    if (y < margins.top * PT_PER_MM) return "header";
-    if (y > height - margins.bottom * PT_PER_MM) return "footer";
-    return null;
-  }
-  var RUNNING_FIELDS = [
-    ["page_number", "{page}", "Page number"],
-    ["page_count", "{pages}", "Number of pages"],
-    ["document_title", "{title}", "Report title"],
-    ["section_title", "{section}", "Section title"]
-  ];
-  var DATE_STYLES = ["long", "short", "numeric", "iso", "month", "bangla"];
-  var dateToken = (style) => style === DATE_STYLES[0] ? "{date}" : `{date:${style}}`;
-  function dateChoices(day) {
-    return DATE_STYLES.map((style) => [dateToken(style), formatDate(day, style)]);
-  }
-  function runningToText(parts, pictures3 = []) {
-    return (parts || []).map((p) => {
-      if (p.type === "text") return p.text || "";
-      if (p.type === "date") return dateToken(p.style);
-      if (p.type === "picture") return `{picture ${pictures3.push({ asset: p.asset, height_mm: p.height_mm })}}`;
-      const f = RUNNING_FIELDS.find(([type]) => type === p.type);
-      return f ? f[1] : "";
-    }).join("");
-  }
-  function fieldPart(token, pictures3) {
-    const field = RUNNING_FIELDS.find(([, t]) => t === token);
-    if (field) return { type: field[0] };
-    const style = DATE_STYLES.find((d) => dateToken(d) === token);
-    if (style) return { type: "date", style };
-    const n = /^\{picture (\d+)\}$/.exec(token);
-    const picture2 = n && pictures3[n[1] - 1];
-    return picture2 ? { type: "picture", ...picture2 } : null;
-  }
-  function textToRunning(text, pictures3 = []) {
-    const out = [];
-    let words3 = "";
-    const flush = () => {
-      if (words3) out.push({ type: "text", text: words3 });
-      words3 = "";
-    };
-    for (const piece2 of String(text || "").split(/(\{[^{}]*\})/)) {
-      const part = fieldPart(piece2, pictures3);
-      if (part) {
-        flush();
-        out.push(part);
-      } else {
-        words3 += piece2;
-      }
-    }
-    flush();
-    return out;
-  }
-  var PICTURE_MM = { min: 3, max: 60, usual: 10 };
-  function sameRunning(a, b) {
-    return JSON.stringify(a) === JSON.stringify(b);
-  }
-  var PLACES = [
-    ["left", "Left"],
-    ["center", "Centre"],
-    ["right", "Right"]
-  ];
-  var WRAP_WIDEST = 60;
-  var WRAP_WIDTH = 50;
-  function figureAfter(kind, now, change3, shown3 = 100) {
-    const next2 = { ...now, ...change3 };
-    if (change3.wrap) {
-      if (next2.place === "center") next2.place = "right";
-      if (kind === "chart") next2.width = "half";
-      else if ((next2.width ?? shown3) > WRAP_WIDEST) next2.width = WRAP_WIDTH;
-    }
-    if (next2.place === "center" || kind === "chart" && next2.width !== "half") next2.wrap = false;
-    return next2;
-  }
-  function resizedEdges(from, place4, width) {
-    if (place4 === "left") return { left: from.left, right: from.left + width };
-    if (place4 === "right") return { left: from.right - width, right: from.right };
-    const middle = (from.left + from.right) / 2;
-    return { left: middle - width / 2, right: middle + width / 2 };
-  }
-  function figureAt(figures, point, slack = 0) {
-    return (figures || []).find(
-      (f) => point.x >= f.left - slack && point.x <= f.right + slack && point.y >= f.top - slack && point.y <= f.bottom + slack
-    ) || null;
-  }
-  function picturesOf(figures) {
-    return (figures || []).filter((f) => !f.equation);
-  }
-  function equationAt(figures, point, columnOf) {
-    const boxes = (figures || []).filter((f) => f.equation).map((f) => ({ ...f, right: f.left + (columnOf(f.block) || 1e6) }));
-    return figureAt(boxes, point);
-  }
-  function columnWidthPt(look2) {
-    if (!look2 || !look2.margins) return 0;
-    const text = Math.max(10, look2.width_mm - look2.margins.left - look2.margins.right);
-    return text / Math.max(1, look2.columns || 1) * PT_PER_MM;
-  }
-  function draggedWidth(width, handle, dx, place4 = "center") {
-    const sign2 = handle.includes("w") ? -1 : 1;
-    const sides = place4 === "center" ? 2 : 1;
-    return Math.max(1, width + sides * sign2 * dx);
-  }
-  function widthPercent(widthPt, columnPt) {
-    if (!(columnPt > 0)) return 100;
-    return Math.min(100, Math.max(10, Math.round(widthPt / columnPt * 100)));
-  }
-  function chartWidthFor(percent2, was) {
-    if (percent2 < 75) return "half";
-    return was === "auto_landscape" ? "auto_landscape" : "full_margin";
-  }
-  var ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
-  function zoomStep(zoom, dir) {
-    if (dir > 0) return ZOOMS.find((z) => z > zoom + 1e-6) ?? ZOOMS[ZOOMS.length - 1];
-    return [...ZOOMS].reverse().find((z) => z < zoom - 1e-6) ?? ZOOMS[0];
-  }
-  function zoomKey(e) {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-    if (e.code === "NumpadAdd" || e.key === "+" && !isEqualsKey(e)) return "in";
-    if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") return "out";
-    if (e.key === "0" || e.code === "Numpad0") return "reset";
-    return null;
-  }
-  var PAGE_GAP = 18;
-  function fitZoom(widths, room, two2) {
-    const widest = (from, step2) => widths.reduce((most, w, i2) => i2 % step2 === from ? Math.max(most, w) : most, 0);
-    const across = two2 ? widest(0, 2) + widest(1, 2) : widest(0, 1);
-    const gap = two2 && widths.length > 1 ? PAGE_GAP : 0;
-    const zoom = (room - gap) / (across * PX_PER_PT || 1);
-    return clamp(zoom, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
-  }
-  function pageUnder(rects, x, y) {
-    let best = -1;
-    let least = Infinity;
-    rects.forEach((r, i2) => {
-      if (y < r.top || y > r.bottom) return;
-      const off = Math.max(r.left - x, x - r.right, 0);
-      if (off < least) [best, least] = [i2, off];
-    });
-    return best;
-  }
-  function pageShown(boxes, view2) {
-    const line = view2.top + (view2.bottom - view2.top) / 3;
-    const found2 = boxes.find(([, box3]) => box3.bottom > line) || boxes[boxes.length - 1];
-    return found2 ? found2[0] : 0;
-  }
-  function thumbSize([w, h2], most = { width: 132, height: 160 }) {
-    const k = Math.min(most.width / w, most.height / h2);
-    return { width: Math.round(w * k), height: Math.round(h2 * k) };
-  }
-  function thumbStep(key3, at, count2) {
-    const to = { ArrowUp: at - 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at - 5, PageDown: at + 5, Home: 0, End: count2 - 1, Enter: at, " ": at }[key3];
-    return to === void 0 || !count2 ? null : clamp(to, 0, count2 - 1);
   }
 
   // src/steplabel.js
@@ -20044,13 +22596,13 @@
     splitBlockAs((node, atEnd) => atEnd && node.type === schema.nodes.paragraph && node.attrs.format ? { type: node.type, attrs: { format: node.attrs.format } } : null)
   );
   var insertRunner = (command) => command();
-  var insertRect = () => null;
+  var insertRect2 = () => null;
   function setInsertRunner(run2, rect) {
     insertRunner = run2;
-    insertRect = rect;
+    insertRect2 = rect;
   }
   function cursorRect() {
-    return insertRect() || rectOf(view.coordsAtPos(view.state.selection.from));
+    return insertRect2() || rectOf(view.coordsAtPos(view.state.selection.from));
   }
   var frameInserter = () => false;
   function setFrameInserter(insert2) {
@@ -20212,13 +22764,12 @@
     contents: () => openContents({ list: "headings" }, (attrs) => insertBlockAfter(schema.nodes.contents.create({ id: null, ...attrs })), false),
     table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
     chart: (id, caption2) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption2 ? [{ type: "text", text: caption2 }] : [] })),
-    image: async () => {
-      const r = await call("insert_image");
-      if (r.kind === "image") {
-        rememberPicture(r);
-        insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: "" }), r.height ? r.width / r.height : 0);
-        absorb(await call("state"));
-      } else if (r.kind === "error") toast(r.message, "error");
+    image: async (asShapes = false) => {
+      const r = await pickPicture(asShapes);
+      if (!r) return;
+      rememberPicture(r);
+      insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: "" }), r.height ? r.width / r.height : 0);
+      absorb(await call("state"));
     },
     link: () => insertRunner(editLink, "selection"),
     section: () => insertRunner(addSection2, "block"),
@@ -20897,8 +23448,9 @@
         if (place4.cut) await undo();
         return null;
       }
-      if (place4.taken) removeBlock(place4.taken, coalesce);
+      if (place4.taken) removeBlock2(place4.taken, coalesce);
       if (resp.left_out) toast(resp.left_out.join(" "), "error");
+      else if (resp.notes) toast(resp.notes.join(" "));
       return { from, to, doc: view.state.doc };
     },
     /** Whether nothing has changed since that paste. */
@@ -20961,7 +23513,7 @@
     view.dispatch(tr.setSelection(TextSelection.near(doc4.resolve(Math.min(after, doc4.content.size)))).scrollIntoView());
     if (blocks.some((b) => b.content.type === "table")) emit("calc-changed", "document");
   }
-  function removeBlock(id, coalesce) {
+  function removeBlock2(id, coalesce) {
     const pos = blockPosById(id);
     if (pos >= 0) view.dispatch(view.state.tr.delete(pos, pos + view.state.doc.nodeAt(pos).nodeSize).setMeta("label", "Paste").setMeta("coalesce", coalesce));
   }
@@ -25538,7 +28090,7 @@
       editorCommands.chart(r.id, caption2);
     }
   }
-  async function open(opts = {}) {
+  async function open2(opts = {}) {
     cc.editId = opts.edit || null;
     cc.keep = Boolean(opts.keep);
     cc.spec = null;
@@ -25579,8 +28131,8 @@
     show($("chart-creator-drawer"), false);
   }
   function initCharts() {
-    on("new-chart", (opts) => open(opts || {}));
-    on("edit-chart", (id) => open({ edit: id }));
+    on("new-chart", (opts) => open2(opts || {}));
+    on("edit-chart", (id) => open2({ edit: id }));
     $("cc-source").addEventListener("change", () => renderColumns());
     $("cc-name").addEventListener("input", schedule);
     $("cc-edit-pivot").addEventListener("click", () => {
@@ -25835,2456 +28387,6 @@
   }
   function initDocTables() {
     on("new-doc-table", newDocTable);
-  }
-
-  // src/pasting.js
-  var MODES = [
-    ["keep", "Keep the formatting", "Fonts, sizes, colours and alignment come along, with tables and pictures (as Ctrl+V does)"],
-    ["match", "Match the report's style", "Headings, lists, tables, pictures, bold and italic stay; fonts and colours are the report's"],
-    ["text", "Text only", "Plain text without tables or pictures (Ctrl+Shift+V)"],
-    ["picture", "As a picture", "A picture of what was copied, when the other app gives one (Excel cells and charts, screenshots)"]
-  ];
-  var labelOf = (mode) => MODES.find((m) => m[0] === mode)[1];
-  var pasting = {
-    /** How the next paste comes in, chosen in the Paste menu, or null. */
-    next: null,
-    /** Ctrl+Shift+V is down: this paste is text only. */
-    plain: false,
-    /** The last paste, `{ clip, mode, done }`, while it can be changed. */
-    last: null
-  };
-  var runner = { run: (command) => command(), focus: () => reportPaste.focus() };
-  function setPasteRunner(own) {
-    runner = own;
-  }
-  function readClip(data2) {
-    const image = Array.from(data2.files || []).find((f) => /^image\/(png|jpeg)$/.test(f.type)) || null;
-    return {
-      html: data2.getData("text/html"),
-      text: data2.getData("text/plain"),
-      rtf: data2.getData("text/rtf"),
-      image,
-      files: (data2.files || []).length > 0
-    };
-  }
-  function takeMode() {
-    const mode = pasting.plain ? "text" : pasting.next || "keep";
-    choose2(null);
-    return mode;
-  }
-  async function clipFor(clip, mode) {
-    const { html, text, image } = clip;
-    const inRtf = /\ssrc\s*=\s*["']?(?:file|cid):/i.test(html);
-    const picture2 = image && (mode === "picture" || !text);
-    return {
-      html,
-      text,
-      ...inRtf && clip.rtf && { rtf: clip.rtf },
-      ...picture2 && { picture_base64: base64Of(new Uint8Array(await image.arrayBuffer())) }
-    };
-  }
-  async function pasteHere(clip, mode) {
-    if (clip.files && !clip.image && !clip.html && !clip.text) {
-      toast("Only PNG and JPEG pictures can be pasted as files. Use Insert > Image, or link data files in the Data panel.");
-      return;
-    }
-    const done2 = await reportPaste.insert(clipFor(clip, mode), mode);
-    pasting.last = done2 && clip.html ? { clip, mode, done: done2 } : null;
-    showOptions();
-  }
-  function pasteAgain(mode) {
-    const { last } = pasting;
-    pasting.last = null;
-    showOptions();
-    if (!last) return;
-    runner.run(async () => {
-      if (!await reportPaste.takeBack(last.done)) return false;
-      await pasteHere(last.clip, mode);
-      return true;
-    });
-  }
-  function showOptions() {
-    if (pasting.last && !reportPaste.unchanged(pasting.last.done)) pasting.last = null;
-    show($("paste-options"), pasting.last !== null);
-  }
-  function changeMenu() {
-    const { last } = pasting;
-    if (!last) return;
-    const box3 = $("paste-options").getBoundingClientRect();
-    const item2 = ([mode, label2, title]) => {
-      if (mode === last.mode) return [`✓ ${label2}`, null, "This is how it came in"];
-      if (mode === "picture" && !last.clip.image) return [label2, null, "The app you copied from gave no picture of it"];
-      return [label2, () => pasteAgain(mode), title];
-    };
-    popMenu(MODES.map(item2), box3.left, box3.top - 140, "Change this paste");
-  }
-  function choose2(mode) {
-    pasting.next = mode;
-    if (mode) $("paste-next-text").textContent = `${labelOf(mode)}: press Ctrl+V to paste`;
-    show($("paste-next"), mode !== null);
-    if (mode) runner.focus();
-  }
-  function pasteMenu2(target = null) {
-    const box3 = target ? target.getBoundingClientRect() : caretBox();
-    popMenu(MODES.map(([mode, label2, title]) => [label2, () => choose2(mode), title]), box3.left, box3.bottom + 2, "Paste");
-  }
-  function onKeyDown(e) {
-    const key3 = e.key.toLowerCase();
-    pasting.plain = (e.ctrlKey || e.metaKey) && e.shiftKey && key3 === "v";
-    if (e.key === "Escape" && (pasting.next || pasting.last)) {
-      choose2(null);
-      pasting.last = null;
-      showOptions();
-    }
-    const inReport = e.target.closest && e.target.closest("#editor, #page-editor");
-    if (inReport && e.ctrlKey && e.altKey && e.code === "KeyV" && !e.getModifierState("AltGraph")) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (pasting.last) changeMenu();
-      else pasteMenu2();
-    }
-  }
-  function initPasting() {
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("keyup", () => pasting.plain = false, true);
-    $("editor").addEventListener(
-      "paste",
-      (e) => {
-        if (!e.clipboardData || e.target.closest("input, textarea")) return;
-        e.preventDefault();
-        e.stopPropagation();
-        pasteHere(readClip(e.clipboardData), takeMode());
-      },
-      true
-    );
-    $("paste-options").addEventListener("click", changeMenu);
-    $("paste-next-cancel").addEventListener("click", () => {
-      choose2(null);
-      runner.focus();
-    });
-    on("document-changed", showOptions);
-    on("document-loaded", showOptions);
-    on("show-workspace", () => {
-      choose2(null);
-      pasting.last = null;
-      showOptions();
-    });
-  }
-
-  // src/recentmodel.js
-  var DAY_MS = 24 * 60 * 60 * 1e3;
-  function midnight(date) {
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  }
-  function whenLabel(at, now) {
-    const date = new Date(at);
-    const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-    const days = Math.round((midnight(new Date(now)) - midnight(date)) / DAY_MS);
-    if (days === 0) return `Today, ${time}`;
-    if (days === 1) return `Yesterday, ${time}`;
-    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  }
-
-  // src/recent.js
-  async function recentFiles(request = "recent_files", args = {}) {
-    const r = await call(request, args);
-    if (r.kind === "error") toast(r.message, "error");
-    return r.kind === "recent" ? r.files : [];
-  }
-  function open2(file) {
-    emit("open-recent", file.id);
-  }
-  async function recentMenu(button5) {
-    const files = await recentFiles();
-    const now = Date.now();
-    const items = files.map((f) => [f.file_name, () => open2(f), `Last opened or saved: ${whenLabel(f.at, now)}`]);
-    const box3 = button5.getBoundingClientRect();
-    popMenu(
-      items.length ? [...items, null, ["Clear this list", () => recentFiles("forget_recent")]] : [["No recent reports yet", null]],
-      box3.left,
-      box3.bottom + 4,
-      "Recent reports"
-    );
-  }
-  function draw2(host, files) {
-    const now = Date.now();
-    show(host, files.length > 0);
-    fill(
-      host,
-      h("h2", { class: "start-title" }, "Recent reports"),
-      files.map(
-        (f) => h(
-          "div",
-          { class: "start-row" },
-          h(
-            "button",
-            { class: "start-file", type: "button", onclick: () => open2(f) },
-            h("span", { class: "start-name", dir: "auto" }, f.file_name),
-            h("span", { class: "start-when" }, whenLabel(f.at, now))
-          ),
-          h(
-            "button",
-            {
-              class: "start-forget",
-              type: "button",
-              title: "Take off this list (the file stays)",
-              "aria-label": `Take ${f.file_name} off this list`,
-              onclick: async () => draw2(host, await recentFiles("forget_recent", { id: f.id }))
-            },
-            "✕"
-          )
-        )
-      )
-    );
-  }
-  function startList() {
-    if (store.state && store.state.file_name) return null;
-    const host = h("section", { class: "start-recent hidden", "aria-label": "Recent reports" });
-    for (const type of ["mousedown", "dblclick", "contextmenu", "paste"]) host.addEventListener(type, (e) => e.stopPropagation());
-    host.addEventListener("keydown", (e) => {
-      if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
-    });
-    recentFiles().then((files) => draw2(host, files));
-    return host;
-  }
-  function initRecent() {
-    $("btn-recent").addEventListener("click", (e) => recentMenu(e.currentTarget));
-  }
-
-  // src/pageedit.js
-  var A4 = [595.28, 841.89];
-  var RECHECK_AFTER_MS = 1500;
-  var PAGE_TOP = 12;
-  var RECHECK_POLL_MS = 250;
-  var live = {
-    mode: "pages",
-    /** The pages show the final text, only to be read (`pagesFinal`). */
-    final: false,
-    /** One entry per page: { w, h, url, stale, loading, el }. */
-    pages: [],
-    busy: false,
-    again: false,
-    timer: 0,
-    /** Lays the pages out again from nothing once typing pauses (see
-     * `recheck`). */
-    recheckTimer: 0,
-    /** Where the selection starts and the caret is (answers of live_caret
-     * and live_move). */
-    anchor: null,
-    focus: null,
-    /** The distance across (points) that Up and Down aim for while pressed
-     * in a row. */
-    goal: null,
-    /** Keys wait for the one before them, and the first ones for the first
-     * report; `pendingKeys` counts them, so a held key can't pile up work. */
-    keys: new Promise((ready) => {
-      on("document-loaded", ready);
-    }),
-    pendingKeys: 0,
-    dragging: false,
-    /** The latest point dragged to, and whether a lookup is under way. */
-    point: null,
-    tracking: false,
-    visible: /* @__PURE__ */ new Set(),
-    observer: null,
-    scrollTimer: 0,
-    /** After typing on the pages, the caret follows the classic editor's
-     * selection (see `followEditor`) until a click or a key moves it. */
-    follow: false,
-    /** While typing in a caption (part 3): `{ block, anchor, head }`, the
-     * selection in its text (UTF-16 offsets), which is not editor text. */
-    caption: null,
-    /** Bumped whenever the caret is placed, so a late answer is dropped. */
-    placeToken: 0,
-    placing: false,
-    /** Phase 10 part 1: the box open over a table cell `{ box, cell, info }`,
-     * and the cell the caret goes to once the pages show a cell's new
-     * value. */
-    cellBox: null,
-    cellTarget: null,
-    /** The place of a click, while the app core still looks it up. */
-    landing: null,
-    /** The latest click's caret lookup (a double-click waits for it), and
-     * all that a press of the mouse on the pages set off. */
-    click: null,
-    press: null,
-    /** Phase 11 part 6: the mouse went down on the selected text: `{ x, y,
-     * on, hit }`, `on` once it moved (the text is being dragged) and `hit`
-     * the place under it. */
-    carry: null,
-    /** The header or footer box open on a page (Phase 10 part 3). */
-    running: null,
-    /** Phase 10 part 4: the pages' zoom (1 is 100%), the selection's boxes
-     * as last drawn (drawn again at a new zoom), each page's pictures and
-     * charts as last asked for (a Map of page to boxes, dropped when the
-     * page changes), the one selected (`{ block, page, left, top, right,
-     * bottom }`) and a handle being dragged. */
-    zoom: 1,
-    wheel: 0,
-    shade: [],
-    figures: /* @__PURE__ */ new Map(),
-    figure: null,
-    drag: null,
-    /** Phase 11: what the find bar marks: its matches, the current one, the
-     * boxes as last drawn, and whether to bring the current one on screen. */
-    found: { places: [], current: -1, marks: [], go: false },
-    /** Phase 11 part 5: the underlines as last drawn, `{ marks, look }`. */
-    proof: { marks: [], look: null },
-    /** Phase TC: the words with comments, the same way. */
-    comments: { marks: [], look: null },
-    /** Phase 11 part 4: two pages side by side, and then the zoom before it
-     * and the one it set (`{ before, set }`), to go back to. */
-    two: null,
-    /** Counts the layouts shown, so pictures asked for by the thumbnails
-     * give way to typing. */
-    layouts: 0,
-    /** Phase 14: the page (1-based) each section starts on, `{ id, page }`,
-     * and the blocks of the frame clicked in, which a click and the
-     * selection dragged from it stay in (null: the whole page). */
-    sections: [],
-    within: null
-  };
-  var canvas = {
-    /** The mouse went down at `point`: true when that was all, or the text
-     * the caret is to stay in (as `beside`), or null on an ordinary page. */
-    press: () => null,
-    /** A key; true when it was for a frame. */
-    key: () => false,
-    /** Whether a frame, or an empty free-layout page, is in use with no caret
-     * in text. */
-    holds: () => false,
-    /** The section (`attrs`) whose free-layout page `page` is, or null. */
-    section: () => null,
-    /** The text in the same frame as `block`, `{ blocks, tries(point) }`: its
-     * blocks, and the places to look for a caret near `point`, best first.
-     * Null in ordinary text. */
-    beside: () => null,
-    /** Up or Down (`step`) went from caret `from` to `to`, `goal` across:
-     * where it goes instead in linked frames, `{ point, within, goal }`, or
-     * null. */
-    onward: () => null,
-    /** The width (points) for what is in the frame of `block`, or null. */
-    width: () => null,
-    /** The picture or chart that is all the frame in use holds, `{ kind,
-     * block }`, or null. */
-    figure: () => null
-  };
-  function setCanvasHost(host) {
-    canvas = host;
-  }
-  function scale() {
-    return PX_PER_PT * live.zoom;
-  }
-  function editorMode() {
-    return live.mode;
-  }
-  function setEditorMode(mode) {
-    live.mode = mode === "classic" ? "classic" : "pages";
-    const pages2 = live.mode === "pages";
-    if ($("back-to-pages")) show($("back-to-pages"), false);
-    show($("page-editor"), pages2);
-    show($("classic-editor"), !pages2);
-    if ($("page-zoom")) show($("page-zoom"), pages2);
-    $("btn-view-pages").classList.toggle("btn-active", pages2);
-    $("btn-view-pages").setAttribute("aria-pressed", String(pages2));
-    $("btn-view-classic").classList.toggle("btn-active", !pages2);
-    $("btn-view-classic").setAttribute("aria-pressed", String(!pages2));
-    if (pages2) {
-      window.clearTimeout(live.timer);
-      startCaret();
-      relayout();
-      focusPages();
-    } else {
-      endLive();
-      focusEditor();
-    }
-    emit("editor-mode", live.mode);
-  }
-  var picked = null;
-  var started = false;
-  function pickEditor(mode) {
-    const other = mode !== picked;
-    picked = mode;
-    started = true;
-    setEditorMode(mode);
-    if (other) askWriting("set_writing_settings", { classic_editor: mode === "classic" });
-  }
-  function takePicked({ classic_editor }) {
-    picked = classic_editor ? "classic" : "pages";
-    startPicked();
-  }
-  function startPicked() {
-    if (started || picked === null || !editorView()) return;
-    started = true;
-    if (picked !== live.mode) setEditorMode(picked);
-  }
-  function focusDocument() {
-    if (live.mode === "pages") focusPages();
-    else focusEditor();
-  }
-  async function relayout() {
-    if (live.mode !== "pages") return;
-    if (!live.pages.length) showPaper();
-    if (!editorView()) return;
-    if (live.busy) {
-      live.again = true;
-      return;
-    }
-    live.busy = true;
-    await settled();
-    const r = await call("live_layout", { accepted: live.final });
-    live.busy = false;
-    if (live.mode === "pages") {
-      if (r.kind === "live_pages") {
-        live.sections = r.sections;
-        setPages(r.sizes, r.changed);
-        show($("live-warning"), r.warnings.length > 0);
-        $("live-warning").textContent = r.warnings.join(" ");
-      } else if (r.kind === "error") {
-        show($("live-warning"), true);
-        $("live-warning").textContent = r.message;
-      }
-    }
-    if (live.again) {
-      live.again = false;
-      relayout();
-    } else if (r.kind === "live_pages") {
-      window.clearTimeout(live.recheckTimer);
-      live.recheckTimer = window.setTimeout(recheck, RECHECK_AFTER_MS);
-    }
-  }
-  async function recheck() {
-    if (live.mode !== "pages" || live.busy) return;
-    const r = await call("live_recheck");
-    if (live.mode !== "pages") return;
-    if (r.kind === "live_checking") {
-      if (!live.busy) live.recheckTimer = window.setTimeout(recheck, RECHECK_POLL_MS);
-    } else if (r.kind === "live_pages" && (r.changed.length || r.sizes.length !== live.pages.length)) {
-      live.sections = r.sections;
-      setPages(r.sizes, r.changed);
-    }
-  }
-  function showPaper() {
-    if ($("live-pages").firstChild) return;
-    const sheet2 = h("div", { class: "live-page live-paper" });
-    sizeSheet(sheet2, A4);
-    fill($("live-pages"), sheet2);
-  }
-  function showStart() {
-    const list2 = $("live-pages").querySelector(".start-recent");
-    if (!documentIsBlank() || store.state.file_name) {
-      if (list2) list2.remove();
-    } else if (!list2 && live.pages.length) {
-      const start2 = startList();
-      if (start2) live.pages[0].el.append(start2);
-    }
-  }
-  function setPages(sizes, changed2) {
-    const before = live.pages.length;
-    live.layouts += 1;
-    if (live.cellTarget) {
-      if (!live.again) placeCell(live.cellTarget);
-    } else if (live.follow) {
-      if (!live.again) followEditor();
-    } else if (changed2.length || sizes.length !== live.pages.length) placeAgain();
-    const host = $("live-pages");
-    if (host.querySelector(".live-paper")) fill(host);
-    while (live.pages.length > sizes.length) {
-      const p = live.pages.pop();
-      if (p.url) URL.revokeObjectURL(p.url);
-      live.observer.unobserve(p.el);
-      p.el.remove();
-    }
-    sizes.forEach(([w, ht], i2) => {
-      let p = live.pages[i2];
-      if (!p) {
-        const img = h("img", { class: "live-page-img", alt: `Page ${i2 + 1}`, draggable: "false" });
-        const el = h("div", { class: "live-page", "data-page": String(i2) }, img, h("div", { class: "live-comments" }), h("div", { class: "live-marks" }), h("div", { class: "live-proofs" }), h("div", { class: "live-changes" }), h("div", { class: "live-hidden" }), h("div", { class: "live-shade" }), h("div", { class: "live-caret hidden" }));
-        p = { w, h: ht, url: null, stale: true, loading: false, el, img };
-        live.pages.push(p);
-        host.append(el);
-        live.observer.observe(el);
-      }
-      p.w = w;
-      p.h = ht;
-      sizeSheet(p.el, [w, ht]);
-    });
-    showStart();
-    for (const i2 of changed2) if (live.pages[i2]) live.pages[i2].stale = true;
-    if (sizes.length !== before) live.figures.clear();
-    for (const i2 of changed2) live.figures.delete(i2);
-    if (live.figure && (changed2.length || sizes.length !== before)) refreshFigure();
-    if (live.found.places.length && !live.again) markFound();
-    emit("page-count", sizes.length);
-    emit("pages-laid");
-    fetchPictures();
-  }
-  function sizeSheet(el, [w, ht]) {
-    el.style.width = `${w * scale()}px`;
-    el.style.height = `${ht * scale()}px`;
-  }
-  async function fetchPictures(more = [], layout = live.layouts) {
-    const wanted = [...live.visible].sort((a, b) => a - b);
-    if (layout === live.layouts) wanted.push(...more);
-    const batch = pagesWanting(live.pages, wanted);
-    if (!batch.length) return;
-    for (const i2 of batch) {
-      live.pages[i2].loading = true;
-      live.pages[i2].stale = false;
-    }
-    const r = await call("live_svgs", { pages: batch });
-    batch.forEach((i2, n) => {
-      const p = live.pages[i2];
-      if (!p) return;
-      p.loading = false;
-      if (r.kind !== "live_svgs" || !r.svgs[n]) {
-        p.stale = true;
-        return;
-      }
-      if (p.url) URL.revokeObjectURL(p.url);
-      p.url = svgUrl(r.svgs[n]);
-      p.img.src = p.url;
-    });
-    if (r.kind !== "live_svgs") return;
-    emit("page-pictures");
-    fetchPictures(more, layout);
-  }
-  function forgetPages() {
-    clearCaret();
-    for (const p of live.pages) if (p.url) URL.revokeObjectURL(p.url);
-    live.figure = null;
-    live.drag = null;
-    live.figures.clear();
-    live.pages = [];
-    live.visible.clear();
-    if (live.observer) live.observer.disconnect();
-    fill($("live-pages"));
-  }
-  function endLive() {
-    closeRunningBox();
-    window.clearTimeout(live.timer);
-    window.clearTimeout(live.recheckTimer);
-    forgetPages();
-    call("live_end");
-  }
-  function clearCaret() {
-    live.follow = false;
-    live.placeToken += 1;
-    live.anchor = null;
-    live.focus = null;
-    live.goal = null;
-    live.dragging = false;
-    drawShade([]);
-    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
-  }
-  function startCaret() {
-    clearCaret();
-    live.caption = null;
-    live.follow = true;
-  }
-  async function placeAgain() {
-    const { anchor, focus } = live;
-    const same3 = anchor === focus;
-    clearCaret();
-    if (!focus || !focus.at) return;
-    live.focus = focus;
-    const spot = (at) => at && { page: at.page, x: at.x, y: (at.top + at.bottom) / 2 };
-    const [newFocus, newAnchor] = await Promise.all([
-      caretAt(spot(focus.at), canvas.beside(focus.block)),
-      same3 || !anchor || !anchor.at ? null : caretAt(spot(anchor.at), canvas.beside(anchor.block))
-    ]);
-    if (live.focus !== focus) return;
-    live.focus = newFocus;
-    live.anchor = same3 ? newFocus : newAnchor || newFocus;
-    if (!newFocus) {
-      live.anchor = null;
-      return;
-    }
-    drawCaret(newFocus.at);
-    if (live.anchor !== live.focus) await select();
-  }
-  function drawCaret(at) {
-    for (const c of document.querySelectorAll("#live-pages .live-caret")) show(c, false);
-    const p = at && live.pages[at.page];
-    if (!p) return;
-    const caret = p.el.querySelector(".live-caret");
-    Object.assign(caret.style, caretStyle(at, scale()));
-    caret.classList.remove("blink");
-    void caret.offsetWidth;
-    caret.classList.add("blink");
-    show(caret, true);
-    placeInput(caret);
-    emit("caret-drawn");
-  }
-  function pageInput() {
-    return $("page-input");
-  }
-  function focusPages() {
-    pageInput().focus({ preventScroll: true });
-  }
-  function placeInput(caret = null) {
-    const box3 = pageInput();
-    const editor2 = $("page-editor");
-    const outer = editor2.getBoundingClientRect();
-    if (caret) {
-      const r = caret.getBoundingClientRect();
-      box3.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft)}px`;
-      box3.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop)}px`;
-      box3.style.height = `${Math.max(12, Math.round(r.height))}px`;
-      box3.style.fontSize = `${Math.max(10, Math.round(r.height * 0.75))}px`;
-    } else {
-      box3.style.left = `${Math.round(editor2.scrollLeft)}px`;
-      box3.style.top = `${Math.round(editor2.scrollTop)}px`;
-    }
-  }
-  function drawShade(boxes) {
-    live.shade = boxes;
-    emit("selection-changed");
-    const byPage = boxesByPage(boxes);
-    live.pages.forEach((p, i2) => {
-      const shade2 = p.el.querySelector(".live-shade");
-      const list2 = byPage.get(i2) || [];
-      if (!list2.length && !shade2.firstChild) return;
-      fill(
-        shade2,
-        list2.map((b) => {
-          const box3 = h("div", { class: "live-shade-box" });
-          Object.assign(box3.style, shadeStyle(b, scale()));
-          return box3;
-        })
-      );
-    });
-  }
-  function pointAt2(clientX, clientY) {
-    const rects = live.pages.map((p) => p.el.getBoundingClientRect());
-    const page3 = pageUnder(rects, clientX, clientY);
-    if (page3 < 0) return null;
-    const { w, h: ht } = live.pages[page3];
-    return { page: page3, ...toPoints(rects[page3], [w, ht], clientX, clientY) };
-  }
-  async function caretAt(point, within5 = null) {
-    for (const at of within5 ? within5.tries(point) : [point]) {
-      const r = await call("live_caret", within5 ? { ...at, blocks: within5.blocks } : at);
-      if (r.kind === "error") relayout();
-      if (r.kind !== "live_caret") return null;
-      if (r.caret) return r.caret;
-    }
-    return null;
-  }
-  async function select() {
-    if (!live.anchor || !live.focus) return;
-    const r = await call("live_select", { from: live.anchor.pos, to: live.focus.pos });
-    if (r.kind === "live_selection") drawShade(r.boxes);
-  }
-  async function onMouseDown(e) {
-    if (e.button !== 0 || !e.target.closest(".live-page")) return;
-    e.preventDefault();
-    focusPages();
-    if (!live.pages.length) return;
-    live.follow = false;
-    live.cellTarget = null;
-    live.placeToken += 1;
-    const handle = e.target.closest(".live-fig-handle");
-    if (handle && live.figure) {
-      startResize(handle.dataset.handle, e.clientX);
-      return;
-    }
-    const point = pointAt2(e.clientX, e.clientY);
-    if (!point) return;
-    live.within = null;
-    const ours = canvas.press(e, point);
-    if (ours === true) {
-      clearCaret();
-      live.caption = null;
-      selectFigure(null);
-      return;
-    }
-    live.within = ours;
-    const extend = e.shiftKey && live.anchor;
-    if (!extend && e.detail < 2 && onShade(point)) {
-      live.carry = { x: e.clientX, y: e.clientY, on: false, hit: null };
-      return;
-    }
-    live.dragging = true;
-    live.click = caretAt(point, live.within);
-    const landing = Promise.all([figuresOn(point.page), live.click]);
-    live.landing = landing;
-    let figures;
-    let hit;
-    try {
-      [figures, hit] = await landing;
-    } finally {
-      if (live.landing === landing) live.landing = null;
-    }
-    const figure = !extend && figureAt(picturesOf(figures), point);
-    if (figure) {
-      live.dragging = false;
-      selectFigure(figure);
-      return;
-    }
-    selectFigure(null);
-    if (!hit) return;
-    if (!extend) {
-      live.anchor = hit;
-      drawShade([]);
-    }
-    live.focus = hit;
-    live.goal = null;
-    drawCaret(hit.at);
-    if (extend) select();
-  }
-  function onMouseMove(e) {
-    if (live.drag) {
-      dragResize(e.clientX);
-      return;
-    }
-    if (live.carry) {
-      carryTo(e);
-      return;
-    }
-    if (!live.dragging && live.shade.length) {
-      const point = pointAt2(e.clientX, e.clientY);
-      $("page-editor").classList.toggle("over-shade", Boolean(point) && onShade(point));
-    }
-    if (!live.dragging || !live.anchor) return;
-    live.point = pointAt2(e.clientX, e.clientY);
-    edgeScroll(e.clientY);
-    track();
-  }
-  async function track() {
-    if (live.tracking || !live.point) return;
-    live.tracking = true;
-    const point = live.point;
-    live.point = null;
-    const hit = await caretAt(point, live.within);
-    if (live.carry) showDrop(hit);
-    else if (hit && live.anchor && live.dragging) {
-      live.focus = hit;
-      live.follow = false;
-      drawCaret(hit.at);
-      await select();
-    }
-    live.tracking = false;
-    if (live.point) track();
-  }
-  function edgeScroll(clientY) {
-    const box3 = $("page-editor").getBoundingClientRect();
-    const edge = 40;
-    const step2 = clientY < box3.top + edge ? -24 : clientY > box3.bottom - edge ? 24 : 0;
-    window.clearInterval(live.scrollTimer);
-    const moving = () => live.dragging || live.carry;
-    if (!step2 || !moving()) return;
-    live.scrollTimer = window.setInterval(() => {
-      if (!moving()) return window.clearInterval(live.scrollTimer);
-      $("page-editor").scrollTop += step2;
-    }, 30);
-  }
-  function onMouseUp(e) {
-    if (live.drag) endResize();
-    live.dragging = false;
-    window.clearInterval(live.scrollTimer);
-    const { press: press4, carry: carry2 } = live;
-    live.press = null;
-    if (carry2) endCarry(e);
-    else if (press4) {
-      press4.then(async () => {
-        while (live.tracking) await pause();
-        if (live.focus) emit("mouse-selected");
-      });
-    }
-  }
-  var pause = () => new Promise((done2) => window.setTimeout(done2, 10));
-  var DRAG_FROM = 4;
-  function onShade({ page: page3, x, y }) {
-    return live.shade.some((b) => b.page === page3 && x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
-  }
-  function carryTo(e) {
-    const { carry: carry2 } = live;
-    carry2.on = carry2.on || Math.hypot(e.clientX - carry2.x, e.clientY - carry2.y) >= DRAG_FROM;
-    if (!carry2.on) return;
-    $("page-editor").classList.add("carrying");
-    $("page-editor").classList.toggle("copying", e.ctrlKey);
-    live.point = pointAt2(e.clientX, e.clientY);
-    edgeScroll(e.clientY);
-    track();
-  }
-  function showDrop(hit) {
-    if (live.carry) live.carry.hit = hit;
-    for (const el of document.querySelectorAll("#live-pages .live-drop")) el.remove();
-    const p = hit && hit.at && live.pages[hit.at.page];
-    if (!p) return;
-    const line = h("div", { class: "live-drop" });
-    Object.assign(line.style, caretStyle(hit.at, scale()));
-    p.el.append(line);
-  }
-  function dropCarry() {
-    live.carry = null;
-    live.point = null;
-    showDrop(null);
-    $("page-editor").classList.remove("carrying", "copying", "over-shade");
-  }
-  async function endCarry(e) {
-    const { carry: carry2 } = live;
-    const { clientX, clientY, ctrlKey: copy2 } = e;
-    if (!carry2.on) {
-      dropCarry();
-      const point = pointAt2(clientX, clientY);
-      live.click = point ? caretAt(point) : null;
-      const hit = await live.click;
-      if (!hit) return;
-      live.anchor = hit;
-      live.focus = hit;
-      live.goal = null;
-      drawShade([]);
-      drawCaret(hit.at);
-      emit("mouse-selected");
-      return;
-    }
-    while (live.tracking && live.carry === carry2) await pause();
-    if (live.carry !== carry2) return;
-    dropCarry();
-    if (carry2.hit) live.keys = live.keys.then(() => dropOnPage(carry2.hit, copy2));
-  }
-  async function dropOnPage(hit, copy2) {
-    await caughtUp();
-    const at = await editPlace(hit);
-    if (!at || at.slot === "caption" || !await editorTakesCaret() || live.caption) {
-      live.caption = null;
-      live.follow = false;
-      toast("Text can be dragged within paragraphs, headings and lists. Use Ctrl+X and Ctrl+V for captions.");
-      return;
-    }
-    if (!dropAt(at, copy2)) return;
-    live.follow = true;
-    live.goal = null;
-    drawShade([]);
-    relayout();
-    focusPages();
-  }
-  async function onKeyDown2(e) {
-    if (isInputMethodKey(e)) return;
-    if (live.landing && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      const { target, key: key4, code: code2, shiftKey } = e;
-      const again = () => target.dispatchEvent(new KeyboardEvent("keydown", { key: key4, code: code2, shiftKey, bubbles: true, cancelable: true }));
-      live.landing.then(again, again);
-      return;
-    }
-    const zoom = zoomKey(e);
-    if (zoom) {
-      e.preventDefault();
-      setZoom(zoom === "reset" ? 1 : zoomStep(live.zoom, zoom === "in" ? 1 : -1));
-      return;
-    }
-    if (live.figure && figureKey(e)) return;
-    if (canvas.key(e)) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      editorCommands.link();
-      return;
-    }
-    if (e.key === "Escape") {
-      if (live.carry) {
-        dropCarry();
-        return;
-      }
-      if (!live.focus) return;
-      live.follow = false;
-      if (live.anchor) drawShade([]);
-      live.anchor = live.focus;
-      return;
-    }
-    const cell = cellOf(live.focus);
-    if (cell && cellKey(e, cell)) return;
-    const move3 = caretKey(e);
-    if (move3) {
-      e.preventDefault();
-      queueKey(() => moveCaret(move3.step, move3.extend));
-      return;
-    }
-    if (isCopyKey(e)) {
-      e.preventDefault();
-      queueKey(copySelection);
-      return;
-    }
-    if (isSelectAllKey(e)) {
-      e.preventDefault();
-      queueKey(selectAll2);
-      return;
-    }
-    const history = undoKey(e);
-    if (history) {
-      e.preventDefault();
-      live.keys = live.keys.then(() => undoOnPage(history === "redo"));
-      return;
-    }
-    if (isCutKey(e)) {
-      e.preventDefault();
-      live.keys = live.keys.then(cutSelection);
-      return;
-    }
-    const mark5 = formatKey(e);
-    if (mark5) {
-      e.preventDefault();
-      live.keys = live.keys.then(() => formatOnPage(() => editorCommands[mark5]()));
-      return;
-    }
-    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey && (!e.shiftKey || live.focus?.slot?.item)) {
-      e.preventDefault();
-      const back3 = e.shiftKey;
-      live.keys = live.keys.then(() => typeOnPage(back3 ? "untab" : "tab", "	"));
-      return;
-    }
-    if (!isTypingKey(e)) return;
-    e.preventDefault();
-    const { key: key3 } = e;
-    const kind = pageEdit(e);
-    live.keys = live.keys.then(() => kind ? typeOnPage(kind, key3) : typeHere(key3));
-  }
-  function pageEdit(e) {
-    if (e.key === "Backspace") return "back";
-    if (e.key === "Delete") return "delete";
-    if (e.key === "Enter") return e.shiftKey ? "line" : "enter";
-    return "text";
-  }
-  function onPaste2(e) {
-    if (!e.clipboardData) return;
-    e.preventDefault();
-    const clip = readClip(e.clipboardData);
-    const mode = takeMode();
-    const cell = cellOf(live.focus);
-    if (cell) {
-      if (clip.text) live.keys = live.keys.then(() => editCell2(cell, clip.text.split(/\r?\n/)[0].split("	")[0]));
-      else toast("A table cell takes text only. Click in the text to paste a picture.");
-      return;
-    }
-    const insert2 = () => pasteHere(clip, mode).then(() => true);
-    live.keys = live.keys.then(() => editOnPage((caption2) => caption2 ? captionEdit(caption2, "text", clip.text.replace(/\s+/g, " ")) : insert2(), "", insert2));
-  }
-  function pasteRunner(command) {
-    if (live.mode !== "pages") return command();
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      if (!await command()) return;
-      live.caption = null;
-      live.follow = true;
-      live.goal = null;
-      drawShade([]);
-      relayout();
-      focusPages();
-    });
-    return void 0;
-  }
-  function queueKey(work) {
-    if (live.pendingKeys >= 3) return;
-    live.pendingKeys += 1;
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      if (live.pages.length) live.follow = false;
-      return work();
-    }).finally(() => {
-      live.pendingKeys -= 1;
-    });
-  }
-  async function moveCaret(step2, extend) {
-    if (!live.pages.length) return;
-    const from = live.focus;
-    const vertical2 = keepsGoal(step2);
-    const before = caretScreenTop();
-    if (from && vertical2 && live.goal === null) live.goal = from.at ? from.at.x : null;
-    const args = from ? { pos: from.pos, at: from.at, step: step2, goal: vertical2 ? live.goal : null } : { pos: { run: 0, offset: 0 }, at: null, step: "doc_start", goal: null };
-    const r = await call("live_move", args);
-    if (r.kind === "error") relayout();
-    if (r.kind !== "live_caret" || !r.caret || live.focus !== from) return;
-    let to = r.caret;
-    const onward2 = canvas.onward(step2, from, to, live.goal);
-    if (onward2) {
-      to = await caretAt(onward2.point, onward2.within) || to;
-      if (live.focus !== from) return;
-      live.goal = onward2.goal;
-    }
-    if (!vertical2) live.goal = null;
-    if (!extend || !live.anchor) live.anchor = to;
-    live.focus = to;
-    drawCaret(to.at);
-    const after = caretScreenTop();
-    if ((step2 === "page_up" || step2 === "page_down") && before !== null && after !== null) {
-      $("page-editor").scrollTop += after - before;
-    }
-    revealCaret();
-    if (extend) await select();
-    else drawShade([]);
-  }
-  function caretScreenTop() {
-    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
-    const caret = p && p.el.querySelector(".live-caret");
-    return caret ? caret.getBoundingClientRect().top : null;
-  }
-  async function selectAll2() {
-    if (!live.pages.length) return;
-    const ask = (step2) => call("live_move", { pos: { run: 0, offset: 0 }, at: null, step: step2, goal: null });
-    const [start2, end] = [await ask("doc_start"), await ask("doc_end")];
-    if (start2.kind !== "live_caret" || end.kind !== "live_caret" || !start2.caret || !end.caret) return;
-    live.anchor = start2.caret;
-    live.focus = end.caret;
-    live.goal = null;
-    drawCaret(end.caret.at);
-    await select();
-  }
-  async function copySelection() {
-    const { anchor, focus } = live;
-    if (!anchor || !focus) return false;
-    if (anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return false;
-    const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
-    let text = a && b && deletedBetween(a, b) ? selectedText(a, b) : null;
-    if (text === null) {
-      const r = await call("live_text", { from: anchor.pos, to: focus.pos });
-      if (r.kind !== "live_text") return false;
-      text = r.text;
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      toast("The text could not be copied. Try again, or copy it in the classic editor (View › Classic editor).");
-      return false;
-    }
-  }
-  function revealCaret() {
-    const p = live.focus && live.focus.at && live.pages[live.focus.at.page];
-    if (!p) return;
-    bringIntoView(p.el.querySelector(".live-caret").getBoundingClientRect());
-  }
-  function bringIntoView(box3, margin2) {
-    const editor2 = $("page-editor");
-    const view2 = editor2.getBoundingClientRect();
-    editor2.scrollTop += scrollToShow(box3, view2, margin2);
-    if (editor2.scrollWidth <= editor2.clientWidth) return;
-    const across = ({ left, right }) => ({ top: left, bottom: right });
-    editor2.scrollLeft += scrollToShow(across(box3), across(view2));
-  }
-  async function typeOnPage(kind, key3) {
-    const edits = {
-      text: () => (pageText.insert(key3), true),
-      tab: () => pageText.tab(false),
-      untab: () => pageText.tab(true),
-      back: () => pageText.remove(true),
-      delete: () => pageText.remove(false),
-      enter: () => pageText.split(),
-      line: () => pageText.lineBreak()
-    };
-    const text = kind === "text" || kind === "tab";
-    return editOnPage((caption2) => caption2 ? captionEdit(caption2, text ? "text" : kind, key3) : edits[kind](), text ? "" : key3, text ? () => pageText.insert(key3) : null);
-  }
-  function onBeforeInput(e) {
-    if (e.isComposing || e.inputType === "insertCompositionText") return;
-    e.preventDefault();
-    const text = (e.inputType === "insertText" || e.inputType === "insertReplacementText") && e.data;
-    if (text) typeText(text);
-  }
-  function onCompositionEnd(e) {
-    const box3 = pageInput();
-    box3.classList.remove("composing");
-    window.setTimeout(() => {
-      box3.value = "";
-    }, 0);
-    if (e.data) typeText(e.data);
-  }
-  function typeText(text) {
-    const cell = cellOf(live.focus);
-    if (cell) {
-      live.keys = live.keys.then(() => editCell2(cell, text));
-      return;
-    }
-    live.keys = live.keys.then(() => typeOnPage("text", text));
-  }
-  function captionEdit(caption2, kind, key3) {
-    const text = pageText.caption(caption2.block);
-    if (text === null) return false;
-    const r = editPlainText(text, caption2.anchor, caption2.head, kind, key3);
-    if (!r) return true;
-    if (r.text !== text) pageText.setCaption(caption2.block, r.text);
-    caption2.anchor = r.caret;
-    caption2.head = r.caret;
-    return true;
-  }
-  async function formatOnPage(command) {
-    await caughtUp();
-    await editOnPage(
-      (caption2) => {
-        if (caption2) toast("A caption is plain text, so it takes no formatting.");
-        else command();
-        return true;
-      },
-      "",
-      command
-    );
-    if (live.mode === "pages") focusPages();
-  }
-  async function editOnPage(edit2, key3, there = null) {
-    if (live.mode !== "pages") return void 0;
-    if (canvas.holds()) {
-      toast("Click in a text frame first, or draw one with Frame › Text.");
-      return void 0;
-    }
-    const handOver = async () => {
-      await typeHere(key3);
-      if (there) there();
-    };
-    if (!live.follow && !await editorTakesCaret()) return handOver();
-    if (!await edit2(live.caption)) return handOver();
-    live.follow = true;
-    live.goal = null;
-    drawShade([]);
-    relayout();
-    return void 0;
-  }
-  async function cutSelection() {
-    await caughtUp();
-    const { anchor, focus } = live;
-    if (!anchor || !focus || anchor.pos.run === focus.pos.run && anchor.pos.offset === focus.pos.offset) return;
-    if (!await copySelection()) return;
-    await editOnPage((caption2) => caption2 ? captionEdit(caption2, "back") : pageText.remove(true), "");
-  }
-  async function undoOnPage(again) {
-    await caughtUp();
-    const done2 = again ? await redo(true) : await undo(true);
-    if (!done2 || live.mode !== "pages") return;
-    if (done2 === "aside") {
-      relayout();
-      return;
-    }
-    live.caption = null;
-    live.follow = !canvas.holds();
-    live.goal = null;
-    drawShade([]);
-    relayout();
-  }
-  async function editPlace(c) {
-    const r = await call("live_edit_place", { block: c.block, slot: c.slot, inlines: c.inlines, offset: c.offset });
-    return r.kind === "live_edit_place" && r.offset !== null && r.offset !== void 0 ? { block: r.block, slot: r.slot, offset: r.offset } : null;
-  }
-  async function editorTakesCaret() {
-    const { anchor, focus } = live;
-    if (!focus) return false;
-    const head2 = await editPlace(focus);
-    const tail = anchor && anchor !== focus ? await editPlace(anchor) : head2;
-    if (live.focus !== focus) return editorTakesCaret();
-    if (!head2 || !tail) return false;
-    if (head2.slot === "caption" || tail.slot === "caption") {
-      if (head2.slot !== tail.slot || head2.block !== tail.block || pageText.caption(head2.block) === null) return false;
-      live.caption = { block: head2.block, anchor: tail.offset, head: head2.offset };
-    } else {
-      if (!pageText.select(tail, head2)) return false;
-      live.caption = null;
-    }
-    live.follow = true;
-    return true;
-  }
-  async function followEditor() {
-    const c = live.caption;
-    const inCaption = (offset) => ({ block: c.block, slot: "caption", offset });
-    const sel = c ? { anchor: inCaption(c.anchor), head: inCaption(c.head) } : pageText.selection();
-    if (!sel) {
-      live.follow = false;
-      placeAgain();
-      return;
-    }
-    const token = ++live.placeToken;
-    live.placing = true;
-    const same3 = sel.anchor.block === sel.head.block && JSON.stringify(sel.anchor.slot) === JSON.stringify(sel.head.slot) && sel.anchor.offset === sel.head.offset;
-    const [h2, a] = await Promise.all([call("live_place", sel.head), same3 ? null : call("live_place", sel.anchor)]);
-    if (token === live.placeToken) live.placing = false;
-    if (token !== live.placeToken || !live.follow) return;
-    const head2 = h2.kind === "live_caret" ? h2.caret : null;
-    if (!head2) return;
-    live.focus = head2;
-    live.anchor = same3 ? head2 : a && a.kind === "live_caret" && a.caret || head2;
-    drawCaret(head2.at);
-    revealCaret();
-    if (live.anchor !== head2) await select();
-    else drawShade([]);
-  }
-  async function caughtUp() {
-    for (let i2 = 0; i2 < 500 && live.follow && (live.busy || live.again || live.placing); i2 += 1) {
-      await new Promise((done2) => window.setTimeout(done2, 10));
-    }
-  }
-  async function typeHere(key3) {
-    const at = live.follow ? null : live.focus;
-    setEditorMode("classic");
-    if (at) {
-      const r = await call("live_edit_place", { block: at.block, slot: at.slot, inlines: at.inlines, offset: at.offset });
-      if (r.kind === "live_edit_place") editorCommands.placeCaret(r.block, r.offset, r.slot);
-    }
-    const view2 = editorView();
-    if (view2 && [...key3].length === 1) view2.dispatch(view2.state.tr.insertText(key3).scrollIntoView());
-    show($("back-to-pages"), true);
-  }
-  function cellKey(e, cell) {
-    const plain3 = !e.ctrlKey && !e.altKey && !e.metaKey;
-    if (plain3 && (e.key === "Tab" || e.key === "Enter")) {
-      e.preventDefault();
-      queueKey(() => stepCell(cell, e.key, e.shiftKey));
-      return true;
-    }
-    if (plain3 && e.key === "F2") {
-      e.preventDefault();
-      live.keys = live.keys.then(() => editCell2(cell, null));
-      return true;
-    }
-    if (formatKey(e)) {
-      e.preventDefault();
-      toast("A table cell’s look (bold, colours, borders, alignment) is set in Tables & Calc.");
-      return true;
-    }
-    if (!isTypingKey(e)) return false;
-    e.preventDefault();
-    const start2 = e.key === "Backspace" ? "" : e.key;
-    live.keys = live.keys.then(() => e.key === "Delete" ? clearCell(cell) : editCell2(cell, start2));
-    return true;
-  }
-  async function cellsCaughtUp() {
-    for (let i2 = 0; i2 < 500 && (live.busy || live.again || live.cellTarget); i2 += 1) {
-      await new Promise((done2) => window.setTimeout(done2, 10));
-    }
-  }
-  async function cellInCalc(cell) {
-    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-    if (info.kind !== "live_cell") {
-      toast(info.message || "This cell can’t be changed here.", "error");
-      return null;
-    }
-    if (info.header) {
-      toast(`Column names are changed in Tables & Calc (table ${info.table}), where the report’s uses of them change too.`);
-      return null;
-    }
-    return info;
-  }
-  async function editCell2(cell, start2) {
-    await cellsCaughtUp();
-    const info = await cellInCalc(cell);
-    if (!info || !await placeCell(cell)) return;
-    if (info.source) toast(`Table ${info.table} is filled by the pipeline ${info.source}, so Refresh All puts its values back.`);
-    openCellBox(cell, info, start2 === null ? info.input : start2);
-  }
-  async function clearCell(cell) {
-    await cellsCaughtUp();
-    const info = await cellInCalc(cell);
-    if (info && info.input !== "") await commitCell({ cell, info }, "", cell);
-  }
-  async function stepCell(cell, key3, shift2) {
-    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-    if (info.kind !== "live_cell") return;
-    const next2 = cellStep(cell, key3, shift2, info);
-    if (next2) await placeCell({ block: cell.block, ...next2 });
-    else if (addsRow(cell, key3, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
-  }
-  async function placeCell(cell) {
-    live.cellTarget = null;
-    live.follow = false;
-    const token = live.placeToken += 1;
-    const r = await call("live_place", { block: cell.block, slot: { cell: { row: cell.row, col: cell.col } }, offset: 0 });
-    const hit = r.kind === "live_caret" ? r.caret : null;
-    if (token !== live.placeToken || !hit) return null;
-    live.anchor = hit;
-    live.focus = hit;
-    live.goal = null;
-    drawShade([]);
-    drawCaret(hit.at);
-    revealCaret();
-    return hit;
-  }
-  function openCellBox(cell, info, value2) {
-    closeCellBox();
-    const editor2 = $("page-editor");
-    const page3 = live.focus && live.focus.at && live.pages[live.focus.at.page];
-    if (!page3) return;
-    const caret = page3.el.querySelector(".live-caret");
-    const outer = editor2.getBoundingClientRect();
-    const r = caret.getBoundingClientRect();
-    const box3 = h("input", {
-      class: "page-cell-box",
-      type: "text",
-      dir: "auto",
-      spellcheck: "false",
-      autocomplete: "off",
-      "aria-label": `Cell ${columnLetter(info.col)}${info.row} of table ${info.table}`
-    });
-    box3.value = value2;
-    box3.style.left = `${Math.round(r.left - outer.left + editor2.scrollLeft) - 3}px`;
-    box3.style.top = `${Math.round(r.top - outer.top + editor2.scrollTop) - 3}px`;
-    box3.style.fontSize = `${Math.max(11, Math.round(r.height * 0.75))}px`;
-    live.cellBox = { box: box3, cell, info };
-    box3.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.isComposing) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeCellBox();
-        focusPages();
-      } else if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        e.preventDefault();
-        finishCell({ key: e.key, shift: e.shiftKey });
-      }
-    });
-    box3.addEventListener("paste", (e) => e.stopPropagation());
-    box3.addEventListener("blur", () => finishCell(null));
-    editor2.appendChild(box3);
-    box3.focus({ preventScroll: true });
-    box3.setSelectionRange(box3.value.length, box3.value.length);
-  }
-  function closeCellBox() {
-    const open3 = live.cellBox;
-    live.cellBox = null;
-    if (open3) open3.box.remove();
-  }
-  function finishCell(step2) {
-    const open3 = live.cellBox;
-    if (!open3) return;
-    const value2 = open3.box.value;
-    closeCellBox();
-    if (step2) focusPages();
-    const next2 = step2 && cellStep(open3.cell, step2.key, step2.shift, open3.info);
-    if (step2 && !next2 && addsRow(open3.cell, step2.key, step2.shift, open3.info)) {
-      live.keys = live.keys.then(async () => {
-        await commitCell(open3, value2, null);
-        await tableEdit(open3.cell, open3.info, "row_below", { row: open3.info.rows + 1, col: 0 });
-      });
-      return;
-    }
-    const target = !step2 ? null : next2 ? { block: open3.cell.block, ...next2 } : open3.cell;
-    live.keys = live.keys.then(() => commitCell(open3, value2, target));
-  }
-  async function commitCell(open3, value2, target) {
-    if (value2 === open3.info.input) {
-      if (target) await placeCell(target);
-      return;
-    }
-    const r = await setCellFromPages(open3.info.sheet, open3.info.row, open3.info.col, value2);
-    if (!r) {
-      if (target) await placeCell(open3.cell);
-      return;
-    }
-    live.cellTarget = target;
-    relayout();
-  }
-  async function tableEdit(cell, info, edit2, target = null) {
-    if (info.source) {
-      toast(`Table ${info.table} is filled by the pipeline ${info.source}, so its rows and columns come from there (Data panel).`);
-      return;
-    }
-    const from = editFrom(cell, edit2, info);
-    const r = await tableEditFromPages(info.table, edit2, from.row, from.col);
-    if (!r) return;
-    live.cellTarget = { block: cell.block, ...target || cellAfterEdit(from, edit2, info) };
-    relayout();
-  }
-  async function mergeCells(cell, info, how, area) {
-    const range = { top: info.row, left: info.col, bottom: info.row + area.rows - 1, right: info.col + area.cols - 1 };
-    const r = await mergeFromPages(info.sheet, range, how);
-    if (!r) return;
-    live.cellTarget = { block: cell.block, row: area.row, col: area.col };
-    relayout();
-  }
-  function onContextMenu(e) {
-    if (!e.target.closest(".live-page")) return;
-    e.preventDefault();
-    const point = pointAt2(e.clientX, e.clientY);
-    if (!point) return;
-    const { clientX: x, clientY: y } = e;
-    if (textMenu(point, x, y)) return;
-    live.keys = live.keys.then(async () => {
-      await cellsCaughtUp();
-      const hit = await caretAt(point);
-      const cell = cellOf(hit);
-      if (!cell) return;
-      live.follow = false;
-      live.placeToken += 1;
-      live.anchor = hit;
-      live.focus = hit;
-      live.goal = null;
-      drawShade([]);
-      drawCaret(hit.at);
-      const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-      if (info.kind === "live_cell") cellMenu(cell, info, x, y);
-    });
-  }
-  function cellMenu(cell, info, x, y) {
-    let menu = $("page-cell-menu");
-    if (!menu) {
-      menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
-      document.body.append(menu);
-    }
-    const close7 = () => {
-      show(menu, false);
-      document.removeEventListener("mousedown", outside, true);
-      document.removeEventListener("keydown", outside, true);
-    };
-    const outside = (ev) => {
-      if (ev.type === "keydown" ? ev.key === "Escape" : !menu.contains(ev.target)) {
-        close7();
-        if (ev.type === "keydown") focusPages();
-      }
-    };
-    const item2 = (label2, run2, extra = {}) => h(
-      "button",
-      {
-        class: "menu-item",
-        type: "button",
-        role: extra.checked === void 0 ? "menuitem" : "menuitemradio",
-        "aria-checked": extra.checked === void 0 ? null : String(extra.checked),
-        disabled: extra.disabled || null,
-        title: extra.title || null,
-        onclick: () => {
-          close7();
-          focusPages();
-          run2();
-        }
-      },
-      extra.checked === void 0 ? label2 : `${extra.checked ? "✓ " : " "}${label2}`
-    );
-    const fromPipeline = info.source ? `Filled by the pipeline ${info.source}: its rows and columns come from there.` : null;
-    const edits = cellMenuEdits(cell).map(
-      (pair) => pair ? item2(pair[1], () => pair[0] === "delete_column" ? deleteColumn(cell, info) : live.keys = live.keys.then(() => tableEdit(cell, info, pair[0])), {
-        disabled: Boolean(fromPipeline) || pair[0] === "delete_column" && info.columns < 2,
-        title: fromPipeline
-      }) : h("div", { class: "menu-sep", role: "separator" })
-    );
-    const merging = cellMenuMerges(cell, info).map(
-      ([how, label2, area]) => item2(label2, () => live.keys = live.keys.then(() => mergeCells(cell, info, how, area)), {
-        disabled: Boolean(fromPipeline),
-        title: fromPipeline || (how === "merge" ? "The merged cell keeps the text of the first" : null)
-      })
-    );
-    const current6 = editorCommands.tableLook(cell.block);
-    const choices2 = (key3, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key3]: value2 }), { checked: current6?.[key3] === value2 }));
-    fill(
-      menu,
-      edits,
-      h("div", { class: "menu-sep", role: "separator" }),
-      merging.length ? [merging, h("div", { class: "menu-sep", role: "separator" })] : null,
-      choices2("layout", TABLE_LAYOUTS),
-      h("div", { class: "menu-sep", role: "separator" }),
-      choices2("lines", TABLE_LINES),
-      h("div", { class: "menu-sep", role: "separator" }),
-      item2(`Open ${info.table} in Calc`, () => emit("open-table", { name: info.table, back: cell.block }))
-    );
-    show(menu, true);
-    menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 4))}px`;
-    menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 4))}px`;
-    const first = menu.querySelector("button:not([disabled])");
-    if (first) first.focus();
-    document.addEventListener("mousedown", outside, true);
-    document.addEventListener("keydown", outside, true);
-  }
-  function deleteColumn(cell, info) {
-    const name = info.header ? info.input : null;
-    dialog(
-      "Delete column",
-      `The column${name ? ` ${name}` : ""} goes from table ${info.table}, in Tables & Calc too. Formulas, charts and values in the report that use it by name show as broken; Ctrl+Z brings it back.`,
-      [],
-      "Delete",
-      async () => {
-        live.keys = live.keys.then(() => tableEdit(cell, info, "delete_column"));
-        focusPages();
-        return true;
-      },
-      true
-    );
-  }
-  function setTableLook(cell, change3) {
-    live.keys = live.keys.then(async () => {
-      const was = editorCommands.tableLook(cell.block);
-      if (!was || Object.entries(change3).every(([key3, value2]) => was[key3] === value2)) return;
-      editorCommands.tableLook(cell.block, change3);
-      live.cellTarget = cell;
-      relayout();
-    });
-  }
-  function insertAtCaret(command, kind) {
-    if (live.mode !== "pages" || !live.focus) return command();
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      await cellsCaughtUp();
-      if (!live.focus) return;
-      const inCell = Boolean(cellOf(live.focus));
-      let inText2 = !inCell && await editorTakesCaret();
-      if (inText2 && live.caption) inText2 = false;
-      live.caption = null;
-      if (!inText2) {
-        if (kind !== "block") {
-          live.follow = false;
-          toast(inCell ? "A table cell holds Calc’s text. Put the caret in the report’s text for this." : "Put the caret in text on the pages for this.");
-          return;
-        }
-        if (!editorCommands.goToBlock(live.focus.block)) return;
-      }
-      command();
-      live.follow = true;
-      live.goal = null;
-      drawShade([]);
-      relayout();
-      if (kind !== "selection") focusPages();
-    });
-    return void 0;
-  }
-  function insertRect2() {
-    if (live.mode !== "pages" || !live.focus || !live.focus.at) return null;
-    const p = live.pages[live.focus.at.page];
-    const caret = p && p.el.querySelector(".live-caret");
-    if (!caret || caret.classList.contains("hidden")) return null;
-    const r = caret.getBoundingClientRect();
-    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-  }
-  function onDoubleClick(e) {
-    if (!e.target.closest(".live-page")) return;
-    const point = pointAt2(e.clientX, e.clientY);
-    live.keys = live.keys.then(async () => {
-      await live.click;
-      if (point && await runningAt(point)) return;
-      const cell = cellOf(live.focus);
-      if (cell) {
-        await editCell2(cell, null);
-        return;
-      }
-      if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
-    });
-  }
-  async function editItemAt(point, rect) {
-    const eq = equationAt(await figuresOn(point.page), point, figureColumn);
-    if (eq) {
-      return openEquation(eq.block, rect);
-    }
-    const focus = live.focus;
-    if (!focus || !focus.at || !await editorTakesCaret()) return false;
-    if (live.caption) {
-      live.caption = null;
-      return false;
-    }
-    if (!openItemAtCursor(point.x - focus.at.x)) return false;
-    return true;
-  }
-  function sectionOfBlock(id) {
-    const view2 = editorView();
-    if (!view2 || !id) return null;
-    let found2 = null;
-    view2.state.doc.forEach((sec) => {
-      if (found2) return;
-      sec.forEach((b) => {
-        if (!found2 && b.attrs.id === id) found2 = sec.attrs;
-      });
-    });
-    return found2;
-  }
-  async function sectionOfPage(page3) {
-    const free = canvas.section(page3);
-    if (free) return free;
-    if (live.focus && live.focus.at && live.focus.at.page === page3) {
-      const sec = sectionOfBlock(live.focus.block);
-      if (sec) return sec;
-    }
-    for (let p = page3; p < Math.min(live.pages.length, page3 + 5); p += 1) {
-      const hit = await caretAt({ page: p, x: 0, y: 0 });
-      if (hit && hit.at && hit.at.page === p) {
-        const sec = sectionOfBlock(hit.block);
-        if (sec) return sec;
-      }
-    }
-    return null;
-  }
-  async function runningAt(point) {
-    const page3 = live.pages[point.page];
-    if (!page3 || canvas.section(point.page)) return false;
-    const looks = store.state && store.state.page_looks || {};
-    const near = Object.values(looks).some((l) => marginAt(point.y, page3.h, l.margins));
-    if (!near) return false;
-    const sec = await sectionOfPage(point.page);
-    const look2 = sec && looks[sec.master_page];
-    const part = look2 && marginAt(point.y, page3.h, look2.margins);
-    if (!part) return false;
-    await openRunning(point.page, sec, look2, part);
-    return true;
-  }
-  async function openRunning(page3, sec, look2, part) {
-    const before = look2.first_page && page3 > 0 ? await sectionOfPage(page3 - 1) : null;
-    const pages2 = runningPages(look2, page3 + 1, !before || before.id !== sec.id);
-    openRunningBox(page3, sec.master_page, look2, part, pages2);
-  }
-  var pagesRunning = {
-    /** Opens the header or footer (`part`) of the page on show, as a
-     * double-click in its margin does. */
-    open(part) {
-      if (live.final) {
-        toast("The final text can only be read. Click Show the changes first.");
-        return;
-      }
-      if (live.mode !== "pages") setEditorMode("pages");
-      focusPages();
-      live.keys = live.keys.then(async () => {
-        await caughtUp();
-        const page3 = pagesView.shown();
-        const sec = live.pages[page3] && (await sectionOfPage(page3) || sectionOfBlock(editorCommands.currentBlockId()));
-        const look2 = sec && store.state?.page_looks?.[sec.master_page];
-        if (!look2) {
-          toast("The pages are still being laid out. Try again in a moment.");
-          return;
-        }
-        if (canvas.section(page3)) {
-          toast("A free-layout page has no header or footer. Go to an ordinary page first.");
-          return;
-        }
-        await openRunning(page3, sec, look2, part);
-        bringIntoView(live.running.box.getBoundingClientRect());
-      });
-    }
-  };
-  function pagesInWords(look2, pages2) {
-    if (pages2 === "first") return "first page of each section";
-    if (pages2 === "even") return "even pages";
-    if (look2.even_pages) return "odd pages";
-    return look2.first_page ? "pages after the first" : null;
-  }
-  function openRunningBox(pageIndex, master, look2, part, pages2) {
-    closeRunningBox();
-    const editor2 = $("page-editor");
-    const page3 = live.pages[pageIndex];
-    const before = runningOf(look2, part, pages2);
-    const pictures3 = [];
-    const name = part === "header" ? "Header" : "Footer";
-    const inputs = ["start", "center", "end"].map((slot3) => {
-      const input2 = h("input", {
-        class: "page-running-slot",
-        type: "text",
-        dir: "auto",
-        spellcheck: "false",
-        autocomplete: "off",
-        "data-slot": slot3,
-        "aria-label": `${name} ${slot3 === "center" ? "centre" : slot3}`
-      });
-      input2.value = runningToText(before[slot3], pictures3);
-      return input2;
-    });
-    let last = inputs[0];
-    const putIn2 = (token) => {
-      const start2 = last.selectionStart ?? last.value.length;
-      const end = last.selectionEnd ?? start2;
-      last.setRangeText(token, start2, end, "end");
-      last.focus({ preventScroll: true });
-    };
-    const fieldButtons = RUNNING_FIELDS.map(([, token, label2]) => {
-      const b = h("button", { type: "button", class: "btn-subtle btn-xs", title: `Puts ${token} in: the PDF prints the ${label2.toLowerCase()} there` }, label2);
-      b.addEventListener("mousedown", (ev) => ev.preventDefault());
-      b.addEventListener("click", () => putIn2(token));
-      return b;
-    });
-    const dates = h(
-      "select",
-      { class: "mini-select", "aria-label": "Insert the date", title: "Puts the date in: the PDF prints the day it is made" },
-      h("option", { value: "" }, "Date…"),
-      dateChoices(/* @__PURE__ */ new Date()).map(([token, shown3]) => h("option", { value: token }, shown3))
-    );
-    dates.addEventListener("change", () => {
-      if (dates.value) putIn2(dates.value);
-      dates.value = "";
-    });
-    const heights = h("div", { class: "page-running-foot" });
-    const drawHeights = () => fill(
-      heights,
-      pictures3.map((p, i2) => {
-        const input2 = h("input", { type: "number", min: PICTURE_MM.min, max: PICTURE_MM.max, value: p.height_mm, "aria-label": `Height of picture ${i2 + 1} in millimetres` });
-        input2.addEventListener("input", () => {
-          const mm3 = Math.round(Number(input2.value));
-          if (mm3 >= PICTURE_MM.min && mm3 <= PICTURE_MM.max) p.height_mm = mm3;
-        });
-        return h("label", {}, `Picture ${i2 + 1}: `, input2, " mm tall");
-      })
-    );
-    drawHeights();
-    const addPicture = h("button", { type: "button", class: "btn-subtle btn-xs", title: "Puts in a picture from a file, such as a logo" }, "Picture…");
-    addPicture.addEventListener("mousedown", (ev) => ev.preventDefault());
-    addPicture.addEventListener("click", async () => {
-      const r2 = await call("insert_image");
-      if (r2.kind === "error") toast(r2.message, "error");
-      if (r2.kind !== "image" || live.running !== open3) return;
-      putIn2(`{picture ${pictures3.push({ asset: r2.asset, height_mm: PICTURE_MM.usual })}}`);
-      drawHeights();
-      place4();
-    });
-    const done2 = h("button", { type: "button", class: "btn-primary" }, "Done");
-    const cancel2 = h("button", { type: "button", class: "btn-subtle" }, "Cancel");
-    const box3 = h(
-      "div",
-      { class: "page-running-box", role: "dialog", "aria-label": `${name} of ${look2.label}` },
-      h("div", { class: "page-running-head" }, h("strong", {}, [name, look2.label, pagesInWords(look2, pages2)].filter(Boolean).join(" · ")), h("span", { class: "muted" }, ` Every section on this master page shows it.`)),
-      h(
-        "div",
-        { class: "page-running-slots" },
-        ...inputs.map((input2, i2) => h("label", {}, h("span", { class: "muted" }, ["Start", "Centre", "End"][i2]), input2))
-      ),
-      h("div", { class: "page-running-foot" }, h("span", { class: "muted" }, "Insert:"), ...fieldButtons, dates, addPicture, h("span", { class: "page-running-gap" }), cancel2, done2),
-      heights
-    );
-    const finish2 = (keep) => {
-      if (live.running !== open3) return;
-      const after = keep ? Object.fromEntries(inputs.map((input2) => [input2.dataset.slot, textToRunning(input2.value, pictures3)])) : null;
-      closeRunningBox();
-      focusPages();
-      if (after && !sameRunning(after, before)) {
-        live.keys = live.keys.then(() => setRunning(master, part, pages2, after));
-      }
-    };
-    for (const input2 of inputs) {
-      input2.addEventListener("focus", () => {
-        last = input2;
-      });
-    }
-    box3.addEventListener("keydown", (ev) => {
-      ev.stopPropagation();
-      if (ev.isComposing) return;
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        finish2(false);
-      } else if (ev.key === "Enter" && ev.target.tagName === "INPUT") {
-        ev.preventDefault();
-        finish2(true);
-      }
-    });
-    box3.addEventListener("paste", (ev) => ev.stopPropagation());
-    done2.addEventListener("click", () => finish2(true));
-    cancel2.addEventListener("click", () => finish2(false));
-    const outside = (ev) => {
-      if (!box3.contains(ev.target)) finish2(true);
-    };
-    const open3 = { box: box3, outside };
-    live.running = open3;
-    document.addEventListener("mousedown", outside, true);
-    editor2.appendChild(box3);
-    const outer = editor2.getBoundingClientRect();
-    const r = page3.el.getBoundingClientRect();
-    const left = r.left - outer.left + editor2.scrollLeft;
-    const top = r.top - outer.top + editor2.scrollTop;
-    box3.style.left = `${Math.round(left + 8)}px`;
-    box3.style.width = `${Math.round(Math.max(320, r.width - 16))}px`;
-    const place4 = () => {
-      box3.style.top = part === "header" ? `${Math.round(top + 6)}px` : `${Math.round(top + r.height - box3.offsetHeight - 6)}px`;
-    };
-    place4();
-    const slot2 = before.center.length > 0 && before.start.length === 0 ? inputs[1] : inputs[0];
-    slot2.focus({ preventScroll: true });
-    slot2.setSelectionRange(slot2.value.length, slot2.value.length);
-  }
-  function closeRunningBox() {
-    const open3 = live.running;
-    live.running = null;
-    if (!open3) return;
-    document.removeEventListener("mousedown", open3.outside, true);
-    open3.box.remove();
-  }
-  async function setRunning(master, part, pages2, running2) {
-    const r = await callInOrder("set_running", { master_page: master, part, pages: pages2, running: running2 });
-    if (r.kind === "document") {
-      setState(r.state);
-      emit("theme-changed");
-      return;
-    }
-    toast(r.kind === "error" ? r.message : "The header or footer could not be changed.", "error");
-  }
-  async function figuresOn(page3) {
-    if (live.figures.has(page3)) return live.figures.get(page3);
-    const r = await call("live_figures", { pages: [page3] });
-    const list2 = r.kind === "live_figures" ? r.figures : [];
-    if (live.pages[page3] && !live.pages[page3].stale) live.figures.set(page3, list2);
-    return list2;
-  }
-  function selectFigure(figure) {
-    if (!figure && !live.figure) return;
-    live.drag = null;
-    if (figure) {
-      clearCaret();
-      live.caption = null;
-    }
-    live.figure = figure;
-    drawFigure();
-    emit("selection-changed");
-  }
-  var HANDLES = ["nw", "ne", "sw", "se", "w", "e"];
-  function drawFigure(box3 = live.figure) {
-    for (const el of document.querySelectorAll("#live-pages .live-figure")) el.remove();
-    const p = box3 && live.pages[box3.page];
-    if (!p) return;
-    const info = editorCommands.figure(box3.block);
-    const what = info && info.kind === "chart" ? "Chart" : "Picture";
-    const frame2 = h(
-      "div",
-      { class: "live-figure", title: `${what}: drag a handle to resize, Delete removes it` },
-      HANDLES.map((handle) => h("div", { class: `live-fig-handle h-${handle}`, "data-handle": handle, "aria-hidden": "true" })),
-      h("div", { class: "live-fig-size hidden" }),
-      info && placeButtons(box3.block, what, info.place)
-    );
-    Object.assign(frame2.style, shadeStyle(box3, scale()));
-    p.el.append(frame2);
-  }
-  function placeButtons(block2, what, place4) {
-    return h(
-      "div",
-      { class: "live-fig-place", role: "group", "aria-label": `${what} place` },
-      PLACES.map(([value2, label2]) => {
-        const b = h("button", { type: "button", class: "btn-subtle btn-xs", "aria-pressed": String(value2 === place4), title: `${what} at the ${label2.toLowerCase()} of the column` }, label2);
-        b.addEventListener("mousedown", (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-        });
-        b.addEventListener("click", () => changeFigure(block2, { place: value2 }));
-        return b;
-      })
-    );
-  }
-  function changeReport(change3) {
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      if (await change3() === false) return;
-      relayout();
-    });
-  }
-  function changeFigure(block2, change3) {
-    changeReport(() => {
-      editorCommands.figure(block2, change3);
-    });
-  }
-  function removeBlock2(block2) {
-    selectFigure(null);
-    changeReport(() => blockMoves.remove(block2));
-    focusPages();
-  }
-  async function refreshFigure() {
-    const f = live.figure;
-    if (!f) return;
-    const pages2 = [f.page, f.page + 1, f.page - 1].filter((i2) => i2 >= 0 && i2 < live.pages.length);
-    for (const page3 of pages2) {
-      const found2 = (await figuresOn(page3)).find((g) => g.block === f.block);
-      if (live.figure !== f) return;
-      if (found2) {
-        live.figure = found2;
-        drawFigure();
-        return;
-      }
-    }
-    selectFigure(null);
-  }
-  function startResize(handle, clientX) {
-    const f = live.figure;
-    const info = editorCommands.figure(f.block);
-    live.drag = { handle, x: clientX, from: f, place: info && info.place, width: f.right - f.left, height: f.bottom - f.top, to: f };
-  }
-  function shownPercent(f, scaled = 1) {
-    const line = (editorCommands.picture(f.block)?.border?.width || 0) * (72 / 254);
-    const width = f.own ? f.own[0] : f.right - f.left;
-    return widthPercent((width + line) * scaled, figureColumn(f.block));
-  }
-  function dragResize(clientX) {
-    const d = live.drag;
-    const width = draggedWidth(d.width, d.handle, (clientX - d.x) / scale(), d.place);
-    const height = d.height * width / d.width;
-    d.to = { ...d.from, ...resizedEdges(d.from, d.place, width), bottom: d.from.top + height };
-    const frame2 = document.querySelector("#live-pages .live-figure");
-    if (!frame2) return;
-    Object.assign(frame2.style, shadeStyle(d.to, scale()));
-    const size = frame2.querySelector(".live-fig-size");
-    size.textContent = `${shownPercent(d.from, width / d.width)}% of the column`;
-    show(size, true);
-  }
-  function figureColumn(block2) {
-    const own = canvas.width(block2);
-    if (own) return own;
-    const sec = sectionOfBlock(block2);
-    const looks = store.state && store.state.page_looks || {};
-    return columnWidthPt(sec && looks[sec.master_page]);
-  }
-  function endResize() {
-    const d = live.drag;
-    live.drag = null;
-    const width = d.to.right - d.to.left;
-    if (Math.abs(width - d.width) < 1) {
-      drawFigure();
-      return;
-    }
-    const info = editorCommands.figure(d.from.block);
-    if (!info) return;
-    const percent2 = shownPercent(d.from, width / d.width);
-    const next2 = info.kind === "chart" ? chartWidthFor(percent2, info.width) : percent2;
-    if (next2 === info.width) {
-      drawFigure();
-      if (info.kind === "chart") toast("A chart is half or full width: drag past three quarters of the column for full width.");
-      return;
-    }
-    changeFigure(d.from.block, { width: next2 });
-  }
-  function figureKey(e) {
-    const f = live.figure;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      selectFigure(null);
-      return true;
-    }
-    if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault();
-      removeBlock2(f.block);
-      return true;
-    }
-    const after = { ArrowDown: true, ArrowRight: true, ArrowUp: false, ArrowLeft: false }[e.key];
-    if (after !== void 0 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      selectFigure(null);
-      queueKey(async () => {
-        const y = after ? f.bottom + 6 : f.top - 6;
-        const hit = await caretAt({ page: f.page, x: (f.left + f.right) / 2, y });
-        if (!hit) return;
-        live.anchor = hit;
-        live.focus = hit;
-        live.goal = null;
-        drawCaret(hit.at);
-        revealCaret();
-      });
-      return true;
-    }
-    if (undoKey(e) || isCopyKey(e) || e.ctrlKey || e.metaKey || e.altKey) {
-      selectFigure(null);
-      return false;
-    }
-    if (isTypingKey(e)) {
-      e.preventDefault();
-      return true;
-    }
-    return false;
-  }
-  function drawMarks(layer2, marks, look2) {
-    const byPage = /* @__PURE__ */ new Map();
-    for (const m of marks) {
-      if (!byPage.has(m.at.page)) byPage.set(m.at.page, []);
-      byPage.get(m.at.page).push(m);
-    }
-    live.pages.forEach((p, i2) => {
-      const host = p.el.querySelector(layer2);
-      const list2 = byPage.get(i2) || [];
-      if (!list2.length && !host.firstChild) return;
-      fill(
-        host,
-        list2.map((m) => {
-          const box3 = h("div", { class: look2(m) });
-          Object.assign(box3.style, shadeStyle(m.at, scale()));
-          return box3;
-        })
-      );
-    });
-  }
-  function drawFound() {
-    drawMarks(".live-marks", live.found.marks, (m) => m.mark === live.found.current ? "live-mark found-now" : "live-mark");
-  }
-  async function markFound() {
-    const { places: places2 } = live.found;
-    const r = places2.length ? await call("live_marks", { places: places2 }) : { kind: "live_marks", marks: [] };
-    if (r.kind !== "live_marks" || live.found.places !== places2) return;
-    live.found.marks = r.marks;
-    drawFound();
-    if (!live.found.go) return;
-    const now = document.querySelector("#live-pages .live-mark.found-now");
-    if (!now) return;
-    live.found.go = false;
-    bringIntoView(now.getBoundingClientRect(), $("page-editor").clientHeight / 4);
-  }
-  function selectFound(place4) {
-    if (place4.footnote !== void 0) {
-      live.anchor = live.focus;
-      drawShade([]);
-      return;
-    }
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      if (live.mode !== "pages") return;
-      const end = (offset) => ({ block: place4.block, slot: place4.slot, offset });
-      if (place4.slot === "caption") {
-        if (pageText.caption(place4.block) === null) return;
-        live.caption = { block: place4.block, anchor: place4.start, head: place4.end };
-      } else {
-        if (!pageText.select(end(place4.start), end(place4.end))) return;
-        live.caption = null;
-      }
-      selectFigure(null);
-      live.follow = true;
-      live.goal = null;
-      followEditor();
-    });
-  }
-  var pagesFind = {
-    /** Marks `places` (matches of `find`), the `current` one stronger; `go`
-     * selects that one and brings it on screen. */
-    mark(places2, current6, go2) {
-      live.found = { places: places2, current: current6, marks: places2.length ? live.found.marks : [], go: go2 };
-      if (go2 && places2[current6]) selectFound(places2[current6]);
-      if (!places2.length) drawFound();
-      else if (!live.busy) markFound();
-    },
-    /** Where the caret (or the selection's start) is, as a position in the
-     * classic editor: a search goes on from there. */
-    async start() {
-      await caughtUp();
-      if (!live.focus) return 0;
-      if (!live.follow && !await editorTakesCaret()) live.caption = null;
-      else if (!live.caption) return reportFind.start();
-      const [block2] = reportFind.spots([{ block: live.focus.block, slot: "caption" }]);
-      return block2 ? block2.from : 0;
-    },
-    /** The report's text was replaced: the pages follow at once. */
-    changed() {
-      if (live.mode !== "pages") return;
-      live.follow = false;
-      window.clearTimeout(live.timer);
-      relayout();
-    },
-    /** The selected text, '' for none, a line for each paragraph. */
-    async selected() {
-      const { anchor, focus } = live;
-      if (!anchor || !focus || !live.shade.length) return "";
-      const [a, b] = await Promise.all([editPlace(anchor), editPlace(focus)]);
-      const text = a && b && a.slot !== "caption" && b.slot !== "caption" ? selectedText(a, b) : null;
-      if (text !== null) return text;
-      const r = await call("live_text", { from: anchor.pos, to: focus.pos });
-      return r.kind === "live_text" ? r.text : "";
-    }
-  };
-  var pagesProof = {
-    /** The pages on or near the screen (0-based). */
-    pages: () => [...live.visible].filter((i2) => live.pages[i2]).sort((a, b) => a - b),
-    /** Where letters were just typed on the pages, or null. */
-    typedAt: () => live.follow ? reportProof.typedAt() : null,
-    /** Underlines `marks`, in place of those before; `look(mark)` gives the
-     * class. */
-    draw(marks, look2) {
-      live.proof = { marks, look: look2 };
-      drawMarks(".live-proofs", marks, look2);
-    }
-  };
-  var pagesComments = {
-    /** Colours `marks` (`{ at }`, a box on a page), in place of those before;
-     * `look(mark)` gives the class. */
-    draw(marks, look2) {
-      live.comments = { marks, look: look2 };
-      drawMarks(".live-comments", marks, look2);
-    },
-    /** How far down the scrolled pages `y` (points) on a page is, in CSS
-     * pixels; null for a page that is not there. */
-    top(page3, y) {
-      const p = live.pages[page3];
-      if (!p) return null;
-      const host = $("page-editor");
-      return p.el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop + y * scale();
-    },
-    /** The picture, chart, caption or table that is selected or has the caret,
-     * as its block's id: all of it is commented on. Null in other text. */
-    block: () => live.mode === "pages" ? live.figure?.block ?? live.caption?.block ?? cellOf(live.focus)?.block ?? null : null,
-    /** The point `{ page, x, y }` (points) at a place on screen, or null. */
-    point: (clientX, clientY) => pointAt2(clientX, clientY),
-    /** Brings a box on a page on screen. */
-    show({ page: page3, left, right, top, bottom }) {
-      const sheet2 = live.pages[page3]?.el.getBoundingClientRect();
-      if (!sheet2) return;
-      const s = scale();
-      bringIntoView({ left: sheet2.left + left * s, right: sheet2.left + right * s, top: sheet2.top + top * s, bottom: sheet2.top + bottom * s }, $("page-editor").clientHeight / 4);
-    }
-  };
-  var pagesText = {
-    /** Runs `read` on the classic editor's document with what is selected on
-     * the pages selected in it, after the keys before it, and gives its
-     * answer; null when that is not in text the pages can edit. Nothing
-     * changes. */
-    async read(read) {
-      if (live.mode !== "pages") return read();
-      let answer = null;
-      live.keys = live.keys.then(async () => {
-        await caughtUp();
-        if (live.follow || await editorTakesCaret()) answer = live.caption ? null : read();
-      });
-      await live.keys;
-      return answer;
-    },
-    /** The section of the caret on the pages; null in the classic editor or
-     * with no caret there. */
-    section: () => live.mode === "pages" && live.focus ? sectionOfBlock(live.focus.block) : null,
-    /** Whether the caret is in a table cell on the pages: Calc's text. */
-    inCell: () => live.mode === "pages" && Boolean(cellOf(live.focus))
-  };
-  var pagesBlock = {
-    /** The table the caret is in (`cell`: its cell), or the picture or chart
-     * selected (`shown`: its width in percent of the column): `{ kind: 'table'
-     * | 'image' | 'chart', block, cell, shown }`, or null. */
-    selected() {
-      if (live.final) return null;
-      if (live.figure) {
-        const info = editorCommands.figure(live.figure.block);
-        return info && { kind: info.kind, block: live.figure.block, shown: shownPercent(live.figure) };
-      }
-      const cell = cellOf(live.focus);
-      return cell ? { kind: "table", block: cell.block, cell } : canvas.figure();
-    },
-    /** Where picture `block` is on the pages (`FigureBox`), or null. */
-    async boxOf(block2) {
-      const [box3] = await pagesCanvas.boxes([block2]);
-      return box3 || null;
-    },
-    /** How much of its column the figure at `box` fills, in percent. */
-    shown: (box3) => shownPercent(box3),
-    /** The block with the caret, or null. */
-    caret: () => live.final || live.figure ? null : live.focus?.block ?? null,
-    /** Whether the pages, and with them the caret, are still following a change. */
-    moving: () => live.busy || live.again || live.placing || Boolean(live.cellTarget),
-    /** Makes the change called `name` (`cellChanges` in `pagemath.js`) at the
-     * table cell with the caret, as its right-click menu does. */
-    changeCell(name) {
-      focusPages();
-      live.keys = live.keys.then(async () => {
-        await caughtUp();
-        await cellsCaughtUp();
-        const cell = cellOf(live.focus);
-        const info = cell && await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-        if (!info || info.kind !== "live_cell" || !cellChanges(cell, info).includes(name)) return void 0;
-        if (name === "delete_column") return deleteColumn(cell, info);
-        const merge = cellMerges(cell, info)[name];
-        return merge ? mergeCells(cell, info, merge[0], merge[2]) : tableEdit(cell, info, name);
-      });
-    },
-    /** Sets the layout or lines of the table with the caret. */
-    tableLook(change3) {
-      focusPages();
-      const cell = cellOf(live.focus);
-      if (cell) setTableLook(cell, change3);
-    },
-    change: changeReport,
-    remove: removeBlock2
-  };
-  var pagesRuler = {
-    /** The page the caret is on, as `{ page, el, w, h, scale }` (points;
-     * CSS pixels per point), or null with no caret on the pages. */
-    caretPage() {
-      const at = live.mode === "pages" && live.focus && live.focus.at;
-      const p = at && live.pages[at.page];
-      return p && !canvas.section(at.page) ? { page: at.page, el: p.el, w: p.w, h: p.h, scale: scale() } : null;
-    }
-  };
-  var pagesCanvas = {
-    /** The pages, `{ el, w, h }` (points), and the CSS pixels per point. */
-    pages: () => live.pages,
-    scale,
-    /** The page (0-based) section `id` starts on, as last laid out, or -1. */
-    start: (id) => (live.sections.find((s) => s.id === id)?.page ?? 0) - 1,
-    /** The block with the caret, or null with no caret on the pages. */
-    caretBlock: () => live.focus ? live.focus.block : null,
-    /** Where it is drawn, `{ page, x, top, bottom }` (points), or null. */
-    caretBox: () => live.focus?.at || null,
-    /** The section (`attrs`) with the caret, or null. */
-    caretSection: () => live.focus ? sectionOfBlock(live.focus.block) : null,
-    /** Where `blocks` are on the pages: the box (points) of each one's
-     * picture, chart or equation, else of its text; with an `area` (Rust's
-     * `LiveArea`), of what is in it. */
-    async boxes(blocks, area = null) {
-      await settled();
-      const r = await call("live_blocks", area ? { blocks, area } : { blocks });
-      return r.kind === "live_figures" ? r.figures : [];
-    },
-    /** Lets go of the caret and of a selected picture. */
-    letGo() {
-      clearCaret();
-      live.caption = null;
-      selectFigure(null);
-    },
-    change: changeReport,
-    /** Runs `edit` on the report after the keys before it; the caret then goes
-     * where it left the classic editor's cursor. */
-    write(edit2) {
-      live.keys = live.keys.then(async () => {
-        await caughtUp();
-        if (edit2() === false) return;
-        live.caption = null;
-        live.follow = true;
-        live.goal = null;
-        relayout();
-        focusPages();
-      });
-    },
-    /** Puts the caret in the text `within` (`canvas.beside`'s) nearest to
-     * `point`. */
-    async caret(point, within5) {
-      await caughtUp();
-      const hit = await caretAt(point, within5);
-      if (!hit) return false;
-      clearCaret();
-      live.caption = null;
-      live.anchor = hit;
-      live.focus = hit;
-      drawCaret(hit.at);
-      revealCaret();
-      return true;
-    },
-    /** Brings the screen box `box` into view. */
-    show: (box3) => bringIntoView(box3, 24)
-  };
-  function drawOver(name, marks, drawing4) {
-    live.pages.forEach((p, page3) => {
-      const layer2 = p.el.querySelector(name);
-      const own = marks.filter((m) => m.page === page3);
-      if (own.length || layer2.firstChild) fill(layer2, own.length ? drawing4(own, p.w, p.h) : null);
-    });
-  }
-  var pagesHidden = {
-    pages: pagesProof.pages,
-    /** Shows `marks` (`live_hidden`'s) in place of those before;
-     * `drawing(marks, w, h)` makes one page's picture, in points. */
-    draw: (marks, drawing4) => drawOver(".live-hidden", marks, drawing4)
-  };
-  var pagesChanges = {
-    draw: (marks, drawing4) => drawOver(".live-changes", marks, drawing4)
-  };
-  var pagesReview = {
-    /** Selects the words at `place` and brings them on screen; without one
-     * (or in a note), brings the block `id`, or the note, there. */
-    async go(place4, id) {
-      if (place4 && place4.footnote === void 0) {
-        selectFound(place4);
-        return;
-      }
-      await caughtUp();
-      const r = place4 ? await call("live_marks", { places: [place4] }) : await call("live_blocks", { blocks: [id] });
-      const box3 = r.marks?.[0]?.at || r.figures?.[0];
-      if (box3) pagesComments.show(box3);
-    }
-  };
-  var pagesFinal = {
-    on: () => live.final,
-    set(on_) {
-      live.final = on_;
-      $("page-editor").classList.toggle("final", on_);
-      if (live.mode === "pages") {
-        window.clearTimeout(live.timer);
-        relayout();
-      }
-      emit("final-text", on_);
-    }
-  };
-  var READ_KEYS = { ArrowDown: 0.1, ArrowUp: -0.1, PageDown: 0.9, PageUp: -0.9, " ": 0.9, Home: -Infinity, End: Infinity };
-  function onlyRead(e) {
-    if (!live.final) return;
-    const editor2 = $("page-editor");
-    if (e.type === "keydown") {
-      if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Tab)$/.test(e.key) || e.target.closest("#final-note")) return;
-      const far = READ_KEYS[e.key];
-      if (far) editor2.scrollTop = Math.max(0, Math.min(editor2.scrollHeight, editor2.scrollTop + far * editor2.clientHeight));
-    } else if (e.type === "mousedown" && !e.target.closest(".live-page")) return;
-    e.preventDefault();
-    e.stopPropagation();
-  }
-  var textMenu = () => false;
-  function setTextMenu(open3) {
-    textMenu = open3;
-  }
-  var pagesView = {
-    /** Each page's size in points; an empty report shows one blank page. */
-    sizes: () => live.pages.length ? live.pages.map((p) => [p.w, p.h]) : [A4],
-    /** Page `i`'s picture as last drawn (an object URL), or null. */
-    picture: (i2) => live.pages[i2]?.url || null,
-    /** Fetches the pictures of `pages` that are missing or old; each batch
-     * that comes in emits 'page-pictures'. */
-    want(pages2) {
-      if (!live.busy) fetchPictures(pages2);
-    },
-    /** The page on show in the editor, from where the pages are now: right
-     * after a long scroll `live.visible` still has the pages from before. */
-    shown() {
-      return pageShown(
-        live.pages.map((p, i2) => [i2, p.el.getBoundingClientRect()]),
-        $("page-editor").getBoundingClientRect()
-      );
-    },
-    /** Scrolls to the top of page `i`; true when that moved the pages. */
-    go(i2) {
-      const p = live.pages[i2];
-      if (!p) return false;
-      const editor2 = $("page-editor");
-      const from = [editor2.scrollTop, editor2.scrollLeft];
-      const view2 = editor2.getBoundingClientRect();
-      const box3 = p.el.getBoundingClientRect();
-      editor2.scrollTop += box3.top - view2.top - PAGE_TOP;
-      if (box3.left < view2.left || box3.right > view2.right) editor2.scrollLeft += box3.left - view2.left - PAGE_TOP;
-      return editor2.scrollTop !== from[0] || editor2.scrollLeft !== from[1];
-    }
-  };
-  function goToPage(i2) {
-    focusPages();
-    live.keys = live.keys.then(async () => {
-      await caughtUp();
-      const hit = live.final ? null : await caretAt({ page: i2, x: 0, y: 0 });
-      if (hit && hit.at && hit.at.page === i2) {
-        clearCaret();
-        live.caption = null;
-        selectFigure(null);
-        live.anchor = hit;
-        live.focus = hit;
-        drawCaret(hit.at);
-      }
-      pagesView.go(i2);
-    });
-  }
-  function showTwoPages(two2) {
-    if (live.mode !== "pages") setEditorMode("pages");
-    if (Boolean(live.two) === two2) return;
-    const page3 = pagesView.shown();
-    const before = live.two;
-    live.two = two2 ? { before: live.zoom, set: 0 } : null;
-    $("live-pages").classList.toggle("two", two2);
-    $("btn-two-pages").classList.toggle("btn-active", two2);
-    $("btn-two-pages").setAttribute("aria-pressed", String(two2));
-    if (two2) {
-      setZoom(Math.min(live.zoom, pageWidthZoom()));
-      live.two.set = live.zoom;
-    } else if (live.zoom === before.set) setZoom(before.before);
-    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
-    pagesView.go(page3);
-    focusPages();
-  }
-  function setZoom(zoom, clientX = null, clientY = null) {
-    const z = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(ZOOMS[0], zoom));
-    if (Math.abs(z - live.zoom) < 1e-6) return;
-    const editor2 = $("page-editor");
-    const box3 = editor2.getBoundingClientRect();
-    const ox = clientX === null ? editor2.clientWidth / 2 : clientX - box3.left;
-    const oy = clientY === null ? editor2.clientHeight / 2 : clientY - box3.top;
-    const fx = (editor2.scrollLeft + ox) / Math.max(1, editor2.scrollWidth);
-    const fy = (editor2.scrollTop + oy) / Math.max(1, editor2.scrollHeight);
-    closeRunningBox();
-    if (live.cellBox) finishCell(null);
-    live.zoom = z;
-    for (const p of live.pages) sizeSheet(p.el, [p.w, p.h]);
-    const paper = editor2.querySelector(".live-paper");
-    if (paper) sizeSheet(paper, A4);
-    editor2.scrollLeft = fx * editor2.scrollWidth - ox;
-    editor2.scrollTop = fy * editor2.scrollHeight - oy;
-    if (live.focus && live.focus.at && !live.figure) drawCaret(live.focus.at);
-    drawShade(live.shade);
-    drawFound();
-    drawMarks(".live-proofs", live.proof.marks, live.proof.look);
-    drawMarks(".live-comments", live.comments.marks, live.comments.look);
-    drawFigure();
-    showZoom();
-    emit("pages-zoomed");
-  }
-  function pageWidthZoom() {
-    return fitZoom(pagesView.sizes().map(([w]) => w), $("page-editor").clientWidth - 48, Boolean(live.two));
-  }
-  function onWheel(e) {
-    if (!e.ctrlKey) return;
-    e.preventDefault();
-    live.wheel += e.deltaY;
-    if (Math.abs(live.wheel) < 40) return;
-    const dir = live.wheel < 0 ? 1 : -1;
-    live.wheel = 0;
-    setZoom(zoomStep(live.zoom, dir), e.clientX, e.clientY);
-  }
-  function showZoom() {
-    const select3 = $("page-zoom");
-    if (!select3) return;
-    const now = String(Math.round(live.zoom * 100));
-    if (![...select3.options].some((o) => o.value === now)) {
-      for (const o of [...select3.options]) if (o.dataset.extra) o.remove();
-      select3.append(h("option", { value: now, "data-extra": "1" }, `${now}%`));
-    }
-    select3.value = now;
-  }
-  function initZoom() {
-    const select3 = $("page-zoom");
-    if (!select3) return;
-    fill(
-      select3,
-      ZOOMS.map((z) => h("option", { value: String(Math.round(z * 100)) }, `${Math.round(z * 100)}%`)),
-      h("option", { value: "width" }, "Page width")
-    );
-    select3.addEventListener("change", () => {
-      setZoom(select3.value === "width" ? pageWidthZoom() : Number(select3.value) / 100);
-      showZoom();
-      focusPages();
-    });
-    showZoom();
-  }
-  function initPageEditor() {
-    const editor2 = $("page-editor");
-    live.observer = new IntersectionObserver(
-      (entries) => {
-        for (const en of entries) {
-          const i2 = Number(en.target.dataset.page);
-          if (en.isIntersecting) live.visible.add(i2);
-          else live.visible.delete(i2);
-        }
-        fetchPictures();
-        emit("pages-on-screen");
-      },
-      { root: editor2, rootMargin: "800px 0px" }
-    );
-    for (const type of ["mousedown", "dblclick", "contextmenu", "keydown", "copy", "cut", "paste", "beforeinput", "compositionstart", "compositionend"]) editor2.addEventListener(type, onlyRead, true);
-    editor2.addEventListener("mousedown", (e) => {
-      live.press = onMouseDown(e);
-    });
-    editor2.addEventListener("dblclick", onDoubleClick);
-    editor2.addEventListener("contextmenu", onContextMenu);
-    editor2.addEventListener("wheel", onWheel, { passive: false });
-    initZoom();
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-    editor2.addEventListener("keydown", onKeyDown2);
-    editor2.addEventListener("paste", onPaste2);
-    const box3 = h("textarea", {
-      id: "page-input",
-      class: "page-input",
-      "aria-label": "Type on the pages",
-      autocomplete: "off",
-      autocapitalize: "off",
-      spellcheck: "false",
-      rows: 1,
-      // Part 5: Arabic being composed reads right to left in the box.
-      dir: "auto"
-    });
-    editor2.appendChild(box3);
-    editor2.addEventListener("focus", focusPages);
-    box3.addEventListener("beforeinput", onBeforeInput);
-    box3.addEventListener("compositionstart", () => box3.classList.add("composing"));
-    box3.addEventListener("compositionend", onCompositionEnd);
-    setFormatRunner((command) => {
-      if (live.mode !== "pages") return command();
-      live.keys = live.keys.then(() => formatOnPage(command));
-      return void 0;
-    });
-    setInsertRunner(insertAtCaret, insertRect2);
-    setPasteRunner({ run: pasteRunner, focus: () => live.mode === "pages" ? focusPages() : reportPaste.focus() });
-    $("btn-view-pages").addEventListener("click", () => pickEditor("pages"));
-    $("btn-view-classic").addEventListener("click", () => pickEditor("classic"));
-    on("writing-settings", takePicked);
-    $("btn-two-pages").addEventListener("click", () => showTwoPages(!live.two));
-    $("btn-back-to-pages").addEventListener("click", () => setEditorMode("pages"));
-    const later3 = () => {
-      window.clearTimeout(live.timer);
-      window.clearTimeout(live.recheckTimer);
-      live.timer = window.setTimeout(relayout, 400);
-    };
-    on("document-changed", later3);
-    on("calc-changed", later3);
-    on("document-loaded", () => {
-      startPicked();
-      startCaret();
-      $("live-pages").querySelector(".start-recent")?.remove();
-      window.clearTimeout(live.timer);
-      relayout();
-    });
-    on("theme-changed", () => {
-      if (live.mode === "pages") relayout();
-    });
-    setEditorMode("pages");
   }
 
   // src/find.js
@@ -29917,80 +30019,6 @@
     );
   }
 
-  // src/units.js
-  var picked2 = "auto";
-  var rulerUnit = () => picked2 === "auto" ? "cm" : picked2;
-  var windowUnit = () => picked2 === "auto" ? "mm" : picked2;
-  function lengthInput(mm3, attrs) {
-    const unit = windowUnit();
-    const known2 = String(mm3 ?? "").trim() !== "";
-    return h("input", { type: "number", step: "any", ...attrs, value: known2 ? fromMm(Number(mm3), unit) : null, dataset: { mm: known2 ? mm3 : "", unit } });
-  }
-  var isLength = (input2) => input2.dataset.unit !== void 0;
-  function readLength(input2) {
-    const { mm: mm3, unit } = input2.dataset;
-    return typedMm(input2.value, mm3 === "" ? NaN : Number(mm3), unit);
-  }
-  function initUnits() {
-    const select3 = $("view-units");
-    fill(select3, UNITS.map(([value2, words3]) => h("option", { value: value2 }, words3)));
-    select3.addEventListener("change", () => askWriting("set_writing_settings", { units: select3.value }));
-    on("writing-settings", ({ units }) => {
-      select3.value = units;
-      if (units === picked2) return;
-      picked2 = units;
-      emit("units-changed");
-    });
-  }
-
-  // src/pageform.js
-  function formFields(prefix, values) {
-    const inputs = {};
-    const field = (id, label2, input2) => {
-      input2.id = `${prefix}-${id}`;
-      inputs[id] = input2;
-      return h("label", { class: "field" }, h("span", { class: "panel-label" }, label2), input2);
-    };
-    const pick2 = (id, label2, options2) => {
-      const select3 = h("select", null, options2.map(([value2, text2]) => h("option", { value: value2 }, text2)));
-      const row3 = field(id, label2, select3);
-      select3.value = values[id];
-      return row3;
-    };
-    const text = (id, label2) => field(id, label2, h("input", { type: "text", value: values[id], maxlength: "200" }));
-    const number = (id, label2) => field(id, label2, h("input", { type: "number", step: "any", value: values[id] }));
-    const length = (id, label2) => field(id, label2, lengthInput(values[id]));
-    const color2 = (id, label2) => field(id, label2, h("input", { type: "color", value: values[id].toLowerCase() }));
-    const tick = (id, label2) => {
-      inputs[id] = h("input", { id: `${prefix}-${id}`, type: "checkbox", checked: values[id] });
-      return h("label", { class: "check-row" }, inputs[id], " ", label2);
-    };
-    const read = () => Object.fromEntries(
-      Object.entries(inputs).map(([id, input2]) => {
-        if (input2.type === "checkbox") return [id, input2.checked];
-        if (isLength(input2)) return [id, readLength(input2)];
-        if (input2.type === "number") return [id, input2.value.trim() === "" ? NaN : Number(input2.value)];
-        return [id, input2.value];
-      })
-    );
-    return { inputs, pick: pick2, text, number, length, color: color2, tick, read };
-  }
-  var row = (...fields) => h("div", { class: "ps-row" }, fields);
-  var ticks = (...fields) => h("div", { class: "ps-ticks" }, fields);
-  var heading = (words3) => h("div", { class: "ps-heading" }, words3);
-
-  // src/themechange.js
-  async function changeTheme(cmd, args, sorry) {
-    const r = await callInOrder(cmd, args);
-    if (r.kind !== "document") {
-      toast(r.message || sorry, "error");
-      return false;
-    }
-    setState(r.state);
-    emit("theme-changed");
-    return true;
-  }
-
   // src/fontsinfile.js
   function fontList(fonts) {
     if (!fonts.length) return h("p", { class: "muted" }, "This report uses only the fonts that come with DocuGrid. Every PC with DocuGrid has them, so none is kept in the file.");
@@ -30458,9 +30486,8 @@
       input2.dispatchEvent(new Event("input", { bubbles: true }));
     };
     choose3.addEventListener("click", async () => {
-      const r = await call("insert_image");
-      if (r.kind === "error") toast(r.message, "error");
-      else if (r.kind === "image") put5(r.asset);
+      const r = await pickPicture();
+      if (r) put5(r.asset);
     });
     remove5.addEventListener("click", () => put5(""));
     draw10();
@@ -51110,6 +51137,7 @@
             pri: 1,
             items: [
               { adopt: "ins-image", label: "Image", icon: "▣", also: "picture photo logo", tip: "Insert an image" },
+              { label: "Logo as shapes", icon: "◈", also: "vector svg picture image", tip: "Insert a simple logo and redraw it as shapes, which stay sharp at any size", run: () => editorCommands.image(true) },
               { adopt: "fmt-link", label: "Link", icon: "🔗", tip: "Link (Ctrl+K)" }
             ]
           },
@@ -51162,7 +51190,8 @@
             pri: 3,
             items: [
               { label: "Report look", icon: "🎨", also: "theme design style", tip: "Font, sizes and colours of the text and headings, and heading numbers, for the whole file or for this document alone, with ready-made looks", run: () => openReportLook() },
-              { label: "Fonts in the file", icon: "F", also: "keep whole fonts embed size", tip: "How the file holds the fonts of this PC that the report uses, and whether it keeps them whole for others to write with", run: () => openFontsInFile() }
+              { label: "Fonts in the file", icon: "F", also: "keep whole fonts embed size", tip: "How the file holds the fonts of this PC that the report uses, and whether it keeps them whole for others to write with", run: () => openFontsInFile() },
+              { label: "Pictures in the file", icon: "▣", also: "photo image original full size compress shrink", tip: "Whether pictures that you add are made smaller, to what the page can show, or kept in full", run: () => openPicturesInFile() }
             ]
           },
           {

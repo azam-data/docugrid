@@ -51,6 +51,7 @@
 // break, section) go in at the caret on the pages.
 import { call, callInOrder, settled } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast, columnLetter } from './dom.js';
+import { pickPicture } from './pictures.js';
 import { on, emit, store, setState } from './store.js';
 import {
   blockMoves,
@@ -1936,9 +1937,8 @@ function openRunningBox(pageIndex, master, look, part, pages) {
   const addPicture = h('button', { type: 'button', class: 'btn-subtle btn-xs', title: 'Puts in a picture from a file, such as a logo' }, 'Picture…');
   addPicture.addEventListener('mousedown', (ev) => ev.preventDefault());
   addPicture.addEventListener('click', async () => {
-    const r = await call('insert_image');
-    if (r.kind === 'error') toast(r.message, 'error');
-    if (r.kind !== 'image' || live.running !== open) return;
+    const r = await pickPicture();
+    if (!r || live.running !== open) return;
     putIn(`{picture ${pictures.push({ asset: r.asset, height_mm: PICTURE_MM.usual })}}`);
     drawHeights();
     place();

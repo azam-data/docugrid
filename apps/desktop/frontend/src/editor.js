@@ -22,6 +22,7 @@ import { planMove, runEnd, shortText } from './outlinemodel.js';
 import { call, callInOrder } from './ipc.js';
 import { h, $, fill, show, svgUrl, base64Url, toast, placeNear, hideOnOutsideClick } from './dom.js';
 import { openEquationBox } from './equationbox.js';
+import { pickPicture } from './pictures.js';
 import { store, emit, on, absorb, setState } from './store.js';
 import { colorPanel } from './colorpicker.js';
 import { columnList } from './columnlist.js';
@@ -845,13 +846,12 @@ export const editorCommands = {
   contents: () => openContents({ list: 'headings' }, (attrs) => insertBlockAfter(schema.nodes.contents.create({ id: null, ...attrs })), false),
   table: (name) => insertBlockAfter(schema.nodes.table_ref.create({ table: name })),
   chart: (id, caption) => insertBlockAfter(schema.nodes.chart_ref.create({ chart: id, caption: caption ? [{ type: 'text', text: caption }] : [] })),
-  image: async () => {
-    const r = await call('insert_image');
-    if (r.kind === 'image') {
-      rememberPicture(r);
-      insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }), r.height ? r.width / r.height : 0);
-      absorb(await call('state'));
-    } else if (r.kind === 'error') toast(r.message, 'error');
+  image: async (asShapes = false) => {
+    const r = await pickPicture(asShapes);
+    if (!r) return;
+    rememberPicture(r);
+    insertBlockAfter(schema.nodes.image.create({ asset: r.asset, alt: '' }), r.height ? r.width / r.height : 0);
+    absorb(await call('state'));
   },
   link: () => insertRunner(editLink, 'selection'),
   section: () => insertRunner(addSection, 'block'),
@@ -1642,6 +1642,7 @@ export const reportPaste = {
     }
     if (place.taken) removeBlock(place.taken, coalesce);
     if (resp.left_out) toast(resp.left_out.join(' '), 'error');
+    else if (resp.notes) toast(resp.notes.join(' '));
     return { from, to, doc: view.state.doc };
   },
   /** Whether nothing has changed since that paste. */
