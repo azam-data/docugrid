@@ -55,3 +55,30 @@ Open **Publish**, then **Smart Sign-Back Studio**. The PDF and scans of checks 1
 18. Leave a review with a weaker check, close DocuGrid, start it and click **Go on**: the scan still
     says **weaker check**, and saving asks for the tick again.
 19. In **Help**, the page **Check signed paper copies** says all this and reads well.
+
+## Lining up by hand, and long PDFs (session 3)
+
+20. Take a scan that DocuGrid refuses, such as a photo taken in dim light, or one of the letter's
+    scan with most of the text cut off (in Paint). Pick its page under **Page of the scan**, add it,
+    and when it is refused click **Line it up by hand**. The page and the scan show side by side.
+21. Click 3 places on the page, each followed by the same place on the scan (table corners, the
+    start of a line), spread over the page. The numbered dots sit where you clicked, and **Line up
+    with these spots** turns on after the third pair. A second click on the page before the scan
+    moves the waiting dot; **Clear spots** starts over; **Cancel** goes back.
+22. Click **Line up with these spots**: the scan is added, the list says **lined up by 3 spots and
+    its print** and **weaker check**, and **Page with ink** shows the signature where it is on the
+    paper. Saving asks for the weaker-check tick.
+23. Try again with two spots swapped on the scan, or three spots almost in a row: it is refused with
+    which spot is wrong, the picker stays open with your spots, and you can move one and try again.
+24. Try the letter's scan with spots said to be on page 2 of the letter: it is refused, because the
+    print doesn't agree with the spots.
+25. In a command prompt: `signback.exe check letter.pdf scan.jpg --page 1 --spots "20,25=260,310
+    190,25=2470,300 20,270=250,3520"`, with your own numbers (page mm = scan pixels, as Paint shows
+    them at the bottom of its window). It says "lined up by 3 spots given by hand". After
+    `signback.exe merge letter.pdf scan.jpg:1 -o out.pdf --spots "..." --allow-weaker-check`,
+    `signback.exe verify out.pdf` says "lined up by hand and content (a weaker check)".
+26. A long PDF of another program (100 pages or more): add a scan with **Find the page for me**. It
+    takes about 7 seconds on the cloud machine with 4 cores; note how long it takes on your PC. With
+    the page picked, it takes as long as for a one-page PDF.
+27. Open a signed PDF made in check 22 in an older DocuGrid build (v0.0.1 or a build of Phase 15):
+    **Check a signed PDF…** still reads the record.

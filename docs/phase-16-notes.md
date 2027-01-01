@@ -17,9 +17,9 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 2. **The Review Studio, and other people's PDFs (done):** the window says how a scan was lined up,
    shows the weaker check clearly, and asks for the page when pages look alike; merging into
    files of other programs made safe (list below). Help text.
-3. **By hand, and the hard cases:** when a page can't be lined up by itself, the user (or a
-   command) gives 3 or 4 matching spots, and the same checks decide whether to accept them;
-   real paper scans if the owner has some; speed on long PDFs; guide pages; phase end.
+3. **By hand, and the hard cases (done):** when a page can't be lined up by itself, the user (or
+   a command) gives 3 or 4 matching spots, and the same checks decide whether to accept them;
+   speed on long PDFs; guide page; phase end. No real paper scans were given.
 
 ## What session 1 built
 
@@ -87,17 +87,45 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
   Poppler drew the same way), `signback_any.rs`, `signback_studio.rs`, `signbackmodel.test.mjs`, one
   more e2e test in `signback.spec.mjs` (first runs in CI).
 
-## For session 3
+## What session 3 built
 
-- **By hand:** 3 or 4 matching spots for a page that can't be lined up by itself, as a field of
-  `signback_add_scan` (flat, with `again` for the scan that was refused), and picked in the window.
-  The checks of `content.rs` decide whether to take them. The answer can offer it through `ScanHint`.
-- Real paper scans, if the owner has some. Speed on long PDFs (every page is drawn and compared for a
-  content check; merging draws each signed page twice).
-- The guide page has the content check, the ticks and what can't be signed; add lining up by hand. Its
-  picture still shows a marks check, which is right.
-- Phase end: full checks in the small session after it. The Windows sample folder of CI has two more
-  files (`other-program*`).
+- **By hand:** `LineUp::Hand(Vec<Spot>)` (`Spot`: `page_x_mm`, `page_y_mm` from the page's top-left
+  as shown, `scan_x`, `scan_y` in pixels of the picture as shown upright, before it is made smaller;
+  `scan::load_sized` gives that size). `content::place_by_hand`: 3 or 4 spots, on the page and the
+  scan, at least 15 mm apart and off the line through two others; a map from them (affine for 3,
+  perspective for 4) that `turn_of` must accept; then `tighten` as for content, with a wider first
+  search (16 px at 100 dpi, 4 mm), so its refusals (tiles, match, bent map) still decide; last, each
+  spot must be within 5 mm of where the tightened map puts it. Refusals are `SignbackError::Spots`,
+  each says what to do. The page is needed when the PDF has more than one.
+- `Check::spots_by_hand` and the record's `spots_by_hand` (left out when 0, so older builds read the
+  record; `lined_up_by` stays `content`). Notes: the content note, then "lined up from the N spots".
+- Commands: `signback_add_scan` takes `spots` (not with `line_up`; with `page` and `again`).
+  Refusals that may be lined up by hand carry `by_hand: true` in `ScanHint` (marks not found, no
+  match, spots refused; not pages alike), and the scan stays for `again`. New read command
+  `signback_refused_scan {page}`: the refused scan (1000 px wide) and the page, with their sizes.
+  Example, test case (`refused_first` in `commands.jsonl` sets up a refusal), released list,
+  reference, MCP text.
+- The window: **Line it up by hand** under a refusal opens a picker in the canvas
+  (`signback.js` `startHand`/`renderHand`; the rules in `signbackmodel.js` `clickSpot`, `readySpots`,
+  `spotStep`, unit tested). The list says "lined up by N spots and its print".
+- `signback check|merge --spots "x,y=sx,sy ..."`; verify says "lined up by hand and content".
+- **Speed:** pages are looked at side by side (`content::on_cores`, up to 8 threads, plain `std`),
+  and so are the scan's six sizes; the closest look-alike search stops as soon as a point is further
+  than the best so far. The answers are the same. On the cloud machine (4 cores, test build),
+  `signback check` with the page to find: 1 page 3.0 → 2.4 s, 20 pages 7.1 → 3.2 s, 100 pages
+  23.5 → 6.8 s; with `--page`, about 2.4 s whatever the length. Merging 1 page of 100 with its page
+  given: 2.6 s. About 1.4 s of every check is the comparison at 200 dpi, shared with the corner marks
+  (straighten, light, ink, tamper): left as it is.
+- Tests: `signback-core/tests/by_hand.rs`, one more in `docugrid-core/tests/signback_studio.rs`,
+  `signbackmodel.test.mjs`. The e2e test of the window is not written (no browser here); the picker
+  was tried in jsdom (`.task-notes` of this session's thread).
+
+## For the checks-and-merge session
+
+- One pull request from `phase-16` to `main`, full CI, the 7 checks. Nothing was run in CI this phase.
+- First CI runs: the e2e test in `signback.spec.mjs` from session 2; the Windows sample folder has two
+  more files (`other-program*`).
+- PC checks for the owner: `phase-16-manual-checks.md`, 1 to 27.
 
 ## Known limits
 
@@ -110,3 +138,8 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
   fonts, some CJK) is the same before and after, so it can't be compared there.
 - Whether Acrobat calls a digital signature broken after ink is added wasn't tried; the warning says
   that readers will say the file was changed.
+- By hand: the person picks the page, so of two pages that look alike the wrong one can be taken.
+  A page of nothing but a regular grid could be lined up a cell off if every spot is a cell off; the
+  weaker-check tick asks the person to compare. Pages with too little print are refused by hand too.
+- Synthetic scans that the automatic check refused were not found (grain, dim light, small photos
+  all lined up by themselves), so the by-hand tests use scans that also line up by themselves.
