@@ -1189,6 +1189,73 @@ mod tests {
     }
 
     #[test]
+    fn how_values_are_shown_is_read_after_as_and_written_back() {
+        let shown = |t: &str| read_summary(t, &fields()).map(|v| (label(&v), v.show));
+        for (text, name) in [
+            ("Sum of Amount as share of grand total", "Sum of Amount as share of grand total"),
+            ("sum of amount AS % of total", "Sum of Amount as share of grand total"),
+            ("Amount as share of the row total", "Sum of Amount as share of row total"),
+            ("Count as share of column", "Count as share of column total"),
+            ("Sum of Amount as share of parent total", "Sum of Amount as share of parent total"),
+            (
+                "Sum of Amount as difference from Month = 'Jan'",
+                "Sum of Amount as difference from Month = Jan",
+            ),
+            (
+                "Sum of Amount as % difference from month = Jan",
+                "Sum of Amount as % difference from Month = Jan",
+            ),
+            ("Max of Amount as rank", "Max of Amount as rank"),
+            ("Count of Branch as rank smallest first", "Count of Branch as rank smallest first"),
+            // Text can be ranked.
+            ("Max of Branch as rank", "Max of Branch as rank"),
+        ] {
+            let (label, show) = shown(text).unwrap();
+            assert_eq!(label, name, "{text}");
+            assert!(show.is_some(), "{text}");
+            assert_eq!(shown(&label).unwrap().0, label, "read back: {label}");
+        }
+        // A name of its own, with "as" in it, is still a column.
+        let (label, show) = shown("Sum of Rate of return").unwrap();
+        assert_eq!((label.as_str(), show), ("Sum of Rate of return", None));
+        for (text, said) in [
+            ("Sum of Amount as share of nothing", "Ways: share of grand total"),
+            ("Sum of Amount as difference from Month", "name the field and its item"),
+            ("Sum of Amount as difference from Year = 2024", "No column called Year"),
+            ("Sum of Amount as rank backwards", "is no way to show values"),
+            ("Max of Branch as share of grand total", "can be shown as rank"),
+        ] {
+            let e = shown(text).unwrap_err();
+            assert!(e.contains(said), "{text}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_difference_compares_with_a_field_of_the_pivot() {
+        let ask = PivotAsk {
+            rows: names(&["Branch"]),
+            values: names(&["Sum of Amount as difference from Month = Jan"]),
+            ..PivotAsk::default()
+        };
+        let e = read(&ask, &PivotLayout::default()).unwrap_err();
+        assert!(e.contains("in neither rows nor columns"), "{e}");
+        let ask = PivotAsk {
+            rows: names(&["Branch"]),
+            columns: names(&["Month", "Region"]),
+            ..ask
+        };
+        let e = read(&ask, &PivotLayout::default()).unwrap_err();
+        assert!(e.contains("compare items of a column in rows"), "{e}");
+        let ask = PivotAsk {
+            columns: names(&["Month"]),
+            formats: names(&["Sum of Amount as difference from Month = Jan: 0.0"]),
+            ..ask
+        };
+        let made = read(&ask, &PivotLayout::default()).unwrap();
+        assert_eq!(made.values[0].format.as_deref(), Some("0.0"));
+    }
+
+    #[test]
     fn a_summary_is_read_as_people_write_it() {
         let read = |t: &str| {
             let v = read_summary(t, &fields())?;

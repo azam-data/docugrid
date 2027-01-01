@@ -1174,3 +1174,82 @@ fn the_covers_and_flyers_fit_their_frames_and_export() {
         );
     }
 }
+
+#[test]
+fn a_pivot_table_shows_shares_differences_and_ranks() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"] = json!([
+        ["North", "Jan", 100],
+        ["South", "Jan", 2000],
+        ["North", "Feb", 110],
+        ["South", "Feb", 50],
+        ["South", "Feb", 40]
+    ]);
+    let sum = |show: Value| json!({ "column": "Balance", "function": "sum", "show": show });
+    let plain = json!({ "column": "Balance", "function": "sum" });
+    t["pivots"]["Shares"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [sum(json!({ "kind": "share_of_grand_total" }))],
+        "totals": "grand", "total_column": true });
+    t["pivots"]["Changes"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [sum(json!({ "kind": "difference_from", "field": "Month", "item": "Jan" }))],
+        "totals": "grand", "total_column": true });
+    t["pivots"]["Parents"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [plain, sum(json!({ "kind": "share_of_parent_total" }))], "totals": "subtotals" });
+    t["pivots"]["Ranks"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [plain, sum(json!({ "kind": "rank" }))], "totals": "subtotals" });
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut s = session(Vec::new());
+    s.start_from_template(built.expect("built"))
+        .expect("a report");
+    // Shares are shown as percentages, worked out from the rows.
+    assert_eq!(
+        cells(&mut s, "Shares"),
+        [
+            vec!["Region", "Jan", "Feb", "Total"],
+            vec!["North", "4.35%", "4.78%", "9.13%"],
+            vec!["South", "86.96%", "3.91%", "90.87%"],
+            vec!["Total", "91.30%", "8.70%", "100.00%"]
+        ]
+    );
+    // Jan itself, and the Total column, have nothing to compare.
+    assert_eq!(
+        cells(&mut s, "Changes"),
+        [
+            vec!["Region", "Jan", "Feb", "Total"],
+            vec!["North", "", "10"],
+            vec!["South", "", "-1910"],
+            vec!["Total", "", "-1900"]
+        ]
+    );
+    assert_eq!(
+        cells(&mut s, "Parents"),
+        [
+            vec!["Region", "Month", "Sum of Balance", "Sum of Balance as share of parent total"],
+            vec!["North", "Feb", "110", "52.38%"],
+            vec!["North", "Jan", "100", "47.62%"],
+            vec!["North", "Total", "210", "9.13%"],
+            vec!["South", "Feb", "90", "4.31%"],
+            vec!["South", "Jan", "2000", "95.69%"],
+            vec!["South", "Total", "2090", "90.87%"],
+            vec!["Total", "Total", "2300", "100.00%"]
+        ]
+    );
+    // Each among the rows of its group; the grand total has no place.
+    assert_eq!(
+        cells(&mut s, "Ranks"),
+        [
+            vec!["Region", "Month", "Sum of Balance", "Sum of Balance as rank"],
+            vec!["North", "Feb", "110", "1"],
+            vec!["North", "Jan", "100", "2"],
+            vec!["North", "Total", "210", "2"],
+            vec!["South", "Feb", "90", "2"],
+            vec!["South", "Jan", "2000", "1"],
+            vec!["South", "Total", "2090", "1"],
+            vec!["Total", "Total", "2300"]
+        ]
+    );
+    t["pivots"]["Changes"]["values"][0]["show"]["item"] = json!("Mar");
+    let text = messages(&check(&t).0);
+    assert!(text.contains("isn't a value of \"Month\""), "{text}");
+}
