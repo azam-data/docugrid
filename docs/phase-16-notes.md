@@ -126,6 +126,9 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 - First CI runs: the e2e test in `signback.spec.mjs` from session 2; the Windows sample folder has two
   more files (`other-program*`).
 - PC checks for the owner: `phase-16-manual-checks.md`, 1 to 27.
+- First full run: 6 of 7 passed. The Linux render job was cut off at its 45 minutes, with every test
+  it had reached passing: it had no saved cache, because the run on `main` after gaps 4 to 9 was cut
+  off the same way. Its limit is now 90 minutes, as for Windows; nothing else changed.
 
 ## Known limits
 

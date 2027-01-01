@@ -262,7 +262,9 @@ jobs:
   linux-render:
     name: Linux render engine tests (typeset, charts, SVG, images, spellcheck)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Without a saved cache this takes about 50 minutes, nearly all of it
+    # building. A run that is cut off saves no cache, so the next is slow too.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
