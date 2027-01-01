@@ -214,22 +214,28 @@ mod tests {
         let mb = 1024 * 1024;
         let shrunk = (size(5 * mb, 4_000, 3_000), size(mb, 2_480, 1_860));
         assert_eq!(
-            told([&shrunk]).unwrap(),
-            "The picture was made smaller, to what the page can show: 4,000 × 3,000 pixels and \
+            told([&shrunk]).as_deref(),
+            Some(
+                "The picture was made smaller, to what the page can show: 4,000 × 3,000 pixels and \
              5.0 MB before, 2,480 × 1,860 pixels and 1.0 MB now."
+            )
         );
         let packed = (size(900 * 1024, 800, 600), size(300 * 1024, 800, 600));
         assert_eq!(
-            told([&packed]).unwrap(),
-            "The picture keeps its 800 × 600 pixels and takes 300 KB in the report. Its file has \
+            told([&packed]).as_deref(),
+            Some(
+                "The picture keeps its 800 × 600 pixels and takes 300 KB in the report. Its file has \
              900 KB."
+            )
         );
         let same = (size(50_000, 800, 600), size(49_000, 800, 600));
         assert_eq!(told([&same]), None);
         assert_eq!(
-            told([&shrunk, &same, &packed]).unwrap(),
-            "2 pictures were packed for the report, to what the page can show: 5.9 MB before, \
+            told([&shrunk, &same, &packed]).as_deref(),
+            Some(
+                "2 pictures were packed for the report, to what the page can show: 5.9 MB before, \
              1.3 MB now."
+            )
         );
     }
 

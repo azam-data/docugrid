@@ -24,7 +24,7 @@ use docugrid_ast::{
 };
 use docugrid_calc::{CalcWorkbook, CellInput, TableSpec};
 use docugrid_charts::{Axis, ChartBinding, ChartSet, ChartSpec, Series};
-use docugrid_media::{AssetStore, ExportPreset, Format};
+use docugrid_media::{AssetStore, ExportPreset};
 use docugrid_pipeline::{
     DATA_QUERIES_VERSION, DataQueries, Delimiter, ExternalPath, Id, Input as PipelineInput,
     Limits as PipelineLimits, Pipeline, Source, SourceKind, TrustGate,
@@ -119,7 +119,7 @@ use crate::data::ResolvedData;
 use crate::docsettings::calc_values;
 use crate::host::{FileKind, Host};
 use crate::ipc::{
-    ColumnSummary, DataView, DocState, FileFormat, FileLook, ImageView, LinkedFileView, LookScope,
+    ColumnSummary, DataView, DocState, FileFormat, FileLook, LinkedFileView, LookScope,
     MAX_PREVIEW_ROWS, MAX_REQUEST_BYTES, MergeRow, PageLook, PdfLayer, PipelineView,
     RelationshipView, Request, Response, RowsView, SEND_TO_CALC_MAX_ROWS, SecurityView,
     SeriesColumn, SheetView, SourceView, TableView, TypeLook, UndoneView,
@@ -128,7 +128,7 @@ use crate::layout::{LayoutInApp, Runners, without_worker};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
 use crate::sql_history::SqlHistory;
-use crate::util::{base64, file_name, is_openable_link, pdf_date_now, scrub_paths};
+use crate::util::{file_name, is_openable_link, pdf_date_now, scrub_paths};
 use crate::writing::{Writing, WritingChange};
 use calc_ops::no_column;
 use export_ops::{ExportOf, PdfLook};

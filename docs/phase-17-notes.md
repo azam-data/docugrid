@@ -166,4 +166,7 @@ engine fail here only), typeset's `cutfont`, `pcfonts`, `chunks`, `document`, `g
 hostile files (`REDTEAM_ONLY=packed`), clippy on those.
 **Session 2:** core's `session` (the same five fail), typeset's `cutfont` and its unit tests on fonts, cli's `commands`, `steady`,
 `reference`, `mcp`, `dry_run` and `parity`, the screen's unit tests and checks, clippy on typeset, core and cli.
-**Not run:** CI, the whole hostile set, e2e (one new test in `pageview.spec.mjs`), Windows, real Windows fonts.
+**Session 3:** media, core's unit tests, `pictures`, `paste`, `insert`, `template` and `session` (the same five fail), all cli tests named for
+session 2 and `template`, typeset's `look` and `multilingual`, the screen's unit tests and checks, clippy on media, typeset, core and cli. The
+template guide lacked `keep_whole_fonts` since session 2 (its test wasn't run then); it has both keys now.
+**Not run:** CI, real photos of a phone, the whole hostile set, e2e (two new tests in `pageview.spec.mjs`), Windows, real Windows fonts.
