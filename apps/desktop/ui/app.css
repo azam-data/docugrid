@@ -1505,6 +1505,8 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .pb-totals select { width: auto; }
 .pb-totals-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .pb-chip .pb-format-code { width: 84px; }
+.pb-chip .pb-show-item { width: 84px; }
+.pb-chip-head { flex-wrap: wrap; }
 .data-toolbar { flex-wrap: wrap; row-gap: 4px; }
 .pb-group { font-size: 11px; font-weight: 600; color: var(--text-secondary); padding: 6px 0 2px; border-bottom: 1px solid var(--border); }
 

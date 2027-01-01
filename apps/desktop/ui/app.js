@@ -26576,7 +26576,29 @@
     return b;
   }
   var areaBadge = (key3, letter) => h("span", { class: `pb-area-badge pb-area-${key3}`, "aria-hidden": "true" }, letter);
-  var summaryLabel = (v) => v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
+  var SHOW_AS = {
+    "": "Show: as they are",
+    share_of_grand_total: "Share of grand total",
+    share_of_row_total: "Share of row total",
+    share_of_column_total: "Share of column total",
+    share_of_parent_total: "Share of parent total",
+    difference_from: "Difference from…",
+    percent_difference_from: "% difference from…",
+    rank: "Rank, largest first",
+    rank_smallest: "Rank, smallest first"
+  };
+  function showWords(show3) {
+    if (!show3) return "";
+    const { kind, field, item: item2, smallest_first: smallest } = show3;
+    if (kind === "difference_from") return `difference from ${field} = ${item2}`;
+    if (kind === "percent_difference_from") return `% difference from ${field} = ${item2}`;
+    if (kind === "rank") return smallest ? "rank smallest first" : "rank";
+    return kind.replaceAll("_", " ");
+  }
+  var summaryLabel = (v) => {
+    const base2 = v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
+    return v.show ? `${base2} as ${showWords(v.show)}` : base2;
+  };
   function viewAndDependents(id) {
     const out = /* @__PURE__ */ new Set([id]);
     let grew = true;
@@ -26621,6 +26643,53 @@
     );
     show(code2, own);
     return [pick2, code2];
+  }
+  function showSelect(item2, label2, fields, items, redraw2) {
+    const s = item2.show;
+    const chosen = !s ? "" : s.kind === "rank" && s.smallest_first ? "rank_smallest" : s.kind;
+    const compare = chosen.endsWith("difference_from");
+    const fieldPick = h(
+      "select",
+      {
+        class: "pb-show-field",
+        "aria-label": `Field to compare ${label2} in`,
+        onchange: (e) => {
+          item2.show = { ...item2.show, field: e.target.value, item: "" };
+          redraw2();
+        }
+      },
+      fields.map((f) => option(f, f, s && f === s.field))
+    );
+    const list2 = h("datalist", { id: `pb-items-${Math.random().toString(36).slice(2)}` });
+    const itemBox = h("input", {
+      type: "text",
+      class: "pb-show-item",
+      value: s && s.item || "",
+      list: list2.id,
+      maxlength: 200,
+      placeholder: "Item, such as Jan",
+      "aria-label": `Item to compare ${label2} with`,
+      oninput: (e) => item2.show = { ...item2.show, item: e.target.value }
+    });
+    if (compare && s.field) items(s.field).then((names) => fill(list2, names.map((n) => h("option", { value: n }))));
+    const pick2 = h(
+      "select",
+      {
+        class: "pb-show",
+        "aria-label": `Show ${label2} as`,
+        title: "Show values as: shares and differences are worked out by the app from the rows, in the same query.",
+        onchange: (e) => {
+          const v = e.target.value;
+          if (!v) delete item2.show;
+          else if (v === "rank_smallest") item2.show = { kind: "rank", smallest_first: true };
+          else if (v.endsWith("difference_from")) item2.show = { kind: v, field: s && s.field || fields[0] || "", item: s && s.item || "" };
+          else item2.show = { kind: v };
+          redraw2();
+        }
+      },
+      Object.entries(SHOW_AS).map(([v, l]) => option(v, l, v === chosen))
+    );
+    return compare ? [pick2, fieldPick, itemBox, list2] : [pick2];
   }
   function editablePivot() {
     const p = currentPipeline();
@@ -26676,6 +26745,14 @@
       item2.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !kept2 || kept2.has(k)));
       return null;
     };
+    const itemCache = /* @__PURE__ */ new Map();
+    const itemsOf = async (column) => {
+      if (!itemCache.has(column)) {
+        const r = await call("pivot_fields", { from: pb.source, values_of: column });
+        itemCache.set(column, r.kind === "pivot_fields" ? r.values.map(valueText) : []);
+      }
+      return itemCache.get(column);
+    };
     const inArea = (key3, column) => pb[key3].some((x) => x.column === column);
     const add = async (key3, column) => {
       if (key3 !== "values" && inArea(key3, column)) return;
@@ -26725,7 +26802,8 @@
             },
             Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
           ),
-          formatSelect(item2, label2)
+          formatSelect(item2, label2),
+          showSelect(item2, label2, [...pb.rows, ...pb.cols].map((x) => x.column), itemsOf, draw10)
         );
       }
       parts.push(
@@ -26825,7 +26903,7 @@
       const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
       pb.rows = saved.rows.filter(has).map((column) => ({ column }));
       pb.cols = saved.columns.filter(has).map((column) => ({ column }));
-      pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function, format: v.format || "" }));
+      pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function, format: v.format || "", ...v.show ? { show: v.show } : {} }));
       totals.value = saved.totals || "grand";
       onTop.querySelector("input").checked = Boolean(saved.subtotals_on_top);
       totalColumn.querySelector("input").checked = Boolean(saved.total_column);
@@ -26841,6 +26919,7 @@
     }
     sourceSel.addEventListener("change", () => {
       pb.source = sourceSel.value;
+      itemCache.clear();
       loadFields();
     });
     const looks = h(
@@ -26897,6 +26976,11 @@
         }
         const all2 = f.ticked.size === f.values.length && !f.more;
         filters.push({ column: f.column, keep: all2 ? [] : [...f.ticked].map((k) => JSON.parse(k)) });
+      }
+      const unfinished = pb.values.find((v) => v.show && v.show.kind.endsWith("difference_from") && !(v.show.field && v.show.item && v.show.item.trim()));
+      if (unfinished) {
+        toast(`Pick the field and type the item that ${SUMMARY_LABELS[unfinished.fn]} of ${unfinished.column || "the rows"} is compared with.`, "error");
+        return;
       }
       const blank = pb.values.find((v) => v.format !== void 0 && v.format !== "" && !v.format.trim());
       if (blank) {
