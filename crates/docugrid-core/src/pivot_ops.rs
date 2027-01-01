@@ -20,8 +20,8 @@ use super::{Result, Session, table_label};
 use crate::host::Host;
 use crate::ipc::{PivotField, Request, Response};
 use crate::pivot::{
-    SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name,
-    key_column, label, read_format, show_words, summing_steps, values_or_count,
+    SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name, key_column, label,
+    read_format, show_words, summing_steps, values_or_count,
 };
 
 use crate::pivot_look::{group_name, groups_in};
@@ -196,7 +196,14 @@ const SHOW_CHOICES: &str = "share of grand total, share of row total, share of c
     rank smallest first";
 
 /// Words that start how values are shown, after " as ".
-const SHOW_STARTS: [&str; 6] = ["share ", "% ", "percent ", "difference ", "rank", "percentage "];
+const SHOW_STARTS: [&str; 6] = [
+    "share ",
+    "% ",
+    "percent ",
+    "difference ",
+    "rank",
+    "percentage ",
+];
 
 /// Reads a summary and how its values are shown: "Sum of Amount as share of
 /// grand total", "Count as rank". A column's name can hold " as ", so a split
@@ -226,9 +233,7 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
 /// Reads how values are shown.
 fn read_show(text: &str, fields: &[Field]) -> Result<ShowAs> {
     let lower = text.to_lowercase();
-    let refuse = || {
-        format!("{text} is no way to show values. Ways: {SHOW_CHOICES}.")
-    };
+    let refuse = || format!("{text} is no way to show values. Ways: {SHOW_CHOICES}.");
     for share in ["share of ", "% of ", "percent of ", "percentage of "] {
         if let Some(of) = lower.strip_prefix(share) {
             let of = of.trim();
@@ -287,7 +292,10 @@ fn read_show(text: &str, fields: &[Field]) -> Result<ShowAs> {
 /// A share or a difference is worked out from numbers: a summary of a column
 /// of text or dates can only be ranked.
 fn check_show(summary: &PivotSummary, show: &ShowAs, fields: &[Field]) -> Result<()> {
-    let counts = matches!(summary.function, Aggregate::Count | Aggregate::CountDistinct);
+    let counts = matches!(
+        summary.function,
+        Aggregate::Count | Aggregate::CountDistinct
+    );
     let numbers = summary
         .column
         .as_ref()
@@ -874,10 +882,11 @@ fn set_item(
     there: &[String],
     more: bool,
 ) -> Result<()> {
-    let found = there
-        .iter()
-        .find(|t| t.as_str() == item)
-        .or_else(|| there.iter().find(|t| t.to_lowercase() == item.to_lowercase()));
+    let found = there.iter().find(|t| t.as_str() == item).or_else(|| {
+        there
+            .iter()
+            .find(|t| t.to_lowercase() == item.to_lowercase())
+    });
     let item = match found {
         Some(t) => t.clone(),
         None if more => item.to_owned(),
@@ -1192,11 +1201,23 @@ mod tests {
     fn how_values_are_shown_is_read_after_as_and_written_back() {
         let shown = |t: &str| read_summary(t, &fields()).map(|v| (label(&v), v.show));
         for (text, name) in [
-            ("Sum of Amount as share of grand total", "Sum of Amount as share of grand total"),
-            ("sum of amount AS % of total", "Sum of Amount as share of grand total"),
-            ("Amount as share of the row total", "Sum of Amount as share of row total"),
+            (
+                "Sum of Amount as share of grand total",
+                "Sum of Amount as share of grand total",
+            ),
+            (
+                "sum of amount AS % of total",
+                "Sum of Amount as share of grand total",
+            ),
+            (
+                "Amount as share of the row total",
+                "Sum of Amount as share of row total",
+            ),
             ("Count as share of column", "Count as share of column total"),
-            ("Sum of Amount as share of parent total", "Sum of Amount as share of parent total"),
+            (
+                "Sum of Amount as share of parent total",
+                "Sum of Amount as share of parent total",
+            ),
             (
                 "Sum of Amount as difference from Month = 'Jan'",
                 "Sum of Amount as difference from Month = Jan",
@@ -1206,7 +1227,10 @@ mod tests {
                 "Sum of Amount as % difference from Month = Jan",
             ),
             ("Max of Amount as rank", "Max of Amount as rank"),
-            ("Count of Branch as rank smallest first", "Count of Branch as rank smallest first"),
+            (
+                "Count of Branch as rank smallest first",
+                "Count of Branch as rank smallest first",
+            ),
             // Text can be ranked.
             ("Max of Branch as rank", "Max of Branch as rank"),
         ] {
@@ -1219,11 +1243,26 @@ mod tests {
         let (label, show) = shown("Sum of Rate of return").unwrap();
         assert_eq!((label.as_str(), show), ("Sum of Rate of return", None));
         for (text, said) in [
-            ("Sum of Amount as share of nothing", "Ways: share of grand total"),
-            ("Sum of Amount as difference from Month", "name the field and its item"),
-            ("Sum of Amount as difference from Year = 2024", "No column called Year"),
-            ("Sum of Amount as rank backwards", "is no way to show values"),
-            ("Max of Branch as share of grand total", "can be shown as rank"),
+            (
+                "Sum of Amount as share of nothing",
+                "Ways: share of grand total",
+            ),
+            (
+                "Sum of Amount as difference from Month",
+                "name the field and its item",
+            ),
+            (
+                "Sum of Amount as difference from Year = 2024",
+                "No column called Year",
+            ),
+            (
+                "Sum of Amount as rank backwards",
+                "is no way to show values",
+            ),
+            (
+                "Max of Branch as share of grand total",
+                "can be shown as rank",
+            ),
         ] {
             let e = shown(text).unwrap_err();
             assert!(e.contains(said), "{text}: {e}");

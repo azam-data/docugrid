@@ -100,19 +100,35 @@ fn shown_values_are_written_as_text_and_read_back() {
     let q = queries(&steps).unwrap();
     let steps = &q.pipeline(&Id::new("p").unwrap()).unwrap().steps;
     let text = steps_to_text(steps, &[], &[]).unwrap();
-    assert!(text.contains("SHOW PERCENT DIFFERENCE FROM \"Month\" = 'Jan'"), "{text}");
-    let back = steps_from_text(&text, &[], &Limits::default()).unwrap().steps;
+    assert!(
+        text.contains("SHOW PERCENT DIFFERENCE FROM \"Month\" = 'Jan'"),
+        "{text}"
+    );
+    let back = steps_from_text(&text, &[], &Limits::default())
+        .unwrap()
+        .steps;
     assert_eq!(&back, steps);
     for (show, words) in [
-        (json!({"kind": "share_of_parent_total"}), "SHOW SHARE OF PARENT TOTAL"),
-        (json!({"kind": "rank", "smallest_first": true}), "SHOW RANK SMALLEST FIRST"),
-        (json!({"kind": "difference_from", "field": "Branch", "item": "9"}), "SHOW DIFFERENCE FROM Branch = '9'"),
+        (
+            json!({"kind": "share_of_parent_total"}),
+            "SHOW SHARE OF PARENT TOTAL",
+        ),
+        (
+            json!({"kind": "rank", "smallest_first": true}),
+            "SHOW RANK SMALLEST FIRST",
+        ),
+        (
+            json!({"kind": "difference_from", "field": "Branch", "item": "9"}),
+            "SHOW DIFFERENCE FROM Branch = '9'",
+        ),
     ] {
         let q = queries(&group(show, "grand")).unwrap();
         let steps: &Vec<Step> = &q.pipeline(&Id::new("p").unwrap()).unwrap().steps;
         let text = steps_to_text(steps, &[], &[]).unwrap();
         assert!(text.contains(words), "{text}");
-        let back = steps_from_text(&text, &[], &Limits::default()).unwrap().steps;
+        let back = steps_from_text(&text, &[], &Limits::default())
+            .unwrap()
+            .steps;
         assert_eq!(&back, steps);
     }
 }

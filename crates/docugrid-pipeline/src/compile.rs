@@ -368,7 +368,8 @@ impl Compiler<'_> {
                 total_names,
                 show,
             } => {
-                let shows = std::iter::once(show.as_ref()).chain(measures.iter().map(|m| m.show.as_ref()));
+                let shows =
+                    std::iter::once(show.as_ref()).chain(measures.iter().map(|m| m.show.as_ref()));
                 if shows.clone().any(|s| s.is_some()) {
                     return self.shown_pivot(step, prev, &shows.collect::<Vec<_>>());
                 }
@@ -770,13 +771,12 @@ impl Compiler<'_> {
                     {
                         // A row field: the row with the item, the others alike.
                         let label = format!("CAST({} AS VARCHAR)", field.quoted());
-                        let mut part: Vec<String> = s
-                            .by
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| *i != j)
-                            .map(|(_, b)| b.quoted())
-                            .collect();
+                        let mut part: Vec<String> =
+                            s.by.iter()
+                                .enumerate()
+                                .filter(|(i, _)| *i != j)
+                                .map(|(_, b)| b.quoted())
+                                .collect();
                         part.extend(rolled.iter().cloned());
                         let base = format!(
                             "max(CASE WHEN {} = 0 AND {label} = {p} THEN {x} END) OVER (PARTITION BY {})",
@@ -800,7 +800,9 @@ impl Compiler<'_> {
                     if is_base {
                         "NULL".to_owned()
                     } else if percent {
-                        format!("CASE WHEN {keep} THEN CAST({x} - {base} AS DOUBLE) / NULLIF({base}, 0) END")
+                        format!(
+                            "CASE WHEN {keep} THEN CAST({x} - {base} AS DOUBLE) / NULLIF({base}, 0) END"
+                        )
                     } else {
                         format!("CASE WHEN {keep} THEN {x} - {base} END")
                     }
@@ -810,22 +812,21 @@ impl Compiler<'_> {
         }
         let mid = format!("SELECT {} FROM ({body}) AS \"__dg_a\"", mid.join(", "));
         // The rows asked for, with their labels, in order.
-        let mut cols: Vec<String> = s
-            .by
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let q = c.quoted();
-                if s.totals == GroupTotals::None {
-                    q
-                } else {
-                    format!(
-                        "CASE WHEN {} = 1 THEN 'Total' ELSE CAST({q} AS VARCHAR) END AS {q}",
-                        g(i)
-                    )
-                }
-            })
-            .collect();
+        let mut cols: Vec<String> =
+            s.by.iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let q = c.quoted();
+                    if s.totals == GroupTotals::None {
+                        q
+                    } else {
+                        format!(
+                            "CASE WHEN {} = 1 THEN 'Total' ELSE CAST({q} AS VARCHAR) END AS {q}",
+                            g(i)
+                        )
+                    }
+                })
+                .collect();
         for (k, c) in s.cells.iter().enumerate() {
             cols.push(format!("\"__dg_s{k}\" AS {}", c.name.quoted()));
         }
@@ -841,21 +842,20 @@ impl Compiler<'_> {
                 GroupTotals::Subtotals => {}
             }
             if s.totals != GroupTotals::None {
-                let keys: Vec<String> = s
-                    .by
-                    .iter()
-                    .enumerate()
-                    .map(|(i, _)| {
-                        let first = if s.on_top && i > 0 { " DESC" } else { "" };
-                        let raw = format!("\"__dg_r{i}\"");
-                        let key = if s.raw_order {
-                            raw
-                        } else {
-                            format!("CAST({raw} AS VARCHAR)")
-                        };
-                        format!("{}{first}, {key}", g(i))
-                    })
-                    .collect();
+                let keys: Vec<String> =
+                    s.by.iter()
+                        .enumerate()
+                        .map(|(i, _)| {
+                            let first = if s.on_top && i > 0 { " DESC" } else { "" };
+                            let raw = format!("\"__dg_r{i}\"");
+                            let key = if s.raw_order {
+                                raw
+                            } else {
+                                format!("CAST({raw} AS VARCHAR)")
+                            };
+                            format!("{}{first}, {key}", g(i))
+                        })
+                        .collect();
                 let _ = write!(out, " ORDER BY {}", keys.join(", "));
             }
         }

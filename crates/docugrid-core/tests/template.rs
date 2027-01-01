@@ -1225,7 +1225,12 @@ fn a_pivot_table_shows_shares_differences_and_ranks() {
     assert_eq!(
         cells(&mut s, "Parents"),
         [
-            vec!["Region", "Month", "Sum of Balance", "Sum of Balance as share of parent total"],
+            vec![
+                "Region",
+                "Month",
+                "Sum of Balance",
+                "Sum of Balance as share of parent total"
+            ],
             vec!["North", "Feb", "110", "52.38%"],
             vec!["North", "Jan", "100", "47.62%"],
             vec!["North", "Total", "210", "9.13%"],
@@ -1239,7 +1244,12 @@ fn a_pivot_table_shows_shares_differences_and_ranks() {
     assert_eq!(
         cells(&mut s, "Ranks"),
         [
-            vec!["Region", "Month", "Sum of Balance", "Sum of Balance as rank"],
+            vec![
+                "Region",
+                "Month",
+                "Sum of Balance",
+                "Sum of Balance as rank"
+            ],
             vec!["North", "Feb", "110", "1"],
             vec!["North", "Jan", "100", "2"],
             vec!["North", "Total", "210", "2"],

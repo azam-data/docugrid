@@ -394,7 +394,10 @@ fn values_are_shown_as_differences_and_ranks() {
             "share of nothing is no way to show values. Ways: share of grand total",
         ),
         (
-            json!(["Count of Branch as share of grand total", "Max of Branch as share of grand total"]),
+            json!([
+                "Count of Branch as share of grand total",
+                "Max of Branch as share of grand total"
+            ]),
             "Max of Branch doesn't hold numbers, so it can't be shown as share of grand total.",
         ),
         (
@@ -448,7 +451,8 @@ fn values_are_shown_as_differences_and_ranks() {
     let (told, _) = s.dry_run(serde_json::from_value(ask.clone()).unwrap());
     let told = serde_json::to_value(told).unwrap();
     assert!(
-        told.to_string().contains("show Sum of Amount as share of row total"),
+        told.to_string()
+            .contains("show Sum of Amount as share of row total"),
         "{told}"
     );
     let before = data(&mut s);

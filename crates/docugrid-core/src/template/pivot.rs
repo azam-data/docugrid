@@ -317,7 +317,10 @@ impl TemplatePivot {
 }
 
 /// The rows of `m` that `keep` keeps.
-fn pick<'x>(m: &[&'x Vec<CalcValue>], keep: impl Fn(&Vec<CalcValue>) -> bool) -> Vec<&'x Vec<CalcValue>> {
+fn pick<'x>(
+    m: &[&'x Vec<CalcValue>],
+    keep: impl Fn(&Vec<CalcValue>) -> bool,
+) -> Vec<&'x Vec<CalcValue>> {
     m.iter().copied().filter(|r| keep(r)).collect()
 }
 
@@ -502,6 +505,11 @@ type Group<'a> = (Vec<&'a CalcValue>, Vec<&'a Vec<CalcValue>>);
 /// A row made: its labels (fewer for a total) and the rows it sums up.
 type Placed<'a> = (Vec<CalcValue>, Vec<&'a Vec<CalcValue>>);
 
+/// A column's summary of some rows.
+type ValueOf<'f> = dyn Fn(Spec, &[&Vec<CalcValue>]) -> Option<f64> + 'f;
+/// A summary of all the columns of one summary, for some rows.
+type TotalOf<'f> = dyn Fn(usize, &[&Vec<CalcValue>]) -> Option<f64> + 'f;
+
 /// One column of summed up values: its summary, and which of the values that
 /// became columns it is for (none for a Total column or a Group step's).
 #[derive(Clone, Copy)]
@@ -524,8 +532,8 @@ struct Shows<'a, 'r> {
     across: Option<&'a ColumnName>,
     rows_named: &'a [ColumnName],
     all: &'a [&'r Vec<CalcValue>],
-    value: &'a dyn Fn(Spec, &[&Vec<CalcValue>]) -> Option<f64>,
-    total: &'a dyn Fn(usize, &[&Vec<CalcValue>]) -> Option<f64>,
+    value: &'a ValueOf<'a>,
+    total: &'a TotalOf<'a>,
 }
 
 impl Shows<'_, '_> {
@@ -566,9 +574,8 @@ impl Shows<'_, '_> {
         };
         let level = keys.len();
         let under = |len: usize| -> Vec<&Vec<CalcValue>> {
-            let same = |r: &&Vec<CalcValue>| {
-                (0..len).all(|i| compare(&r[self.by[i]], &keys[i]).is_eq())
-            };
+            let same =
+                |r: &&Vec<CalcValue>| (0..len).all(|i| compare(&r[self.by[i]], &keys[i]).is_eq());
             self.all.iter().copied().filter(same).collect()
         };
         match show {
@@ -612,7 +619,8 @@ impl Shows<'_, '_> {
                             }
                         })
                     };
-                    let rows: Vec<&Vec<CalcValue>> = self.all.iter().copied().filter(same).collect();
+                    let rows: Vec<&Vec<CalcValue>> =
+                        self.all.iter().copied().filter(same).collect();
                     if rows.is_empty() {
                         return None;
                     }

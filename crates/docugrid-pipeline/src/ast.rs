@@ -650,7 +650,9 @@ impl ShowAs {
             )));
         }
         if item.chars().count() > limits.max_text_value_chars || item.contains('\0') {
-            return Err(PipelineError::Value("the item compared with is too long".into()));
+            return Err(PipelineError::Value(
+                "the item compared with is too long".into(),
+            ));
         }
         Ok(())
     }

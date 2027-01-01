@@ -45328,6 +45328,144 @@
             "c": [
               {
                 "t": "text",
+                "v": "Show values as shares, differences or ranks"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to each field in Values, the "
+              },
+              {
+                "t": "bold",
+                "v": "Show"
+              },
+              {
+                "t": "text",
+                "v": " list changes what its numbers say. The app works them out from the rows, so a share of an average is of the average of all the rows."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Share of grand total"
+                },
+                {
+                  "t": "text",
+                  "v": ": each number as a part of the total of everything, such as 12% of all deposits."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Share of row total"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Share of column total"
+                },
+                {
+                  "t": "text",
+                  "v": ": as a part of its row's total, or of its column's."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Share of parent total"
+                },
+                {
+                  "t": "text",
+                  "v": ": as a part of the group it is in, such as a branch's part of its region."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Difference from…"
+                },
+                {
+                  "t": "text",
+                  "v": ": pick a field in Rows or Columns and type an item, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Month"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "italic",
+                  "v": "Jan"
+                },
+                {
+                  "t": "text",
+                  "v": ". Each number then shows how far it is from Jan's. "
+                },
+                {
+                  "t": "bold",
+                  "v": "% difference from…"
+                },
+                {
+                  "t": "text",
+                  "v": " shows it as a percentage. Jan itself, and rows where the field is added up, stay empty."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Rank, largest first"
+                },
+                {
+                  "t": "text",
+                  "v": " (or smallest first): each number's place among the rows of its group, 1 for the largest. The grand total has no place."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick "
+              },
+              {
+                "t": "bold",
+                "v": "Share of grand total"
+              },
+              {
+                "t": "text",
+                "v": " for one of them. Its column is then called, for example, "
+              },
+              {
+                "t": "italic",
+                "v": "Sum of Amount as share of grand total"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
                 "v": "Close and open groups"
               }
             ]
@@ -48557,6 +48695,28 @@
                 {
                   "t": "text",
                   "v": " makes a pivot table by the names of the columns. The app works out the figures."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": 'A value can be shown otherwise after "as": '
+                },
+                {
+                  "t": "code",
+                  "v": '"values":["Sum of Amount","Sum of Amount as share of grand total"]'
+                },
+                {
+                  "t": "text",
+                  "v": ". The others are share of row total, share of column total, share of parent total, difference from Month = Jan, % difference from Month = Jan, rank and rank smallest first. The app works them out; that is then the value's name, in "
+                },
+                {
+                  "t": "code",
+                  "v": "formats"
+                },
+                {
+                  "t": "text",
+                  "v": " too."
                 }
               ],
               [
