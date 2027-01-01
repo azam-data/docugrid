@@ -124,9 +124,9 @@ impl TemplatePivot {
         let mut rows = Vec::new();
         let columns;
         if self.columns.is_empty() {
-            let (summed, names, _) = summing_steps(&self.rows, None, &values, totals)?;
-            steps.extend(summed);
-            columns = names;
+            let summed = summing_steps(&self.rows, None, &values, totals)?;
+            steps.extend(summed.steps);
+            columns = summed.columns;
             let cells = |members: &[&Vec<CalcValue>]| {
                 summaries.iter().map(|s| s.of(members)).collect::<Vec<_>>()
             };
@@ -157,9 +157,9 @@ impl TemplatePivot {
                 return Err("has no rows to make columns from".into());
             }
             let across = Some((key, found.as_slice()));
-            let (summed, names, _) = summing_steps(&self.rows, across, &values, totals)?;
-            steps.extend(summed);
-            columns = names;
+            let summed = summing_steps(&self.rows, across, &values, totals)?;
+            steps.extend(summed.steps);
+            columns = summed.columns;
             let cells = |members: &[&Vec<CalcValue>]| {
                 let of = |keep: &dyn Fn(&str) -> bool| -> Vec<_> {
                     let kept = members.iter().copied();

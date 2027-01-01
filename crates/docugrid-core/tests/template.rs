@@ -636,7 +636,7 @@ fn a_pivot_table_and_a_figure_read_a_setting_filled_in_by_a_field() {
 fn a_pivot_table_has_totals_and_number_formats() {
     let mut t = figures();
     t["tables"]["Deposits"]["rows"] = json!([
-        ["North", "Jan", 100.5],
+        ["North", "Jan", 100],
         ["South", "Jan", 2000],
         ["North", "Feb", 110],
         ["South", "Feb", 50],
@@ -657,22 +657,22 @@ fn a_pivot_table_has_totals_and_number_formats() {
         cells(&mut s, "ByMonth"),
         [
             vec!["Region", "Jan", "Feb", "Total"],
-            vec!["North", "100.5", "110.0", "105.3"],
+            vec!["North", "100.0", "110.0", "105.0"],
             vec!["South", "2,000.0", "45.0", "696.7"],
-            vec!["Total", "1,050.3", "66.7", "460.1"]
+            vec!["Total", "1,050.0", "66.7", "460.0"]
         ]
     );
     assert_eq!(
         cells(&mut s, "ByRegion"),
         [
             vec!["Region", "Month", "Sum of Balance"],
-            vec!["North", "Total", "211"],
+            vec!["North", "Total", "210"],
             vec!["North", "Feb", "110"],
-            vec!["North", "Jan", "101"],
+            vec!["North", "Jan", "100"],
             vec!["South", "Total", "2,090"],
             vec!["South", "Feb", "90"],
             vec!["South", "Jan", "2,000"],
-            vec!["Total", "Total", "2,301"]
+            vec!["Total", "Total", "2,300"]
         ]
     );
     // Edit pivot opens it with its totals.

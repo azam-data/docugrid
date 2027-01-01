@@ -511,7 +511,7 @@ impl<H: Host> Session<H> {
         }
         let values = values_or_count(&layout.values);
         let totals = Totals::from(&layout);
-        let (summed, columns, total_columns) = if layout.columns.is_empty() {
+        let summed = if layout.columns.is_empty() {
             summing_steps(&layout.rows, None, &values, totals)?
         } else {
             let all: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
@@ -529,7 +529,7 @@ impl<H: Host> Session<H> {
             let found: Vec<(String, Value)> = found.into_iter().map(|v| (shown(&v), v)).collect();
             summing_steps(&layout.rows, Some((key, &found)), &values, totals)?
         };
-        steps.extend(summed);
+        steps.extend(summed.steps);
         let mut q = self.doc.queries.clone();
         let new = Pipeline {
             id: id.clone(),
@@ -552,8 +552,8 @@ impl<H: Host> Session<H> {
             view: id.to_string(),
             name: table_label(q, id),
             sql_name: sql.map(|(name, _)| name).unwrap_or_default(),
-            columns,
-            total_columns,
+            columns: summed.columns,
+            total_columns: summed.total_columns,
             notes,
         })
     }
@@ -1001,12 +1001,13 @@ mod tests {
         let steps = |totals: Totals, values: &[PivotSummary]| {
             summing_steps(&layout.rows, Some((key.clone(), &found)), values, totals).unwrap()
         };
-        let (_, columns, total) = steps(Totals::from(&layout), &layout.values[..1]);
-        assert_eq!(columns, ["Branch", "Total", "Feb", "Total (2)"]);
-        assert_eq!(total, ["Total (2)"]);
-        let (made, columns, _) = steps(Totals::from(&layout), &layout.values);
+        let one = steps(Totals::from(&layout), &layout.values[..1]);
+        assert_eq!(one.columns, ["Branch", "Total", "Feb", "Total (2)"]);
+        assert_eq!(one.total_columns, ["Total (2)"]);
+        let both = steps(Totals::from(&layout), &layout.values);
+        let made = both.steps;
         assert_eq!(made.len(), 1, "the pivot puts its rows in order: {made:?}");
-        assert_eq!(columns[3], "Total · Sum of Amount (2)");
+        assert_eq!(both.columns[3], "Total · Sum of Amount (2)");
         let formats = column_formats(&layout, &made);
         let formatted: Vec<&str> = formats.iter().map(|(c, _)| c.as_str()).collect();
         assert_eq!(
@@ -1016,7 +1017,7 @@ mod tests {
         assert_eq!(as_shown(&layout, &made).totals, GroupTotals::Grand);
 
         // Before Phase 18: totals in the layout only, and a step to sort.
-        let (old, ..) = steps(Totals::default(), &layout.values);
+        let old = steps(Totals::default(), &layout.values).steps;
         assert_eq!(old.len(), 2);
         assert_eq!(as_shown(&layout, &old).totals, GroupTotals::None);
     }

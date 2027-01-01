@@ -1881,9 +1881,12 @@ Make a pivot table: a Data view that sums up a Calc table or another view. The a
 - **`from`** (text): A Calc table or Data view, by name.
 - `columns` (list of text): Columns whose values become columns.
 - `filters` (list of PivotFilter): Which rows of the table count: a column and the values to `keep`, or the document `setting` whose value to keep.
+- `formats` (list of text): Number formats, as in "Sum of Amount: thousands". One of general, number, thousands, percent, taka, accounting, or a code as in Excel: "Sum of Amount: #,##0.0". The Calc table gets them.
 - `name` (text): Its own name; left out, "Pivot of" and the table's.
 - `rows` (list of text): Columns whose values become the rows.
-- `totals` (`none`, `grand`, `subtotals`): Total rows, when there are no `columns`.
+- `subtotals_on_top` (true or false): With `subtotals`: each stands above its group, not below it.
+- `total_column` (true or false): With `columns`: a Total column too.
+- `totals` (`none`, `grand`, `subtotals`): Total rows: `grand` for one at the end, `subtotals` for one in each group too.
 - `values` (list of text): Sum, Average, Count, Distinct count, Min, Max or Median, "of" and a column. Left out: a count of the rows.
 
 ```json
@@ -1897,14 +1900,17 @@ Change a pivot table; what is left out stays as it is. Charts that read it follo
 - **`pivot`** (text): The pivot table's name.
 - `columns` (list of text)
 - `filters` (list of PivotFilter)
+- `formats` (list of text)
 - `from` (text): Another table or view to read.
 - `name` (text): A new name.
-- `rows` (list of text): All its rows, columns, values or filters, as in `add_pivot`.
+- `rows` (list of text): All its rows, columns, values, filters or formats, as in `add_pivot`.
+- `subtotals_on_top` (true or false)
+- `total_column` (true or false)
 - `totals` (`none`, `grand`, `subtotals`)
 - `values` (list of text)
 
 ```json
-{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"]}
+{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"],"formats":["Sum of Amount: thousands"]}
 ```
 
 ### data_update_view

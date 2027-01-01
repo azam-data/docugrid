@@ -264,16 +264,25 @@ pub(crate) fn format_columns(
     Ok(())
 }
 
-/// The steps that sum up `values` for each of `rows`, and the names of all
-/// columns that they give, and of the Total columns among them. With
-/// `across` (the column whose values become columns, and those values with
-/// their names), a column for each of them.
+/// What [`summing_steps`] makes.
+#[derive(Debug)]
+pub(crate) struct Summed {
+    pub steps: Vec<Step>,
+    /// The names of all the columns that they give.
+    pub columns: Vec<String>,
+    /// Those of them that are Total columns.
+    pub total_columns: Vec<String>,
+}
+
+/// The steps that sum up `values` for each of `rows`. With `across` (the
+/// column whose values become columns, and those values with their names), a
+/// column for each of them.
 pub(crate) fn summing_steps(
     rows: &[ColumnName],
     across: Option<(ColumnName, &[(String, Value)])>,
     values: &[PivotSummary],
     totals: Totals,
-) -> Result<(Vec<Step>, Vec<String>, Vec<String>), String> {
+) -> Result<Summed, String> {
     let total_rows = if rows.is_empty() {
         GroupTotals::None
     } else {
@@ -356,6 +365,9 @@ pub(crate) fn summing_steps(
         });
         steps.push(Step::Sort { by: by.collect() });
     }
-    let total_names = total_names.iter().map(ColumnName::to_string).collect();
-    Ok((steps, columns, total_names))
+    Ok(Summed {
+        steps,
+        columns,
+        total_columns: total_names.iter().map(ColumnName::to_string).collect(),
+    })
 }
