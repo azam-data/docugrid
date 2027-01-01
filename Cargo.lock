@@ -2751,6 +2751,7 @@ name = "docugrid-redteam"
 version = "0.0.1"
 dependencies = [
  "blake3",
+ "brotli",
  "crc32fast",
  "dgd-vault",
  "docugrid-ast",
