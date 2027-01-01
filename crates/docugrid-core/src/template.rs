@@ -448,9 +448,9 @@ fn read_theme(theme: Option<&Value>, report: &mut Report) -> Option<Theme> {
     }
 }
 
-/// How the template's pictures come in, from the pages and the choice that its
-/// theme has. What is wrong with the theme is told by [`read_theme`].
-fn picture_options(theme: Option<&Value>) -> ImportOptions {
+/// How the template's pictures come in, from the pages that its sections use and
+/// the choice in its theme. What is wrong with the theme is told by [`read_theme`].
+fn picture_options(theme: Option<&Value>, document: &Value) -> ImportOptions {
     /// The size of a Master Page, whose pictures are keys at this point.
     #[derive(Deserialize)]
     struct Sheet {
@@ -460,8 +460,12 @@ fn picture_options(theme: Option<&Value>) -> ImportOptions {
         orientation: Orientation,
     }
     let field = |name| theme.and_then(|t| t.get(name));
-    let pages = field("master_pages").and_then(Value::as_object);
-    let sizes = pages.into_iter().flat_map(|p| p.values()).filter_map(|p| {
+    // Without pages of its own it has the usual ones.
+    let usual = || serde_json::to_value(Theme::default().master_pages).ok();
+    let pages = field("master_pages").cloned().or_else(usual);
+    let sections = document.get("sections").and_then(Value::as_array);
+    let sizes = sections.into_iter().flatten().filter_map(|section| {
+        let p = pages.as_ref()?.get(section.get("master_page")?.as_str()?)?;
         let sheet = Sheet::deserialize(p).ok()?;
         Some(sheet.paper.turned_mm(sheet.orientation))
     });
@@ -1019,7 +1023,7 @@ pub fn check(
     }
     let mut assets = Vec::new();
     let mut names = BTreeMap::new();
-    let options = picture_options(file.theme.as_ref());
+    let options = picture_options(file.theme.as_ref(), &file.document);
     for (key, path) in &file.images {
         let at = format!("images.{key}");
         if !is_name(key) {

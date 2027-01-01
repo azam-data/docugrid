@@ -48,6 +48,12 @@ fn ok(s: &mut App, req: &Value) -> Value {
     r
 }
 
+/// What the command says that it would do.
+fn tried(s: &mut App, req: Value) -> String {
+    let (said, _) = s.dry_run(serde_json::from_value(req).unwrap());
+    serde_json::to_string(&said).unwrap()
+}
+
 /// A photo as a camera makes it: 3,200 by 2,400 pixels, hardly packed.
 fn photo() -> Vec<u8> {
     let img = RgbImage::from_fn(3_200, 2_400, |x, y| {
@@ -90,6 +96,10 @@ fn a_photo_is_shrunk_whichever_way_it_comes_in() {
         ..Picks::default()
     });
 
+    // A try says it first, and adds nothing.
+    let would = tried(&mut s, json!({"cmd": "add_image", "data_base64": data}));
+    assert!(would.contains("made smaller"), "{would}");
+
     // From a file, and as bytes: the same picture, once in the file.
     let picked = ok(&mut s, &json!({"cmd": "insert_image"}));
     assert_eq!(
@@ -99,16 +109,6 @@ fn a_photo_is_shrunk_whichever_way_it_comes_in() {
     shrunk(&picked["note"]);
     let added = ok(&mut s, &json!({"cmd": "add_image", "data_base64": data}));
     assert_eq!(added["asset"], picked["asset"]);
-
-    // A try says so too, and adds nothing.
-    let tried = ok(
-        &mut s,
-        &json!({"cmd": "add_image", "data_base64": data, "dry_run": true}),
-    );
-    assert!(
-        tried["would"].to_string().contains("made smaller"),
-        "{tried}"
-    );
 
     let pasted = ok(
         &mut s,
@@ -120,6 +120,17 @@ fn a_photo_is_shrunk_whichever_way_it_comes_in() {
             .to_string()
             .contains(picked["asset"].as_str().unwrap())
     );
+
+    // A landscape page counts once a section is on it.
+    let document = ok(&mut s, &json!({"cmd": "document"}))["document"].clone();
+    let section = &document["sections"][0];
+    ok(
+        &mut s,
+        &json!({"cmd": "set_page_setup", "master_page": section["master_page"],
+            "section": section["id"], "setup": {"orientation": "landscape"}}),
+    );
+    let wide = ok(&mut s, &json!({"cmd": "add_image", "data_base64": data}));
+    assert_eq!(wide["width"], 3_200);
 
     // A template's, as its pages and its choice say.
     let built = |theme: Value| {
@@ -159,17 +170,8 @@ fn a_report_can_keep_full_pictures() {
         ..Picks::default()
     });
     let set = |on: bool| json!({"cmd": "set_full_pictures", "on": on});
-    let tried = ok(
-        &mut s,
-        &json!({"cmd": "set_full_pictures", "on": true, "dry_run": true}),
-    );
-    assert!(
-        tried["would"][0]
-            .as_str()
-            .unwrap()
-            .starts_with("Keep all the pixels"),
-        "{tried}"
-    );
+    let would = tried(&mut s, set(true));
+    assert!(would.contains("Keep all the pixels"), "{would}");
 
     let small = ok(&mut s, &add);
     let r = ok(&mut s, &set(true));

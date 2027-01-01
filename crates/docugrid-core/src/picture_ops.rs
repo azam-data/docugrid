@@ -2,7 +2,7 @@
 //!
 //! **Shrunk:** every picture, from a file, a paste, a command or a template,
 //! comes in with no more pixels than it can show on all of the report's
-//! largest page at 300 dots an inch ([`docugrid_media::import`]). A page
+//! largest page in use at 300 dots an inch ([`docugrid_media::import`]). A page
 //! counts as A4 at least, since a small page is often made larger later.
 //!
 //! **Kept full** where the report says so ([`Session::set_full_pictures`]).
@@ -13,9 +13,9 @@
 
 use dgd_vault::read_limited;
 use docugrid_media::{A4_MM, Asset, Format, ImportOptions, Size, Track};
-use docugrid_typeset::Theme;
+use docugrid_typeset::theme::MasterPage;
 
-use super::{Result, Session};
+use super::{OpenDoc, Result, Session};
 use crate::host::{FileKind, Host};
 use crate::ipc::{ImageView, Response};
 use crate::util::{base64, base64_decode};
@@ -39,9 +39,16 @@ pub(crate) fn import_options(
     }
 }
 
-fn options_of(theme: &Theme) -> ImportOptions {
-    let pages = theme.master_pages.values().map(|page| page.page_size_mm());
-    import_options(pages, theme.keep_full_pictures)
+impl OpenDoc {
+    /// How a picture comes into this file: for the pages that its documents
+    /// use, not for all that could be picked.
+    fn picture_options(&self) -> ImportOptions {
+        let sections = self.package.documents().flat_map(|(_, d)| &d.sections);
+        let pages = sections
+            .filter_map(|s| self.theme.master_pages.get(&s.master_page))
+            .map(MasterPage::page_size_mm);
+        import_options(pages, self.theme.keep_full_pictures)
+    }
 }
 
 /// `4,000 × 3,000 pixels`.
@@ -138,7 +145,7 @@ impl<H: Host> Session<H> {
     pub(super) fn import_picture(&mut self, bytes: &[u8], as_shapes: bool) -> Result<Asset> {
         let options = ImportOptions {
             track: as_shapes.then_some(Track::Vector),
-            ..options_of(&self.doc.theme)
+            ..self.doc.picture_options()
         };
         let asset = docugrid_media::import(bytes, &options).map_err(|e| e.to_string())?;
         self.doc

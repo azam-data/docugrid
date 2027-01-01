@@ -85,7 +85,8 @@ The pipeline shrank photos before (2,480 pixels on the longest side). Now the pa
 
 *Photos (session 3):*
 
-- **The largest size:** all of the sheet of the report's largest master page, as wide as the widest and as tall as the tallest; A4 upright at least, since a
+- **The largest size:** all of the sheet of the largest page that a section of the report is on, as wide as the widest and as tall as the tallest (every new
+  report has a landscape master page that is mostly not used, so those don't count); A4 upright at least, since a
   small page is often made larger. A 4:3 photo on A4: 2,480 x 1,860; upright 2,480 x 3,307.
 - **Enlarged, cropped, moved to a wider page later:** nothing comes back. A full-width photo made for A4 has 212 dpi across a landscape
   page; one cropped to half its width has about 150 dpi on A4. The guide says to keep full pictures for that.
