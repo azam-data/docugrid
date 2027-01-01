@@ -16,7 +16,7 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 ## The five sessions
 
 1. **18-1, first half (done):** total rows with Column fields, a Total column, subtotals on top, number formats.
-2. **18-1, second half:** the three layout forms (compact, outline, tabular), repeated row labels, a blank
+2. **18-1, second half (done):** the three layout forms (compact, outline, tabular), repeated row labels, a blank
    line after each group, groups that open and close.
 3. **18-2, first half:** Show values as: shares, differences, ranks.
 4. **18-2, second half:** the rest of Show values as; standard deviation, variance, product, first, last.
@@ -36,6 +36,27 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
   steps), `format_columns` (called by `load_table`, so at each send and refresh, and by templates).
 - **Window:** `pivotBuilder` and `formatSelect` in `data.js`.
 
+## What session 2 built
+
+- **The look is the report's only** (`docugrid-core/src/pivot_look.rs`): `lay_out` turns the Calc table's cells into the report's table
+  in `ResolvedData::from_workbook`, which the page, the PDF and the Word copy all read. The steps, the Calc table, and so charts, formulas and
+  pivots on the pivot, never see a blank line, a compact label or a closed group. No refresh is needed.
+- **Levels come from where rows stand**, not from the word Total and not from the engine: the step puts the grand total last and each subtotal
+  last (or first) in its group, so the groups can be read exactly (`read_tree`). A table that doesn't fit (changed by hand, not refreshed since
+  the totals changed) is shown as it is in Calc. Steps changed in the Steps Editor drop the pivot layout, and the look with it.
+- **Layout fields:** `form` (`tabular`, `outline`, `compact`), `labels_once`, `blank_lines`, `closed` (each group as its path of labels).
+  Written only when used. Defaults are the old look.
+- **Commands:** `add_pivot` and `change_pivot` took `form`, `repeat_labels`, `blank_lines`; `change_pivot` also `closed`
+  (`["East", "East > Gulshan"]`, the whole list). A change of the look alone takes `put_look`, which asks no engine. `told.rs`
+  says it in words of its own for a dry run. Templates have the first three.
+- **Window:** `pb-form`, `pb-repeat-labels`, `pb-blank-lines` in `data.js`; the cell menu on the page (`pivotGroupItems` in `pagemath.js`,
+  `closeGroups` in `pageedit.js`), from `pivot` in the `live_cell` answer.
+- **`TableData::places`** says which Calc cell each cell of a laid out table shows, so a click finds the right one; `CellStyle::indent` moves a
+  cell's text in, in the PDF and in Word.
+- **Rounding:** `round_to_show` in `docugrid-ast/src/rounding.rs`, used by Calc (`docugrid-calc/src/shown.rs`: every formatted number
+  goes through `CalcWorkbook::shown`) and by chart data labels (`labelled` in `docugrid-charts`). A half goes away from zero, judged on the 15 digits
+  that Excel keeps, so 1.005 shows as 1.01. It also brought back the minus of a last digit of 1: the engine showed -0.1 as 0.1.
+
 ## The points that were settled
 
 - **Old reports look the same.** The old window saved `totals: grand` with Column fields too, where it did nothing.
@@ -51,17 +72,22 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
   with totals sorts them as text, as before (10 before 9), to keep old reports the same; the template's first
   result sorts them as numbers, so it can change at the first refresh. Decide in session 2 or 5.
 
+- **Closed groups need subtotals**, since that is what they show. Other `rows`, or totals without subtotals, open all groups.
+- **The columns in Calc stay as in the steps**: a chart or formula on a pivot names `Region` and `Branch`, never the compact "Region / Branch".
+
 ## Seen on the way, not changed
 
-- Calc shows an exact half rounded to the even digit: 105.25 with `#,##0.0` is 105.2, where Excel shows 105.3. It is
-  Calc's own way with every number format, not the pivot's. Only what is shown, not the value.
+- `TEXT(105.25, "0.0")` in a formula still gives 105.2: that is the engine's own function and a stored value. The numbers on a chart's axis are the
+  chart library's, with one decimal at most, and a half there can still go to the even digit.
+- Tab and Enter on the page go through Calc's cells and step over those that the report doesn't show (`stepCell`). After typing in the cell box, the
+  next cell can be a hidden one; the caret then stays where it was.
+- Merged cells in the data rows of a laid out pivot table are not shown in the report.
 
 ## For the next sessions
 
-- Total rows are told apart only by the word Total in a label column (`is_total` in `session.rs` too, for charts). Layout forms,
-  blank lines and groups that open and close need each row's level: add it in the step (`GROUPING(..)`), not by the word.
-- Blank lines and compact labels must not reach charts, formulas and pivots on the pivot: do them where the Calc
-  table is filled (`load_table`), or as a step that only that path runs.
+- Charts still tell total rows by the word Total (`is_total` in `session.rs`).
+- **Session 5:** sorting by a value, top N and value filters must keep each subtotal last or first in its group and the grand total last, or
+  `read_tree` can't read the groups and the report falls back to the plain table. Number labels in old Group steps with totals: still open.
 - Show values as needs the totals as divisors: work them out in SQL from the same `CASE` expressions, before rows are left out.
 - With several Column fields there is one Total column, no subtotal for each of the first field's values.
 

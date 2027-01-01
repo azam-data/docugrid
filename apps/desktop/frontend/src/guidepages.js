@@ -11105,6 +11105,12 @@ export const GUIDE = {
       ],
       [
        {
+        "t": "text",
+        "v": "An exact half is shown rounded away from zero, as in Excel: with one decimal 105.25 shows as 105.3, and -105.25 as -105.3. Only what you see is rounded; formulas use the whole number."
+       }
+      ],
+      [
+       {
         "t": "bold",
         "v": "Bold"
        },

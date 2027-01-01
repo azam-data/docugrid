@@ -182,6 +182,8 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     // Totals are on for a new pivot; the sum gets a number format.
     await expect(page.locator('#pb-totals')).toHaveValue('grand');
     await expect(page.locator('#pb-subtotals-top')).toBeHidden();
+    // One field in Rows has no groups, so no layout to choose.
+    await expect(page.locator('#pb-form')).toBeHidden();
     await expect(page.locator('#pb-total-column')).toBeChecked();
     await page.selectOption('#pb-values select[aria-label="Number format for Sum of Amount"]', 'number');
     await field('Add Branch to Filters').click();

@@ -19681,12 +19681,17 @@
     const info = await cellInCalc(cell);
     if (info && info.input !== "") await commitCell({ cell, info }, "", cell);
   }
+  var MAX_CELL_STEPS = 300;
   async function stepCell(cell, key3, shift2) {
     const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
     if (info.kind !== "live_cell") return;
-    const next2 = cellStep(cell, key3, shift2, info);
-    if (next2) await placeCell({ block: cell.block, ...next2 });
-    else if (addsRow(cell, key3, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
+    let next2 = cellStep(cell, key3, shift2, info);
+    if (next2) {
+      for (let i2 = 0; next2 && i2 < MAX_CELL_STEPS; i2 += 1) {
+        if (await placeCell({ block: cell.block, ...next2 })) return;
+        next2 = cellStep(next2, key3, shift2, info);
+      }
+    } else if (addsRow(cell, key3, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
   }
   async function placeCell(cell) {
     live.cellTarget = null;
@@ -42050,6 +42055,12 @@
                 {
                   "t": "text",
                   "v": " add or take away one decimal place."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "An exact half is shown rounded away from zero, as in Excel: with one decimal 105.25 shows as 105.3, and -105.25 as -105.3. Only what you see is rounded; formulas use the whole number."
                 }
               ],
               [

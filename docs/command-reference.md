@@ -1879,10 +1879,13 @@ A new view on another pipeline's output, with its own name and steps (the pivot 
 Make a pivot table: a Data view that sums up a Calc table or another view. The app works out the figures. `rows` and `columns` are columns of the table, by name; `values` say what to work out, as in "Sum of Amount", "Average of Rate" or "Count". Then `data_send_to_calc`, with its `view`, makes a table of it for the report.
 
 - **`from`** (text): A Calc table or Data view, by name.
+- `blank_lines` (true or false): A blank line after each group, in the report.
 - `columns` (list of text): Columns whose values become columns.
 - `filters` (list of PivotFilter): Which rows of the table count: a column and the values to `keep`, or the document `setting` whose value to keep.
+- `form` (`tabular`, `outline`, `compact`): The look in the report: `tabular`, a column for each of `rows`; `outline`, with a row for each group's name too; or `compact`, all in one column. The Calc table always keeps every row and label.
 - `formats` (list of text): Number formats, as in "Sum of Amount: thousands". One of general, number, thousands, percent, taka, accounting, or a code as in Excel: "Sum of Amount: #,##0.0". The Calc table gets them.
 - `name` (text): Its own name; left out, "Pivot of" and the table's.
+- `repeat_labels` (true or false): False: a group's label stands only in its first row.
 - `rows` (list of text): Columns whose values become the rows.
 - `subtotals_on_top` (true or false): With `subtotals`: each stands above its group, not below it.
 - `total_column` (true or false): With `columns`: a Total column too.
@@ -1898,11 +1901,15 @@ Make a pivot table: a Data view that sums up a Calc table or another view. The a
 Change a pivot table; what is left out stays as it is. Charts that read it follow; a Calc table made from it does with `refresh_all`.
 
 - **`pivot`** (text): The pivot table's name.
+- `blank_lines` (true or false)
+- `closed` (list of text): All the groups that are closed in the report, by name: `East`, or `East > Gulshan` for a group in a group. They show only their subtotal. An empty list opens all.
 - `columns` (list of text)
 - `filters` (list of PivotFilter)
+- `form` (`tabular`, `outline`, `compact`)
 - `formats` (list of text)
 - `from` (text): Another table or view to read.
 - `name` (text): A new name.
+- `repeat_labels` (true or false)
 - `rows` (list of text): All its rows, columns, values, filters or formats, as in `add_pivot`.
 - `subtotals_on_top` (true or false)
 - `total_column` (true or false)
@@ -1910,7 +1917,7 @@ Change a pivot table; what is left out stays as it is. Charts that read it follo
 - `values` (list of text)
 
 ```json
-{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"],"formats":["Sum of Amount: thousands"]}
+{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"],"formats":["Sum of Amount: thousands"],"form":"compact"}
 ```
 
 ### data_update_view

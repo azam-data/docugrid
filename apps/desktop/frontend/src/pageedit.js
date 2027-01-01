@@ -1412,13 +1412,22 @@ async function clearCell(cell) {
   if (info && info.input !== '') await commitCell({ cell, info }, '', cell);
 }
 
+/** Most cells that are not on the pages to step over at once. */
+const MAX_CELL_STEPS = 300;
+
 /** Tab or Enter outside the box: the caret goes to the next cell. */
 async function stepCell(cell, key, shift) {
   const info = await call('live_cell', { block: cell.block, row: cell.row, col: cell.col });
   if (info.kind !== 'live_cell') return;
-  const next = cellStep(cell, key, shift, info);
-  if (next) await placeCell({ block: cell.block, ...next });
-  else if (addsRow(cell, key, shift, info)) await tableEdit(cell, info, 'row_below', { row: info.rows + 1, col: 0 });
+  let next = cellStep(cell, key, shift, info);
+  if (next) {
+    // The report may not show every cell of a pivot table (a closed group,
+    // the compact form): on to the next one that it does.
+    for (let i = 0; next && i < MAX_CELL_STEPS; i += 1) {
+      if (await placeCell({ block: cell.block, ...next })) return;
+      next = cellStep(next, key, shift, info);
+    }
+  } else if (addsRow(cell, key, shift, info)) await tableEdit(cell, info, 'row_below', { row: info.rows + 1, col: 0 });
 }
 
 /** Puts the caret at the start of `cell`'s text; the caret, or null when
