@@ -34,7 +34,8 @@ use sqlparser::tokenizer::Token;
 use crate::ast::{
     Aggregate, AggregateColumn, BinaryOp, CaseBranch, CompareOp, Condition, DateValue, Expr,
     Function, GroupTotals, Input, JoinColumn, JoinKey, JoinKind, Limits, PivotMeasure, PivotValue,
-    Rename, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
+    Rename, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
+    value_text,
 };
 use crate::names::{ColumnName, Id};
 
@@ -395,6 +396,38 @@ fn aggregate(f: Aggregate, column: Option<&ColumnName>) -> String {
     }
 }
 
+/// A summary with how its values are shown: `SUM(Taka) SHOW RANK`.
+fn shown(f: Aggregate, column: Option<&ColumnName>, show: Option<&ShowAs>) -> W {
+    let mut out = aggregate(f, column);
+    let Some(show) = show else {
+        return Ok(out);
+    };
+    let words = match show {
+        ShowAs::ShareOfGrandTotal => "SHARE OF GRAND TOTAL".to_owned(),
+        ShowAs::ShareOfRowTotal => "SHARE OF ROW TOTAL".to_owned(),
+        ShowAs::ShareOfColumnTotal => "SHARE OF COLUMN TOTAL".to_owned(),
+        ShowAs::ShareOfParentTotal => "SHARE OF PARENT TOTAL".to_owned(),
+        ShowAs::DifferenceFrom { field, item } => format!(
+            "DIFFERENCE FROM {} = {}",
+            name(field),
+            value(&Value::Text(item.clone()))?
+        ),
+        ShowAs::PercentDifferenceFrom { field, item } => format!(
+            "PERCENT DIFFERENCE FROM {} = {}",
+            name(field),
+            value(&Value::Text(item.clone()))?
+        ),
+        ShowAs::Rank {
+            smallest_first: false,
+        } => "RANK".to_owned(),
+        ShowAs::Rank {
+            smallest_first: true,
+        } => "RANK SMALLEST FIRST".to_owned(),
+    };
+    let _ = write!(out, " SHOW {words}");
+    Ok(out)
+}
+
 fn sort_keys(keys: &[SortKey]) -> String {
     keys.iter()
         .map(|k| {
@@ -596,7 +629,7 @@ impl Writer<'_> {
                 for (i, a) in aggregates.iter().enumerate() {
                     out.push(format!(
                         "{} AS {}{}",
-                        aggregate(a.function, a.column.as_ref()),
+                        shown(a.function, a.column.as_ref(), a.show.as_ref())?,
                         name(&a.name),
                         if i + 1 < n { "," } else { "" }
                     ));
@@ -652,17 +685,21 @@ impl Writer<'_> {
                 totals,
                 subtotals_on_top,
                 total_names,
+                show,
             } => {
                 let vs = values
                     .iter()
                     .map(|v| Ok(format!("{} AS {}", value(&v.value)?, name(&v.alias))))
                     .collect::<Result<Vec<_>, String>>()?;
-                let mut using = format!("USING {}", aggregate(*function, column.as_ref()));
+                let mut using = format!(
+                    "USING {}",
+                    shown(*function, column.as_ref(), show.as_ref())?
+                );
                 for m in measures {
                     let _ = write!(
                         using,
                         ", {} AS ({})",
-                        aggregate(m.function, m.column.as_ref()),
+                        shown(m.function, m.column.as_ref(), m.show.as_ref())?,
                         names(&m.names)
                     );
                 }
@@ -1247,6 +1284,53 @@ impl<'a> Reader<'a> {
         Ok(out)
     }
 
+    /// `SHOW ...` after a summary, if it is there.
+    fn show(&mut self) -> R<Option<ShowAs>> {
+        if !self.word("SHOW") {
+            return Ok(None);
+        }
+        if self.words(&["SHARE", "OF"]) {
+            let show = if self.words(&["GRAND", "TOTAL"]) {
+                ShowAs::ShareOfGrandTotal
+            } else if self.words(&["ROW", "TOTAL"]) {
+                ShowAs::ShareOfRowTotal
+            } else if self.words(&["COLUMN", "TOTAL"]) {
+                ShowAs::ShareOfColumnTotal
+            } else if self.words(&["PARENT", "TOTAL"]) {
+                ShowAs::ShareOfParentTotal
+            } else {
+                return Err(format!(
+                    "after SHARE OF, say GRAND TOTAL, ROW TOTAL, COLUMN TOTAL or PARENT TOTAL; \
+                     found {}",
+                    self.found()
+                ));
+            };
+            return Ok(Some(show));
+        }
+        let percent = self.word("PERCENT");
+        if self.words(&["DIFFERENCE", "FROM"]) {
+            let field = self.column()?;
+            self.expect(&Token::Eq)?;
+            let item = value_text(&self.literal()?);
+            return Ok(Some(if percent {
+                ShowAs::PercentDifferenceFrom { field, item }
+            } else {
+                ShowAs::DifferenceFrom { field, item }
+            }));
+        }
+        if !percent && self.word("RANK") {
+            let smallest_first = self.words(&["SMALLEST", "FIRST"]);
+            if !smallest_first {
+                self.words(&["LARGEST", "FIRST"]);
+            }
+            return Ok(Some(ShowAs::Rank { smallest_first }));
+        }
+        Err(format!(
+            "after SHOW, say SHARE OF, DIFFERENCE FROM, PERCENT DIFFERENCE FROM or RANK; found {}",
+            self.found()
+        ))
+    }
+
     fn step(&mut self) -> R<Step> {
         let step = self.step_inner()?;
         self.end()?;
@@ -1300,12 +1384,14 @@ impl<'a> Reader<'a> {
             let mut aggregates = Vec::new();
             loop {
                 let (function, column) = self.aggregate()?;
+                let show = self.show()?;
                 self.expect_word("AS")?;
                 let name = self.column()?;
                 aggregates.push(AggregateColumn {
                     name,
                     function,
                     column,
+                    show,
                 });
                 if !self.token(&Token::Comma) {
                     break;
@@ -1387,9 +1473,11 @@ impl<'a> Reader<'a> {
             self.expect(&Token::RParen)?;
             self.expect_word("USING")?;
             let (function, column) = self.aggregate()?;
+            let show = self.show()?;
             let mut measures = Vec::new();
             while self.token(&Token::Comma) {
                 let (function, column) = self.aggregate()?;
+                let measure_show = self.show()?;
                 self.expect_word("AS")?;
                 self.expect(&Token::LParen)?;
                 let names = self.columns()?;
@@ -1398,6 +1486,7 @@ impl<'a> Reader<'a> {
                     function,
                     column,
                     names,
+                    show: measure_show,
                 });
             }
             let total_names = if self.words(&["TOTAL", "AS"]) {
@@ -1424,6 +1513,7 @@ impl<'a> Reader<'a> {
                 totals,
                 subtotals_on_top,
                 total_names,
+                show,
             });
         }
         if self.word("DISTINCT") {

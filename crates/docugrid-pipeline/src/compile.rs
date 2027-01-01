@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use crate::PipelineError;
 use crate::ast::{
     Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, GroupTotals, Input,
-    JoinKind, Limits, Step, TextOp, Value, ValueType, WindowFunction,
+    JoinKind, Limits, ShowAs, Step, TextOp, Value, ValueType, WindowFunction, value_text,
 };
 use crate::names::{ColumnName, Id, quote_ident};
 use crate::source::{Source, SourceKind};
@@ -252,6 +252,26 @@ impl Compiler<'_> {
                 totals,
                 subtotals_on_top,
             } => {
+                if aggregates.iter().any(|a| a.show.is_some()) {
+                    let cells = aggregates.iter().enumerate().map(|(k, a)| Cell {
+                        sql: agg_sql(a.function, a.column.as_ref().map(ColumnName::quoted)),
+                        name: &a.name,
+                        total: None,
+                        show: a.show.as_ref(),
+                        item: None,
+                        summary: k,
+                    });
+                    let shown = Shown {
+                        by,
+                        cells: cells.collect(),
+                        items: Vec::new(),
+                        pivot_column: None,
+                        totals: *totals,
+                        on_top: *subtotals_on_top,
+                        raw_order: false,
+                    };
+                    return self.shown(&shown, prev);
+                }
                 let mut cols = labels(by, *totals);
                 for a in aggregates {
                     cols.push(format!(
@@ -346,7 +366,12 @@ impl Compiler<'_> {
                 totals,
                 subtotals_on_top,
                 total_names,
+                show,
             } => {
+                let shows = std::iter::once(show.as_ref()).chain(measures.iter().map(|m| m.show.as_ref()));
+                if shows.clone().any(|s| s.is_some()) {
+                    return self.shown_pivot(step, prev, &shows.collect::<Vec<_>>());
+                }
                 let mut cols = labels(rows, *totals);
                 let first: Vec<&ColumnName> = values.iter().map(|v| &v.alias).collect();
                 let summaries = std::iter::once((*function, column.as_ref(), first)).chain(
@@ -548,6 +573,295 @@ impl Compiler<'_> {
         })
     }
 
+    /// A Pivot step with values shown as shares, differences or ranks.
+    fn shown_pivot(
+        &mut self,
+        step: &Step,
+        prev: &str,
+        shows: &[Option<&ShowAs>],
+    ) -> Result<String, PipelineError> {
+        let Step::Pivot {
+            rows,
+            pivot_column,
+            values,
+            function,
+            column,
+            measures,
+            totals,
+            subtotals_on_top,
+            total_names,
+            ..
+        } = step
+        else {
+            return Err(PipelineError::Value("not a pivot".into()));
+        };
+        let first: Vec<&ColumnName> = values.iter().map(|v| &v.alias).collect();
+        let summaries = std::iter::once((*function, column.as_ref(), first)).chain(
+            measures
+                .iter()
+                .map(|m| (m.function, m.column.as_ref(), m.names.iter().collect())),
+        );
+        let key = pivot_column.quoted();
+        let mut items = Vec::new();
+        let mut params = Vec::new();
+        for v in values {
+            params.push(self.param(&v.value)?);
+            items.push(value_text(&v.value));
+        }
+        let mut cells = Vec::new();
+        let mut totals_sql = Vec::new();
+        for (i, (function, column, names)) in summaries.enumerate() {
+            let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
+            let cell = |which: &str| {
+                let case = format!("CASE WHEN {key} {which} THEN {inner} END");
+                if function == Aggregate::Count {
+                    format!("count({case})")
+                } else {
+                    agg_sql(function, Some(case))
+                }
+            };
+            let show = shows.get(i).copied().flatten();
+            for (j, (p, name)) in params.iter().zip(names).enumerate() {
+                cells.push(Cell {
+                    sql: cell(&format!("= {p}")),
+                    name,
+                    total: Some(i),
+                    show,
+                    item: Some(j),
+                    summary: i,
+                });
+            }
+            totals_sql.push(cell(&format!("IN ({})", params.join(", "))));
+            if let Some(name) = total_names.get(i) {
+                cells.push(Cell {
+                    sql: format!("\"__dg_t{i}\""),
+                    name,
+                    total: Some(i),
+                    show,
+                    item: None,
+                    summary: i,
+                });
+            }
+        }
+        let shown = Shown {
+            by: rows,
+            cells,
+            items,
+            pivot_column: Some((pivot_column, totals_sql)),
+            totals: *totals,
+            on_top: *subtotals_on_top,
+            raw_order: true,
+        };
+        self.shown(&shown, prev)
+    }
+
+    /// Summaries with values shown as shares, differences or ranks. Every
+    /// level of the row fields is summed up from the rows (so a share of an
+    /// average is of the average of all the rows, not of the averages), the
+    /// values are worked out over those sums, and then only the rows asked
+    /// for are kept, in the order of [`grouping`].
+    #[allow(clippy::too_many_lines)]
+    fn shown(&mut self, s: &Shown<'_>, prev: &str) -> Result<String, PipelineError> {
+        let n = s.by.len();
+        let g = |i: usize| format!("\"__dg_g{i}\"");
+        let up = "\"__dg_up\"";
+        let v = |k: usize| format!("\"__dg_v{k}\"");
+        let t = |i: usize| format!("\"__dg_t{i}\"");
+        // The grouped rows, with every level.
+        let mut inner: Vec<String> = s.by.iter().map(ColumnName::quoted).collect();
+        for (i, c) in s.by.iter().enumerate() {
+            inner.push(format!("GROUPING({}) AS {}", c.quoted(), g(i)));
+        }
+        let rolled: Vec<String> = (0..n).map(g).collect();
+        let up_sql = if n == 0 {
+            "0".to_owned()
+        } else {
+            let sums: Vec<String> = (0..n)
+                .map(|i| format!("GROUPING({})", s.by[i].quoted()))
+                .collect();
+            sums.join(" + ")
+        };
+        inner.push(format!("{up_sql} AS {up}"));
+        for (k, c) in s.cells.iter().enumerate() {
+            if c.item.is_some() || c.total.is_none() {
+                inner.push(format!("{} AS {}", c.sql, v(k)));
+            }
+        }
+        if let Some((_, totals)) = &s.pivot_column {
+            for (i, sql) in totals.iter().enumerate() {
+                inner.push(format!("{sql} AS {}", t(i)));
+            }
+        }
+        let mut body = format!("SELECT {} FROM {prev}", inner.join(", "));
+        if n > 0 {
+            let sets: Vec<String> = (0..=n).map(|l| format!("({})", list(&s.by[..l]))).collect();
+            let _ = write!(body, " GROUP BY GROUPING SETS ({})", sets.join(", "));
+        }
+        // A row's level: how many of the row fields it has (n for a row of
+        // data, 0 for the grand total); `up` is how many are summed up.
+        let level = |l: usize| n - l;
+        // The value of column `x` in the row of level `l` that the row
+        // belongs to (its group at that level).
+        let at_level = |x: &str, l: usize| {
+            let mut part = Vec::new();
+            for i in 0..l {
+                part.push(s.by[i].quoted());
+                part.push(g(i));
+            }
+            let over = if part.is_empty() {
+                String::new()
+            } else {
+                format!("PARTITION BY {}", part.join(", "))
+            };
+            format!(
+                "max(CASE WHEN {up} = {} THEN {x} END) OVER ({over})",
+                level(l)
+            )
+        };
+        let share = |x: &str, of: &str| format!("CAST({x} AS DOUBLE) / NULLIF({of}, 0)");
+        let mut mid: Vec<String> = vec!["*".to_owned()];
+        // The labels as they are, to sort by (a label of the same name is text).
+        for (i, c) in s.by.iter().enumerate() {
+            mid.push(format!("{} AS \"__dg_r{i}\"", c.quoted()));
+        }
+        for (k, c) in s.cells.iter().enumerate() {
+            // The value itself, and the total of its row (for a Group step,
+            // the value: it has one column).
+            let x = match (c.item, c.total) {
+                (None, Some(i)) => t(i),
+                _ => v(k),
+            };
+            let row_total = c.total.map_or_else(|| x.clone(), t);
+            let out = match c.show {
+                None => x.clone(),
+                Some(ShowAs::ShareOfGrandTotal) => share(&x, &at_level(&row_total, 0)),
+                Some(ShowAs::ShareOfColumnTotal) => share(&x, &at_level(&x, 0)),
+                Some(ShowAs::ShareOfRowTotal) => share(&x, &row_total),
+                Some(ShowAs::ShareOfParentTotal) => {
+                    let mut case = format!("CASE {up}");
+                    for l in 1..=n {
+                        let _ = write!(case, " WHEN {} THEN {}", level(l), at_level(&x, l - 1));
+                    }
+                    let _ = write!(case, " WHEN {n} THEN {x} END");
+                    share(&x, &case)
+                }
+                Some(ShowAs::Rank { smallest_first }) => {
+                    let dir = if *smallest_first { "ASC" } else { "DESC" };
+                    let mut case = format!("CASE WHEN {x} IS NULL THEN NULL");
+                    for l in 1..=n {
+                        let mut part: Vec<String> = rolled.clone();
+                        part.extend(s.by[..l - 1].iter().map(ColumnName::quoted));
+                        let _ = write!(
+                            case,
+                            " WHEN {up} = {} THEN rank() OVER (PARTITION BY {} ORDER BY {x} {dir} NULLS LAST)",
+                            level(l),
+                            part.join(", ")
+                        );
+                    }
+                    case.push_str(" END");
+                    case
+                }
+                Some(ShowAs::DifferenceFrom { field, item })
+                | Some(ShowAs::PercentDifferenceFrom { field, item }) => {
+                    let percent = matches!(c.show, Some(ShowAs::PercentDifferenceFrom { .. }));
+                    let p = self.param(&Value::Text(item.clone()))?;
+                    let (is_base, base, keep) = if let Some(j) =
+                        s.by.iter().position(|b| b == field)
+                    {
+                        // A row field: the row with the item, the others alike.
+                        let label = format!("CAST({} AS VARCHAR)", field.quoted());
+                        let mut part: Vec<String> = s
+                            .by
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| *i != j)
+                            .map(|(_, b)| b.quoted())
+                            .collect();
+                        part.extend(rolled.iter().cloned());
+                        let base = format!(
+                            "max(CASE WHEN {} = 0 AND {label} = {p} THEN {x} END) OVER (PARTITION BY {})",
+                            g(j),
+                            part.join(", ")
+                        );
+                        let keep = format!("{} = 0 AND {label} IS DISTINCT FROM {p}", g(j));
+                        (false, base, keep)
+                    } else {
+                        // The pivot column: the column of the item, the same
+                        // summary. The Total column sums the item up.
+                        let at = s.items.iter().position(|i| i == item);
+                        let base = s.cells.iter().position(|o| {
+                            o.summary == c.summary && o.item.is_some() && o.item == at
+                        });
+                        match (base, c.item) {
+                            (Some(b), Some(i)) if Some(i) != at => (false, v(b), "TRUE".to_owned()),
+                            _ => (true, String::new(), String::new()),
+                        }
+                    };
+                    if is_base {
+                        "NULL".to_owned()
+                    } else if percent {
+                        format!("CASE WHEN {keep} THEN CAST({x} - {base} AS DOUBLE) / NULLIF({base}, 0) END")
+                    } else {
+                        format!("CASE WHEN {keep} THEN {x} - {base} END")
+                    }
+                }
+            };
+            mid.push(format!("{out} AS \"__dg_s{k}\""));
+        }
+        let mid = format!("SELECT {} FROM ({body}) AS \"__dg_a\"", mid.join(", "));
+        // The rows asked for, with their labels, in order.
+        let mut cols: Vec<String> = s
+            .by
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let q = c.quoted();
+                if s.totals == GroupTotals::None {
+                    q
+                } else {
+                    format!(
+                        "CASE WHEN {} = 1 THEN 'Total' ELSE CAST({q} AS VARCHAR) END AS {q}",
+                        g(i)
+                    )
+                }
+            })
+            .collect();
+        for (k, c) in s.cells.iter().enumerate() {
+            cols.push(format!("\"__dg_s{k}\" AS {}", c.name.quoted()));
+        }
+        let mut out = format!("SELECT {} FROM ({mid}) AS \"__dg_b\"", cols.join(", "));
+        if n > 0 {
+            match s.totals {
+                GroupTotals::None => {
+                    let _ = write!(out, " WHERE {up} = 0");
+                }
+                GroupTotals::Grand => {
+                    let _ = write!(out, " WHERE {up} IN (0, {n})");
+                }
+                GroupTotals::Subtotals => {}
+            }
+            if s.totals != GroupTotals::None {
+                let keys: Vec<String> = s
+                    .by
+                    .iter()
+                    .enumerate()
+                    .map(|(i, _)| {
+                        let first = if s.on_top && i > 0 { " DESC" } else { "" };
+                        let raw = format!("\"__dg_r{i}\"");
+                        let key = if s.raw_order {
+                            raw
+                        } else {
+                            format!("CAST({raw} AS VARCHAR)")
+                        };
+                        format!("{}{first}, {key}", g(i))
+                    })
+                    .collect();
+                let _ = write!(out, " ORDER BY {}", keys.join(", "));
+            }
+        }
+        Ok(out)
+    }
+
     fn expr(&mut self, e: &Expr) -> Result<String, PipelineError> {
         Ok(match e {
             Expr::Column { name } => name.quoted(),
@@ -732,6 +1046,36 @@ impl Compiler<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(format!("({})", parts.join(sep)))
     }
+}
+
+/// A column of summed up values, as [`Compiler::shown`] takes it.
+struct Cell<'a> {
+    /// Its aggregate.
+    sql: String,
+    name: &'a ColumnName,
+    /// The summary whose row total it is measured against, for a Pivot step.
+    total: Option<usize>,
+    show: Option<&'a ShowAs>,
+    /// Which of the values that became columns it is for; none for a Total
+    /// column (and a Group step's summaries).
+    item: Option<usize>,
+    /// Which summary it is.
+    summary: usize,
+}
+
+/// The summaries of a Group or Pivot step whose values are shown otherwise.
+struct Shown<'a> {
+    by: &'a [ColumnName],
+    cells: Vec<Cell<'a>>,
+    /// The values that became columns, as text.
+    items: Vec<String>,
+    /// The column whose values became columns, and each summary's total of
+    /// all of them in a row.
+    pivot_column: Option<(&'a ColumnName, Vec<String>)>,
+    totals: GroupTotals,
+    on_top: bool,
+    /// Order the labels by the column itself (as a Pivot step does), not as text.
+    raw_order: bool,
 }
 
 fn unreachable_round() -> String {

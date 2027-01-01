@@ -231,6 +231,9 @@ pub struct PivotSummary {
     /// the table's own stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
+    /// How its values are shown; left out, as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<ShowAs>,
 }
 
 /// Longest number format, in characters.
@@ -275,6 +278,10 @@ impl PivotLayout {
                     || f.chars().any(char::is_control))
             {
                 return Err(bad("a number format has 1 to 100 characters"));
+            }
+            if let Some(show) = &v.show {
+                let fields: Vec<&ColumnName> = self.rows.iter().chain(&self.columns).collect();
+                show.validate(&fields, limits)?;
             }
         }
         Ok(())
@@ -577,6 +584,89 @@ pub struct AggregateColumn {
     /// Input column (omit only for `count`).
     #[serde(default)]
     pub column: Option<ColumnName>,
+    /// How its values are shown; left out, as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<ShowAs>,
+}
+
+/// How the values of a summary are shown (Excel's "Show values as"): worked
+/// out by the data engine from the summary, in the same query. A share is a
+/// fraction (0.25 for 25%), its divisor summed up from the rows themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ShowAs {
+    /// Each value as a share of the grand total.
+    ShareOfGrandTotal,
+    /// Each value as a share of its row's total (of all its columns).
+    ShareOfRowTotal,
+    /// Each value as a share of its column's grand total.
+    ShareOfColumnTotal,
+    /// Each value as a share of the group that it is in (the grand total
+    /// for the first row field).
+    ShareOfParentTotal,
+    /// Each value less the value of `item` in `field`, the other fields the
+    /// same. Empty for `item` itself and where `field` is summed up.
+    DifferenceFrom {
+        /// A row field, or the column whose values became columns.
+        field: ColumnName,
+        /// The item compared with, as text.
+        item: String,
+    },
+    /// The same difference as a share of the value of `item`.
+    PercentDifferenceFrom {
+        /// A row field, or the column whose values became columns.
+        field: ColumnName,
+        /// The item compared with, as text.
+        item: String,
+    },
+    /// Each value's place among the rows of its group, 1 for the largest.
+    Rank {
+        /// 1 for the smallest.
+        #[serde(default, skip_serializing_if = "is_false")]
+        smallest_first: bool,
+    },
+}
+
+impl ShowAs {
+    /// The field and item compared with, for a difference.
+    #[must_use]
+    pub fn compared(&self) -> Option<(&ColumnName, &str)> {
+        match self {
+            Self::DifferenceFrom { field, item } | Self::PercentDifferenceFrom { field, item } => {
+                Some((field, item))
+            }
+            _ => None,
+        }
+    }
+
+    fn validate(&self, fields: &[&ColumnName], limits: &Limits) -> Result<(), PipelineError> {
+        let Some((field, item)) = self.compared() else {
+            return Ok(());
+        };
+        if !fields.contains(&field) {
+            return Err(step_err(format!(
+                "a difference is from an item of a row field or of the pivot column, not of {field}"
+            )));
+        }
+        if item.chars().count() > limits.max_text_value_chars || item.contains('\0') {
+            return Err(PipelineError::Value("the item compared with is too long".into()));
+        }
+        Ok(())
+    }
+}
+
+/// A value as its text: what an item compared with is matched against.
+#[must_use]
+pub fn value_text(v: &Value) -> String {
+    match v {
+        Value::Null(()) => String::new(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => n.to_string(),
+        Value::Text(t) => t.clone(),
+        Value::Date(d) => d.date.clone(),
+    }
 }
 
 /// Join kinds.
@@ -708,6 +798,9 @@ pub struct PivotMeasure {
     pub column: Option<ColumnName>,
     /// One output column name per pivot value.
     pub names: Vec<ColumnName>,
+    /// How its values are shown; left out, as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<ShowAs>,
 }
 
 /// One sort key.
@@ -821,6 +914,9 @@ pub enum Step {
         /// the values above together.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         total_names: Vec<ColumnName>,
+        /// How the first summary's values are shown; left out, as they are.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show: Option<ShowAs>,
     },
     /// Remove duplicate rows.
     Distinct,
@@ -1277,6 +1373,9 @@ impl Step {
                 check_list(aggregates, "aggregates", 1, limits)?;
                 for a in aggregates {
                     check_agg(a.function, a.column.as_ref())?;
+                    if let Some(show) = &a.show {
+                        show.validate(&by.iter().collect::<Vec<_>>(), limits)?;
+                    }
                 }
                 check_unique(
                     by.iter().chain(aggregates.iter().map(|a| &a.name)),
@@ -1294,13 +1393,28 @@ impl Step {
             }
             Step::Pivot {
                 rows,
+                pivot_column,
                 values,
                 function,
                 column,
                 measures,
                 total_names,
+                show,
                 ..
             } => {
+                let fields: Vec<&ColumnName> = rows.iter().chain([pivot_column]).collect();
+                for s in std::iter::once(show).chain(measures.iter().map(|m| &m.show)) {
+                    let Some(s) = s else { continue };
+                    s.validate(&fields, limits)?;
+                    if let Some((field, item)) = s.compared()
+                        && field == pivot_column
+                        && !values.iter().any(|v| value_text(&v.value) == item)
+                    {
+                        return Err(step_err(format!(
+                            "{item:?} is none of the values that became columns"
+                        )));
+                    }
+                }
                 check_list(rows, "row columns", 0, limits)?;
                 check_list(values, "pivot values", 1, limits)?;
                 check_list(measures, "pivot summaries", 0, limits)?;

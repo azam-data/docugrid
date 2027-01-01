@@ -28,8 +28,8 @@ pub use ast::{
     Condition, DATA_QUERIES_VERSION, DataQueries, DateValue, Expr, Function, GroupTotals, Input,
     JoinColumn, JoinKey, JoinKind, Limits, MAX_CHANGE_LOG, MAX_FORMAT_CHARS, MAX_LIMIT_ROWS,
     MAX_LOGGED_SQL_CHARS, MAX_PIPELINE_NAME_CHARS, MAX_RELATIONSHIPS, Pipeline, PivotFilter,
-    PivotForm, PivotLayout, PivotMeasure, PivotSummary, PivotValue, Relationship, Rename, SortKey,
-    Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
+    PivotForm, PivotLayout, PivotMeasure, PivotSummary, PivotValue, Relationship, Rename, ShowAs,
+    SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date, value_text,
 };
 pub use compile::{CompiledQuery, compile, register_view_sql};
 pub use error::PipelineError;
