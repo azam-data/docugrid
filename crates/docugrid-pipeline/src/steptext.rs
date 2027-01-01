@@ -156,6 +156,18 @@ fn reads_as_column(s: &str) -> bool {
 // Writing
 // ---------------------------------------------------------------------------
 
+/// The total rows of a Group or Pivot step; they only go on top when there
+/// are subtotals.
+fn totals_text(totals: GroupTotals, on_top: bool) -> Option<String> {
+    let text = match (totals, on_top) {
+        (GroupTotals::None, _) => return None,
+        (GroupTotals::Grand, _) => "WITH GRAND TOTAL",
+        (GroupTotals::Subtotals, false) => "WITH SUBTOTALS",
+        (GroupTotals::Subtotals, true) => "WITH SUBTOTALS ON TOP",
+    };
+    Some(text.to_owned())
+}
+
 /// Longest step kept on one line when written; a longer one puts each
 /// clause after the first on its own line.
 const ONE_LINE: usize = 80;
@@ -572,6 +584,7 @@ impl Writer<'_> {
                 by,
                 aggregates,
                 totals,
+                subtotals_on_top,
             } => {
                 let head = if by.is_empty() {
                     "GROUP:".to_owned()
@@ -588,11 +601,7 @@ impl Writer<'_> {
                         if i + 1 < n { "," } else { "" }
                     ));
                 }
-                match totals {
-                    GroupTotals::None => {}
-                    GroupTotals::Grand => out.push("WITH GRAND TOTAL".into()),
-                    GroupTotals::Subtotals => out.push("WITH SUBTOTALS".into()),
-                }
+                out.extend(totals_text(*totals, *subtotals_on_top));
                 out
             }
             Step::Join {
@@ -640,6 +649,9 @@ impl Writer<'_> {
                 function,
                 column,
                 measures,
+                totals,
+                subtotals_on_top,
+                total_names,
             } => {
                 let vs = values
                     .iter()
@@ -659,9 +671,13 @@ impl Writer<'_> {
                     format!("VALUES ({})", vs.join(", ")),
                     using,
                 ];
+                if !total_names.is_empty() {
+                    out.push(format!("TOTAL AS ({})", names(total_names)));
+                }
                 if !rows.is_empty() {
                     out.push(format!("ROWS {}", names(rows)));
                 }
+                out.extend(totals_text(*totals, *subtotals_on_top));
                 out
             }
             Step::Window {
@@ -1062,6 +1078,17 @@ impl<'a> Reader<'a> {
         true
     }
 
+    /// The total rows asked for, and whether subtotals go on top.
+    fn totals(&mut self) -> (GroupTotals, bool) {
+        if self.words(&["WITH", "GRAND", "TOTAL"]) {
+            (GroupTotals::Grand, false)
+        } else if self.words(&["WITH", "SUBTOTALS"]) {
+            (GroupTotals::Subtotals, self.words(&["ON", "TOP"]))
+        } else {
+            (GroupTotals::None, false)
+        }
+    }
+
     fn expect_word(&mut self, w: &str) -> R<()> {
         if self.word(w) {
             Ok(())
@@ -1284,17 +1311,12 @@ impl<'a> Reader<'a> {
                     break;
                 }
             }
-            let totals = if self.words(&["WITH", "GRAND", "TOTAL"]) {
-                GroupTotals::Grand
-            } else if self.words(&["WITH", "SUBTOTALS"]) {
-                GroupTotals::Subtotals
-            } else {
-                GroupTotals::None
-            };
+            let (totals, subtotals_on_top) = self.totals();
             return Ok(Step::Group {
                 by,
                 aggregates,
                 totals,
+                subtotals_on_top,
             });
         }
         if self.word("JOIN") {
@@ -1378,11 +1400,20 @@ impl<'a> Reader<'a> {
                     names,
                 });
             }
+            let total_names = if self.words(&["TOTAL", "AS"]) {
+                self.expect(&Token::LParen)?;
+                let names = self.columns()?;
+                self.expect(&Token::RParen)?;
+                names
+            } else {
+                Vec::new()
+            };
             let rows = if self.word("ROWS") {
                 self.columns()?
             } else {
                 Vec::new()
             };
+            let (totals, subtotals_on_top) = self.totals();
             return Ok(Step::Pivot {
                 rows,
                 pivot_column,
@@ -1390,6 +1421,9 @@ impl<'a> Reader<'a> {
                 function,
                 column,
                 measures,
+                totals,
+                subtotals_on_top,
+                total_names,
             });
         }
         if self.word("DISTINCT") {
@@ -2012,6 +2046,9 @@ GROUP BY \"শাখা\", Region: SUM(Taka) AS Total, COUNT(*) AS Rows, COUNT(D
 GROUP: MEDIAN(Total) AS Mid, COUNT(Total) AS N WITH GRAND TOTAL;
 PIVOT Month VALUES ('Jan' AS Jan, 2 AS Feb, DATE '2024-03-01' AS Mar) USING SUM(Taka), MAX(Taka) AS (JanMax, FebMax, MarMax) ROWS Region;
 PIVOT Month VALUES ('Jan' AS Jan) USING COUNT(*);
+PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Taka), COUNT(*) AS (N) TOTAL AS (\"Total\", \"All\") ROWS Region, Code WITH SUBTOTALS ON TOP;
+PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Taka) ROWS Region WITH GRAND TOTAL;
+GROUP BY Region, Code: SUM(Taka) AS T WITH SUBTOTALS ON TOP;
 DISTINCT;
 LIMIT 50;
 UNPIVOT Jan, Feb INTO Month, Amount;
@@ -2025,7 +2062,7 @@ RELATED link1 TAKE Region, Manager AS Boss;
 RELATED link2 REVERSE TAKE \"Related\";
 ";
         let got = round_trip(text);
-        assert_eq!(got.steps.len(), 33);
+        assert_eq!(got.steps.len(), 36);
         assert_eq!(got.off, vec![13]);
         assert!(matches!(
             got.steps[13],

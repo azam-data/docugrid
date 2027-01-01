@@ -178,7 +178,12 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await field('Add Month to Columns').click();
     await field('Add Amount to Values').click();
     await field('Add Amount to Values').click();
-    await page.locator('#pb-values select').nth(1).selectOption('count');
+    await page.locator('#pb-values select[aria-label="Summary for Amount"]').nth(1).selectOption('count');
+    // Totals are on for a new pivot; the sum gets a number format.
+    await expect(page.locator('#pb-totals')).toHaveValue('grand');
+    await expect(page.locator('#pb-subtotals-top')).toBeHidden();
+    await expect(page.locator('#pb-total-column')).toBeChecked();
+    await page.selectOption('#pb-values select[aria-label="Number format for Sum of Amount"]', 'number');
     await field('Add Branch to Filters').click();
     await page.locator('#pb-filters input[aria-label="Keep Sylhet"]').uncheck();
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Create pivot table' }).click();
@@ -190,6 +195,15 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
     await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('20');
     await expect(page.locator('#duckdb-grid-container')).not.toContainText('Sylhet');
+    await expect(head).toContainText('Total · Sum of Amount');
+    await expect(page.locator('#duckdb-grid-container tbody tr').last()).toContainText('Total');
+    // Edit pivot opens it with the same choices.
+    await page.click('#btn-edit-pivot');
+    await expect(page.locator('#pb-values select[aria-label="Number format for Sum of Amount"]')).toHaveValue('number');
+    await expect(page.locator('#pb-total-column')).toBeChecked();
+    await expect(page.locator('#pb-totals')).toHaveValue('grand');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
   });
 
   await test.step('send the pivot to Calc and use it as a source', async () => {

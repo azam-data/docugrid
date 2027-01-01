@@ -154,9 +154,16 @@ pub struct PivotLayout {
     /// Fields in Values, each with its summary.
     #[serde(default)]
     pub values: Vec<PivotSummary>,
-    /// Totals asked for (used when there are rows and no columns).
+    /// Total rows asked for (used when there are rows).
     #[serde(default)]
     pub totals: GroupTotals,
+    /// Each subtotal stands above its group; the grand total stays last.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub subtotals_on_top: bool,
+    /// A Total column after the columns of each summary (used when there are
+    /// columns).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub total_column: bool,
 }
 
 /// A field in a pivot layout's Filters.
@@ -184,7 +191,15 @@ pub struct PivotSummary {
     pub column: Option<ColumnName>,
     /// How it is summarised.
     pub function: Aggregate,
+    /// The number format of its columns in a Calc table made from the pivot:
+    /// a preset (`thousands`) or a code as in Excel (`#,##0.0`). Left out,
+    /// the table's own stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
 }
+
+/// Longest number format, in characters.
+pub const MAX_FORMAT_CHARS: usize = 100;
 
 impl PivotLayout {
     fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
@@ -208,6 +223,13 @@ impl PivotLayout {
         for v in &self.values {
             check_agg(v.function, v.column.as_ref())
                 .map_err(|_| bad("a summary needs a column"))?;
+            if let Some(f) = &v.format
+                && (f.trim().is_empty()
+                    || f.chars().count() > MAX_FORMAT_CHARS
+                    || f.chars().any(char::is_control))
+            {
+                return Err(bad("a number format has 1 to 100 characters"));
+            }
         }
         Ok(())
     }
@@ -695,6 +717,10 @@ pub enum Step {
         /// Grand total or subtotal rows.
         #[serde(default, skip_serializing_if = "is_no_totals")]
         totals: GroupTotals,
+        /// A subtotal stands above its group, not below it; the grand total
+        /// stays last.
+        #[serde(default, skip_serializing_if = "is_false")]
+        subtotals_on_top: bool,
     },
     /// Join another source or pipeline.
     Join {
@@ -737,6 +763,18 @@ pub enum Step {
         /// Further summaries (Excel's several Values fields).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         measures: Vec<PivotMeasure>,
+        /// Grand total or subtotal rows (used when there are row labels).
+        #[serde(default, skip_serializing_if = "is_no_totals")]
+        totals: GroupTotals,
+        /// A subtotal stands above its group, not below it; the grand total
+        /// stays last.
+        #[serde(default, skip_serializing_if = "is_false")]
+        subtotals_on_top: bool,
+        /// The names of the Total columns, one for each summary (the step's
+        /// own first); empty for none. A Total column sums up the rows of all
+        /// the values above together.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        total_names: Vec<ColumnName>,
     },
     /// Remove duplicate rows.
     Distinct,
@@ -1214,6 +1252,7 @@ impl Step {
                 function,
                 column,
                 measures,
+                total_names,
                 ..
             } => {
                 check_list(rows, "row columns", 0, limits)?;
@@ -1234,13 +1273,17 @@ impl Step {
                         ));
                     }
                 }
-                if values.len() * (1 + measures.len()) > limits.max_list_items {
+                if !total_names.is_empty() && total_names.len() != 1 + measures.len() {
+                    return Err(step_err("a pivot needs one Total name per summary"));
+                }
+                if values.len() * (1 + measures.len()) + total_names.len() > limits.max_list_items {
                     return Err(step_err("this pivot makes too many columns"));
                 }
                 check_unique(
                     rows.iter()
                         .chain(values.iter().map(|v| &v.alias))
-                        .chain(measures.iter().flat_map(|m| m.names.iter())),
+                        .chain(measures.iter().flat_map(|m| m.names.iter()))
+                        .chain(total_names),
                     "output columns",
                 )
             }

@@ -15,7 +15,9 @@ use docugrid_pipeline::{
 use serde::{Deserialize, Serialize};
 
 use crate::docsettings::step_value;
-use crate::pivot::{JOINT, filter_step, key_column, summing_steps, values_or_count, words};
+use crate::pivot::{
+    JOINT, Totals, filter_step, key_column, read_format, summing_steps, values_or_count, words,
+};
 
 /// A pivot table. Its result is a table of its own, by its key.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,9 +39,15 @@ pub struct TemplatePivot {
     /// setting whose value to keep.
     #[serde(default)]
     pub filters: Vec<PivotFilter>,
-    /// Total rows, when `columns` is empty.
+    /// Total rows.
     #[serde(default)]
     pub totals: GroupTotals,
+    /// Each subtotal stands above its group.
+    #[serde(default)]
+    pub subtotals_on_top: bool,
+    /// A Total column after the columns of each summary, with `columns`.
+    #[serde(default)]
+    pub total_column: bool,
 }
 
 /// A pivot table made: its steps, and what they give now.
@@ -65,6 +73,8 @@ impl TemplatePivot {
             columns: self.columns.clone(),
             values: self.values.clone(),
             totals: self.totals,
+            subtotals_on_top: self.subtotals_on_top,
+            total_column: self.total_column && !self.columns.is_empty(),
         }
     }
 
@@ -83,6 +93,12 @@ impl TemplatePivot {
         let row_places = places(&self.rows)?;
         let column_places = places(&self.columns)?;
         let values = values_or_count(&self.values);
+        for v in &values {
+            v.format
+                .as_deref()
+                .map_or(Ok(()), |f| read_format(f).map(drop))?;
+        }
+        let totals = Totals::from(&self.layout());
         let summaries = values
             .iter()
             .map(|v| Summary::new(v, source))
@@ -108,19 +124,13 @@ impl TemplatePivot {
         let mut rows = Vec::new();
         let columns;
         if self.columns.is_empty() {
-            let (summed, names) = summing_steps(&self.rows, None, &values, self.totals)?;
+            let (summed, names, _) = summing_steps(&self.rows, None, &values, totals)?;
             steps.extend(summed);
             columns = names;
-            let group = Groups {
-                by: &row_places,
-                summaries: &summaries,
-                totals: if self.rows.is_empty() {
-                    GroupTotals::None
-                } else {
-                    self.totals
-                },
+            let cells = |members: &[&Vec<CalcValue>]| {
+                summaries.iter().map(|s| s.of(members)).collect::<Vec<_>>()
             };
-            group.rows(&mut Vec::new(), &kept, &mut rows);
+            Groups::new(&row_places, &cells, totals).rows(&mut Vec::new(), &kept, &mut rows);
         } else {
             let key = key_column(&self.columns, &source.columns, &mut steps)?;
             let label = |r: &[CalcValue]| {
@@ -147,23 +157,24 @@ impl TemplatePivot {
                 return Err("has no rows to make columns from".into());
             }
             let across = Some((key, found.as_slice()));
-            let (summed, names) = summing_steps(&self.rows, across, &values, self.totals)?;
+            let (summed, names, _) = summing_steps(&self.rows, across, &values, totals)?;
             steps.extend(summed);
             columns = names;
-            for (keys, members) in grouped(&row_places, &kept) {
-                let mut out: Vec<CellInput> = keys.iter().map(|v| input(v)).collect();
+            let cells = |members: &[&Vec<CalcValue>]| {
+                let of = |keep: &dyn Fn(&str) -> bool| -> Vec<_> {
+                    let kept = members.iter().copied();
+                    kept.filter(|r| keep(&label(r))).collect()
+                };
+                let mut out = Vec::new();
                 for s in &summaries {
-                    for (name, _) in &found {
-                        let cell: Vec<_> = members
-                            .iter()
-                            .copied()
-                            .filter(|r| label(r) == *name)
-                            .collect();
-                        out.push(s.of(&cell));
+                    out.extend(found.iter().map(|(name, _)| s.of(&of(&|l| l == name))));
+                    if totals.column {
+                        out.push(s.of(&of(&|l| !l.is_empty())));
                     }
                 }
-                rows.push(out);
-            }
+                out
+            };
+            Groups::new(&row_places, &cells, totals).rows(&mut Vec::new(), &kept, &mut rows);
         }
         Ok(Made {
             steps,
@@ -261,15 +272,36 @@ impl Summary {
     }
 }
 
-/// A Group step: its rows, with the totals asked for.
+/// A Group or Pivot step: its rows, with the totals asked for.
 struct Groups<'a> {
     by: &'a [usize],
-    summaries: &'a [Summary],
+    /// What stands after the labels, for some rows of the source.
+    cells: &'a dyn Fn(&[&Vec<CalcValue>]) -> Vec<CellInput>,
     totals: GroupTotals,
+    on_top: bool,
 }
 
-impl Groups<'_> {
-    /// Adds the rows of the groups inside `keys`, then their total.
+impl<'a> Groups<'a> {
+    fn new(
+        by: &'a [usize],
+        cells: &'a dyn Fn(&[&Vec<CalcValue>]) -> Vec<CellInput>,
+        totals: Totals,
+    ) -> Self {
+        let rows = if by.is_empty() {
+            GroupTotals::None
+        } else {
+            totals.rows
+        };
+        Self {
+            by,
+            cells,
+            totals: rows,
+            on_top: totals.on_top,
+        }
+    }
+
+    /// Adds the rows of the groups inside `keys`, and their total below or
+    /// above them; the grand total is the last.
     fn rows(
         &self,
         keys: &mut Vec<CalcValue>,
@@ -277,21 +309,30 @@ impl Groups<'_> {
         out: &mut Vec<Vec<CellInput>>,
     ) {
         let depth = keys.len();
+        let inner = depth < self.by.len();
         let total = match self.totals {
             GroupTotals::None => false,
             GroupTotals::Grand => depth == 0,
             GroupTotals::Subtotals => true,
         };
-        if depth < self.by.len() {
+        let above = inner && total && self.on_top && depth > 0;
+        if above {
+            out.push(self.row(keys, members));
+        }
+        if inner {
             for (key, inside) in grouped(&self.by[depth..=depth], members) {
                 keys.extend(key.into_iter().cloned());
                 self.rows(keys, &inside, out);
                 keys.truncate(depth);
             }
-            if !total {
+            if !total || above {
                 return;
             }
         }
+        out.push(self.row(keys, members));
+    }
+
+    fn row(&self, keys: &[CalcValue], members: &[&Vec<CalcValue>]) -> Vec<CellInput> {
         let mut row: Vec<CellInput> = keys
             .iter()
             .map(|k| match k {
@@ -303,8 +344,8 @@ impl Groups<'_> {
             })
             .collect();
         row.resize(self.by.len(), CellInput::Text("Total".into()));
-        row.extend(self.summaries.iter().map(|s| s.of(members)));
-        out.push(row);
+        row.extend((self.cells)(members));
+        row
     }
 }
 

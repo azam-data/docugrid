@@ -304,6 +304,7 @@ impl<H: Host> Session<H> {
                 by: Vec::new(),
                 aggregates,
                 totals: docugrid_pipeline::GroupTotals::None,
+                subtotals_on_top: false,
             });
         }
         let out = match self.engine()?.request(&WorkerRequest::Preview {
@@ -694,6 +695,7 @@ impl<H: Host> Session<H> {
                         column: None,
                     }],
                     totals: docugrid_pipeline::GroupTotals::None,
+                    subtotals_on_top: false,
                 },
             ];
             if repeated {

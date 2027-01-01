@@ -14057,6 +14057,44 @@ export const GUIDE = {
       [
        {
         "t": "text",
+        "v": "Below the areas, choose the totals:"
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Total rows"
+       },
+       {
+        "t": "text",
+        "v": ": none, a grand total at the end, or a subtotal for each group too. "
+       },
+       {
+        "t": "bold",
+        "v": "Subtotals above their group"
+       },
+       {
+        "t": "text",
+        "v": " puts each one first, before the rows that it adds up."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Total column"
+       },
+       {
+        "t": "text",
+        "v": ": a last column that adds up the others. It is there when a field is in Columns."
+       }
+      ],
+      [
+       {
+        "t": "text",
         "v": "Click "
        },
        {
@@ -14098,6 +14136,47 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to each field in Values you can also pick a "
+      },
+      {
+       "t": "bold",
+       "v": "number format"
+      },
+      {
+       "t": "text",
+       "v": ", such as "
+      },
+      {
+       "t": "italic",
+       "v": "1,234"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "italic",
+       "v": "12.34%"
+      },
+      {
+       "t": "text",
+       "v": ", or "
+      },
+      {
+       "t": "bold",
+       "v": "Own code…"
+      },
+      {
+       "t": "text",
+       "v": " to type one as in Excel. The table in Calc and the report shows the numbers that way, and keeps it when the data is refreshed. The Data Panel shows them as they are."
       }
      ]
     },

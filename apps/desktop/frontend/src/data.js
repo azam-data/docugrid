@@ -181,6 +181,12 @@ const WINDOWS = {
 };
 const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median'];
 const TOTALS = { none: 'No totals', grand: 'Grand total row', subtotals: 'Subtotals and grand total' };
+/** What a Group or Pivot step says of its totals. */
+const totalsText = (s) =>
+  [s.totals && s.totals !== 'none' ? TOTALS[s.totals] + (s.subtotals_on_top ? ', subtotals on top' : '') : '', s.total_names && s.total_names.length ? 'Total column' : '']
+    .filter(Boolean)
+    .map((t) => ` · ${t}`)
+    .join('');
 
 function inputName(input) {
   if (!input || !data.view) return 'another source';
@@ -204,7 +210,7 @@ function stepText(s) {
     case 'calculated_column':
       return ['Add column', `${s.name} = ${exprText(s.expr)}`];
     case 'group': {
-      const totals = s.totals && s.totals !== 'none' ? ` · ${TOTALS[s.totals]}` : '';
+      const totals = totalsText(s);
       return ['Group', `by ${s.by.join(', ') || '(all)'}: ${s.aggregates.map((a) => `${a.name} = ${a.function}(${a.column || ''})`).join(', ')}${totals}`];
     }
     case 'join':
@@ -219,7 +225,7 @@ function stepText(s) {
     case 'pivot':
       return [
         'Pivot',
-        `${s.pivot_column} → ${s.values.map((v) => v.as).join(', ')} (${s.function}${s.column ? ` of ${s.column}` : ''}${s.measures && s.measures.length ? ` and ${s.measures.length} more` : ''})`,
+        `${s.pivot_column} → ${s.values.map((v) => v.as).join(', ')} (${s.function}${s.column ? ` of ${s.column}` : ''}${s.measures && s.measures.length ? ` and ${s.measures.length} more` : ''})${totalsText(s)}`,
       ];
     case 'unpivot':
       return ['Unpivot', `${s.columns.join(', ')} → ${s.name}, ${s.value}`];
@@ -549,6 +555,7 @@ const STEP_FORMS = {
       if (fn !== 'count') agg.column = $('sf-col').value;
       const step = { op: 'group', by: chosenCols('sf-cols'), aggregates: [agg, ...(s ? s.aggregates.slice(1) : [])] };
       if ($('sf-totals').value !== 'none') step.totals = $('sf-totals').value;
+      if (step.totals === 'subtotals' && s && s.subtotals_on_top) step.subtotals_on_top = true;
       return step;
     },
   },
@@ -781,6 +788,12 @@ const STEP_FORMS = {
           step.measures = old.measures;
         } else toast('The other summaries were dropped because the values changed. Build it again with Pivot table to keep several.');
       }
+      // So do the totals; a Total column for each summary that is left.
+      if (old && old.totals && step.rows.length) {
+        step.totals = old.totals;
+        if (old.subtotals_on_top) step.subtotals_on_top = true;
+      }
+      if (old && old.total_names && old.total_names.length) step.total_names = old.total_names.slice(0, 1 + (step.measures || []).length);
       return step;
     },
   },
@@ -980,6 +993,8 @@ function pipelineLabel(p) {
   return s ? s.display_name : p.input;
 }
 
+/** Number formats of a value field, by the names that `add_pivot` takes. */
+const PIVOT_FORMATS = { '': 'Format: not set', general: 'General', thousands: '1,234', number: '1,234.56', percent: '12.34%', taka: '৳1,234.56', accounting: '(1,234.56)' };
 const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', count_distinct: 'Distinct count', min: 'Min', max: 'Max', median: 'Median' };
 // Each area has a letter and a colour: the field list's buttons and the
 // area boxes share them, so a field name keeps the room.
@@ -1023,6 +1038,39 @@ function viewAndDependents(id) {
   return out;
 }
 
+/** The number format of a value field: a preset, or a code of one's own. */
+function formatSelect(item, label) {
+  const own = Boolean(item.format) && !(item.format in PIVOT_FORMATS);
+  const code = h('input', {
+    type: 'text',
+    class: 'pb-format-code',
+    value: own ? item.format.trim() : '',
+    maxlength: 100,
+    placeholder: '#,##0.0',
+    'aria-label': `Format code for ${label}`,
+    title: 'A number format code as in Excel, such as #,##0.0 or 0.0%',
+    oninput: (e) => (item.format = e.target.value || ' '),
+  });
+  const pick = h(
+    'select',
+    {
+      class: 'pb-format',
+      'aria-label': `Number format for ${label}`,
+      title: 'How the numbers look in the Calc table and the report. The Data panel shows them as they are.',
+      onchange: (e) => {
+        const typed = e.target.value === 'own';
+        item.format = typed ? code.value || ' ' : e.target.value;
+        show(code, typed);
+        if (typed) code.focus();
+      },
+    },
+    Object.entries(PIVOT_FORMATS).map(([v, l]) => option(v, l, v === (item.format || ''))),
+    option('own', 'Own code…', own),
+  );
+  show(code, own);
+  return [pick, code];
+}
+
 /** The pipeline whose pivot the Edit pivot button opens, if any. */
 function editablePivot() {
   const p = currentPipeline();
@@ -1063,7 +1111,12 @@ async function pivotBuilder(edit = null) {
   if (editing) nameBox.value = editing.name || '';
   const fieldList = h('div', { id: 'pb-fields', class: 'pb-fields' });
   const boxes = Object.fromEntries(AREAS.map(([key]) => [key, h('div', { id: `pb-${key}`, class: 'pb-chips' })]));
-  const totals = choice('pb-totals', TOTALS, 'grand', 'Totals');
+  const totals = choice('pb-totals', TOTALS, 'grand', 'Total rows');
+  const tick = (id, checked, text) => h('label', { class: 'check-row' }, h('input', { type: 'checkbox', id, checked }), ' ', text);
+  const onTop = tick('pb-subtotals-top', false, 'Subtotals above their group');
+  const totalColumn = tick('pb-total-column', true, 'Total column');
+  const isTicked = (label) => label.querySelector('input').checked;
+  totals.addEventListener('change', () => draw());
   // The values in a field, ticked where `keep` has them (all without it).
   const listValues = async (item, keep = null) => {
     const r = await call('pivot_fields', { from: pb.source, values_of: item.column });
@@ -1126,6 +1179,7 @@ async function pivotBuilder(edit = null) {
           },
           Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn)),
         ),
+        formatSelect(item, label),
       );
     }
     parts.push(
@@ -1197,7 +1251,9 @@ async function pivotBuilder(edit = null) {
     for (const [key, title] of AREAS) {
       fill(boxes[key], pb[key].length ? pb[key].map((item, i) => chip(key, title, item, i)) : h('div', { class: 'muted' }, 'None'));
     }
-    show(totals.parentElement, !pb.cols.length && pb.rows.length > 0);
+    show(totals.parentElement, pb.rows.length > 0);
+    show(onTop, pb.rows.length > 1 && totals.value === 'subtotals');
+    show(totalColumn, pb.cols.length > 0);
   }
 
   async function loadFields() {
@@ -1225,8 +1281,10 @@ async function pivotBuilder(edit = null) {
     const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
     pb.rows = saved.rows.filter(has).map((column) => ({ column }));
     pb.cols = saved.columns.filter(has).map((column) => ({ column }));
-    pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
+    pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function, format: v.format || '' }));
     totals.value = saved.totals || 'grand';
+    onTop.querySelector('input').checked = Boolean(saved.subtotals_on_top);
+    totalColumn.querySelector('input').checked = Boolean(saved.total_column);
     for (const f of saved.filters.filter((x) => has(x.column))) {
       const item = { column: f.column, values: null, ticked: new Set(), more: false, setting: f.setting };
       pb.filters.push(item);
@@ -1255,7 +1313,7 @@ async function pivotBuilder(edit = null) {
         ),
       ),
     ),
-    h('label', { class: 'pb-totals' }, caption('Totals'), totals),
+    h('div', { class: 'pb-totals-row' }, h('label', { class: 'pb-totals' }, caption('Total rows'), totals), onTop, totalColumn),
   );
 
   async function create(close, thenChart = false) {
@@ -1288,7 +1346,23 @@ async function pivotBuilder(edit = null) {
       const all = f.ticked.size === f.values.length && !f.more;
       filters.push({ column: f.column, keep: all ? [] : [...f.ticked].map((k) => JSON.parse(k)) });
     }
-    const ask = { from: pb.source, name, rows, columns: cols, values: pb.values.map(summaryLabel), filters, totals: totals.value };
+    const blank = pb.values.find((v) => v.format !== undefined && v.format !== '' && !v.format.trim());
+    if (blank) {
+      toast(`Type the number format of ${summaryLabel(blank)}, or pick another.`, 'error');
+      return;
+    }
+    const ask = {
+      from: pb.source,
+      name,
+      rows,
+      columns: cols,
+      values: pb.values.map(summaryLabel),
+      filters,
+      totals: totals.value,
+      subtotals_on_top: rows.length > 1 && totals.value === 'subtotals' && isTicked(onTop),
+      total_column: cols.length > 0 && isTicked(totalColumn),
+      formats: pb.values.filter((v) => v.format).map((v) => `${summaryLabel(v)}: ${v.format}`),
+    };
     const r = editing ? await callInOrder('change_pivot', { pivot: editing.id, ...ask }) : await callInOrder('add_pivot', ask);
     if (r.kind !== 'pivot_table') {
       toast(r.message, 'error');
@@ -1314,7 +1388,7 @@ async function pivotBuilder(edit = null) {
     if (thenChart) {
       // Labels from the first Rows field, a series for every other column.
       const category = rows.find((c) => r.columns.includes(c)) || '';
-      emit('new-chart', { view: id, name, category, values: r.columns.filter((c) => !rows.includes(c)) });
+      emit('new-chart', { view: id, name, category, values: r.columns.filter((c) => !rows.includes(c) && !(r.total_columns || []).includes(c)) });
     }
   }
 
@@ -1749,7 +1823,7 @@ const STEP_WORDS = [
   'on', 'take', 'pivot', 'values', 'using', 'rows', 'distinct', 'sort', 'desc', 'asc', 'limit', 'append', 'source', 'view',
   'unpivot', 'into', 'change', 'type', 'to', 'number', 'whole', 'text', 'date', 'true', 'or', 'false', 'fill', 'down',
   'split', 'at', 'replace', 'with', 'in', 'and', 'not', 'is', 'null', 'as', 'case', 'when', 'then', 'else', 'end', 'over',
-  'partition', 'order', 'grand', 'total', 'subtotals', 'match_case', 'related', 'reverse',
+  'partition', 'order', 'grand', 'total', 'subtotals', 'top', 'match_case', 'related', 'reverse',
 ];
 /** Functions a step line may call (the same list the step forms use). */
 const STEP_FUNCTIONS = [
@@ -1771,6 +1845,7 @@ const STEP_EXAMPLES = [
   '    WITH GRAND TOTAL;',
   'JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss;   APPEND other_view;',
   "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch;",
+  "PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Amount) TOTAL AS (Sum) ROWS Region, Branch WITH SUBTOTALS ON TOP;",
   'UNPIVOT Jan, Feb INTO Month, Amount;   SORT BY Total DESC;   LIMIT 100;   DISTINCT;',
   "CHANGE TYPE Amount TO NUMBER;   FILL DOWN Branch;   SPLIT Code AT '-' INTO Part1, Part2;",
   'REPLACE NULL WITH 0 IN Jan, Feb;',

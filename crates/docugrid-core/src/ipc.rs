@@ -1714,9 +1714,21 @@ pub enum Request {
         /// or the document `setting` whose value to keep.
         #[serde(default)]
         filters: Vec<PivotFilter>,
-        /// Total rows, when there are no `columns`.
+        /// Total rows: `grand` for one at the end, `subtotals` for one in each
+        /// group too.
         #[serde(default)]
         totals: GroupTotals,
+        /// With `subtotals`: each stands above its group, not below it.
+        #[serde(default)]
+        subtotals_on_top: bool,
+        /// With `columns`: a Total column too.
+        #[serde(default)]
+        total_column: bool,
+        /// Number formats, as in "Sum of Amount: thousands". One of general,
+        /// number, thousands, percent, taka, accounting, or a code as in
+        /// Excel: "Sum of Amount: #,##0.0". The Calc table gets them.
+        #[serde(default)]
+        formats: Vec<String>,
     },
     /// Change a pivot table; what is left out stays as it is. Charts that read
     /// it follow; a Calc table made from it does with `refresh_all`.
@@ -1729,7 +1741,7 @@ pub enum Request {
         /// A new name.
         #[serde(default)]
         name: Option<String>,
-        /// All its rows, columns, values or filters, as in `add_pivot`.
+        /// All its rows, columns, values, filters or formats, as in `add_pivot`.
         #[serde(default)]
         rows: Option<Vec<String>>,
         #[serde(default)]
@@ -1740,6 +1752,12 @@ pub enum Request {
         filters: Option<Vec<PivotFilter>>,
         #[serde(default)]
         totals: Option<GroupTotals>,
+        #[serde(default)]
+        subtotals_on_top: Option<bool>,
+        #[serde(default)]
+        total_column: Option<bool>,
+        #[serde(default)]
+        formats: Option<Vec<String>>,
     },
     /// Replace a view's name, steps and pivot layout (Edit pivot). Charts
     /// that read the view are refreshed.
@@ -3124,6 +3142,9 @@ pub enum Response {
         sql_name: String,
         /// Its columns: the rows' first.
         columns: Vec<String>,
+        /// Those of them that are Total columns.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        total_columns: Vec<String>,
         /// What to know about it, in words.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         notes: Vec<String>,

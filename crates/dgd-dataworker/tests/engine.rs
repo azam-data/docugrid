@@ -470,6 +470,44 @@ fn part_3_steps_run_against_duckdb() {
     assert_eq!(cols, ["Gulshan · A", "Gulshan · B", "n GA", "n GB"]);
     assert_eq!(rows, [["100", "50", "1", "1"]], "{rows:?}");
 
+    // Total rows and Total columns of a pivot (Phase 18).
+    e.import_text(
+        &id("deals"),
+        "Region\tBranch\tMonth\tAmount\nEast\t9\tJan\t10\nEast\t9\tJan\t30\nEast\t10\tFeb\t5\n\
+         West\t2\tJan\t7\nWest\t2\tMar\t100\n",
+        Delimiter::Auto,
+        None,
+    )
+    .unwrap();
+    let pivot = |more: serde_json::Value| {
+        let mut step = json!({"op": "pivot", "rows": ["Region", "Branch"], "pivot_column": "Month",
+            "values": [{"value": "Jan", "as": "Jan"}, {"value": "Feb", "as": "Feb"}],
+            "function": "average", "column": "Amount", "total_names": ["Total"]});
+        let more = more.as_object().unwrap().clone();
+        step.as_object_mut().unwrap().extend(more);
+        json!([step])
+    };
+    let (cols, rows) = run_steps(&mut e, pivot(json!({"totals": "subtotals"})));
+    assert_eq!(cols, ["Region", "Branch", "Jan", "Feb", "Total"]);
+    // Averages of the rows, not of the cells; March is not among the columns.
+    // Branch 9 stands before 10.
+    let (a, b, east) = (
+        ["East", "9", "20", "", "20"],
+        ["East", "10", "", "5", "5"],
+        ["East", "Total", "20", "5", "15"],
+    );
+    let (c, west, all) = (
+        ["West", "2", "7", "", "7"],
+        ["West", "Total", "7", "", "7"],
+        ["Total", "Total", "15.666666666666666", "5", "13"],
+    );
+    assert_eq!(rows, [a, b, east, c, west, all], "{rows:?}");
+    let on_top = json!({"totals": "subtotals", "subtotals_on_top": true});
+    let (_, rows) = run_steps(&mut e, pivot(on_top));
+    assert_eq!(rows, [east, a, b, west, c, all], "{rows:?}");
+    let (_, rows) = run_steps(&mut e, pivot(json!({"totals": "grand"})));
+    assert_eq!(rows, [a, b, c, all], "{rows:?}");
+
     // Append matches columns by name; a switched-off step is skipped.
     let q = queries(json!({
         "version": 1,

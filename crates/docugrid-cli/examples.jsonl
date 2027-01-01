@@ -165,7 +165,7 @@
 {"cmd":"data_add_view","input":"view1","name":"Large loans","steps":[{"op":"filter","condition":{"kind":"compare","op":"gt","left":{"kind":"column","name":"Amount"},"right":{"kind":"literal","value":1000}}}]}
 {"cmd":"pivot_fields","from":"Loans"}
 {"cmd":"add_pivot","from":"Loans","name":"By branch","rows":["Branch"],"values":["Sum of Amount"],"totals":"grand"}
-{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"]}
+{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"],"formats":["Sum of Amount: thousands"]}
 {"cmd":"data_update_view","view":"view2","name":"First loans","steps":[{"op":"limit","count":2}]}
 {"cmd":"data_set_steps","pipeline":"view1","steps":[{"op":"sort","by":[{"column":"Amount","descending":true}]}]}
 {"cmd":"data_steps_text","pipeline":"view1"}

@@ -250,18 +250,9 @@ impl Compiler<'_> {
                 by,
                 aggregates,
                 totals,
+                subtotals_on_top,
             } => {
-                let label = |c: &ColumnName| {
-                    let q = c.quoted();
-                    format!(
-                        "CASE WHEN GROUPING({q}) = 1 THEN 'Total' ELSE CAST({q} AS VARCHAR) END AS {q}"
-                    )
-                };
-                let mut cols: Vec<String> = if *totals == GroupTotals::None {
-                    by.iter().map(ColumnName::quoted).collect()
-                } else {
-                    by.iter().map(label).collect()
-                };
+                let mut cols = labels(by, *totals);
                 for a in aggregates {
                     cols.push(format!(
                         "{} AS {}",
@@ -269,31 +260,11 @@ impl Compiler<'_> {
                         a.name.quoted()
                     ));
                 }
-                let mut s = format!("SELECT {} FROM {prev}", cols.join(", "));
-                match (totals, by.is_empty()) {
-                    (_, true) => {}
-                    (GroupTotals::None, false) => {
-                        let _ = write!(s, " GROUP BY {}", list(by));
-                    }
-                    (GroupTotals::Grand, false) => {
-                        let _ = write!(s, " GROUP BY GROUPING SETS (({}), ())", list(by));
-                    }
-                    (GroupTotals::Subtotals, false) => {
-                        let _ = write!(s, " GROUP BY ROLLUP ({})", list(by));
-                    }
-                }
-                if *totals != GroupTotals::None && !by.is_empty() {
-                    // Each group's rows, then its subtotal; the grand total last.
-                    let keys: Vec<String> = by
-                        .iter()
-                        .map(|c| {
-                            let q = c.quoted();
-                            format!("GROUPING({q}), {q}")
-                        })
-                        .collect();
-                    let _ = write!(s, " ORDER BY {}", keys.join(", "));
-                }
-                s
+                format!(
+                    "SELECT {} FROM {prev}{}",
+                    cols.join(", "),
+                    grouping(by, *totals, *subtotals_on_top, |q| q.to_owned())
+                )
             }
             Step::Join {
                 right,
@@ -372,33 +343,46 @@ impl Compiler<'_> {
                 function,
                 column,
                 measures,
+                totals,
+                subtotals_on_top,
+                total_names,
             } => {
-                let mut cols: Vec<String> = rows.iter().map(ColumnName::quoted).collect();
+                let mut cols = labels(rows, *totals);
                 let first: Vec<&ColumnName> = values.iter().map(|v| &v.alias).collect();
                 let summaries = std::iter::once((*function, column.as_ref(), first)).chain(
                     measures
                         .iter()
                         .map(|m| (m.function, m.column.as_ref(), m.names.iter().collect())),
                 );
-                for (function, column, names) in summaries {
-                    for (v, name) in values.iter().zip(names) {
-                        let p = self.param(&v.value)?;
-                        let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
-                        let case =
-                            format!("CASE WHEN {} = {p} THEN {inner} END", pivot_column.quoted());
-                        let agg = if function == Aggregate::Count {
+                let key = pivot_column.quoted();
+                for (i, (function, column, names)) in summaries.enumerate() {
+                    let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
+                    let cell = |which: &str| {
+                        let case = format!("CASE WHEN {key} {which} THEN {inner} END");
+                        if function == Aggregate::Count {
                             format!("count({case})")
                         } else {
                             agg_sql(function, Some(case))
-                        };
-                        cols.push(format!("{agg} AS {}", name.quoted()));
+                        }
+                    };
+                    let mut all = Vec::new();
+                    for (v, name) in values.iter().zip(names) {
+                        let p = self.param(&v.value)?;
+                        cols.push(format!("{} AS {}", cell(&format!("= {p}")), name.quoted()));
+                        all.push(p);
+                    }
+                    // Worked out from the rows, not from the columns beside
+                    // it: an average or a count of different values doesn't add up.
+                    if let Some(name) = total_names.get(i) {
+                        let any = format!("IN ({})", all.join(", "));
+                        cols.push(format!("{} AS {}", cell(&any), name.quoted()));
                     }
                 }
-                let mut s = format!("SELECT {} FROM {prev}", cols.join(", "));
-                if !rows.is_empty() {
-                    let _ = write!(s, " GROUP BY {}", list(rows));
-                }
-                s
+                format!(
+                    "SELECT {} FROM {prev}{}",
+                    cols.join(", "),
+                    grouping(rows, *totals, *subtotals_on_top, |q| format!("min({q})"))
+                )
             }
             Step::Distinct => format!("SELECT DISTINCT * FROM {prev}"),
             Step::Sort { by } => {
@@ -760,6 +744,52 @@ fn list(cols: &[ColumnName]) -> String {
         .map(ColumnName::quoted)
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The label columns of grouped rows; a total row says "Total" in those that
+/// it sums up.
+fn labels(by: &[ColumnName], totals: GroupTotals) -> Vec<String> {
+    let label = |c: &ColumnName| {
+        let q = c.quoted();
+        if totals == GroupTotals::None {
+            return q;
+        }
+        format!("CASE WHEN GROUPING({q}) = 1 THEN 'Total' ELSE CAST({q} AS VARCHAR) END AS {q}")
+    };
+    by.iter().map(label).collect()
+}
+
+/// `GROUP BY` with the totals asked for and, with totals, the order: each
+/// group's rows, then its subtotal (or the subtotal first); the grand total
+/// last. `key` is what a label is sorted by: with totals the plain name means
+/// the label made text, so 10 comes before 9; inside a function it means the
+/// column itself. A Group step keeps the first, as in the reports there are.
+fn grouping(
+    by: &[ColumnName],
+    totals: GroupTotals,
+    on_top: bool,
+    key: impl Fn(&str) -> String,
+) -> String {
+    if by.is_empty() {
+        return String::new();
+    }
+    let all = list(by);
+    let sets = match totals {
+        GroupTotals::None => return format!(" GROUP BY {all}"),
+        GroupTotals::Grand => format!("GROUPING SETS (({all}), ())"),
+        GroupTotals::Subtotals => format!("ROLLUP ({all})"),
+    };
+    let keys: Vec<String> = by
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let q = c.quoted();
+            // Only the grand total sums up the first label.
+            let first = if on_top && i > 0 { " DESC" } else { "" };
+            format!("GROUPING({q}){first}, {}", key(&q))
+        })
+        .collect();
+    format!(" GROUP BY {sets} ORDER BY {}", keys.join(", "))
 }
 
 fn agg_sql(f: Aggregate, col: Option<String>) -> String {

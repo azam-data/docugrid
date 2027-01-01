@@ -633,6 +633,62 @@ fn a_pivot_table_and_a_figure_read_a_setting_filled_in_by_a_field() {
 }
 
 #[test]
+fn a_pivot_table_has_totals_and_number_formats() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"] = json!([
+        ["North", "Jan", 100.5],
+        ["South", "Jan", 2000],
+        ["North", "Feb", 110],
+        ["South", "Feb", 50],
+        ["South", "Feb", 40]
+    ]);
+    t["pivots"]["ByMonth"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [{ "column": "Balance", "function": "average", "format": "#,##0.0" }],
+        "totals": "grand", "total_column": true });
+    t["pivots"]["ByRegion"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [{ "column": "Balance", "function": "sum", "format": "thousands" }],
+        "totals": "subtotals", "subtotals_on_top": true });
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut s = session(Vec::new());
+    s.start_from_template(built.expect("built"))
+        .expect("a report");
+    assert_eq!(
+        cells(&mut s, "ByMonth"),
+        [
+            vec!["Region", "Jan", "Feb", "Total"],
+            vec!["North", "100.5", "110.0", "105.3"],
+            vec!["South", "2,000.0", "45.0", "696.7"],
+            vec!["Total", "1,050.3", "66.7", "460.1"]
+        ]
+    );
+    assert_eq!(
+        cells(&mut s, "ByRegion"),
+        [
+            vec!["Region", "Month", "Sum of Balance"],
+            vec!["North", "Total", "211"],
+            vec!["North", "Feb", "110"],
+            vec!["North", "Jan", "101"],
+            vec!["South", "Total", "2,090"],
+            vec!["South", "Feb", "90"],
+            vec!["South", "Jan", "2,000"],
+            vec!["Total", "Total", "2,301"]
+        ]
+    );
+    // Edit pivot opens it with its totals.
+    let data = call(&mut s, &json!({ "cmd": "data_state" })).to_string();
+    assert!(data.contains("\"total_names\":[\"Total\"]"), "{data}");
+    assert!(data.contains("\"format\":\"thousands\""), "{data}");
+
+    t["pivots"]["ByMonth"]["values"][0]["format"] = json!("pretty");
+    let text = messages(&check(&t).0);
+    assert!(
+        text.contains("pivots.ByMonth: pretty is no number format"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_value_filled_in_is_never_a_formula() {
     let mut s = report_of_figures("=1+1");
     assert_eq!(cells(&mut s, "Limits")[1][1], "=1+1");

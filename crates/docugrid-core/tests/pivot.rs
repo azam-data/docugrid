@@ -166,7 +166,11 @@ fn a_pivot_table_is_made_changed_and_undone_by_name() {
     assert_eq!(r["columns"], json!(["Branch", "Feb", "Jan"]), "{r}");
     assert_eq!(
         rows(&mut s, &view)[1],
-        json!([["Dhaka", "20", "10"], ["Sylhet", null, "5"]])
+        json!([
+            ["Dhaka", "20", "10"],
+            ["Sylhet", null, "5"],
+            ["Total", "20", "15"]
+        ])
     );
     let r = ok(
         &mut s,
@@ -271,4 +275,107 @@ fn an_unclear_pivot_table_changes_nothing_and_lists_the_choices() {
         &json!({"cmd": "change_pivot", "pivot": "By branch", "from": "By branch"}),
     );
     assert!(said.contains("can't read it"), "{said}");
+}
+
+#[test]
+fn totals_and_number_formats_reach_the_calc_table() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "Grid", "rows": ["Branch"],
+            "columns": ["Month"], "values": ["Sum of Amount", "Count"], "totals": "grand",
+            "total_column": true, "formats": ["sum of amount: #,##0.0"]}),
+    );
+    assert_eq!(
+        r["total_columns"],
+        json!(["Total · Sum of Amount", "Total · Count"]),
+        "{r}"
+    );
+    let view = r["view"].clone();
+    assert_eq!(
+        rows(&mut s, &view),
+        json!([
+            [
+                "Branch",
+                "Feb · Sum of Amount",
+                "Jan · Sum of Amount",
+                "Total · Sum of Amount",
+                "Feb · Count",
+                "Jan · Count",
+                "Total · Count"
+            ],
+            [
+                ["Dhaka", "20", "10", "30", "1", "1", "2"],
+                ["Sylhet", null, "5", "5", "0", "1", "1"],
+                ["Total", "20", "15", "35", "1", "2", "3"]
+            ]
+        ])
+    );
+    let shown = |s: &mut App| {
+        ok(
+            s,
+            &json!({"cmd": "data_send_to_calc", "pipeline": view, "table": "Grid"}),
+        );
+        let state = ok(s, &json!({"cmd": "outline", "table": "Grid"}));
+        let sheet = state["tables"][0]["sheet"].clone();
+        let r = ok(
+            s,
+            &json!({"cmd": "calc_cells", "sheet": sheet, "top": 2, "left": 4, "rows": 3, "cols": 4}),
+        );
+        json!([r["cells"][2][0]["text"], r["cells"][2][3]["text"]])
+    };
+    assert_eq!(shown(&mut s), json!(["35.0", "3"]));
+
+    // A summary that stays keeps its format; a list of formats replaces them all.
+    ok(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "Grid", "values": ["Count", "Sum of Amount"]}),
+    );
+    let layout = |s: &mut App| {
+        let data = data(s);
+        let all = data["pipelines"].as_array().unwrap().clone();
+        all.last().unwrap()["pivot"].clone()
+    };
+    assert_eq!(layout(&mut s)["values"][1]["format"], "#,##0.0");
+    ok(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "Grid", "formats": ["Count: number"]}),
+    );
+    let now = layout(&mut s);
+    assert_eq!(
+        json!([now["values"][0]["format"], now["values"][1]["format"]]),
+        json!(["number", null])
+    );
+    // One step of undo.
+    ok(&mut s, &json!({"cmd": "undo"}));
+    assert_eq!(layout(&mut s)["values"][1]["format"], "#,##0.0");
+
+    for (more, why) in [
+        (
+            json!({"formats": ["Sum of Rate: number"]}),
+            "No value called Sum of Rate. Values here: Count, Sum of Amount.",
+        ),
+        (
+            json!({"formats": ["Count: pretty"]}),
+            "pretty is no number format. Formats: general, number",
+        ),
+        (
+            json!({"subtotals_on_top": true}),
+            "no subtotals to put on top",
+        ),
+        (
+            json!({"columns": [], "total_column": true}),
+            "A Total column needs columns",
+        ),
+    ] {
+        let mut req = json!({"cmd": "change_pivot", "pivot": "Grid"});
+        let more = more.as_object().unwrap().clone();
+        req.as_object_mut().unwrap().extend(more);
+        let said = refused(&mut s, &req);
+        assert!(said.contains(why), "{req}: {said}");
+    }
 }

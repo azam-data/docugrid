@@ -21,6 +21,7 @@ use super::{Report, is_name, replace_places};
 use crate::calcdoc::add_table_sheet;
 use crate::docsettings::calc_values;
 use crate::ipc::SeriesColumn;
+use crate::pivot::{column_formats, format_columns};
 use crate::samples;
 use crate::session::{empty_queries, fill_from_table, new_spec};
 
@@ -760,11 +761,12 @@ fn add_pivot(
     made.queries.pipelines.push(Pipeline {
         id: view.clone(),
         input: PipelineInput::Pipeline(input),
-        steps: result.steps,
+        steps: result.steps.clone(),
         off: Vec::new(),
         name: Some(name.to_owned()),
         pivot: Some(pivot.layout()),
     });
+    let layout = pivot.layout();
     let calc = &mut made.calc;
     let table = (|| {
         calc.check_free_name(name, None)?;
@@ -779,6 +781,7 @@ fn add_pivot(
             },
             result.rows,
         )?;
+        format_columns(calc, name, &column_formats(&layout, &result.steps))?;
         calc.set_table_source(name, Some(view.to_string()))
     })();
     table.map_err(|e: CalcError| e.to_string())

@@ -11,11 +11,16 @@ A **pivot table** turns a long list into a short summary, such as total deposits
    - **C** (Columns): the labels across the top, such as *Month*.
    - **V** (Values): the numbers in the middle, such as *Amount*. Pick how to work them out next to the field, such as sum or count.
    - **F** (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out.
-4. Click **Create pivot table**.
+4. Below the areas, choose the totals:
+   - **Total rows**: none, a grand total at the end, or a subtotal for each group too. **Subtotals above their group** puts each one first, before the rows that it adds up.
+   - **Total column**: a last column that adds up the others. It is there when a field is in Columns.
+5. Click **Create pivot table**.
 
 ![The pivot table builder with fields placed in Rows, Columns and Values](img/pivot.jpg)
 
 The pivot table appears as a new source, such as *Pivot of Sales*. Send it to Calc to use it in the report: see [Bring in data](data-sources.md).
+
+Next to each field in Values you can also pick a **number format**, such as *1,234* or *12.34%*, or **Own code…** to type one as in Excel. The table in Calc and the report shows the numbers that way, and keeps it when the data is refreshed. The Data Panel shows them as they are.
 
 To change it later, pick it and click **Edit pivot**, then **Save pivot**.
 

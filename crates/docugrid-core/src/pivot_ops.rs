@@ -19,8 +19,8 @@ use super::{Result, Session, table_label};
 use crate::host::Host;
 use crate::ipc::{PivotField, Request, Response};
 use crate::pivot::{
-    SUMMARIES, Taken, column_name, filter_step, free_name, key_column, summing_steps,
-    values_or_count,
+    SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name, key_column, label,
+    read_format, summing_steps, values_or_count,
 };
 
 /// What a pivot table is to be; what is `None` stays as it is.
@@ -33,6 +33,9 @@ pub(super) struct PivotAsk {
     pub values: Option<Vec<String>>,
     pub filters: Option<Vec<PivotFilter>>,
     pub totals: Option<GroupTotals>,
+    pub subtotals_on_top: Option<bool>,
+    pub total_column: Option<bool>,
+    pub formats: Option<Vec<String>>,
 }
 
 /// A column that a pivot table can use.
@@ -175,6 +178,7 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
         return Ok(PivotSummary {
             column: None,
             function: Aggregate::Count,
+            format: None,
         });
     }
     let split = lower.find(" of ").map(|at| (&lower[..at], at + 4));
@@ -196,6 +200,7 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
         return Ok(PivotSummary {
             column: Some(field.name.clone()),
             function,
+            format: None,
         });
     }
     let Some((function, at)) = known else {
@@ -222,6 +227,7 @@ fn read_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
     Ok(PivotSummary {
         column: Some(field.name.clone()),
         function,
+        format: None,
     })
 }
 
@@ -474,7 +480,7 @@ impl<H: Host> Session<H> {
             }
             let name = ask.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
             let name = name.map_or(was, str::to_owned);
-            let layout = old.pivot.unwrap_or_default();
+            let layout = as_shown(&old.pivot.unwrap_or_default(), &old.steps);
             s.put_pivot(&old.id, source, name, &ask, layout)
         })
     }
@@ -504,8 +510,9 @@ impl<H: Host> Session<H> {
             steps.extend(filter_step(f));
         }
         let values = values_or_count(&layout.values);
-        let (summed, columns) = if layout.columns.is_empty() {
-            summing_steps(&layout.rows, None, &values, layout.totals)?
+        let totals = Totals::from(&layout);
+        let (summed, columns, total_columns) = if layout.columns.is_empty() {
+            summing_steps(&layout.rows, None, &values, totals)?
         } else {
             let all: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
             let key = key_column(&layout.columns, &all, &mut steps)?;
@@ -520,7 +527,7 @@ impl<H: Host> Session<H> {
                 ));
             }
             let found: Vec<(String, Value)> = found.into_iter().map(|v| (shown(&v), v)).collect();
-            summing_steps(&layout.rows, Some((key, &found)), &values, layout.totals)?
+            summing_steps(&layout.rows, Some((key, &found)), &values, totals)?
         };
         steps.extend(summed);
         let mut q = self.doc.queries.clone();
@@ -546,6 +553,7 @@ impl<H: Host> Session<H> {
             name: table_label(q, id),
             sql_name: sql.map(|(name, _)| name).unwrap_or_default(),
             columns,
+            total_columns,
             notes,
         })
     }
@@ -599,6 +607,38 @@ impl<H: Host> Session<H> {
     }
 }
 
+/// Gives the summaries the number formats asked for, each as "Sum of Amount:
+/// thousands"; the others have none.
+fn set_formats(values: &mut [PivotSummary], formats: &[String]) -> Result<()> {
+    for v in values.iter_mut() {
+        v.format = None;
+    }
+    for text in formats {
+        let text = text.trim();
+        // The longest name that fits: a column's name can hold a colon.
+        let fits = |name: &String| {
+            let rest = text.get(name.len()..)?.trim_start().strip_prefix(':')?;
+            let same = text[..name.len()].to_lowercase() == name.to_lowercase();
+            same.then(|| (name.clone(), rest))
+        };
+        let names: Vec<String> = values.iter().map(label).collect();
+        let found = names.iter().filter_map(fits);
+        let Some((name, format)) = found.max_by_key(|(name, _)| name.len()) else {
+            let asked = text.split(':').next().unwrap_or("").trim();
+            return Err(format!(
+                "{} Write its name, a colon and the format, as in \u{201c}{}: thousands\u{201d}.",
+                no_such("value", asked, "Values here", &names),
+                names.first().map_or("Sum of Amount", String::as_str)
+            ));
+        };
+        let format = read_format(format)?;
+        for v in values.iter_mut().filter(|v| label(v) == name) {
+            v.format = Some(format.clone());
+        }
+    }
+    Ok(())
+}
+
 /// The layout asked for, with the names as the columns have them. A column
 /// that a saved layout has and the source no longer has is left out, with a
 /// note.
@@ -630,11 +670,19 @@ fn read_layout(
         Some(columns) => named(columns)?,
         None => was.columns.into_iter().filter(&mut there).collect(),
     };
-    let values = match &ask.values {
-        Some(values) => values
-            .iter()
-            .map(|v| read_summary(v, fields))
-            .collect::<Result<_>>()?,
+    let mut values: Vec<PivotSummary> = match &ask.values {
+        Some(values) => {
+            let mut read = values
+                .iter()
+                .map(|v| read_summary(v, fields))
+                .collect::<Result<Vec<_>>>()?;
+            // A summary that stays keeps its number format.
+            for v in &mut read {
+                let same = |w: &&PivotSummary| w.function == v.function && w.column == v.column;
+                v.format = was.values.iter().find(same).and_then(|w| w.format.clone());
+            }
+            read
+        }
         None => {
             let kept = was.values.into_iter();
             kept.filter(|v| v.column.as_ref().is_none_or(&mut there))
@@ -657,12 +705,28 @@ fn read_layout(
             .filter(|f| there(&f.column))
             .collect(),
     };
+    if let Some(formats) = &ask.formats {
+        if values.is_empty() && !formats.is_empty() {
+            values = values_or_count(&values);
+        }
+        set_formats(&mut values, formats)?;
+    }
+    let totals = ask.totals.unwrap_or(was.totals);
+    if ask.subtotals_on_top == Some(true) && totals != GroupTotals::Subtotals {
+        return Err("There are no subtotals to put on top. Give totals: subtotals.".into());
+    }
+    if ask.total_column == Some(true) && columns.is_empty() {
+        return Err("A Total column needs columns. Name at least one column in columns.".into());
+    }
     let layout = PivotLayout {
         filters,
         rows,
+        total_column: ask.total_column.unwrap_or(was.total_column) && !columns.is_empty(),
         columns,
         values,
-        totals: ask.totals.unwrap_or(was.totals),
+        totals,
+        subtotals_on_top: ask.subtotals_on_top.unwrap_or(was.subtotals_on_top)
+            && totals == GroupTotals::Subtotals,
     };
     if !gone.is_empty() {
         notes.push(format!(
@@ -706,6 +770,7 @@ impl From<Field> for PivotField {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::pivot::column_formats;
 
     fn fields() -> Vec<Field> {
         let field = |name: &str, kind: &str| Field {
@@ -837,6 +902,123 @@ mod tests {
             let said = read_layout(&ask, was.clone(), &fields(), &mut notes).unwrap_err();
             assert!(said.contains(why), "{said}");
         }
+    }
+
+    /// What `ask` makes of `was`.
+    fn read(ask: &PivotAsk, was: &PivotLayout) -> Result<PivotLayout> {
+        read_layout(ask, was.clone(), &fields(), &mut Vec::new())
+    }
+
+    #[test]
+    fn totals_and_formats_are_asked_for_by_name() {
+        let ask = PivotAsk {
+            rows: names(&["Branch", "Region"]),
+            columns: names(&["Month"]),
+            values: names(&["Amount", "Count", "Count of Branch"]),
+            totals: Some(GroupTotals::Subtotals),
+            subtotals_on_top: Some(true),
+            total_column: Some(true),
+            formats: names(&["Count : 0", "sum of amount: Thousands"]),
+            ..PivotAsk::default()
+        };
+        let made = read(&ask, &PivotLayout::default()).unwrap();
+        let formats = |l: &PivotLayout| -> Vec<Option<String>> {
+            l.values.iter().map(|v| v.format.clone()).collect()
+        };
+        assert_eq!(
+            formats(&made),
+            [Some("thousands".into()), Some("0".into()), None]
+        );
+        assert!(made.subtotals_on_top && made.total_column);
+        // What no longer applies goes: no columns, no subtotals.
+        let fewer = PivotAsk {
+            columns: names(&[]),
+            totals: Some(GroupTotals::Grand),
+            values: names(&["Count", "Max of Amount"]),
+            ..PivotAsk::default()
+        };
+        let less = read(&fewer, &made).unwrap();
+        assert!(!less.subtotals_on_top && !less.total_column);
+        assert_eq!(formats(&less), [Some("0".into()), None]);
+
+        let of = |formats: &[&str]| PivotAsk {
+            formats: names(formats),
+            ..PivotAsk::default()
+        };
+        assert_eq!(formats(&read(&of(&[]), &made).unwrap()), [None, None, None]);
+        for (ask, why) in [
+            (
+                of(&["Average of Amount: 0"]),
+                "No value called Average of Amount. Values here: Sum of Amount, Count, Count of Branch.",
+            ),
+            (of(&["Sum of Amount"]), "a colon and the format"),
+            (
+                of(&["Count: percnt"]),
+                "percnt is no number format. Formats: general, number, thousands",
+            ),
+            (of(&["Count:"]), "An empty text is no number format"),
+            (
+                PivotAsk {
+                    totals: Some(GroupTotals::Grand),
+                    subtotals_on_top: Some(true),
+                    ..PivotAsk::default()
+                },
+                "no subtotals to put on top",
+            ),
+            (
+                PivotAsk {
+                    columns: names(&[]),
+                    total_column: Some(true),
+                    ..PivotAsk::default()
+                },
+                "needs columns",
+            ),
+        ] {
+            let said = read(&ask, &made).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
+    }
+
+    #[test]
+    fn the_steps_have_the_totals_and_an_old_pivot_keeps_its_look() {
+        let layout = read(
+            &PivotAsk {
+                rows: names(&["Branch"]),
+                columns: names(&["Month"]),
+                values: names(&["Amount", "Count"]),
+                totals: Some(GroupTotals::Grand),
+                total_column: Some(true),
+                formats: names(&["Count: 0"]),
+                ..PivotAsk::default()
+            },
+            &PivotLayout::default(),
+        )
+        .unwrap();
+        // A month called Total leaves the Total column another name.
+        let key = column_name("Month").unwrap();
+        let found = [("Total", "a"), ("Feb", "b")]
+            .map(|(name, v)| (name.to_owned(), Value::Text(v.to_owned())));
+        let steps = |totals: Totals, values: &[PivotSummary]| {
+            summing_steps(&layout.rows, Some((key.clone(), &found)), values, totals).unwrap()
+        };
+        let (_, columns, total) = steps(Totals::from(&layout), &layout.values[..1]);
+        assert_eq!(columns, ["Branch", "Total", "Feb", "Total (2)"]);
+        assert_eq!(total, ["Total (2)"]);
+        let (made, columns, _) = steps(Totals::from(&layout), &layout.values);
+        assert_eq!(made.len(), 1, "the pivot puts its rows in order: {made:?}");
+        assert_eq!(columns[3], "Total · Sum of Amount (2)");
+        let formats = column_formats(&layout, &made);
+        let formatted: Vec<&str> = formats.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(
+            formatted,
+            ["Total · Count", "Feb · Count", "Total · Count (2)"]
+        );
+        assert_eq!(as_shown(&layout, &made).totals, GroupTotals::Grand);
+
+        // Before Phase 18: totals in the layout only, and a step to sort.
+        let (old, ..) = steps(Totals::default(), &layout.values);
+        assert_eq!(old.len(), 2);
+        assert_eq!(as_shown(&layout, &old).totals, GroupTotals::None);
     }
 
     #[test]

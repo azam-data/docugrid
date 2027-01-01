@@ -5,9 +5,11 @@
 
 use std::collections::BTreeSet;
 
+use docugrid_calc::{CalcError, CalcWorkbook, CellRange, FormatChange};
 use docugrid_pipeline::{
     Aggregate, AggregateColumn, ColumnName, CompareOp, Condition, Expr, Function, GroupTotals,
-    PivotFilter, PivotMeasure, PivotSummary, PivotValue, SortKey, Step, Value,
+    MAX_FORMAT_CHARS, PivotFilter, PivotLayout, PivotMeasure, PivotSummary, PivotValue, SortKey,
+    Step, Value,
 };
 
 /// Between the parts of a column name made of several values.
@@ -67,6 +69,7 @@ pub(crate) fn values_or_count(values: &[PivotSummary]) -> Vec<PivotSummary> {
         return vec![PivotSummary {
             column: None,
             function: Aggregate::Count,
+            format: None,
         }];
     }
     values.to_vec()
@@ -123,15 +126,160 @@ pub(crate) fn key_column(
     Ok(name)
 }
 
+/// The totals of a pivot table.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Totals {
+    /// Total rows.
+    pub rows: GroupTotals,
+    /// Subtotals stand above their group.
+    pub on_top: bool,
+    /// A Total column for each summary.
+    pub column: bool,
+}
+
+impl From<&PivotLayout> for Totals {
+    fn from(l: &PivotLayout) -> Self {
+        Self {
+            rows: l.totals,
+            on_top: l.subtotals_on_top,
+            column: l.total_column,
+        }
+    }
+}
+
+/// A saved layout as its steps show it. Before Phase 18 `totals` was kept in
+/// the layout and did nothing when there were columns; such a pivot table has
+/// no totals, and gets none until someone asks for them.
+pub(crate) fn as_shown(layout: &PivotLayout, steps: &[Step]) -> PivotLayout {
+    let mut layout = layout.clone();
+    let has = |s: &Step| matches!(s, Step::Pivot { totals, .. } if *totals != GroupTotals::None);
+    if !layout.columns.is_empty() && !layout.rows.is_empty() && !steps.iter().any(has) {
+        layout.totals = GroupTotals::None;
+    }
+    layout
+}
+
+/// The number format presets that a pivot table takes, by name.
+const FORMATS: [&str; 6] = [
+    "general",
+    "number",
+    "thousands",
+    "percent",
+    "taka",
+    "accounting",
+];
+
+/// A number format as it is asked for: a preset or a code as in Excel.
+pub(crate) fn read_format(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    let preset = text.to_lowercase();
+    if FORMATS.contains(&preset.as_str()) {
+        return Ok(preset);
+    }
+    let code = text.contains(['0', '#', '?'])
+        && text.chars().count() <= MAX_FORMAT_CHARS
+        && !text.chars().any(char::is_control);
+    if code {
+        return Ok(text.to_owned());
+    }
+    Err(format!(
+        "{} is no number format. Formats: {}, or a code as in Excel, such as #,##0.0.",
+        if text.is_empty() {
+            "An empty text"
+        } else {
+            text
+        },
+        FORMATS.join(", ")
+    ))
+}
+
+/// The columns of a pivot table whose summary has a number format.
+pub(crate) fn column_formats<'a>(
+    layout: &'a PivotLayout,
+    steps: &'a [Step],
+) -> Vec<(&'a ColumnName, &'a str)> {
+    let made = steps
+        .iter()
+        .rfind(|s| matches!(s, Step::Pivot { .. } | Step::Group { .. }));
+    let mut out = Vec::new();
+    for (i, v) in layout.values.iter().enumerate() {
+        let Some(format) = v.format.as_deref() else {
+            continue;
+        };
+        let names: Vec<&ColumnName> = match made {
+            Some(Step::Group { aggregates, .. }) => {
+                aggregates.get(i).map(|a| &a.name).into_iter().collect()
+            }
+            Some(Step::Pivot {
+                values,
+                measures,
+                total_names,
+                ..
+            }) => {
+                let own: Vec<&ColumnName> = if i == 0 {
+                    values.iter().map(|v| &v.alias).collect()
+                } else {
+                    measures
+                        .get(i - 1)
+                        .map_or_else(Vec::new, |m| m.names.iter().collect())
+                };
+                own.into_iter().chain(total_names.get(i)).collect()
+            }
+            _ => Vec::new(),
+        };
+        out.extend(names.into_iter().map(|n| (n, format)));
+    }
+    out
+}
+
+/// Gives a Calc table made from a pivot table the number formats of its
+/// summaries. Columns without one keep the format that they have.
+pub(crate) fn format_columns(
+    calc: &mut CalcWorkbook,
+    table: &str,
+    formats: &[(&ColumnName, &str)],
+) -> Result<(), CalcError> {
+    let Some(t) = calc.table(table).filter(|t| t.rows > 0).cloned() else {
+        return Ok(());
+    };
+    for (name, format) in formats {
+        let Some(col) = (t.left_col..)
+            .zip(&t.columns)
+            .find_map(|(col, c)| (c == name.as_str()).then_some(col))
+        else {
+            continue;
+        };
+        let cells = CellRange {
+            top: t.header_row + 1,
+            left: col,
+            bottom: t.header_row + t.rows,
+            right: col,
+        };
+        calc.format_range(
+            &t.sheet,
+            cells,
+            &FormatChange::NumberFormat((*format).to_owned()),
+        )?;
+    }
+    Ok(())
+}
+
 /// The steps that sum up `values` for each of `rows`, and the names of all
-/// columns that they give. With `across` (the column whose values become
-/// columns, and those values with their names), a column for each of them.
+/// columns that they give, and of the Total columns among them. With
+/// `across` (the column whose values become columns, and those values with
+/// their names), a column for each of them.
 pub(crate) fn summing_steps(
     rows: &[ColumnName],
     across: Option<(ColumnName, &[(String, Value)])>,
     values: &[PivotSummary],
-    totals: GroupTotals,
-) -> Result<(Vec<Step>, Vec<String>), String> {
+    totals: Totals,
+) -> Result<(Vec<Step>, Vec<String>, Vec<String>), String> {
+    let total_rows = if rows.is_empty() {
+        GroupTotals::None
+    } else {
+        totals.rows
+    };
+    let subtotals_on_top = totals.on_top && total_rows == GroupTotals::Subtotals;
     let mut taken: Taken = rows.iter().map(|c| c.as_str().to_lowercase()).collect();
     let mut columns: Vec<String> = rows.iter().map(|c| c.as_str().to_owned()).collect();
     let mut new = |name: &str| {
@@ -139,10 +287,9 @@ pub(crate) fn summing_steps(
         columns.push(name.clone());
         column_name(&name)
     };
-    let mut sorted = totals == GroupTotals::None;
     let mut steps = Vec::new();
+    let mut total_names = Vec::new();
     if let Some((pivot_column, found)) = across {
-        sorted = true;
         let mut names = Vec::new();
         for v in values {
             let of_one = found.iter().map(|(value, _)| {
@@ -153,6 +300,13 @@ pub(crate) fn summing_steps(
                 }
             });
             names.push(of_one.collect::<Result<Vec<_>, _>>()?);
+            if totals.column {
+                total_names.push(if values.len() > 1 {
+                    new(&format!("Total{JOINT}{}", label(v)))?
+                } else {
+                    new("Total")?
+                });
+            }
         }
         let measures = values.iter().zip(&names).skip(1);
         steps.push(Step::Pivot {
@@ -175,6 +329,9 @@ pub(crate) fn summing_steps(
                     names: names.clone(),
                 })
                 .collect(),
+            totals: total_rows,
+            subtotals_on_top,
+            total_names: total_names.clone(),
         });
     } else {
         let aggregates = values.iter().map(|v| {
@@ -187,19 +344,18 @@ pub(crate) fn summing_steps(
         steps.push(Step::Group {
             by: rows.to_vec(),
             aggregates: aggregates.collect::<Result<_, String>>()?,
-            totals: if rows.is_empty() {
-                GroupTotals::None
-            } else {
-                totals
-            },
+            totals: total_rows,
+            subtotals_on_top,
         });
     }
-    if !rows.is_empty() && sorted {
+    // With total rows the step above puts the rows in order itself.
+    if !rows.is_empty() && total_rows == GroupTotals::None {
         let by = rows.iter().map(|c| SortKey {
             column: c.clone(),
             descending: false,
         });
         steps.push(Step::Sort { by: by.collect() });
     }
-    Ok((steps, columns))
+    let total_names = total_names.iter().map(ColumnName::to_string).collect();
+    Ok((steps, columns, total_names))
 }

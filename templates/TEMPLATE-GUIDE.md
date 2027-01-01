@@ -585,16 +585,19 @@ holds, and no table may have the same name.
 | `from` | yes | a key of `tables` |
 | `rows` | no | columns whose values become the rows, such as `["Region"]` |
 | `columns` | no | columns whose values become columns, such as `["Month"]` |
-| `values` | no | what is worked out: a list of `{"column": "Balance", "function": "sum"}`. `function`: `"sum"`, `"average"`, `"count"`, `"count_distinct"`, `"min"`, `"max"` or `"median"`. `count` needs no `column`; it is also what you get when `values` is left out |
+| `values` | no | what is worked out: a list of `{"column": "Balance", "function": "sum"}`. `function`: `"sum"`, `"average"`, `"count"`, `"count_distinct"`, `"min"`, `"max"` or `"median"`. `count` needs no `column`; it is also what you get when `values` is left out. `format` (optional): the number format of its columns, `"general"`, `"number"`, `"thousands"`, `"percent"`, `"taka"`, `"accounting"` or a code as in Excel, such as `"#,##0.0"` |
 | `filters` | no | which rows it reads: `[{"column": "Region", "keep": ["Dhaka", "Sylhet"]}]`. A date is `{"date": "2026-03-31"}` |
-| `totals` | no | with no `columns`: `"none"` (the usual), `"grand"` (a last row, Total) or `"subtotals"` (one for each group too) |
+| `totals` | no | total rows, when there are `rows`: `"none"` (the usual), `"grand"` (a last row, Total) or `"subtotals"` (one for each group too) |
+| `subtotals_on_top` | no | `true`, with `"subtotals"`: each stands above its group, not below it. Default `false` |
+| `total_column` | no | `true`, with `columns`: a last column, Total, for each of `values`. Default `false` |
 
 It needs at least one of `rows`, `columns` and `values`. The result has the
 `rows` columns first. Then, with no `columns`, one column for each of `values`,
 named `Sum of Balance`, `Average of Balance`, `Distinct count of Branch`, `Min of
 …`, `Max of …`, `Median of …`, `Count of …` or `Count`. With `columns`, one
 column for each value found, named after it (`Jan`), and with several `values`
-`Jan · Sum of Balance`. Charts name those columns.
+`Jan · Sum of Balance`. A Total column is named `Total`, or with several
+`values` `Total · Sum of Balance`. Charts name those columns.
 
 ### Document settings
 
