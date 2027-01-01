@@ -34,6 +34,7 @@ This is not an error. **Undo** took back something that you may not see on the p
 ## Pictures
 
 - **unsupported image type (only PNG, JPEG and SVG are accepted)**: save the picture in one of these types and insert it again.
+- **this picture has too many colours or details to be redrawn as shapes**: **Logo as shapes** is for simple logos. Use **Image** for this one.
 - **image is too large**: the file or the picture's size is over DocuGrid's limit. Make it smaller in a photo editor first.
 
 ## Files

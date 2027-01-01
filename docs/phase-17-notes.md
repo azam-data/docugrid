@@ -15,7 +15,7 @@ each session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.m
 1. **Fonts, the engine and the rules (done):** WOFF2, cutting a font down to the report's letters, what
    is kept and when, editing on a PC without the font, older files.
 2. **Fonts, the rest (done):** the choice to keep whole fonts, variable fonts, the guide.
-3. **Photos** shrunk when they are added (17-2), guide, phase end.
+3. **Photos** shrunk when they are added, the choice to keep them full, guide, phase end (done).
 
 ## What session 1 built
 
@@ -64,7 +64,40 @@ and `skrifa` were in `Cargo.lock` already, and are direct ones now).
   of code. WOFF2's transform of `glyf` (about 20 KB of a copy) would save perhaps 4 and need a reader for it too. Neither
   is worth it: the letters themselves are most of what is left.
 
+## What session 3 built
+
+The pipeline shrank photos before (2,480 pixels on the longest side). Now the page decides, and it holds for all pictures.
+
+- **`docugrid-media`, `import`:** no more pixels than fill the largest page at 300 dpi (`fit`, `page_mm`). `Asset::came` is
+  what the file was. `check` only reads (a paste packed its picture twice before).
+  - `asis.rs`: the file with its pixels untouched and all else gone (EXIF, place, comments, previews, what phones put after the end).
+  - `colour.rs`: colours of a profile as sRGB (an iPhone's Display P3 was shown too pale). `moxcms`, in `Cargo.lock` already through
+    `image`, is a direct dependency now; no new package.
+- **`docugrid-core/src/picture_ops.rs`:** every way in goes through `import_picture` (Insert, `add_image`, paste, page design, headers, frames);
+  templates use the same `import_options`. `told` has the words: `note` in an `image` answer, `notes` in `pasted` and after
+  `template_create`, and all of them in a dry run.
+- **`set_full_pictures {on}`**, **Layout > Pictures in the file** (`pictures.js`): `keep_full_pictures` in the theme and the state, off when
+  left out, one undo step.
+- **`as_shapes`** on `insert_image` and `add_image`, **Insert > Logo as shapes**: tracing only when asked (flat pictures were traced
+  without asking before). Anything but a simple logo is refused.
+
 ## The points that were settled
+
+*Photos (session 3):*
+
+- **The largest size:** all of the sheet of the report's largest master page, as wide as the widest and as tall as the tallest; A4 upright at least, since a
+  small page is often made larger. A 4:3 photo on A4: 2,480 x 1,860; upright 2,480 x 3,307.
+- **Enlarged, cropped, moved to a wider page later:** nothing comes back. A full-width photo made for A4 has 212 dpi across a landscape
+  page; one cropped to half its width has about 150 dpi on A4. The guide says to keep full pictures for that.
+- **See-through parts:** stay, as PNG, shrunk as photos are. **Screenshots:** the same rule, but shrunk text often takes more room, and then
+  they keep their pixels. **A JPEG stays a JPEG**, also a flat one (it became a much larger PNG before).
+- **Would get larger, or hardly smaller:** stays as it came. Packing a JPEG that fits again has to save a fifth, as it costs a little quality.
+- **Turned photos:** turned first, so packed again, in full at quality 95. **Profiles:** RGB ones are applied; grey and ink ones are left out.
+- **Location:** gone in all cases, also when kept full.
+- **Full** means all pixels, as they came where the photo needs no turning or recolouring; not the file itself, because of its location data.
+- **Older reports:** opening and saving touch no picture. Older builds refuse a file with the choice on, as with whole fonts.
+
+*Fonts (sessions 1 and 2):*
 
 - **Licence:** `fsType` in `OS/2`, as before (`pcfonts::Embedding`). Installable or editable: cut and kept.
   Preview and print: in the PDF, not kept. Restricted, or no subsetting: not used at all, since a PDF
@@ -94,15 +127,24 @@ A one-page report with Carlito (the same measures as Calibri) in regular, bold a
 before, 119 KB now; without a font 8 KB. One style: Carlito 269 KB to 38, Liberation Serif 212 to 30,
 FreeSerif with Bangla 2.1 MB to 163 KB. Packing takes about 1 s a style in a test build, once.
 
-## For session 3
+**Pictures** (made for the test, so real photos will differ): photo 4,000 x 3,000, 2.6 MB to 297 KB (upright 538 KB); screenshot 1,920 x 1,080, 499
+KB to 376 KB, no pixel changed; 3,840 x 2,160, 2.2 MB to 1.6 MB, no pixel changed, in 3 s (a release build).
 
-- Photos shrunk when they are added (17-2 in `roadmap-v2.md`), with its guide page (`files.md` has "The size of a report" to
-  add a line to), PC checks from 17 on, and the phase end's list for the checks-and-merge session.
-- A choice that is for the whole file fits in the theme as `keep_whole_fonts` does; `notes` in `Response::Document` can say what
-  a command did that the document doesn't show.
+## For the checks-and-merge session
+
+- One pull request from `phase-17` to `main`, full CI, the 7 checks. Nothing was run in CI this phase.
+- First CI runs: the e2e tests in `pageview.spec.mjs` from sessions 2 and 3; the Windows build; the whole hostile set.
+- PC checks for the owner: `phase-17-manual-checks.md`, 1 to 27.
+- The download should hardly grow (limit 150 MB).
 - **The disk here fills up** when all test programs are built: name the ones you need (`--lib --test session ...`).
 
 ## Known limits
+
+- A photo that covers a whole upright page (page design, a frame) is cropped to it, so a wide one has about 160 dpi there, as before. Keep full pictures for it.
+- Files can't be dragged from a folder into the report: that is no way in today.
+- A picture added with the choice off and again with it on is there twice until the first is deleted; kept versions hold theirs.
+- Packing a very large screenshot takes some seconds, in which the window waits.
+- A template's pictures go by the template's own pages, also when it is added to a file with larger ones.
 
 - On a PC without the font, a style that wasn't used (the first italic word) is shown in the nearest
   style kept, as before this phase.

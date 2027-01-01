@@ -43,3 +43,23 @@ saved with a PC font by this build does not open in older builds.
     same weights and letters, and the file is well under the size of the font (about 350 KB). Try **Segoe UI Variable** on
     Windows 11 if there is a PC with it.
 16. Read **Help > Fonts, Bangla and Arabic** and **Open, save and name your reports** ("The size of a report"): do they say what you saw?
+
+## Photos made smaller when they are added (session 3)
+
+17. In a new report, **Insert > Image** and pick a photo straight from a phone (several MB): a message says its size
+    before and now. Save: the report's file is about as large as what it says now, and the photo is sharp on the page.
+18. Export with **Print / board pack** and print the page, or zoom in to 200%: the photo is as sharp as one
+    inserted by the older build (upright photos are sharper than there).
+19. Insert a photo taken upright and one taken with the phone on its side: both stand the right way up.
+20. Insert an iPhone photo saved as JPEG, and compare its colours with the Photos app: the reds and greens are as strong.
+21. Copy a photo (in Photos or a web browser) and paste it, and take a screenshot with Win+Shift+S and paste that: the photo is made
+    smaller, and the screenshot's small text is sharp.
+22. **Layout > Pictures in the file**: tick **Keep full pictures in this report**, **Apply**, and insert the photo from 17 again: no
+    message, or one that it keeps its pixels, and the saved file grows by about the photo's own size. Ctrl+Z after **Apply** takes the choice back.
+23. Put a photo behind the page with **Layout > Page design** and one in a header: both show, with the message.
+24. **Insert > Logo as shapes** with a PNG of the bank's logo: it is redrawn, and sharp at 400%. With a photo it
+    is refused with a reason. **Insert > Image** with the same logo now keeps it as it is.
+25. Open a copy of an old report with photos and save it: the photos look the same and take the same room.
+26. Ask for the details of a photo that is in a report: rename a copy of the .dgd to .zip, open `assets`, and look at
+    the photo's **Properties > Details**: no GPS, no camera.
+27. Read **Help > Add pictures, equations and page breaks** ("How DocuGrid keeps pictures small"): does it say what you saw?

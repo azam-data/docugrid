@@ -33,7 +33,9 @@ A report that uses a font from your PC holds a copy of it with only the letters 
 
 **Layout** › **Fonts in the file** shows how each font is held, and can keep whole fonts for others to write with. See [Fonts, Bangla and Arabic](fonts-languages.md).
 
-> **Older versions.** A report that was saved with a font from your PC by this version does not open in an older DocuGrid, which says that the file has an unknown part. Nothing happens to the file. Reports that use only the Noto fonts open in both.
+Photos are made smaller when you add them, to what the page can show. **Layout** › **Pictures in the file** can keep them in full. See [Add pictures](inserting.md). Pictures in reports that you made before stay as they are. To make such a report smaller, delete a large photo and add it again.
+
+> **Older versions.** A report with **Keep full pictures** ticked does not open in an older DocuGrid either; untick it and save. A report that was saved with a font from your PC by this version does not open in an older DocuGrid, which says that the file has an unknown part. Nothing happens to the file. Reports that use only the Noto fonts open in both.
 
 ## Title, author and keywords
 

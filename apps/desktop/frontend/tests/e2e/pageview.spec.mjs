@@ -121,3 +121,15 @@ test('whole fonts are switched on from the Layout ribbon', async ({ page, app })
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await app.ipc({ cmd: 'fonts' })).keep_whole).toBe(false);
 });
+
+// Phase 17: the choice to keep full pictures reaches the file, and is undone.
+test('full pictures are switched on from the Layout ribbon', async ({ page, app }) => {
+  const kept = async () => (await app.ipc({ cmd: 'state' })).keep_full_pictures;
+  await page.click('#rtab-document-layout');
+  await page.getByRole('button', { name: 'Pictures in the file' }).click();
+  await page.check('#pf-full');
+  await page.locator('#modal-calc').getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(kept).toBe(true);
+  await page.keyboard.press('Control+z');
+  await expect.poll(kept).toBe(false);
+});
