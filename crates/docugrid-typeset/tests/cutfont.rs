@@ -215,6 +215,16 @@ fn a_letter_left_out_is_set_in_noto_and_said() {
     assert_eq!(drawn(text, both, "Noto Sans"), "");
 }
 
+#[test]
+fn a_letter_and_its_dot_become_one() {
+    let font = as_pc_font("NotoSansBengali-Regular.ttf");
+    let text = "দ্বিতী\u{9af}\u{9bc} বে\u{9a1}\u{9bc}েছে \u{9a2}\u{9bc}";
+    same_pages(&font, text, text);
+    let copy = cut(&font, text);
+    let has = CutInfo::of(&copy).unwrap().letters;
+    assert!(has.contains(&'\u{9df}') && has.contains(&'\u{9dc}'));
+}
+
 /// The letters of `text` that the font `name` draws.
 fn drawn(text: &str, fonts: Vec<Font>, name: &str) -> String {
     let family = fonts[0].info().family.clone();
@@ -230,10 +240,13 @@ fn drawn(text: &str, fonts: Vec<Font>, name: &str) -> String {
 #[test]
 fn what_cannot_be_cut_says_no() {
     let has = letters("abc");
-    // Maths: its big signs are not reached from letters.
-    let math = asset("New Computer Modern Math");
-    assert!(!cutfont::can_cut(&math));
-    assert!(cutfont::cut(math.data(), 0, &has).is_none());
+    // One that says it is variable (its table of maths passed off as that).
+    let mut file = asset("New Computer Modern Math").data().to_vec();
+    assert!(cutfont::cut(&file, 0, &has).is_some());
+    let at = file.windows(4).position(|w| w == b"MATH").unwrap();
+    file[at..at + 4].copy_from_slice(b"fvar");
+    assert!(!cutfont::can_cut(&font(&file)));
+    assert!(cutfont::cut(&file, 0, &has).is_none());
     // A cut copy is never cut again.
     let copy = cut(&asset("Libertinus Serif"), "abc");
     assert!(cutfont::cut(copy.data(), 0, &has).is_none());

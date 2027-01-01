@@ -420,22 +420,12 @@ pub(crate) fn fonts_in(
                 typst::layout::FrameItem::Group(group) => frames.push(&group.frame),
                 typst::layout::FrameItem::Text(text) => {
                     if let Some(i) = place(text.font.font()) {
-                        add_letters(&text.text, used.entry(i).or_default());
+                        used.entry(i).or_default().extend(text.text.chars());
                     }
                 }
                 _ => {}
             }
         }
-    }
-}
-
-/// Adds the letters of `text`, also as they are when accents are put
-/// together with their letter: a font may have only that one.
-fn add_letters(text: &str, letters: &mut BTreeSet<char>) {
-    use unicode_normalization::UnicodeNormalization;
-    letters.extend(text.chars());
-    if !text.is_ascii() {
-        letters.extend(text.nfc());
     }
 }
 

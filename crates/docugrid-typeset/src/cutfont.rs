@@ -35,16 +35,18 @@ const INFO: Tag = *b"DGct";
 const INFO_VERSION: u8 = 1;
 
 /// Tables with no use in a copy for the page and the PDF: pictures of
-/// letters for small screens, and a signature that no longer holds.
-const DROPPED: [&Tag; 9] = [
-    b"DSIG", b"EBDT", b"EBLC", b"EBSC", b"hdmx", b"VDMX", b"LTSH", b"PCLT", b"JSTF",
+/// letters for small screens, places for text set downwards, measures for
+/// equations (always set in Noto Sans Math), a font editor's own notes, and
+/// a signature that no longer holds.
+const DROPPED: [&Tag; 15] = [
+    b"DSIG", b"EBDT", b"EBLC", b"EBSC", b"hdmx", b"VDMX", b"LTSH", b"PCLT", b"JSTF", b"vhea",
+    b"vmtx", b"VORG", b"MATH", b"FFTM", b"BDF ",
 ];
 
-/// Tables of fonts that are kept whole: variable, colour and maths fonts,
-/// and those with Apple's or Graphite's rules for joining letters.
-const NOT_CUT: [&Tag; 11] = [
-    b"fvar", b"CFF2", b"COLR", b"CBDT", b"sbix", b"SVG ", b"MATH", b"morx", b"mort", b"Silf",
-    b"bdat",
+/// Tables of fonts that are kept whole: variable and colour fonts, and
+/// those with Apple's or Graphite's rules for joining letters.
+const NOT_CUT: [&Tag; 10] = [
+    b"fvar", b"CFF2", b"COLR", b"CBDT", b"sbix", b"SVG ", b"morx", b"mort", b"Silf", b"bdat",
 ];
 
 /// Letters kept whatever the report says: those of English, and the signs
@@ -159,6 +161,13 @@ fn with_company(letters: &BTreeSet<char>) -> BTreeSet<char> {
     all
 }
 
+/// Whether `letters` has all the parts of `c`. Written one after the other,
+/// they are drawn as `c` where the font has it (য and a dot as য়).
+fn is_made_of(c: char, letters: &BTreeSet<char>) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    !c.is_ascii() && std::iter::once(c).nfd().all(|part| letters.contains(&part))
+}
+
 /// The face `index` of a font file as a file of its own, with nothing left
 /// out. `None` when it is malformed.
 #[must_use]
@@ -194,8 +203,9 @@ pub fn cut(data: &[u8], index: u32, letters: &BTreeSet<char>) -> Option<Vec<u8>>
     }
     let all = letters_of(&face);
     let wanted = with_company(letters);
-    let (kept, left): (BTreeMap<_, _>, BTreeMap<_, _>) =
-        all.into_iter().partition(|(c, _)| wanted.contains(c));
+    let (kept, left): (BTreeMap<_, _>, BTreeMap<_, _>) = all
+        .into_iter()
+        .partition(|(c, _)| wanted.contains(c) || is_made_of(*c, &wanted));
     let gsub = tables.get(*b"GSUB");
     if gsub.is_none() && kept.keys().any(|c| joins(*c)) {
         return None; // joined through special letters of an older kind
@@ -235,12 +245,23 @@ pub fn cut(data: &[u8], index: u32, letters: &BTreeSet<char>) -> Option<Vec<u8>>
     out.extend(gsub.as_deref().map(|g| (*b"GSUB", g)));
     out.extend(post.as_deref().map(|p| (*b"post", p)));
     for (tag, table) in &tables.list {
-        if !DROPPED.contains(&tag) && !out.iter().any(|(t, _)| t == tag) {
+        let unused = tag == b"kern" && spaces_by_gpos(&face);
+        if !unused && !DROPPED.contains(&tag) && !out.iter().any(|(t, _)| t == tag) {
             out.push((*tag, table));
         }
     }
     let file = sfnt::build(tables.flavor, &out);
     same_look(&face, &FontRef::new(&file).ok()?, &kept, &glyphs).then_some(file)
+}
+
+/// Whether the font's newer rules set the space between letters, so that
+/// its older list for it (`kern`) is never read.
+fn spaces_by_gpos(face: &FontRef<'_>) -> bool {
+    let features = face.gpos().and_then(|g| g.feature_list());
+    features.is_ok_and(|f| {
+        let mut records = f.feature_records().iter();
+        records.any(|r| r.feature_tag().to_be_bytes() == *b"kern")
+    })
 }
 
 /// Letters that are joined to their neighbours, or change beside them.
