@@ -30,6 +30,18 @@ Next to each field in Values you can also pick a **number format**, such as *1,2
 
 To change it later, pick it and click **Edit pivot**, then **Save pivot**.
 
+## Show values as shares, differences or ranks
+
+Next to each field in Values, the **Show** list changes what its numbers say. The app works them out from the rows, so a share of an average is of the average of all the rows.
+
+- **Share of grand total**: each number as a part of the total of everything, such as 12% of all deposits.
+- **Share of row total** or **Share of column total**: as a part of its row's total, or of its column's.
+- **Share of parent total**: as a part of the group it is in, such as a branch's part of its region.
+- **Difference from…**: pick a field in Rows or Columns and type an item, such as *Month* and *Jan*. Each number then shows how far it is from Jan's. **% difference from…** shows it as a percentage. Jan itself, and rows where the field is added up, stay empty.
+- **Rank, largest first** (or smallest first): each number's place among the rows of its group, 1 for the largest. The grand total has no place.
+
+Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick **Share of grand total** for one of them. Its column is then called, for example, *Sum of Amount as share of grand total*.
+
 ## Close and open groups
 
 A closed group shows only its subtotal. On the page, right-click a row of the pivot table and pick **Close group**, **Open group**, **Close all groups** or **Open all groups**. The table needs two or more fields in Rows, and **Subtotals and grand total**. The PDF and the Word copy show the groups as they are on the page, and **Undo** brings them back.
