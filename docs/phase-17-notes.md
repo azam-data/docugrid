@@ -89,6 +89,7 @@ and `skrifa` were in `Cargo.lock` already, and are direct ones now).
 
 ## Sizes
 
+Kept whole, a style of Carlito is 212 KB packed (628 KB as a file), so about 850 KB for the four usual ones.
 A one-page report with Carlito (the same measures as Calibri) in regular, bold and italic: 846 KB
 before, 119 KB now; without a font 8 KB. One style: Carlito 269 KB to 38, Liberation Serif 212 to 30,
 FreeSerif with Bangla 2.1 MB to 163 KB. Packing takes about 1 s a style in a test build, once.
@@ -114,7 +115,12 @@ FreeSerif with Bangla 2.1 MB to 163 KB. Packing takes about 1 s a style in a tes
 - A style that is neither used nor usual (light, condensed) isn't kept by the choice.
 - The editor's own text still shows only fonts installed on the PC (the pages show the copy).
 
-**Checked on the cloud machine:** tests of vault, render worker and core (the five that need the data
+- Variable fonts were tried with a font made variable for the test and one small real one (with `HVAR`), not with Bahnschrift or
+  Segoe UI Variable, which aren't on the cloud machine.
+
+**Checked on the cloud machine, session 1:** tests of vault, render worker and core (the five that need the data
 engine fail here only), typeset's `cutfont`, `pcfonts`, `chunks`, `document`, `group`, `live`, `multilingual`, two new
-hostile files (`REDTEAM_ONLY=packed`), clippy on those. **Not run:** CI, cli tests, the whole hostile set,
-Windows, real Windows fonts.
+hostile files (`REDTEAM_ONLY=packed`), clippy on those.
+**Session 2:** core's `session` (the same five fail), typeset's `cutfont` and its unit tests on fonts, cli's `commands`, `steady`,
+`reference`, `mcp`, `dry_run` and `parity`, the screen's unit tests and checks, clippy on typeset, core and cli.
+**Not run:** CI, the whole hostile set, e2e (one new test in `pageview.spec.mjs`), Windows, real Windows fonts.
