@@ -476,7 +476,7 @@ fn figures() -> Value {
 /// The rows of a Calc table on a sheet of its own, as shown.
 fn cells(s: &mut docugrid_core::Session<Picks>, sheet: &str) -> Vec<Vec<String>> {
     let ask =
-        json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 8, "cols": 4 });
+        json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 9, "cols": 7 });
     let r: Value = serde_json::from_str(&s.call(&ask.to_string())).expect("json");
     let rows = r["cells"].as_array().unwrap_or_else(|| panic!("{r}"));
     let shown = |c: &Value| c["text"].as_str().unwrap_or_default().to_owned();

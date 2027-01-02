@@ -1267,6 +1267,10 @@ mod tests {
                 "Count of Branch as rank smallest first",
                 "Count of Branch as rank smallest first",
             ),
+            (
+                "count as Running total in month",
+                "Count as running total in Month",
+            ),
             // Text can be ranked.
             ("Max of Branch as rank", "Max of Branch as rank"),
         ] {
@@ -1320,7 +1324,7 @@ mod tests {
             ..ask
         };
         let e = read(&ask, &PivotLayout::default()).unwrap_err();
-        assert!(e.contains("compare items of a column in rows"), "{e}");
+        assert!(e.contains("name a column in rows"), "{e}");
         let ask = PivotAsk {
             columns: names(&["Month"]),
             formats: names(&["Sum of Amount as difference from Month = Jan: 0.0"]),
