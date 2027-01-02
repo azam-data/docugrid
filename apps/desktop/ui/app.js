@@ -26886,10 +26886,10 @@
       const all2 = [.../* @__PURE__ */ new Set([...rows2, ...pb.cols.map((x) => x.column), ...pb.fields.map((f) => f.name)])];
       if (!all2.includes(draft.field)) draft.field = all2[0] || "";
       const ranked = rows2.includes(draft.field);
-      if (!ranked && draft.kind !== "label") draft.kind = "label";
+      const kind = ranked ? draft.kind : "label";
       const values = plainValues();
       if (!values.includes(draft.by)) draft.by = values[0];
-      const pick2 = (key3, entries, label2) => h(
+      const pick2 = (key3, entries, label2, now = draft[key3]) => h(
         "select",
         {
           class: `pb-cond-${key3}`,
@@ -26899,25 +26899,25 @@
             drawConditions();
           }
         },
-        entries.map(([v, l]) => option(v, l, v === draft[key3]))
+        entries.map(([v, l]) => option(v, l, v === now))
       );
       const box3 = (key3, label2) => h("input", { type: "text", class: `pb-cond-${key3}`, value: draft[key3], maxlength: 200, "aria-label": label2, oninput: (e) => draft[key3] = e.target.value });
       const kinds = [...ranked ? [["top", "top"], ["bottom", "bottom"], ["value", "where a value…"]] : [], ["label", "by its label…"]];
-      const parts = [pick2("field", all2.map((c) => [c, c]), "Field of the condition"), pick2("kind", kinds, "Kind of condition")];
+      const parts = [pick2("field", all2.map((c) => [c, c]), "Field of the condition"), pick2("kind", kinds, "Kind of condition", kind)];
       const byValue = () => pick2("by", values.map((v) => [v, v]), "Value of the condition");
-      if (draft.kind === "label") parts.push(pick2("label", Object.entries(LABEL_TESTS), "Test"), box3("a", "Text, number or date"));
-      else if (draft.kind === "value") parts.push(byValue(), pick2("test", Object.entries(VALUE_TESTS), "Test"), box3("a", "Number"));
+      if (kind === "label") parts.push(pick2("label", Object.entries(LABEL_TESTS), "Test"), box3("a", "Text, number or date"));
+      else if (kind === "value") parts.push(byValue(), pick2("test", Object.entries(VALUE_TESTS), "Test"), box3("a", "Number"));
       else parts.push(box3("a", "How many"), " by ", byValue());
-      if ((draft.kind === "label" ? draft.label : draft.kind === "value" ? draft.test : "") === "between") parts.push(" and ", box3("b", "The largest"));
+      if ((kind === "label" ? draft.label : kind === "value" ? draft.test : "") === "between") parts.push(" and ", box3("b", "The largest"));
       const addIt = () => {
         const [a, b] = [draft.a.trim(), draft.b.trim()];
-        const test = draft.kind === "label" ? draft.label : draft.test;
-        if (!a || test === "between" && draft.kind !== "top" && draft.kind !== "bottom" && !b) {
+        const test = kind === "label" ? draft.label : draft.test;
+        if (!a || test === "between" && kind !== "top" && kind !== "bottom" && !b) {
           toast("Fill in the condition first.", "error");
           return;
         }
         const ends = test === "between" ? `between ${a} and ${b}` : `${test} ${a}`;
-        const text = draft.kind === "label" ? `${draft.field} ${ends}` : draft.kind === "value" ? `${draft.field} where ${draft.by} ${ends}` : `${draft.field} ${draft.kind} ${a} by ${draft.by}`;
+        const text = kind === "label" ? `${draft.field} ${ends}` : kind === "value" ? `${draft.field} where ${draft.by} ${ends}` : `${draft.field} ${kind} ${a} by ${draft.by}`;
         if (!pb.conditions.includes(text)) pb.conditions.push(text);
         Object.assign(draft, { a: "", b: "" });
         drawConditions();

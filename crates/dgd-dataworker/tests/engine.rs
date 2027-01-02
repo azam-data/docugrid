@@ -659,7 +659,8 @@ fn part_3_steps_run_against_duckdb() {
         ]}]
     }));
     let rows = e.preview(&q, &id("p"), 0, 100).unwrap();
-    assert_eq!(rows.rows.len(), 4);
+    // The five deals of the pivots above, and the one row of "more".
+    assert_eq!(rows.rows.len(), 6);
 }
 
 /// Part 4b-7d: a Related columns step reads the linked table through the

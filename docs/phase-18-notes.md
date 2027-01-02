@@ -22,7 +22,7 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 4. **18-2, second half (done):** running total (the last of the eight ways to show values); standard deviation, variance, product, first, last.
 5. **18-3 (done):** names of months in calendar order; date and number grouping, sort by value, top and bottom N, value and label filters; guide.
 
-All five are built. Next: one pull request, the full checks and the merge, in a small session of its own, on the owner's go.
+All five are built; the full checks and the merge are in PR #78.
 
 ## What session 1 built
 
@@ -180,15 +180,11 @@ All five are built. Next: one pull request, the full checks and the merge, in a 
   (only its text).
 - With several Column fields there is one Total column, no subtotal for each of the first field's values.
 
-## What the full checks will run for the first time
+## What the full checks changed (PR #78)
 
-The data engine and a browser aren't on the cloud machine, so these first run in CI:
-
-- `dgd-dataworker/tests/engine.rs`, the pivot part: totals, shares, running totals, the new summaries, and (session 5) order, top and bottom,
-  ranges and weeks. Most likely to need a fix: DuckDB's own functions, `format('{:,}', ..)`, `regexp_extract`, `translate`, `dayofweek`,
-  `arg_min`, `EXCLUDE` and `REPLACE`.
-- `docugrid-core/tests/pivot.rs`: seven tests need the engine. Their expected order is Jan before Feb since session 5;
-  `months_numbers_and_branches_are_put_in_order_and_some_are_kept` is new.
-- `add_pivot` and `change_pivot` in `docugrid-cli/tests/commands.jsonl`.
-- The browser tests (`data.spec.mjs`): the builder's order and **Keep only**.
-- The Windows app itself, and the whole red-team corpus and speed test.
+- **Keep only** in the builder opened on "by its label" and not on "top": its first draw, before the fields are
+  loaded, changed the choice. `drawConditions` now leaves the choice as it is when no field in Rows can use it.
+- `ammonia` went from 4.2.7 to 4.2.9 for RUSTSEC-2026-0756, published after the last merge. Nothing to do with pivots.
+- In `engine.rs`, the last test of part 3 expects 6 rows: its source now holds the five deals of the pivot tests.
+- The test steps in `ci.yml` run with `--no-fail-fast`, so one run shows every failure.
+- DuckDB gave the same results as PostgreSQL for the SQL of all the sessions.
