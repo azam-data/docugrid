@@ -54,6 +54,8 @@ themselves, with no Merge step each time.
 
 ## Limits in this part
 
+The first three were closed in Phase 19 (`phase-19-notes.md`, session 2).
+
 - One step only: a pivot on Sales can use Customers' columns, but not the
   columns of a third table linked to Customers.
 - The lookup table can also read the other way (Customers taking columns

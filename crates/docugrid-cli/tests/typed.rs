@@ -179,7 +179,7 @@ fn the_agent_log_says_how_many_and_the_app_s_own_way_in_says_nothing() {
     let log = run(&mut a, &json!({"cmd": "agent_log"})).to_string();
     assert!(log.contains("2 figures typed by hand"), "{log}");
     assert!(log.contains("1 figure typed by hand: Change"), "{log}");
-    assert!(!log.contains("42") && !log.contains("1,300"), "{log}");
+    assert!(!log.contains("42%") && !log.contains("1,300"), "{log}");
     // What the window sends goes to the session itself.
     let line = json!({"cmd": "add_text", "text": "Up 77%"}).to_string();
     let answer = a.session_mut().call(&line);

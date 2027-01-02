@@ -603,6 +603,7 @@ Sources, pipelines and Trust Gate state.
 The columns that a pivot table on a table or view can use: its own, and those of the tables linked to it.
 
 - **`from`** (text): A Calc table or Data view, by name.
+- `pivot` (text): The pivot table on it that is to be changed: columns of linked tables keep the names that they have there.
 - `values_of` (text): Also list the values in this column, 50 at most, to filter by.
 
 ```json

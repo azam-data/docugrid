@@ -746,3 +746,285 @@ fn a_calculated_field_is_worked_out_from_the_sums() {
         assert!(said.contains(why), "{req}: {said}");
     }
 }
+
+/// Deals of people, who belong to offices; visits of the offices. The names
+/// of the views are those of the tables.
+fn linked() -> App {
+    let mut s = sample();
+    for (name, text) in [
+        (
+            "Deals",
+            "Buyer\tSeller\tAmount\np1\tp3\t10\np1\tp3\t20\np2\tp1\t5\np3\tp1\t40\np9\tp1\t99\n",
+        ),
+        (
+            "People",
+            "Id\tPerson\tOffice\np1\tAsha\tb1\np2\tRafi\tb1\np3\tMina\tb2\np4\tTuli\tb3\n",
+        ),
+        (
+            "Offices",
+            "Code\tRegion\tTarget\nb1\tEast\t100\nb2\tEast\t50\nb3\tWest\t30\n",
+        ),
+        ("Visits", "Office\tVisitors\nb1\t7\nb3\t2\nb3\t1\n"),
+    ] {
+        ok(
+            &mut s,
+            &json!({"cmd": "data_paste", "name": name, "text": text}),
+        );
+    }
+    for (many, many_column, one, one_column) in [
+        ("Deals", "Buyer", "People", "Id"),
+        ("People", "Office", "Offices", "Code"),
+        ("Visits", "Office", "Offices", "Code"),
+    ] {
+        ok(
+            &mut s,
+            &json!({"cmd": "data_add_relationship", "many": many, "many_column": many_column,
+                "one": one, "one_column": one_column}),
+        );
+    }
+    s
+}
+
+/// The linked columns as "name / way / summed up first".
+fn linked_columns(s: &mut App, req: &Value) -> Vec<String> {
+    let r = ok(s, req);
+    let fields = r["fields"].as_array().unwrap().iter();
+    let linked = fields.filter(|f| !f["table"].is_null());
+    let told = linked.map(|f| {
+        let way = f["way"].as_str().unwrap_or("-");
+        let summed = f["summed"].as_bool().unwrap_or(false);
+        format!("{} / {way} / {summed}", f["name"].as_str().unwrap())
+    });
+    told.collect()
+}
+
+#[test]
+fn a_pivot_reads_tables_more_than_one_link_away() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = linked();
+    let fields = json!({"cmd": "pivot_fields", "from": "Deals"});
+    assert_eq!(
+        linked_columns(&mut s, &fields),
+        [
+            "Person / - / false",
+            "Office / - / false",
+            "Region / People / false",
+            "Target / People / false",
+        ]
+    );
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Deals", "name": "By region", "rows": ["Region"],
+            "values": ["Sum of Amount", "Sum of Target"], "totals": "grand"}),
+    );
+    let view = r["view"].clone();
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([
+            ["East", "75", "350"],
+            [null, "99", null],
+            ["Total", "174", "350"]
+        ])
+    );
+    // The target is there once for each deal, and the answer says so.
+    let notes = r["notes"].to_string();
+    assert!(notes.contains("make the pivot table on Offices"), "{notes}");
+
+    // A second way to People: what the pivot table has stays, and a new one
+    // must say which way.
+    ok(
+        &mut s,
+        &json!({"cmd": "data_add_relationship", "many": "Deals", "many_column": "Seller",
+            "one": "People", "one_column": "Id"}),
+    );
+    let why = refused(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Deals", "rows": ["Region"], "values": ["Count"]}),
+    );
+    assert_eq!(
+        why,
+        "There are 2 ways to Region. Name one of them: Region via Buyer and Office, \
+         Region via Seller and Office."
+    );
+    let kept = json!({"cmd": "pivot_fields", "from": "Deals", "pivot": "By region"});
+    let kept = linked_columns(&mut s, &kept);
+    assert!(
+        kept.contains(&"Region / Buyer and Office / false".into()),
+        "{kept:?}"
+    );
+    ok(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "By region", "values": ["Count"]}),
+    );
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([["East", "4"], [null, "1"], ["Total", "5"]])
+    );
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Deals", "rows": ["Region via Seller and Office"],
+            "values": ["Sum of Amount"]}),
+    );
+    assert_eq!(rows(&mut s, &r["view"])[1], json!([["East", "174"]]));
+    let why = refused(
+        &mut s,
+        &json!({"cmd": "pivot_fields", "from": "Deals", "pivot": "Nowhere"}),
+    );
+    assert!(
+        why.starts_with("No pivot table called Nowhere. Pivot tables here: By region"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_pivot_sums_up_the_many_side_first() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = linked();
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Offices", "name": "Reached", "rows": ["Region", "Code"],
+            "values": ["Sum of Target", "Sum of Amount", "Count of Amount", "Max of Amount",
+                "Sum of Visitors", "Reached"],
+            "calculated_fields": ["Reached = Amount / Target"], "totals": "subtotals"}),
+    );
+    let view = r["view"].clone();
+    // Each target once, in every total; each deal and each visit once.
+    assert_eq!(
+        rows(&mut s, &view),
+        json!([
+            [
+                "Region",
+                "Code",
+                "Sum of Target",
+                "Sum of Amount",
+                "Count of Amount",
+                "Max of Amount",
+                "Sum of Visitors",
+                "Reached"
+            ],
+            [
+                ["East", "b1", "100", "35", "3", "20", "7", "0.35"],
+                ["East", "b2", "50", "40", "1", "40", null, "0.8"],
+                ["East", "Total", "150", "75", "4", "40", "7", "0.5"],
+                ["West", "b3", "30", null, "0", null, "3", "0"],
+                ["West", "Total", "30", null, "0", null, "3", "0"],
+                [
+                    "Total",
+                    "Total",
+                    "180",
+                    "75",
+                    "4",
+                    "40",
+                    "10",
+                    "0.4166666666666667"
+                ]
+            ]
+        ])
+    );
+    // A deal of somebody who isn't there is in no total.
+    let notes = r["notes"].to_string();
+    assert!(
+        notes.contains("1 row of Deals matches no row of People"),
+        "{notes}"
+    );
+    // Region in columns, with a Total.
+    ok(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "Reached", "rows": [], "columns": ["Region"],
+            "values": ["Sum of Amount"], "total_column": true}),
+    );
+    assert_eq!(rows(&mut s, &view)[1], json!([["75", null, "75"]]));
+    ok(&mut s, &json!({"cmd": "undo"}));
+
+    for (more, why) in [
+        (
+            json!({"rows": ["Amount"]}),
+            "Amount can't be used as a label or a filter here",
+        ),
+        (
+            json!({"values": ["Average of Amount"]}),
+            "Use Sum, Count, Min or Max of Amount. For another summary, make the pivot table on Deals.",
+        ),
+    ] {
+        let mut ask = json!({"cmd": "change_pivot", "pivot": "Reached"});
+        for (k, v) in more.as_object().unwrap() {
+            ask[k] = v.clone();
+        }
+        let said = refused(&mut s, &ask);
+        assert!(said.contains(why), "{said}");
+    }
+
+    // A code that is there twice would add its deals twice.
+    ok(
+        &mut s,
+        &json!({"cmd": "data_paste", "name": "Twice", "text": "Code\tCity\nb1\tDhaka\nb1\tSavar\n"}),
+    );
+    ok(
+        &mut s,
+        &json!({"cmd": "data_add_relationship", "many": "Visits", "many_column": "Office",
+            "one": "Twice", "one_column": "Code"}),
+    );
+    let why = refused(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Twice", "rows": ["City"], "values": ["Visitors"]}),
+    );
+    assert!(
+        why.starts_with("1 value is in more than one row of Twice, in its column Code"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_chart_reads_columns_of_linked_tables() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = linked();
+    let before = data(&mut s);
+    let chart = json!({"cmd": "chart_from_view", "view": "Offices", "kind": "bar",
+        "category_column": "Region", "series_columns": [{"column": "Target"}, {"column": "amount"}]});
+    let r = ok(&mut s, &chart);
+    assert_eq!(
+        r["spec"]["categories"],
+        json!(["East", "East", "West"]),
+        "{r}"
+    );
+    assert_eq!(r["spec"]["series"][1]["values"][0], json!(35.0), "{r}");
+    assert_eq!(data(&mut s), before); // a look makes nothing
+    let id = |s: &mut App, name: &str| {
+        let d = data(s);
+        let views = d["pipelines"].as_array().unwrap().clone();
+        let sources = d["sources"].as_array().unwrap();
+        let source = sources.iter().find(|x| x["display_name"] == name).unwrap();
+        let view = views.iter().find(|v| v["input"] == source["id"]).unwrap();
+        view["id"].clone()
+    };
+    let deals = id(&mut s, "Deals");
+    let save = |view: &Value, columns: &[&str]| {
+        json!({"cmd": "chart_save", "spec": {"kind": "bar", "categories": [],
+                "series": columns.iter().map(|c| json!({"name": c, "values": []})).collect::<Vec<_>>()},
+            "binding": {"view": view, "category_column": "Region", "series_columns": columns}})
+    };
+    let r = ok(&mut s, &save(&deals, &["Amount"]));
+    assert_eq!(r["view"], "Deals with Region", "{r}");
+    let shown = ok(&mut s, &json!({"cmd": "chart_get", "id": r["id"]}));
+    let made = shown["binding"]["view"].clone();
+    assert_ne!(made, deals);
+    // One step takes back both, and the same columns need no second view.
+    let again = ok(&mut s, &save(&deals, &["Amount"]));
+    assert!(again["view"].is_null(), "{again}");
+    // One more column goes on from the same table, not from the view.
+    let more = ok(&mut s, &save(&made, &["Amount", "Target"]));
+    assert_eq!(more["view"], "Deals with Region, Target", "{more}");
+    for _ in 0..3 {
+        ok(&mut s, &json!({"cmd": "undo"}));
+    }
+    assert_eq!(data(&mut s), before);
+}

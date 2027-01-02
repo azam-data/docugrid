@@ -121,3 +121,7 @@ In the builder, click **Create pivot chart** instead of **Create pivot table** t
 ## Two tables that belong together
 
 If one source has the details (such as loans by branch) and another has more about each branch (such as its region), you can link them once on the **Combine** tab with **Relationships**. After that, pivot tables can use columns from both, and the **Columns from a linked table** step brings them in.
+
+- **Further away:** if Loans is linked to Branches, and Branches to Regions, a pivot table on Loans can use the columns of Regions too. When there are two ways to a table, each column says which way it goes, such as **Region via Seller**.
+- **Targets and other figures that are there once for each branch:** make the pivot table on the table of branches, not on the loans. Its **Values** can use the amounts of the loans, which are added up for each branch first, so targets and amounts are both right in every total. These columns go in **Values** only.
+- **Charts:** **+ Chart** lists the columns of linked tables under the table's own. Saving such a chart makes a Data view with those columns, which the chart reads.

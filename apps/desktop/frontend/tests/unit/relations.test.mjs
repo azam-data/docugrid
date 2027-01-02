@@ -1,7 +1,7 @@
 // Unit tests for table links (part 4b-7d). Run with `node --test tests/unit`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ancestors, checkText, relatedNames, suggestPair, usableLinks } from '../../src/relations.js';
+import { ancestors, checkText, relatedNames, suggestPair, usableLinks, linkedHeading } from '../../src/relations.js';
 
 const view = {
   pipelines: [
@@ -48,4 +48,11 @@ test('the match line counts rows and repeated values', () => {
     '3 of 4 rows of Sales find a match in Customers. 1 value of Id appears more than once in Customers, so each row takes one of them, never both.',
   );
   assert.match(checkText({ ...r, repeated_keys: 0 }, 'Sales', 'Customers', 'Id'), /Each value of Id appears once in Customers\.$/);
+});
+
+test('a heading names the table, the way to it and what is summed up first', () => {
+  assert.equal(linkedHeading({ name: 'Amount' }), '');
+  assert.equal(linkedHeading({ table: 'Customers' }), 'From Customers (linked)');
+  assert.equal(linkedHeading({ table: 'Regions', way: 'Customers' }), 'From Regions, through Customers (linked)');
+  assert.equal(linkedHeading({ table: 'Sales', summed: true }), 'From Sales (linked, summed up first)');
 });

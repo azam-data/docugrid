@@ -15560,6 +15560,73 @@ export const GUIDE = {
        "v": " step brings them in."
       }
      ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Further away:"
+       },
+       {
+        "t": "text",
+        "v": " if Loans is linked to Branches, and Branches to Regions, a pivot table on Loans can use the columns of Regions too. When there are two ways to a table, each column says which way it goes, such as "
+       },
+       {
+        "t": "bold",
+        "v": "Region via Seller"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Targets and other figures that are there once for each branch:"
+       },
+       {
+        "t": "text",
+        "v": " make the pivot table on the table of branches, not on the loans. Its "
+       },
+       {
+        "t": "bold",
+        "v": "Values"
+       },
+       {
+        "t": "text",
+        "v": " can use the amounts of the loans, which are added up for each branch first, so targets and amounts are both right in every total. These columns go in "
+       },
+       {
+        "t": "bold",
+        "v": "Values"
+       },
+       {
+        "t": "text",
+        "v": " only."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Charts:"
+       },
+       {
+        "t": "text",
+        "v": " "
+       },
+       {
+        "t": "bold",
+        "v": "+ Chart"
+       },
+       {
+        "t": "text",
+        "v": " lists the columns of linked tables under the table's own. Saving such a chart makes a Data view with those columns, which the chart reads."
+       }
+      ]
+     ]
     }
    ]
   },

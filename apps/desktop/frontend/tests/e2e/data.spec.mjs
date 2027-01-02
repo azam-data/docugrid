@@ -866,6 +866,37 @@ test('relationships link two tables once, for pivots and the Related step', asyn
     await expect(page.locator('#duckdb-grid-container')).toContainText('South');
   });
 
+  await test.step('a pivot on Customers adds up the sales of each first', async () => {
+    await page.locator('#data-source-list .table-nav-item', { hasText: 'Customers' }).click();
+    await page.click('#btn-pivot-builder');
+    await expect(page.locator('#pb-fields .pb-group')).toHaveText('From Sales (linked, summed up first)');
+    await expect(field('Add Amount to Rows')).toHaveCount(0);
+    await field('Add Region to Rows').click();
+    await field('Add Amount to Values').click();
+    await expect(page.locator('#pb-values select[aria-label="Summary for Amount"] option')).toHaveText(['Sum', 'Count', 'Min', 'Max']);
+    await page.fill('#pb-name', 'Regions');
+    await footer('Create pivot table').click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(page.locator('#duckdb-grid-container tbody tr', { hasText: 'North' })).toContainText('15');
+    await expect(page.locator('.toast', { hasText: '1 row of Sales matches no row of Customers' })).toHaveCount(1);
+  });
+
+  await test.step('the chart dialog lists linked columns and makes a view for them', async () => {
+    const views = (await app.ipc({ cmd: 'data_state' })).pipelines;
+    const customers = views[0].id;
+    await page.locator('#data-source-list .table-nav-item', { hasText: 'Customers' }).click();
+    await page.click('#btn-chart-from-data');
+    await expect(page.locator('#cc-source')).toHaveValue(`view:${customers}`);
+    await page.selectOption('#cc-category', 'Region');
+    await page.locator('.cc-value[value="Amount"]').check();
+    await page.locator('.cc-value[value="Region"]').uncheck();
+    await expect(page.locator('#cc-live-preview img')).toBeVisible();
+    await page.click('#cc-submit-btn');
+    await expect(page.locator('.toast', { hasText: 'Customers with Amount' })).toHaveCount(1);
+    expect((await app.ipc({ cmd: 'data_state' })).pipelines).toHaveLength(views.length + 1);
+    await app.workspace('data');
+  });
+
   await test.step('a link in use stays until the steps that read it go', async () => {
     await openLinks();
     await expect(page.locator('#dd-rel-list')).toContainText('Sales by region');

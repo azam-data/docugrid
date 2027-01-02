@@ -1958,7 +1958,7 @@ async function relationshipsDialog() {
       return;
     }
     data.view = r;
-    toast(`Linked ${name(want.many)} and ${name(want.one)}. Pivot tables on ${name(want.many)} now list the columns of ${name(want.one)}.`);
+    toast(`Linked ${name(want.many)} and ${name(want.one)}. Pivot tables on either of them can now use the columns of the other.`);
     relationshipsDialog();
   };
   const body = h(

@@ -32,3 +32,64 @@ at least a text column and two number columns; the numbers below use this one, p
 14. Save the report, close it and open it again: the pivot table, its formulas and its figures are as before.
 15. An older report with a pivot table opens, and **Edit pivot** and **Refresh all** work as before.
 16. The window at a small size (1366 by 768): the formula row stays readable and its buttons can be reached.
+
+## Session 2: tables further away, and targets
+
+Paste these four in the **Data Panel** (**Paste data**), each with its name:
+
+```text
+Deals
+Buyer	Amount
+p1	10
+p1	20
+p2	5
+p3	40
+p9	99
+```
+
+```text
+People
+Id	Person	Office
+p1	Asha	b1
+p2	Rafi	b1
+p3	Mina	b2
+```
+
+```text
+Offices
+Code	Region	Target
+b1	East	100
+b2	East	50
+b3	West	30
+```
+
+```text
+Visits
+Office	Visitors
+b1	7
+b3	2
+b3	1
+```
+
+17. **Combine > Relationships**: link Deals.Buyer to People.Id, People.Office to Offices.Code, and Visits.Office to Offices.Code, all One to many.
+18. **Pivot table** on Deals: Fields has **From People (linked)** and **From Offices, through People (linked)**. Put Region in Rows, Amount in
+    Values: East 75, an empty label with 99 (p9 is nobody), Total 174.
+19. Add Target to Values and save: a message says that it is added once for each row, and to make the pivot table on Offices.
+20. **Pivot table** on Offices: **From People**, **From Visits** and **From Deals, through People** say *summed up first* and have only
+    a **Values** button. Put Region and Code in Rows; Target, Amount and Visitors in Values; subtotals. East: 150, 75, 7.
+    Total: **180, 75, 10**. A message says that 1 row of Deals matches no row of People.
+21. Add Amount again as **Count**, and a calculated field *Reached* = *Amount / Target*: Count is 4 in the total, Reached 0.5 for East.
+22. In that pivot the summary list of Amount has Sum, Count, Min and Max only.
+23. **Send to Calc**, change a deal's amount in the source (or paste the data anew), **Refresh all**: the figures follow.
+24. Paste the row *b1, East, 1* under Offices a second time and refresh: the pivot is refused in words that name Offices and Code, and the
+    table in the report keeps its figures. Take the row out again: it refreshes.
+25. Add a column *Seller* to Deals (p3, p3, p1, p1, p1) and link it to People.Id. In a new pivot on Deals the columns of Offices are there
+    twice: **through Buyer and Office**, **through Seller and Office**. The pivot of check 18, opened with **Edit pivot**, still says Region and
+    keeps its figures when saved.
+26. **+ Chart** with Offices as the source: Labels and Values list the linked columns under headings. Region as the labels, Target and Amount as
+    values: the preview draws. Insert it: a message names the new Data view **Offices with Amount**. **Undo** takes back both.
+27. **Edit chart** on that chart: its columns are ticked as you left them.
+28. The **Steps Editor** on the pivot of check 18 shows `RELATED link1 THEN link2 TAKE Region;`. Save without a change: nothing breaks.
+29. Removing a link that one of these uses is refused, with the name of the view.
+30. Save the report, close it and open it again: links, pivots and the chart are as before. An older report with a linked pivot opens, and
+    **Edit pivot** and **Refresh all** give the same figures as before.
