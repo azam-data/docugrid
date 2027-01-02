@@ -9,14 +9,19 @@ use std::collections::BTreeSet;
 use docugrid_ast::{Setting, setting};
 use docugrid_calc::{CalcValue, CellInput};
 use docugrid_pipeline::{
-    Aggregate, ColumnName, GroupTotals, PivotFilter, PivotForm, PivotLayout, PivotSummary, ShowAs,
-    Step, Value, is_iso_date,
+    Aggregate, Arrange, ColumnName, FieldOrder, GroupTotals, KeepItems, KeepTest, OrderBy,
+    PivotFilter, PivotForm, PivotLayout, PivotSummary, ShowAs, Step, Value, is_iso_date,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::docsettings::step_value;
 use crate::pivot::{
-    JOINT, Totals, filter_step, key_column, read_format, summing_steps, values_or_count, words,
+    JOINT, Totals, column_name, filter_step, key_column, read_format, summing_steps,
+    values_or_count, words,
+};
+use crate::pivot_arrange::{
+    Column, Grouping, Holds, KeptBy, are_months, compare_labels, grouping_in, passes,
+    read_condition, read_order, row_step, summary_passes,
 };
 
 /// A pivot table. Its result is a table of its own, by its key.
@@ -59,6 +64,14 @@ pub struct TemplatePivot {
     /// A blank line after each group.
     #[serde(default)]
     pub blank_lines: bool,
+    /// The order of its fields: "Branch by Sum of Amount" (largest first),
+    /// "Branch by Sum of Amount, smallest first", "Month descending".
+    #[serde(default)]
+    pub sort: Vec<String>,
+    /// What it keeps: "Branch top 10 by Sum of Amount", "Branch where Sum of
+    /// Amount > 1000", "Branch contains Dhaka", "Date >= 2026-01-01".
+    #[serde(default)]
+    pub conditions: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -94,6 +107,8 @@ impl TemplatePivot {
             labels_once: !self.repeat_labels,
             blank_lines: self.blank_lines && self.rows.len() > 1,
             closed: Vec::new(),
+            sort: self.sort.clone(),
+            conditions: self.conditions.clone(),
         }
     }
 
@@ -106,6 +121,9 @@ impl TemplatePivot {
         if self.rows.is_empty() && self.columns.is_empty() && self.values.is_empty() {
             return Err("needs at least one column in \"rows\", \"columns\" or \"values\"".into());
         }
+        let mut steps = Vec::new();
+        let (source, groups) = self.grouped_source(source, &mut steps)?;
+        let source = &source;
         let places = |names: &[ColumnName]| -> Result<Vec<usize>, String> {
             names.iter().map(|n| source.column(n)).collect()
         };
@@ -122,8 +140,32 @@ impl TemplatePivot {
             .iter()
             .map(|v| Summary::new(v, source))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut steps = Vec::new();
+        let known: Vec<Column> = source
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, c)| Ok((column_name(c)?, holds(source, i))))
+            .collect::<Result<_, String>>()?;
         let mut kept: Vec<&Vec<CalcValue>> = source.rows.iter().collect();
+        let mut keep = Vec::new();
+        for c in &self.conditions {
+            match read_condition(c, &known, &self.rows, &values)?.what {
+                KeptBy::Rows { column, test } => {
+                    let at = source.column(&column)?;
+                    kept.retain(|r| passes(&r[at], &test));
+                    steps.push(row_step(&column, known[at].1, &test));
+                }
+                KeptBy::Summary {
+                    field,
+                    summary,
+                    test,
+                } => keep.push(KeepItems {
+                    field,
+                    summary,
+                    test,
+                }),
+            }
+        }
         for f in &self.filters {
             let at = source.column(&f.column)?;
             if let Some(name) = &f.setting {
@@ -140,17 +182,20 @@ impl TemplatePivot {
             }
             steps.extend(filter_step(f));
         }
+        let orders = self.orders(&kept, source, &groups, &values)?;
+        let arrange = self.arrange(&orders, &known, source, keep.clone())?;
         let mut rows = Vec::new();
         let columns;
         if self.columns.is_empty() {
-            let summed = summing_steps(&self.rows, None, &values, totals)?;
+            let summed = summing_steps(&self.rows, None, &values, totals, Some(arrange))?;
             steps.extend(summed.steps);
             columns = summed.columns;
             let cells = |members: &[&Vec<CalcValue>]| {
                 summaries.iter().map(|s| s.of(members)).collect::<Vec<_>>()
             };
+            let of = |k: usize, m: &[&Vec<CalcValue>]| number(&summaries[k - 1].of(m));
             let mut meta = Vec::new();
-            Groups::new(&row_places, &cells, totals).rows(
+            Groups::new(&row_places, &cells, totals, &orders, &of).rows(
                 &mut Vec::new(),
                 &kept,
                 &mut rows,
@@ -178,6 +223,7 @@ impl TemplatePivot {
                 total: &total,
             }
             .apply(&mut rows, &meta);
+            drop_rows(&keep, &self.rows, &of, &mut rows, &meta, &kept, &row_places);
         } else {
             let key = key_column(&self.columns, &source.columns, &mut steps)?;
             let label = |r: &[CalcValue]| {
@@ -203,8 +249,9 @@ impl TemplatePivot {
             if found.is_empty() {
                 return Err("has no rows to make columns from".into());
             }
+            self.order_columns(&mut found, &orders[self.rows.len()..]);
             let across = Some((key, found.as_slice()));
-            let summed = summing_steps(&self.rows, across, &values, totals)?;
+            let summed = summing_steps(&self.rows, across, &values, totals, Some(arrange))?;
             steps.extend(summed.steps);
             columns = summed.columns;
             let cells = |members: &[&Vec<CalcValue>]| {
@@ -221,8 +268,11 @@ impl TemplatePivot {
                 }
                 out
             };
+            let of = |k: usize, m: &[&Vec<CalcValue>]| {
+                number(&summaries[k - 1].of(&pick(m, |r| !label(r).is_empty())))
+            };
             let mut meta = Vec::new();
-            Groups::new(&row_places, &cells, totals).rows(
+            Groups::new(&row_places, &cells, totals, &orders, &of).rows(
                 &mut Vec::new(),
                 &kept,
                 &mut rows,
@@ -266,6 +316,7 @@ impl TemplatePivot {
                 total: &total,
             }
             .apply(&mut rows, &meta);
+            drop_rows(&keep, &self.rows, &of, &mut rows, &meta, &kept, &row_places);
         }
         Ok(Made {
             steps,
@@ -276,6 +327,150 @@ impl TemplatePivot {
 }
 
 impl TemplatePivot {
+    /// The source with a column more for each grouping that the pivot table
+    /// names ("Date by month"), whose steps go in `steps`.
+    fn grouped_source(
+        &self,
+        source: &Source,
+        steps: &mut Vec<Step>,
+    ) -> Result<(Source, Vec<Grouping>), String> {
+        let known: Vec<Column> = source
+            .columns
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| Some((column_name(c).ok()?, holds(source, i))))
+            .collect();
+        let mut out = Source {
+            columns: source.columns.clone(),
+            rows: source.rows.clone(),
+        };
+        let mut groups: Vec<Grouping> = Vec::new();
+        let mut asked = Vec::new();
+        let named = self.rows.iter().chain(&self.columns);
+        for name in named.chain(self.filters.iter().map(|f| &f.column)) {
+            if source.column(name).is_ok() {
+                continue;
+            }
+            if let Some(g) = Grouping::read(name.as_str(), &known)? {
+                let as_written = g.name()?;
+                if as_written != *name {
+                    return Err(format!(
+                        "names \"{}\"; write it as \"{}\"",
+                        name.as_str(),
+                        as_written.as_str()
+                    ));
+                }
+                asked.push(g);
+            }
+        }
+        for c in &self.conditions {
+            asked.extend(grouping_in(c, &known)?);
+        }
+        for g in asked {
+            if groups.contains(&g) {
+                continue;
+            }
+            let at = source.column(&g.column)?;
+            if g.of_dates() && holds(source, at) == Holds::Text {
+                return Err(format!(
+                    "groups \"{}\" by dates, and not all of it is dates such as 2026-01-31",
+                    g.column.as_str()
+                ));
+            }
+            out.columns.push(g.name()?.to_string());
+            for r in &mut out.rows {
+                let group = g.of(&r[at]);
+                r.push(group);
+            }
+            steps.push(g.step()?);
+            groups.push(g);
+        }
+        Ok((out, groups))
+    }
+
+    /// The order of each field in `rows`, then of each in `columns`, and
+    /// whether it is turned round. Names of months go by the calendar.
+    fn orders(
+        &self,
+        kept: &[&Vec<CalcValue>],
+        source: &Source,
+        groups: &[Grouping],
+        values: &[PivotSummary],
+    ) -> Result<Vec<(OrderBy, bool)>, String> {
+        let asked = self
+            .sort
+            .iter()
+            .map(|t| read_order(t, &self.rows, &self.columns, values))
+            .collect::<Result<Vec<_>, _>>()?;
+        let each = self.rows.iter().chain(&self.columns).map(|name| {
+            let order = asked.iter().find(|o| o.field == *name);
+            let descending = order.is_some_and(|o| o.descending);
+            let group = groups.iter().find(|g| g.name().is_ok_and(|n| n == *name));
+            let by = if let Some(n) = order.and_then(|o| o.summary) {
+                OrderBy::Summary(n)
+            } else if let Some(g) = group {
+                g.order()
+            } else {
+                let at = source.column(name)?;
+                let labels: Vec<String> = kept.iter().map(|r| text(&r[at])).collect();
+                if are_months(labels.iter().map(String::as_str)) {
+                    OrderBy::Calendar
+                } else {
+                    OrderBy::Label
+                }
+            };
+            Ok((by, descending))
+        });
+        each.collect()
+    }
+
+    /// The same for the step: what isn't as it goes by itself.
+    fn arrange(
+        &self,
+        orders: &[(OrderBy, bool)],
+        known: &[Column],
+        source: &Source,
+        keep: Vec<KeepItems>,
+    ) -> Result<Arrange, String> {
+        let mut order = Vec::new();
+        for (field, (by, descending)) in self.rows.iter().zip(orders) {
+            // A Group step with totals puts numbers in order as text, unless
+            // it is told otherwise.
+            let numbers = known[source.column(field)?].1 == Holds::Numbers
+                && self.totals != GroupTotals::None
+                && self.columns.is_empty();
+            if *by != OrderBy::Label || *descending || numbers {
+                order.push(FieldOrder {
+                    field: field.clone(),
+                    by: *by,
+                    descending: *descending,
+                });
+            }
+        }
+        Ok(Arrange { order, keep })
+    }
+
+    /// Puts the values that become columns in the order of their fields.
+    /// Those that go by themselves stay as they stand in the table.
+    fn order_columns(&self, found: &mut [(String, Value)], orders: &[(OrderBy, bool)]) {
+        if orders.iter().all(|o| *o == (OrderBy::Label, false)) {
+            return;
+        }
+        let parts = |name: &str| -> Vec<String> {
+            if orders.len() == 1 {
+                vec![name.to_owned()]
+            } else {
+                name.split(JOINT).map(str::to_owned).collect()
+            }
+        };
+        found.sort_by(|(a, _), (b, _)| {
+            let (a, b) = (parts(a), parts(b));
+            let each = a.iter().zip(&b).zip(orders);
+            let mut each = each.map(|((a, b), (by, last))| compare_labels(a, b, *by, *last));
+            each.find(|o| o.is_ne()).unwrap_or(Ordering::Equal)
+        });
+    }
+
     /// A difference compares with an item that is there, of a field in
     /// `rows` or of the one column in `columns` (whose values are `items`).
     fn check_items(
@@ -455,6 +650,10 @@ struct Groups<'a> {
     cells: &'a dyn Fn(&[&Vec<CalcValue>]) -> Vec<CellInput>,
     totals: GroupTotals,
     on_top: bool,
+    /// The order of each of `by`, and whether it is turned round.
+    orders: &'a [(OrderBy, bool)],
+    /// A summary (1 for the first) of some rows.
+    of: &'a SummaryOf<'a>,
 }
 
 impl<'a> Groups<'a> {
@@ -462,6 +661,8 @@ impl<'a> Groups<'a> {
         by: &'a [usize],
         cells: &'a dyn Fn(&[&Vec<CalcValue>]) -> Vec<CellInput>,
         totals: Totals,
+        orders: &'a [(OrderBy, bool)],
+        of: &'a SummaryOf<'a>,
     ) -> Self {
         let rows = if by.is_empty() {
             GroupTotals::None
@@ -473,7 +674,38 @@ impl<'a> Groups<'a> {
             cells,
             totals: rows,
             on_top: totals.on_top,
+            orders,
+            of,
         }
+    }
+
+    /// The groups at a depth, in the order asked for.
+    fn inside<'r>(&self, depth: usize, members: &[&'r Vec<CalcValue>]) -> Vec<Group<'r>> {
+        let mut groups = grouped(&self.by[depth..=depth], members);
+        let (by, descending) = self.orders[depth];
+        match by {
+            OrderBy::Label if !descending => {}
+            OrderBy::Summary(k) => {
+                let mut placed: Vec<(Option<f64>, Group<'r>)> = groups
+                    .into_iter()
+                    .map(|g| ((self.of)(k, &g.1), g))
+                    .collect();
+                // Those alike stay in the order of their labels.
+                placed.sort_by(|(a, _), (b, _)| match (a, b) {
+                    (Some(a), Some(b)) if descending => b.total_cmp(a),
+                    (Some(a), Some(b)) => a.total_cmp(b),
+                    (a, b) => b.is_some().cmp(&a.is_some()),
+                });
+                groups = placed.into_iter().map(|(_, g)| g).collect();
+            }
+            by => groups.sort_by(|(a, _), (b, _)| {
+                let (a, b) = (a[0], b[0]);
+                is_empty(a)
+                    .cmp(&is_empty(b))
+                    .then_with(|| compare_labels(&text(a), &text(b), by, descending))
+            }),
+        }
+        groups
     }
 
     /// Adds the rows of the groups inside `keys`, and their total below or
@@ -498,7 +730,7 @@ impl<'a> Groups<'a> {
             meta.push((keys.clone(), members.to_vec()));
         }
         if inner {
-            for (key, inside) in grouped(&self.by[depth..=depth], members) {
+            for (key, inside) in self.inside(depth, members) {
                 keys.extend(key.into_iter().cloned());
                 self.rows(keys, &inside, out, meta);
                 keys.truncate(depth);
@@ -533,6 +765,8 @@ type Group<'a> = (Vec<&'a CalcValue>, Vec<&'a Vec<CalcValue>>);
 /// A row made: its labels (fewer for a total) and the rows it sums up.
 type Placed<'a> = (Vec<CalcValue>, Vec<&'a Vec<CalcValue>>);
 
+/// A summary (1 for the first) of some rows, over all its columns.
+type SummaryOf<'f> = dyn Fn(usize, &[&Vec<CalcValue>]) -> Option<f64> + 'f;
 /// A column's summary of some rows.
 type ValueOf<'f> = dyn Fn(Spec, &[&Vec<CalcValue>]) -> Option<f64> + 'f;
 /// A summary of all the columns of one summary, for some rows.
@@ -578,7 +812,7 @@ impl Shows<'_, '_> {
                     continue;
                 };
                 let x = raw[i][k];
-                let cell = self.one(show, *spec, k, x, keys, members, &raw, meta);
+                let cell = self.one(show, *spec, (i, k), x, keys, members, &raw, meta);
                 rows[i][n + k] = cell.map_or(CellInput::Empty, CellInput::Number);
             }
         }
@@ -589,7 +823,7 @@ impl Shows<'_, '_> {
         &self,
         show: &ShowAs,
         spec: Spec,
-        k: usize,
+        (at, k): (usize, usize),
         x: Option<f64>,
         keys: &[CalcValue],
         members: &[&Vec<CalcValue>],
@@ -637,19 +871,21 @@ impl Shows<'_, '_> {
                     if level <= j {
                         return None;
                     }
-                    // The rows before it, the other fields the same.
-                    let before = meta.iter().zip(raw).filter(|((ks, _), _)| {
+                    // The rows down to it, as they stand, the other fields
+                    // the same.
+                    let before = meta[..=at].iter().zip(raw).filter(|((ks, _), _)| {
                         ks.len() == level
-                            && ks.iter().zip(keys).enumerate().all(|(i, (a, b))| {
-                                let o = compare(a, b);
-                                if i == j { o.is_le() } else { o.is_eq() }
-                            })
+                            && ks
+                                .iter()
+                                .zip(keys)
+                                .enumerate()
+                                .all(|(i, (a, b))| i == j || compare(a, b).is_eq())
                     });
                     return sum(before.filter_map(|(_, r)| r[k]).collect());
                 }
                 // The columns up to this one; a Total column has none.
-                let at = spec.item?;
-                let upto = (0..=at).map(|i| Spec {
+                let last = spec.item?;
+                let upto = (0..=last).map(|i| Spec {
                     summary: spec.summary,
                     item: Some(i),
                 });
@@ -697,6 +933,86 @@ impl Shows<'_, '_> {
                 }
             }
         }
+    }
+}
+
+/// Takes out the rows that `keep` doesn't keep, now that every total and
+/// share is worked out, and the groups with none of their rows left.
+#[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
+fn drop_rows(
+    keep: &[KeepItems],
+    fields: &[ColumnName],
+    of: &SummaryOf<'_>,
+    rows: &mut Vec<Vec<CellInput>>,
+    meta: &[Placed<'_>],
+    all: &[&Vec<CalcValue>],
+    by: &[usize],
+) {
+    if keep.is_empty() {
+        return;
+    }
+    let same = |r: &Vec<CalcValue>, keys: &[CalcValue]| {
+        keys.iter()
+            .enumerate()
+            .all(|(i, k)| compare(&r[by[i]], k).is_eq())
+    };
+    let passes = |keys: &[CalcValue], k: &KeepItems| -> bool {
+        let Some(i) = fields.iter().position(|f| *f == k.field) else {
+            return true;
+        };
+        if keys.len() <= i {
+            return true; // it is summed up here
+        }
+        let x = of(k.summary, &pick(all, |r| same(r, &keys[..=i])));
+        let (count, largest) = match k.test {
+            KeepTest::Top(n) => (n, true),
+            KeepTest::Bottom(n) => (n, false),
+            _ => return summary_passes(x, &k.test),
+        };
+        let Some(x) = x else { return false };
+        let group = pick(all, |r| same(r, &keys[..i]));
+        let before = grouped(&by[i..=i], &group)
+            .iter()
+            .filter_map(|(_, m)| of(k.summary, m))
+            .filter(|y| if largest { *y > x } else { *y < x })
+            .count();
+        before < count as usize
+    };
+    let kept: Vec<bool> = meta
+        .iter()
+        .map(|(keys, _)| keep.iter().all(|k| passes(keys, k)))
+        .collect();
+    let n = fields.len();
+    let stays = |i: usize| {
+        let keys = &meta[i].0;
+        let inside = || {
+            meta.iter().zip(&kept).any(|((ks, _), kept)| {
+                *kept && ks.len() == n && ks.iter().zip(keys).all(|(a, b)| compare(a, b).is_eq())
+            })
+        };
+        kept[i] && (keys.is_empty() || keys.len() == n || inside())
+    };
+    let mut at = 0;
+    rows.retain(|_| {
+        at += 1;
+        stays(at - 1)
+    });
+}
+
+/// What a column holds: dates are text here.
+fn holds(source: &Source, at: usize) -> Holds {
+    let mut filled = source.rows.iter().map(|r| &r[at]).filter(|v| !is_empty(v));
+    let mut any = false;
+    let (mut numbers, mut dates) = (true, true);
+    for v in filled.by_ref() {
+        any = true;
+        numbers &= matches!(v, CalcValue::Number(_));
+        dates &= matches!(v, CalcValue::Text(t) if is_iso_date(t));
+    }
+    match (any, numbers, dates) {
+        (true, true, _) => Holds::Numbers,
+        (true, _, true) => Holds::Dates,
+        _ => Holds::Text,
     }
 }
 

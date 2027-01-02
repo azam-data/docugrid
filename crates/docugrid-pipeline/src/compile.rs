@@ -23,7 +23,8 @@ use crate::arrange::{
 };
 use crate::ast::{
     Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, GroupTotals, Input,
-    JoinKind, Limits, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, range_size, value_text,
+    JoinKind, Limits, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, range_size,
+    value_text,
 };
 use crate::names::{ColumnName, Id, quote_ident};
 use crate::source::{Source, SourceKind};
@@ -913,9 +914,7 @@ impl Compiler<'_> {
             spread.push(format!("{} AS \"__dg_w{m}\"", at_level(&value, i + 1)));
         }
         for (i, c) in s.by.iter().enumerate() {
-            if let Some(OrderBy::Summary(k)) =
-                s.arrange.and_then(|a| a.order_of(c)).map(|o| o.by)
-            {
+            if let Some(OrderBy::Summary(k)) = s.arrange.and_then(|a| a.order_of(c)).map(|o| o.by) {
                 spread.push(format!("{} AS \"__dg_o{i}\"", at_level(&summary(k), i + 1)));
             }
         }
@@ -1234,9 +1233,8 @@ impl Compiler<'_> {
             return Ok(format!("round({x}, {digits})"));
         }
         if f == Function::NumberRange {
-            let size = range_size(args).ok_or_else(|| {
-                PipelineError::Value("Number range needs a size above 0".into())
-            })?;
+            let size = range_size(args)
+                .ok_or_else(|| PipelineError::Value("Number range needs a size above 0".into()))?;
             let x = self.expr(&args[0])?;
             let p = self.expr(&args[1])?;
             return Ok(range_label_sql(&x, &p, range_decimals(size)));

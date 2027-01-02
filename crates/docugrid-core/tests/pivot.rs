@@ -163,13 +163,13 @@ fn a_pivot_table_is_made_changed_and_undone_by_name() {
         &mut s,
         &json!({"cmd": "change_pivot", "pivot": "By branch", "columns": ["Month"], "values": ["Amount"]}),
     );
-    assert_eq!(r["columns"], json!(["Branch", "Feb", "Jan"]), "{r}");
+    assert_eq!(r["columns"], json!(["Branch", "Jan", "Feb"]), "{r}");
     assert_eq!(
         rows(&mut s, &view)[1],
         json!([
-            ["Dhaka", "20", "10"],
-            ["Sylhet", null, "5"],
-            ["Total", "20", "15"]
+            ["Dhaka", "10", "20"],
+            ["Sylhet", "5", null],
+            ["Total", "15", "20"]
         ])
     );
     let r = ok(
@@ -194,7 +194,7 @@ fn a_pivot_table_is_made_changed_and_undone_by_name() {
         "Edit pivot opens it: {layout}"
     );
     ok(&mut s, &json!({"cmd": "undo"}));
-    assert_eq!(rows(&mut s, &view)[0], json!(["Branch", "Feb", "Jan"]));
+    assert_eq!(rows(&mut s, &view)[0], json!(["Branch", "Jan", "Feb"]));
 
     // It goes into the report as a table.
     ok(
@@ -301,17 +301,17 @@ fn totals_and_number_formats_reach_the_calc_table() {
         json!([
             [
                 "Branch",
-                "Feb · Sum of Amount",
                 "Jan · Sum of Amount",
+                "Feb · Sum of Amount",
                 "Total · Sum of Amount",
-                "Feb · Count",
                 "Jan · Count",
+                "Feb · Count",
                 "Total · Count"
             ],
             [
-                ["Dhaka", "20", "10", "30", "1", "1", "2"],
-                ["Sylhet", null, "5", "5", "0", "1", "1"],
-                ["Total", "20", "15", "35", "1", "2", "3"]
+                ["Dhaka", "10", "20", "30", "1", "1", "2"],
+                ["Sylhet", "5", null, "5", "1", "0", "1"],
+                ["Total", "15", "20", "35", "2", "1", "3"]
             ]
         ])
     );
@@ -449,15 +449,15 @@ fn values_are_shown_as_differences_and_ranks() {
         json!([
             [
                 "Branch",
-                "Feb · Sum of Amount as difference from Month = Jan",
                 "Jan · Sum of Amount as difference from Month = Jan",
-                "Feb · Sum of Amount as rank",
-                "Jan · Sum of Amount as rank"
+                "Feb · Sum of Amount as difference from Month = Jan",
+                "Jan · Sum of Amount as rank",
+                "Feb · Sum of Amount as rank"
             ],
             [
-                ["Dhaka", "10", null, "1", "1"],
-                ["Sylhet", null, null, null, "2"],
-                ["Total", "5", null, null, null]
+                ["Dhaka", null, "10", "1", "1"],
+                ["Sylhet", null, null, "2", null],
+                ["Total", null, "5", null, null]
             ]
         ])
     );
@@ -532,14 +532,122 @@ fn running_totals_and_the_new_summaries_are_made_and_undone() {
     assert_eq!(
         rows(&mut s, &view),
         json!([
-            ["Branch", "Feb", "Jan"],
+            ["Branch", "Jan", "Feb"],
             [
-                ["Dhaka", "20", "30"],
-                ["Sylhet", null, "5"],
-                ["Total", "20", "35"]
+                ["Dhaka", "10", "30"],
+                ["Sylhet", "5", "5"],
+                ["Total", "15", "35"]
             ]
         ])
     );
     ok(&mut s, &json!({"cmd": "undo"}));
     assert_eq!(data(&mut s), before);
+}
+
+#[test]
+fn months_numbers_and_branches_are_put_in_order_and_some_are_kept() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    // Names of months go by the calendar, in rows too, and so does a
+    // running total.
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "Months", "rows": ["Month"],
+            "values": ["Sum of Amount as running total in Month"], "totals": "grand"}),
+    );
+    assert_eq!(
+        rows(&mut s, &r["view"])[1],
+        json!([["Jan", "15"], ["Feb", "35"], ["Total", null]])
+    );
+    // Numbers in ranges; 5 comes before 10.
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "Sizes", "rows": ["amount by 5"],
+            "values": ["Count"], "totals": "grand"}),
+    );
+    assert_eq!(r["columns"], json!(["Amount by 5", "Count"]), "{r}");
+    assert_eq!(
+        rows(&mut s, &r["view"])[1],
+        json!([
+            ["5 to 10", "1"],
+            ["10 to 15", "1"],
+            ["20 to 25", "1"],
+            ["Total", "3"]
+        ])
+    );
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "Plain", "rows": ["Amount"],
+            "values": ["Count"], "totals": "grand"}),
+    );
+    assert_eq!(
+        rows(&mut s, &r["view"])[1],
+        json!([["5", "1"], ["10", "1"], ["20", "1"], ["Total", "3"]])
+    );
+    // The largest branch only; the total still counts the other.
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "Best", "rows": ["Branch"],
+            "values": ["Sum of Amount"], "totals": "grand", "sort": ["Branch by Sum of Amount"],
+            "conditions": ["Branch top 1 by Sum of Amount"]}),
+    );
+    let view = r["view"].clone();
+    assert!(
+        r["notes"].to_string().contains("still count everything"),
+        "{r}"
+    );
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([["Dhaka", "30"], ["Total", "35"]])
+    );
+    // Told before it runs, taken back in one step.
+    let ask = json!({"cmd": "change_pivot", "pivot": "Best", "sort": ["Branch descending"],
+        "conditions": ["Month = Jan", "Branch where Sum of Amount > 4"]});
+    let (told, _) = s.dry_run(serde_json::from_value(ask.clone()).unwrap());
+    let told = serde_json::to_value(told).unwrap().to_string();
+    for words in [
+        "in order: Branch descending",
+        "keep only: Month = Jan",
+        "no longer keep only",
+    ] {
+        assert!(told.contains(words), "{words}: {told}");
+    }
+    let before = data(&mut s);
+    ok(&mut s, &ask);
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([["Sylhet", "5"], ["Dhaka", "10"], ["Total", "15"]])
+    );
+    ok(&mut s, &json!({"cmd": "undo"}));
+    assert_eq!(data(&mut s), before);
+    // Other rows: what named a branch goes, with a note.
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "change_pivot", "pivot": "Best", "rows": ["Month"]}),
+    );
+    assert!(r["notes"].to_string().contains("No longer used"), "{r}");
+    for (more, why) in [
+        (
+            json!({"rows": ["Month by year"]}),
+            "Month holds text, not dates such as 2026-01-31",
+        ),
+        (
+            json!({"sort": ["Branch by Sum of Amount"]}),
+            "Fields here: Month.",
+        ),
+        (
+            json!({"conditions": ["Month top 2 by Count"]}),
+            "No value called Count.",
+        ),
+    ] {
+        let mut req = json!({"cmd": "change_pivot", "pivot": "Best"});
+        req.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let said = refused(&mut s, &req);
+        assert!(said.contains(why), "{req}: {said}");
+    }
 }

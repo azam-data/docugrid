@@ -916,7 +916,14 @@ fn data(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
                 for view in views.as_array_mut().into_iter().flatten() {
                     // Told in words of its own.
                     if let Some(pivot) = view.get_mut("pivot").and_then(Value::as_object_mut) {
-                        for look in ["form", "labels_once", "blank_lines", "closed"] {
+                        for look in [
+                            "form",
+                            "labels_once",
+                            "blank_lines",
+                            "closed",
+                            "sort",
+                            "conditions",
+                        ] {
                             pivot.remove(look);
                         }
                     }
@@ -945,6 +952,20 @@ fn data(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
         how.extend(new_ones.map(|v| format!("show {v}")));
         let gone = before.iter().filter(|v| !after.contains(v));
         how.extend(gone.map(|v| format!("no longer show {v}")));
+        for (was, now, on, off) in [
+            (&was.sort, &now.sort, "in order", "no longer in order"),
+            (
+                &was.conditions,
+                &now.conditions,
+                "keep only",
+                "no longer keep only",
+            ),
+        ] {
+            let new_ones = now.iter().filter(|t| !was.contains(t));
+            how.extend(new_ones.map(|t| format!("{on}: {t}")));
+            let gone = was.iter().filter(|t| !now.contains(t));
+            how.extend(gone.map(|t| format!("{off}: {t}")));
+        }
         if !how.is_empty() {
             let name = p.name.clone().unwrap_or_else(|| p.id.to_string());
             out.push(format!("In the report, {name}: {}.", how.join(", ")));

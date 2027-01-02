@@ -65,8 +65,8 @@ fn call(s: &mut Session<OneFile>, req: &Json) -> Json {
 }
 
 const CALC: [&str; 6] = [
-    "North|Feb|110.0",
     "North|Jan|105.3",
+    "North|Feb|110.0",
     "North|Total|215.3",
     "South|Jan|-0.3",
     "South|Total|-0.3",
@@ -101,8 +101,8 @@ fn the_report_has_the_look_and_calc_keeps_every_row() {
     );
     let compact = [
         "North|",
-        "Feb|110.0",
         "Jan|105.3",
+        "Feb|110.0",
         "North Total|215.3",
         "|",
         "South|-0.3",
@@ -126,8 +126,8 @@ fn the_report_has_the_look_and_calc_keeps_every_row() {
     assert_eq!(
         shown(&mut s),
         [
-            "North|Feb|110.0",
-            "|Jan|105.3",
+            "North|Jan|105.3",
+            "|Feb|110.0",
             "|Total|215.3",
             "South|Jan|-0.3",
             "|Total|-0.3",
@@ -139,7 +139,7 @@ fn the_report_has_the_look_and_calc_keeps_every_row() {
 #[test]
 fn a_cell_on_the_page_finds_its_groups() {
     let mut s = report(&json!({"form": "outline", "repeat_labels": false}));
-    assert_eq!(shown(&mut s)[..2], ["North||", "|Feb|110.0"]);
+    assert_eq!(shown(&mut s)[..2], ["North||", "|Jan|105.3"]);
     let data = s.doc.resolved().table("ByRegion").unwrap();
     assert_eq!(
         data.place(2, 2),

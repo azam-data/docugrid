@@ -1690,34 +1690,32 @@ pub enum Request {
         values_of: Option<String>,
     },
     /// Make a pivot table: a Data view that sums up a Calc table or another
-    /// view. The app works out the figures. `rows` and `columns` are columns
-    /// of the table, by name; `values` say what to work out, as in "Sum of
-    /// Amount", "Average of Rate" or "Count". Then `data_send_to_calc`, with its
-    /// `view`, makes a table of it for the report.
+    /// view. `values` say what to work out: "Sum of Amount", "Count". Then
+    /// `data_send_to_calc`, with its `view`, makes a table of it for the
+    /// report.
     AddPivot {
         /// A Calc table or Data view, by name.
         from: String,
-        /// Its own name; left out, "Pivot of" and the table's.
+        /// Its name; else "Pivot of" and the table's.
         #[serde(default)]
         name: Option<String>,
-        /// Columns whose values become the rows.
+        /// Columns whose values become the rows. Dates and numbers can be
+        /// grouped: "Date by month" (year, quarter, month name, week, day),
+        /// "Amount by 1000", "Amount by 0, 1000, 5000".
         #[serde(default)]
         rows: Vec<String>,
         /// Columns whose values become columns.
         #[serde(default)]
         columns: Vec<String>,
         /// Sum, Average, Count, Distinct count, Min, Max, Median, Standard
-        /// deviation, Variance, Product, First or Last (by row order), "of"
-        /// and a column. Left out: a count of the rows. After "as", how its
-        /// values are shown: share of grand total (or row total, column
-        /// total, parent total), difference from Month = Jan, % difference
-        /// from Month = Jan, rank, rank smallest first, or running total in
-        /// Month, as in "Sum of Amount as share of grand total". That is then
-        /// its name.
+        /// deviation, Variance, Product, First or Last, "of" and a column.
+        /// After "as", how it is shown: share of grand total (or row, column,
+        /// parent total), difference (or % difference) from Month = Jan, rank,
+        /// rank smallest first, running total in Month: "Count as rank".
         #[serde(default)]
         values: Vec<String>,
-        /// Which rows of the table count: a column and the values to `keep`,
-        /// or the document `setting` whose value to keep.
+        /// Rows that count: a column and the values to `keep`, or the
+        /// document `setting` whose value to keep.
         #[serde(default)]
         filters: Vec<PivotFilter>,
         /// Total rows: `grand` for one at the end, `subtotals` for one in each
@@ -1730,9 +1728,8 @@ pub enum Request {
         /// With `columns`: a Total column too.
         #[serde(default)]
         total_column: bool,
-        /// Number formats, as in "Sum of Amount: thousands". One of general,
-        /// number, thousands, percent, taka, accounting, or a code as in
-        /// Excel: "Sum of Amount: #,##0.0". The Calc table gets them.
+        /// Number formats: "Count: thousands" (or general, number, percent,
+        /// taka, accounting, #,##0.0).
         #[serde(default)]
         formats: Vec<String>,
         /// The look in the report: `tabular`, a column for each of `rows`;
@@ -1746,6 +1743,15 @@ pub enum Request {
         /// A blank line after each group, in the report.
         #[serde(default)]
         blank_lines: bool,
+        /// The order: "Branch by Sum of Amount" (largest first), "Branch by
+        /// Count, smallest first", "Month descending".
+        #[serde(default)]
+        sort: Vec<String>,
+        /// What to keep: "Branch top 10 by Count" (or bottom), "Branch where
+        /// Count > 5", "Branch contains Dhaka" (or begins with), "Date >=
+        /// 2026-01-01", "Amount between 1 and 5".
+        #[serde(default)]
+        conditions: Vec<String>,
     },
     /// Change a pivot table; what is left out stays as it is. Charts that read
     /// it follow; a Calc table made from it does with `refresh_all`.
@@ -1786,6 +1792,12 @@ pub enum Request {
         /// subtotal. An empty list opens all.
         #[serde(default)]
         closed: Option<Vec<String>>,
+        /// The whole order or all conditions, as in `add_pivot`; an empty list
+        /// takes them off.
+        #[serde(default)]
+        sort: Option<Vec<String>>,
+        #[serde(default)]
+        conditions: Option<Vec<String>>,
     },
     /// Replace a view's name, steps and pivot layout (Edit pivot). Charts
     /// that read the view are refreshed.

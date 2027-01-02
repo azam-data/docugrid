@@ -593,6 +593,16 @@ holds, and no table may have the same name.
 | `form` | no | how the report shows it, with two or more `rows`: `"tabular"` (the usual: a column for each), `"outline"` (with a row for each group's name too) or `"compact"` (all labels in one column). Calc keeps every row and label |
 | `repeat_labels` | no | `false`: in the report, a group's label stands only in its first row. Default `true` |
 | `blank_lines` | no | `true`: in the report, a blank line after each group. Default `false` |
+| `sort` | no | the order of its fields: `["Branch by Sum of Balance"]` (largest first), `"Branch by Sum of Balance, smallest first"`, `"Month descending"`. Without it labels go by name, numbers by size, and names of months by the calendar |
+| `conditions` | no | what it keeps: `["Branch top 10 by Sum of Balance"]` (or `bottom`), `"Branch where Sum of Balance > 1000"` (or `between 1000 and 5000`), and by what a column holds: `"Branch contains Dhaka"`, `begins with`, `ends with`, `does not contain`, `"Date >= 2026-01-01"`, `=`, `<>`, `"Balance between 1 and 5"`. Totals and shares still count what `top`, `bottom` and `where` leave out |
+
+In `rows`, `columns`, `filters` and `conditions` a column of dates can be
+grouped: `"Date by year"`, `"Date by quarter"`, `"Date by month"` (*Jan 2026*),
+`"Date by month name"` (*Jan*, all years together), `"Date by week"` (from
+Sunday) or `"Date by day"`. A column of numbers goes in ranges: `"Balance by
+1000"` for ranges of that size, or `"Balance by 0, 1000, 5000"` for those
+between these numbers, below and above them. A number is in the range that
+starts with it.
 
 It needs at least one of `rows`, `columns` and `values`. The result has the
 `rows` columns first. Then, with no `columns`, one column for each of `values`,

@@ -307,6 +307,7 @@ impl<H: Host> Session<H> {
                 aggregates,
                 totals: docugrid_pipeline::GroupTotals::None,
                 subtotals_on_top: false,
+                arrange: None,
             });
         }
         let out = match self.engine()?.request(&WorkerRequest::Preview {
@@ -699,6 +700,7 @@ impl<H: Host> Session<H> {
                     }],
                     totals: docugrid_pipeline::GroupTotals::None,
                     subtotals_on_top: false,
+                    arrange: None,
                 },
             ];
             if repeated {

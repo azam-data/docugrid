@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 use docugrid_calc::{CalcError, CalcWorkbook, CellRange, FormatChange};
 use docugrid_pipeline::{
-    Aggregate, AggregateColumn, ColumnName, CompareOp, Condition, Expr, Function, GroupTotals,
-    MAX_FORMAT_CHARS, PivotFilter, PivotLayout, PivotMeasure, PivotSummary, PivotValue, ShowAs,
-    SortKey, Step, Value,
+    Aggregate, AggregateColumn, Arrange, ColumnName, CompareOp, Condition, Expr, Function,
+    GroupTotals, MAX_FORMAT_CHARS, PivotFilter, PivotLayout, PivotMeasure, PivotSummary,
+    PivotValue, ShowAs, SortKey, Step, Value,
 };
 
 /// Between the parts of a column name made of several values.
@@ -322,13 +322,17 @@ pub(crate) struct Summed {
 
 /// The steps that sum up `values` for each of `rows`. With `across` (the
 /// column whose values become columns, and those values with their names), a
-/// column for each of them.
+/// column for each of them. `arrange` is the order of the rows and which are
+/// kept, where that isn't all of them by their labels.
 pub(crate) fn summing_steps(
     rows: &[ColumnName],
     across: Option<(ColumnName, &[(String, Value)])>,
     values: &[PivotSummary],
     totals: Totals,
+    arrange: Option<Arrange>,
 ) -> Result<Summed, String> {
+    let arrange = arrange.filter(|a| !rows.is_empty() && !a.is_empty());
+    let arranged = arrange.is_some();
     let total_rows = if rows.is_empty() {
         GroupTotals::None
     } else {
@@ -389,6 +393,7 @@ pub(crate) fn summing_steps(
             subtotals_on_top,
             total_names: total_names.clone(),
             show: values[0].show.clone(),
+            arrange,
         });
     } else {
         let aggregates = values.iter().map(|v| {
@@ -404,10 +409,12 @@ pub(crate) fn summing_steps(
             aggregates: aggregates.collect::<Result<_, String>>()?,
             totals: total_rows,
             subtotals_on_top,
+            arrange,
         });
     }
-    // With total rows the step above puts the rows in order itself.
-    if !rows.is_empty() && total_rows == GroupTotals::None {
+    // With total rows, or an order of its own, the step above puts the rows
+    // in order itself.
+    if !rows.is_empty() && !arranged && total_rows == GroupTotals::None {
         let by = rows.iter().map(|c| SortKey {
             column: c.clone(),
             descending: false,

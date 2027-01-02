@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 use docugrid_ast::setting;
 use docugrid_pipeline::sql::sql_names;
 use docugrid_pipeline::{
-    Aggregate, Cardinality, ColumnName, DataQueries, GroupTotals, Id, Input as PipelineInput,
-    JoinColumn, Pipeline, PivotFilter, PivotForm, PivotLayout, PivotSummary, ShowAs, SourceKind,
-    Step, Value,
+    Aggregate, Arrange, Cardinality, ColumnName, DataQueries, FieldOrder, GroupTotals, Id,
+    Input as PipelineInput, JoinColumn, KeepItems, OrderBy, Pipeline, PivotFilter, PivotForm,
+    PivotLayout, PivotSummary, ShowAs, SourceKind, Step, Value, is_iso_date,
 };
 
 use super::calc_ops::no_such;
@@ -20,10 +20,14 @@ use super::{Result, Session, table_label};
 use crate::host::Host;
 use crate::ipc::{PivotField, Request, Response};
 use crate::pivot::{
-    SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name, key_column, label,
-    read_format, show_words, summing_steps, values_or_count,
+    JOINT, SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name, key_column,
+    label, read_format, show_words, summing_steps, values_or_count,
 };
 
+use crate::pivot_arrange::{
+    Column, Grouping, Holds, KeptBy, are_months, compare_labels, grouping_in, read_condition,
+    read_order, row_step,
+};
 use crate::pivot_look::{group_name, groups_in};
 
 /// What a pivot table is to be; what is `None` stays as it is.
@@ -43,6 +47,8 @@ pub(super) struct PivotAsk {
     pub repeat_labels: Option<bool>,
     pub blank_lines: Option<bool>,
     pub closed: Option<Vec<String>>,
+    pub sort: Option<Vec<String>>,
+    pub conditions: Option<Vec<String>>,
 }
 
 impl PivotAsk {
@@ -66,6 +72,8 @@ struct Field {
     kind: String,
     /// Of a linked table: which, through which link, and its column there.
     linked: Option<Linked>,
+    /// Another column whose values are put together: dates by month.
+    group: Option<Grouping>,
 }
 
 #[derive(Clone)]
@@ -188,6 +196,76 @@ fn find<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
             let names: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
             no_such("column", name.trim(), "Columns here", &names)
         })
+}
+
+/// The columns as conditions and groupings name them.
+fn named(fields: &[Field]) -> Vec<Column> {
+    let column = |f: &Field| (f.name.clone(), Holds::of(&f.kind));
+    fields.iter().map(column).collect()
+}
+
+/// The columns of the source itself, which can be grouped.
+fn ungrouped(fields: &[Field]) -> Vec<Column> {
+    let own: Vec<Field> = fields
+        .iter()
+        .filter(|f| f.group.is_none())
+        .cloned()
+        .collect();
+    named(&own)
+}
+
+/// The name of the column that `text` means, where it groups another
+/// ("Date by month") after adding that to `fields`.
+fn group_field(text: &str, fields: &mut Vec<Field>) -> Result<String> {
+    if find(fields, text).is_ok() {
+        return Ok(text.to_owned());
+    }
+    match Grouping::read(text, &ungrouped(fields))? {
+        Some(g) => add_grouping(g, fields),
+        None => Ok(text.to_owned()),
+    }
+}
+
+fn add_grouping(g: Grouping, fields: &mut Vec<Field>) -> Result<String> {
+    let name = g.name()?;
+    if find(fields, name.as_str()).is_err() {
+        fields.push(Field {
+            name: name.clone(),
+            kind: g.kind().to_owned(),
+            linked: None,
+            group: Some(g),
+        });
+    }
+    Ok(name.to_string())
+}
+
+/// Adds the groupings that `ask`, or the layout that it changes, names to
+/// `fields`, and writes their names in `ask` as they are.
+fn add_groupings(ask: &mut PivotAsk, was: &PivotLayout, fields: &mut Vec<Field>) -> Result<()> {
+    for names in [&mut ask.rows, &mut ask.columns].into_iter().flatten() {
+        for name in names {
+            *name = group_field(name, fields)?;
+        }
+    }
+    for f in ask.filters.iter_mut().flatten() {
+        f.column = column_name(&group_field(f.column.as_str(), fields)?)?;
+    }
+    for text in ask.conditions.iter().flatten() {
+        if let Some(g) = grouping_in(text, &ungrouped(fields))? {
+            add_grouping(g, fields)?;
+        }
+    }
+    // Those it had; one whose column is gone is left out with a note.
+    let before = was.rows.iter().chain(&was.columns);
+    for name in before.chain(was.filters.iter().map(|f| &f.column)) {
+        let _ = group_field(name.as_str(), fields);
+    }
+    for text in &was.conditions {
+        if let Ok(Some(g)) = grouping_in(text, &ungrouped(fields)) {
+            add_grouping(g, fields)?;
+        }
+    }
+    Ok(())
 }
 
 /// The ways to show values, in words, for a refusal.
@@ -518,6 +596,7 @@ impl<H: Host> Session<H> {
                 name: column_name(name)?,
                 kind,
                 linked: None,
+                group: None,
             });
         }
         for link in usable_links(&self.doc.queries, source, &columns) {
@@ -544,6 +623,7 @@ impl<H: Host> Session<H> {
                         reverse: link.reverse,
                         column: column_name(&column)?,
                     }),
+                    group: None,
                 });
             }
         }
@@ -578,9 +658,12 @@ impl<H: Host> Session<H> {
         let fields = self.fields_of(&id)?;
         let (values, more) = match values_of {
             Some(column) => {
-                let column = find(&fields, column)?.name.clone();
-                let (values, more) =
-                    self.values_in(&id, &column, related_steps(&[&column], &fields))?;
+                // Those of a grouping too: "Date by month".
+                let mut all = fields.clone();
+                let column = group_field(column, &mut all)?;
+                let column = find(&all, &column)?.name.clone();
+                let before = self.source_steps(&id, &[&column], &all)?;
+                let (values, more) = self.values_in(&id, &column, before)?;
                 (Some(values), more)
             }
             None => (None, false),
@@ -619,7 +702,7 @@ impl<H: Host> Session<H> {
                 name
             };
             let id = s.next_data_id("view")?;
-            s.put_pivot(&id, source, name, &ask, PivotLayout::default())
+            s.put_pivot(&id, source, name, ask, PivotLayout::default())
         })
     }
 
@@ -660,7 +743,7 @@ impl<H: Host> Session<H> {
             if ask.is_look_only() {
                 return s.put_look(&old.id, &ask, layout);
             }
-            s.put_pivot(&old.id, source, name, &ask, layout)
+            s.put_pivot(&old.id, source, name, ask, layout)
         })
     }
 
@@ -672,6 +755,7 @@ impl<H: Host> Session<H> {
         fields.dedup_by(|a, b| a.name == b.name);
         let mut layout = read_layout(ask, was.clone(), &fields, &mut Vec::new())?;
         self.close_groups(id, ask, &was, &mut layout)?;
+        (layout.sort, layout.conditions) = (was.sort, was.conditions);
         let mut q = self.doc.queries.clone();
         if let Some(p) = q.pipelines.iter_mut().find(|p| p.id == *id) {
             p.pivot = Some(layout);
@@ -761,10 +845,12 @@ impl<H: Host> Session<H> {
         id: &Id,
         source: Id,
         name: String,
-        ask: &PivotAsk,
+        mut ask: PivotAsk,
         was: PivotLayout,
     ) -> Result<Response> {
-        let fields = self.fields_of(&source)?;
+        let mut fields = self.fields_of(&source)?;
+        add_groupings(&mut ask, &was, &mut fields)?;
+        let (ask, fields) = (&ask, fields);
         let mut notes = Vec::new();
         let old = was.clone();
         let mut layout = read_layout(ask, was, &fields, &mut notes)?;
@@ -774,8 +860,32 @@ impl<H: Host> Session<H> {
         let used: Vec<&ColumnName> = names
             .chain(layout.values.iter().filter_map(|v| v.column.as_ref()))
             .collect();
+        // What only a condition names is read too.
+        let conditions = layout
+            .conditions
+            .iter()
+            .map(|c| {
+                read_condition(
+                    c,
+                    &named(&fields),
+                    &layout.rows,
+                    &values_or_count(&layout.values),
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let tested = conditions.iter().filter_map(|c| match &c.what {
+            KeptBy::Rows { column, .. } => Some(column),
+            KeptBy::Summary { .. } => None,
+        });
+        let used: Vec<&ColumnName> = used.into_iter().chain(tested).collect();
         // Linked tables' fields first, so every later step can read them.
-        let mut steps = related_steps(&used, &fields);
+        let mut steps = self.source_steps(&source, &used, &fields)?;
+        for c in &conditions {
+            if let KeptBy::Rows { column, test } = &c.what {
+                let holds = Holds::of(&find(&fields, column.as_str())?.kind);
+                steps.push(row_step(column, holds, test));
+            }
+        }
         for f in &mut layout.filters {
             self.check_filter(&source, f, &fields)?;
             steps.extend(filter_step(f));
@@ -796,8 +906,16 @@ impl<H: Host> Session<H> {
         }
         let mut values = values_or_count(&layout.values);
         let totals = Totals::from(&layout);
+        let (arrange, across) = self.arrangement(&source, &layout, &conditions, &fields, &steps)?;
+        if conditions
+            .iter()
+            .any(|c| matches!(c.what, KeptBy::Summary { .. }))
+            && (totals.rows != GroupTotals::None && !layout.rows.is_empty())
+        {
+            notes.push("Total rows still count everything, also what is left out.".into());
+        }
         let summed = if layout.columns.is_empty() {
-            summing_steps(&layout.rows, None, &values, totals)?
+            summing_steps(&layout.rows, None, &values, totals, arrange)?
         } else {
             let all: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
             let key = key_column(&layout.columns, &all, &mut steps)?;
@@ -811,7 +929,25 @@ impl<H: Host> Session<H> {
                     found.len()
                 ));
             }
-            let found: Vec<(String, Value)> = found.into_iter().map(|v| (shown(&v), v)).collect();
+            let mut found: Vec<(String, Value)> =
+                found.into_iter().map(|v| (shown(&v), v)).collect();
+            if across.iter().any(|o| *o != (OrderBy::Label, false)) {
+                let parts = |name: &str| -> Vec<String> {
+                    if across.len() == 1 {
+                        vec![name.to_owned()]
+                    } else {
+                        name.split(JOINT).map(str::to_owned).collect()
+                    }
+                };
+                found.sort_by(|(a, _), (b, _)| {
+                    let (a, b) = (parts(a), parts(b));
+                    let each = a.iter().zip(&b).zip(&across);
+                    let mut each =
+                        each.map(|((a, b), (by, last))| compare_labels(a, b, *by, *last));
+                    each.find(|o| o.is_ne())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+            }
             let there: Vec<String> = found.iter().map(|(t, _)| t.clone()).collect();
             for v in &mut layout.values {
                 let Some((field, item)) = v.show.as_ref().and_then(ShowAs::compared) else {
@@ -824,7 +960,7 @@ impl<H: Host> Session<H> {
                 }
             }
             values = values_or_count(&layout.values);
-            summing_steps(&layout.rows, Some((key, &found)), &values, totals)?
+            summing_steps(&layout.rows, Some((key, &found)), &values, totals, arrange)?
         };
         steps.extend(summed.steps);
         let mut q = self.doc.queries.clone();
@@ -853,6 +989,128 @@ impl<H: Host> Session<H> {
             total_columns: summed.total_columns,
             notes,
         })
+    }
+
+    /// The steps that bring in what `used` names and the source doesn't have:
+    /// linked tables' columns, then the groupings.
+    fn source_steps(
+        &mut self,
+        source: &Id,
+        used: &[&ColumnName],
+        fields: &[Field],
+    ) -> Result<Vec<Step>> {
+        let mut groups: Vec<&Grouping> = Vec::new();
+        for name in used {
+            let field = fields.iter().find(|f| f.name == **name);
+            if let Some(g) = field.and_then(|f| f.group.as_ref())
+                && !groups.contains(&g)
+            {
+                groups.push(g);
+            }
+        }
+        let all: Vec<&ColumnName> = used
+            .iter()
+            .copied()
+            .chain(groups.iter().map(|g| &g.column))
+            .collect();
+        let mut steps = related_steps(&all, fields);
+        for g in groups {
+            let of = find(fields, g.column.as_str())?;
+            if g.of_dates() && Holds::of(&of.kind) == Holds::Text {
+                let linked = related_steps(&[&g.column], fields);
+                let (there, _) = self.values_in(source, &g.column, linked)?;
+                let dated = |v: &Value| shown(v).get(..10).is_some_and(is_iso_date);
+                if !there.is_empty() && !there.iter().any(dated) {
+                    return Err(format!(
+                        "{} holds text, not dates such as 2026-01-31, so it can't be grouped as {}. \
+                         Values there: {}.",
+                        g.column,
+                        g.name()?,
+                        there
+                            .iter()
+                            .take(5)
+                            .map(shown)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+            }
+            steps.push(g.step()?);
+        }
+        Ok(steps)
+    }
+
+    /// The order of the rows and which are kept, for the step that sums them
+    /// up, and the order of each field in columns (and whether it is turned
+    /// round). Names of months go by the calendar. `steps` come before.
+    fn arrangement(
+        &mut self,
+        source: &Id,
+        layout: &PivotLayout,
+        conditions: &[crate::pivot_arrange::Kept],
+        fields: &[Field],
+        steps: &[Step],
+    ) -> Result<(Option<Arrange>, Vec<(OrderBy, bool)>)> {
+        let values = values_or_count(&layout.values);
+        let asked = layout
+            .sort
+            .iter()
+            .map(|t| read_order(t, &layout.rows, &layout.columns, &values))
+            .collect::<Result<Vec<_>>>()?;
+        let mut arrange = Arrange::default();
+        let mut across = Vec::new();
+        for (i, name) in layout.rows.iter().chain(&layout.columns).enumerate() {
+            let in_rows = i < layout.rows.len();
+            let field = find(fields, name.as_str())?;
+            let order = asked.iter().find(|o| o.field == *name);
+            let descending = order.is_some_and(|o| o.descending);
+            let by = if let Some(n) = order.and_then(|o| o.summary) {
+                OrderBy::Summary(n)
+            } else if let Some(g) = &field.group {
+                g.order()
+            } else if Holds::of(&field.kind) == Holds::Text {
+                let (there, _) = self.values_in(source, name, steps.to_vec())?;
+                let there: Vec<String> = there.iter().map(shown).collect();
+                if are_months(there.iter().map(String::as_str)) {
+                    OrderBy::Calendar
+                } else {
+                    OrderBy::Label
+                }
+            } else {
+                OrderBy::Label
+            };
+            if !in_rows {
+                across.push((by, descending));
+                continue;
+            }
+            // A Group step with totals puts numbers in order as text, 10
+            // before 9, unless it is told otherwise.
+            let numbers = Holds::of(&field.kind) == Holds::Numbers
+                && layout.totals != GroupTotals::None
+                && layout.columns.is_empty();
+            if by != OrderBy::Label || descending || numbers {
+                arrange.order.push(FieldOrder {
+                    field: name.clone(),
+                    by,
+                    descending,
+                });
+            }
+        }
+        for c in conditions {
+            if let KeptBy::Summary {
+                field,
+                summary,
+                test,
+            } = &c.what
+            {
+                arrange.keep.push(KeepItems {
+                    field: field.clone(),
+                    summary: *summary,
+                    test: test.clone(),
+                });
+            }
+        }
+        Ok(((!arrange.is_empty()).then_some(arrange), across))
     }
 
     /// The values in a column, at most 50, and whether there are more.
@@ -886,8 +1144,10 @@ impl<H: Host> Session<H> {
         if f.keep.is_empty() {
             return Ok(());
         }
-        let (there, more) =
-            self.values_in(source, &f.column, related_steps(&[&f.column], fields))?;
+        let (there, more) = {
+            let before = self.source_steps(source, &[&f.column], fields)?;
+            self.values_in(source, &f.column, before)?
+        };
         for v in &mut f.keep {
             if let Some(same) = there.iter().find(|t| shown(t) == shown(v)) {
                 *v = same.clone();
@@ -945,6 +1205,7 @@ fn plain_field(name: &ColumnName) -> Field {
         name: name.clone(),
         kind: String::new(),
         linked: None,
+        group: None,
     }
 }
 
@@ -1034,6 +1295,7 @@ fn read_layout(
     notes: &mut Vec<String>,
 ) -> Result<PivotLayout> {
     let before = was.rows.clone();
+    let named_fields = named(fields);
     let mut gone: Vec<String> = Vec::new();
     let mut there = |c: &ColumnName| {
         let found = find(fields, c.as_str()).is_ok();
@@ -1042,18 +1304,18 @@ fn read_layout(
         }
         found
     };
-    let named = |names: &Vec<String>| -> Result<Vec<ColumnName>> {
+    let by_name = |names: &Vec<String>| -> Result<Vec<ColumnName>> {
         names
             .iter()
             .map(|n| Ok(find(fields, n)?.name.clone()))
             .collect()
     };
     let rows = match &ask.rows {
-        Some(rows) => named(rows)?,
+        Some(rows) => by_name(rows)?,
         None => was.rows.into_iter().filter(&mut there).collect(),
     };
     let columns = match &ask.columns {
-        Some(columns) => named(columns)?,
+        Some(columns) => by_name(columns)?,
         None => was.columns.into_iter().filter(&mut there).collect(),
     };
     let mut values: Vec<PivotSummary> = match &ask.values {
@@ -1121,6 +1383,46 @@ fn read_layout(
                 .into(),
         );
     }
+    let counted = values_or_count(&values);
+    let mut left = Vec::new();
+    let mut reread = |asked: &Option<Vec<String>>,
+                      was: &[String],
+                      read: &dyn Fn(&str) -> Result<String>|
+     -> Result<Vec<String>> {
+        let mut out: Vec<String> = Vec::new();
+        for text in asked.as_deref().unwrap_or(was) {
+            match read(text) {
+                Ok(text) if out.contains(&text) => {}
+                Ok(text) => out.push(text),
+                Err(e) if asked.is_some() => return Err(e),
+                // What it was about is gone from the pivot table.
+                Err(_) => left.push(text.clone()),
+            }
+        }
+        Ok(out)
+    };
+    let sort = reread(&ask.sort, &was.sort, &|t| {
+        Ok(read_order(t, &rows, &columns, &counted)?.text)
+    })?;
+    let conditions = reread(&ask.conditions, &was.conditions, &|t| {
+        Ok(read_condition(t, &named_fields, &rows, &counted)?.text)
+    })?;
+    if !left.is_empty() {
+        notes.push(format!(
+            "No longer used, as the pivot table has no such field or value now: {}.",
+            left.join("; ")
+        ));
+    }
+    let ordered: Vec<ColumnName> = sort
+        .iter()
+        .map(|t| Ok(read_order(t, &rows, &columns, &counted)?.field))
+        .collect::<Result<_>>()?;
+    let twice = ordered.iter().enumerate();
+    if let Some((_, c)) = twice.into_iter().find(|(i, c)| ordered[..*i].contains(c)) {
+        return Err(format!(
+            "{c} is put in order twice in sort. Give one order."
+        ));
+    }
     // Other rows make other groups.
     let same_groups = subtotals && groups && rows == before;
     let layout = PivotLayout {
@@ -1128,6 +1430,8 @@ fn read_layout(
         labels_once: ask.repeat_labels.map_or(was.labels_once, |r| !r),
         blank_lines: ask.blank_lines.unwrap_or(was.blank_lines) && groups,
         closed: if same_groups { was.closed } else { Vec::new() },
+        sort,
+        conditions,
         filters,
         rows,
         total_column: ask.total_column.unwrap_or(was.total_column) && !columns.is_empty(),
@@ -1209,6 +1513,7 @@ mod tests {
             name: column_name(name).unwrap(),
             kind: kind.into(),
             linked: None,
+            group: None,
         };
         let mut all = vec![
             field("Branch", "VARCHAR"),
@@ -1541,7 +1846,14 @@ mod tests {
         let found = [("Total", "a"), ("Feb", "b")]
             .map(|(name, v)| (name.to_owned(), Value::Text(v.to_owned())));
         let steps = |totals: Totals, values: &[PivotSummary]| {
-            summing_steps(&layout.rows, Some((key.clone(), &found)), values, totals).unwrap()
+            summing_steps(
+                &layout.rows,
+                Some((key.clone(), &found)),
+                values,
+                totals,
+                None,
+            )
+            .unwrap()
         };
         let one = steps(Totals::from(&layout), &layout.values[..1]);
         assert_eq!(one.columns, ["Branch", "Total", "Feb", "Total (2)"]);

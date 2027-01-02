@@ -1636,6 +1636,8 @@ impl<H: Host> Session<H> {
                 form,
                 repeat_labels,
                 blank_lines,
+                sort,
+                conditions,
             } => reply(self.add_pivot(PivotAsk {
                 from: Some(from),
                 name,
@@ -1652,6 +1654,8 @@ impl<H: Host> Session<H> {
                 repeat_labels: (!repeat_labels).then_some(false),
                 blank_lines: Some(blank_lines),
                 closed: None,
+                sort: Some(sort),
+                conditions: Some(conditions),
             })?),
             Request::ChangePivot {
                 pivot,
@@ -1669,6 +1673,8 @@ impl<H: Host> Session<H> {
                 repeat_labels,
                 blank_lines,
                 closed,
+                sort,
+                conditions,
             } => {
                 let ask = PivotAsk {
                     from,
@@ -1685,6 +1691,8 @@ impl<H: Host> Session<H> {
                     repeat_labels,
                     blank_lines,
                     closed,
+                    sort,
+                    conditions,
                 };
                 reply(self.change_pivot(&pivot, ask)?)
             }

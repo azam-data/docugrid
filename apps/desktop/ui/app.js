@@ -25758,7 +25758,8 @@
     lower: "lower case",
     trim: "Trim spaces",
     length: "Length",
-    extract_pattern: "Extract a pattern"
+    extract_pattern: "Extract a pattern",
+    week_start: "Start of the week"
   };
   function exprText(e) {
     if (!e) return "";
@@ -26601,6 +26602,59 @@
     const base2 = v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
     return v.show ? `${base2} as ${showWords(v.show)}` : base2;
   };
+  var DATE_PARTS = { year: "Year", quarter: "Quarter", month: "Month", "month name": "Month, all years", week: "Week", day: "Day" };
+  var LABEL_TESTS = {
+    contains: "contains",
+    "does not contain": "does not contain",
+    "begins with": "begins with",
+    "ends with": "ends with",
+    "=": "is",
+    "<>": "is not",
+    ">": "is more than",
+    ">=": "is at least",
+    "<": "is less than",
+    "<=": "is at most",
+    between: "is between"
+  };
+  var VALUE_TESTS = Object.fromEntries([">", ">=", "<", "<=", "=", "<>", "between"].map((k) => [k, LABEL_TESTS[k]]));
+  function baseField(fields, name) {
+    if (fields.some((f) => f.name === name)) return name;
+    const fits = fields.filter((f) => name.startsWith(`${f.name} by `));
+    return fits.sort((a, b) => b.name.length - a.name.length)[0]?.name || null;
+  }
+  function groupSelect(item2, field, picked3) {
+    const dates = /DATE|TIMESTAMP/i.test(field.kind);
+    if (!dates && !field.number) return [];
+    const by = item2.column === field.name ? "" : item2.column.slice(field.name.length + 4);
+    const size = h("input", {
+      type: "text",
+      class: "pb-group-size",
+      value: dates ? "" : by,
+      maxlength: 200,
+      placeholder: "1000, or 0, 1000, 5000",
+      "aria-label": `Ranges of ${field.name}`,
+      title: "The size of each range, such as 1000 or 1 lakh; or the numbers between the ranges, such as 0, 1000, 5000",
+      onchange: (e) => picked3(e.target.value.trim())
+    });
+    const ways = dates ? { "": "Each date", ...DATE_PARTS } : { "": "Each number", ranges: "In ranges of…" };
+    const pick2 = h(
+      "select",
+      {
+        class: "pb-group-by",
+        "aria-label": `Group ${field.name}`,
+        onchange: (e) => {
+          if (e.target.value !== "ranges") picked3(e.target.value);
+          else {
+            show(size, true);
+            size.focus();
+          }
+        }
+      },
+      Object.entries(ways).map(([v, l]) => option(v, l, v === (dates || !by ? by : "ranges")))
+    );
+    show(size, !dates && Boolean(by));
+    return dates ? [pick2] : [pick2, size];
+  }
   function viewAndDependents(id) {
     const out = /* @__PURE__ */ new Set([id]);
     let grew = true;
@@ -26717,7 +26771,7 @@
       return;
     }
     const start2 = editing ? editing.input : data.pipeline || choices2[0].id;
-    const pb = { source: choices2.some((p) => p.id === start2) ? start2 : choices2[0].id, fields: [], filters: [], rows: [], cols: [], values: [] };
+    const pb = { source: choices2.some((p) => p.id === start2) ? start2 : choices2[0].id, fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] };
     let layout = editing ? editing.pivot : null;
     const sourceSel = h(
       "select",
@@ -26786,10 +26840,101 @@
       [list2[i2], list2[k]] = [list2[k], list2[i2]];
       draw10();
     };
+    const isByValue = (text, field) => text.startsWith(`${field} `) && /^(top|bottom|where) /.test(text.slice(field.length + 1));
     const remove5 = (key3, i2) => {
-      pb[key3].splice(i2, 1);
+      const [gone] = pb[key3].splice(i2, 1);
+      if (key3 === "rows") pb.conditions = pb.conditions.filter((t) => !isByValue(t, gone.column));
       draw10();
     };
+    const plainValues = () => [...new Set((pb.values.length ? pb.values : [{ fn: "count", column: null }]).map((v) => summaryLabel({ ...v, show: null })))];
+    const fieldNames = () => [...pb.rows, ...pb.cols].map((x) => x.column);
+    const sortField = (text) => fieldNames().filter((f) => text.startsWith(`${f} `)).sort((a, b) => b.length - a.length)[0];
+    function sortSelect(key3, item2) {
+      const f = item2.column;
+      const now = pb.sort.find((t) => sortField(t) === f) || "";
+      const ways = { "": "In order: first to last", [`${f} descending`]: "In order: last to first" };
+      if (key3 === "rows") {
+        for (const v of plainValues()) {
+          ways[`${f} by ${v}`] = `${v}, largest first`;
+          ways[`${f} by ${v}, smallest first`] = `${v}, smallest first`;
+        }
+      }
+      return h(
+        "select",
+        {
+          class: "pb-sort",
+          "aria-label": `Order of ${f}`,
+          title: "The order of its labels. Names of months go by the calendar. Each subtotal stays with its group.",
+          onchange: (e) => {
+            pb.sort = pb.sort.filter((t) => sortField(t) !== f);
+            if (e.target.value) pb.sort.push(e.target.value);
+          }
+        },
+        Object.entries(ways).map(([v, l]) => option(v, l, v === now))
+      );
+    }
+    const conditionList = h("div", { id: "pb-conditions", class: "pb-chips" });
+    const draft = { field: "", kind: "top", by: "", test: ">", label: "contains", a: "", b: "" };
+    function drawConditions() {
+      const rows2 = pb.rows.map((x) => x.column);
+      const all2 = [.../* @__PURE__ */ new Set([...rows2, ...pb.cols.map((x) => x.column), ...pb.fields.map((f) => f.name)])];
+      if (!all2.includes(draft.field)) draft.field = all2[0] || "";
+      const ranked = rows2.includes(draft.field);
+      if (!ranked && draft.kind !== "label") draft.kind = "label";
+      const values = plainValues();
+      if (!values.includes(draft.by)) draft.by = values[0];
+      const pick2 = (key3, entries, label2) => h(
+        "select",
+        {
+          class: `pb-cond-${key3}`,
+          "aria-label": label2,
+          onchange: (e) => {
+            draft[key3] = e.target.value;
+            drawConditions();
+          }
+        },
+        entries.map(([v, l]) => option(v, l, v === draft[key3]))
+      );
+      const box3 = (key3, label2) => h("input", { type: "text", class: `pb-cond-${key3}`, value: draft[key3], maxlength: 200, "aria-label": label2, oninput: (e) => draft[key3] = e.target.value });
+      const kinds = [...ranked ? [["top", "top"], ["bottom", "bottom"], ["value", "where a value…"]] : [], ["label", "by its label…"]];
+      const parts = [pick2("field", all2.map((c) => [c, c]), "Field of the condition"), pick2("kind", kinds, "Kind of condition")];
+      const byValue = () => pick2("by", values.map((v) => [v, v]), "Value of the condition");
+      if (draft.kind === "label") parts.push(pick2("label", Object.entries(LABEL_TESTS), "Test"), box3("a", "Text, number or date"));
+      else if (draft.kind === "value") parts.push(byValue(), pick2("test", Object.entries(VALUE_TESTS), "Test"), box3("a", "Number"));
+      else parts.push(box3("a", "How many"), " by ", byValue());
+      if ((draft.kind === "label" ? draft.label : draft.kind === "value" ? draft.test : "") === "between") parts.push(" and ", box3("b", "The largest"));
+      const addIt = () => {
+        const [a, b] = [draft.a.trim(), draft.b.trim()];
+        const test = draft.kind === "label" ? draft.label : draft.test;
+        if (!a || test === "between" && draft.kind !== "top" && draft.kind !== "bottom" && !b) {
+          toast("Fill in the condition first.", "error");
+          return;
+        }
+        const ends = test === "between" ? `between ${a} and ${b}` : `${test} ${a}`;
+        const text = draft.kind === "label" ? `${draft.field} ${ends}` : draft.kind === "value" ? `${draft.field} where ${draft.by} ${ends}` : `${draft.field} ${draft.kind} ${a} by ${draft.by}`;
+        if (!pb.conditions.includes(text)) pb.conditions.push(text);
+        Object.assign(draft, { a: "", b: "" });
+        drawConditions();
+      };
+      fill(conditionList, [
+        ...pb.conditions.map(
+          (text, i2) => h(
+            "div",
+            { class: "pb-chip pb-condition" },
+            h(
+              "div",
+              { class: "pb-chip-head" },
+              h("span", { class: "pb-chip-name", title: text }, text),
+              stepButton("✕", `Remove the condition ${text}`, () => {
+                pb.conditions.splice(i2, 1);
+                drawConditions();
+              })
+            )
+          )
+        ),
+        h("div", { class: "pb-chip-head pb-new-condition" }, parts, stepButton("Add", "Add this condition", addIt))
+      ]);
+    }
     function chip(key3, title, item2, i2) {
       const n = pb[key3].length;
       const label2 = key3 === "values" ? summaryLabel(item2) : item2.column;
@@ -26810,6 +26955,24 @@
           formatSelect(item2, label2),
           showSelect(item2, label2, [...pb.rows, ...pb.cols].map((x) => x.column), itemsOf, draw10)
         );
+      }
+      if (key3 === "rows" || key3 === "cols") {
+        const field = pb.fields.find((f) => f.name === baseField(pb.fields, item2.column));
+        const regroup = (by) => {
+          const name = by ? `${field.name} by ${by}` : field.name;
+          if (name !== item2.column && (inArea("rows", name) || inArea("cols", name))) toast(`${name} is there already.`, "error");
+          else {
+            const old = item2.column;
+            const renamed = (t) => `${name}${t.slice(old.length)}`;
+            pb.sort = pb.sort.map((t) => sortField(t) === old ? renamed(t) : t);
+            pb.conditions = pb.conditions.map((t) => isByValue(t, old) ? renamed(t) : t);
+            for (const v of pb.values) if (v.show && v.show.field === old) v.show = { ...v.show, field: name };
+            item2.column = name;
+          }
+          draw10();
+        };
+        if (field) parts.push(...groupSelect(item2, field, regroup));
+        parts.push(sortSelect(key3, item2));
       }
       parts.push(
         h(
@@ -26879,6 +27042,7 @@
       for (const [key3, title] of AREAS) {
         fill(boxes[key3], pb[key3].length ? pb[key3].map((item2, i2) => chip(key3, title, item2, i2)) : h("div", { class: "muted" }, "None"));
       }
+      drawConditions();
       show(totals.parentElement, pb.rows.length > 0);
       show(onTop, pb.rows.length > 1 && totals.value === "subtotals");
       show(totalColumn, pb.cols.length > 0);
@@ -26888,7 +27052,7 @@
     async function loadFields() {
       const p = data.view.pipelines.find((x) => x.id === pb.source);
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
-      Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [] });
+      Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] });
       draw10();
       const r = await call("pivot_fields", { from: pb.source });
       if (r.kind !== "pivot_fields") {
@@ -26904,7 +27068,7 @@
       draw10();
     }
     async function applyLayout(saved) {
-      const has = (c) => pb.fields.some((f) => f.name === c);
+      const has = (c) => Boolean(baseField(pb.fields, c));
       const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
       pb.rows = saved.rows.filter(has).map((column) => ({ column }));
       pb.cols = saved.columns.filter(has).map((column) => ({ column }));
@@ -26920,6 +27084,8 @@
         pb.filters.push(item2);
         await listValues(item2, f.keep.length ? f.keep : null);
       }
+      for (const text of saved.sort || []) pb.sort.push(text);
+      pb.conditions = [...saved.conditions || []];
       if (gone.length) toast(`The source no longer has ${[...new Set(gone)].join(", ")}, so ${gone.length === 1 ? "it was" : "they were"} left out.`);
     }
     sourceSel.addEventListener("change", () => {
@@ -26949,6 +27115,12 @@
             ([key3, title, letter]) => h("div", { class: "pivot-box" }, h("div", { class: "panel-label" }, areaBadge(key3, letter), " ", title), boxes[key3])
           )
         )
+      ),
+      h(
+        "div",
+        { class: "pivot-box", title: "Top, bottom and “where a value” leave labels out after everything is added up, so totals still count them. “By its label” leaves rows out before." },
+        h("div", { class: "panel-label" }, "Keep only"),
+        conditionList
       ),
       h("div", { class: "pb-totals-row" }, h("label", { class: "pb-totals" }, caption("Total rows"), totals), onTop, totalColumn),
       looks
@@ -27011,7 +27183,14 @@
         // The compact form has one label column: none repeats.
         ...form.value === "compact" ? {} : { repeat_labels: isTicked(repeat) },
         blank_lines: rows2.length > 1 && isTicked(blankLines),
-        formats: pb.values.filter((v) => v.format).map((v) => `${summaryLabel(v)}: ${v.format}`)
+        formats: pb.values.filter((v) => v.format).map((v) => `${summaryLabel(v)}: ${v.format}`),
+        // One for a value or a field that was taken out goes with it.
+        sort: pb.sort.filter((t) => {
+          const f = sortField(t);
+          const by = f && t.slice(f.length + 1).match(/^by (.*?)(, smallest first)?$/);
+          return f && (!by || rows2.includes(f) && plainValues().includes(by[1]));
+        }),
+        conditions: pb.conditions
       };
       const r = editing ? await callInOrder("change_pivot", { pivot: editing.id, ...ask }) : await callInOrder("add_pivot", ask);
       if (r.kind !== "pivot_table") {

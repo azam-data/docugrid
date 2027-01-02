@@ -149,7 +149,9 @@ impl Arrange {
                     return Err(step_err("numbers must be finite"));
                 }
                 KeepTest::Between { from, to } if !(from <= to && (to - from).is_finite()) => {
-                    return Err(step_err("between goes from the smaller number to the larger"));
+                    return Err(step_err(
+                        "between goes from the smaller number to the larger",
+                    ));
                 }
                 _ => {}
             }
@@ -221,9 +223,12 @@ pub fn month_place(label: &str) -> Option<i64> {
     if names != 1 || years > 1 || !matches!(year.len(), 0 | 2 | 4) {
         return None;
     }
-    let month = MONTHS.iter().zip(LONG_MONTHS).position(|([en, bn], long)| {
-        name == *en || name == long || (name == "sept" && *en == "sep") || name.starts_with(bn)
-    })?;
+    let month = MONTHS
+        .iter()
+        .zip(LONG_MONTHS)
+        .position(|([en, bn], long)| {
+            name == *en || name == long || (name == "sept" && *en == "sep") || name.starts_with(bn)
+        })?;
     let year: i64 = year.parse().unwrap_or(0);
     Some(year * 12 + i64::try_from(month).unwrap_or(0) + 1)
 }
@@ -231,7 +236,8 @@ pub fn month_place(label: &str) -> Option<i64> {
 /// The same for the data engine, of labels that [`month_place`] reads.
 pub(crate) fn month_place_sql(label: &str) -> String {
     let text = format!("lower(CAST({label} AS VARCHAR))");
-    let year = format!("regexp_extract(translate({text}, '{BANGLA_DIGITS}', '0123456789'), '[0-9]+')");
+    let year =
+        format!("regexp_extract(translate({text}, '{BANGLA_DIGITS}', '0123456789'), '[0-9]+')");
     let months = MONTHS.iter().enumerate().map(|(i, [en, bn])| {
         format!(
             " WHEN strpos({text}, '{en}') > 0 OR strpos({text}, '{bn}') > 0 THEN {}",
@@ -355,7 +361,14 @@ mod tests {
             assert!(month_place(a).unwrap() < month_place(b).unwrap(), "{a} {b}");
         }
         for no in [
-            "", "2025", "Marchmont", "Jan Feb", "Dhaka", "Mar 5 2025", "Jan 5", "May Street",
+            "",
+            "2025",
+            "Marchmont",
+            "Jan Feb",
+            "Dhaka",
+            "Mar 5 2025",
+            "Jan 5",
+            "May Street",
             "Total",
         ] {
             assert_eq!(month_place(no), None, "{no}");

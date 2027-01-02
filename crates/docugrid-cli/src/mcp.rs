@@ -116,7 +116,7 @@ pub const SMALL_COMMANDS: [&str; 13] = [
 /// Fields that only the app's window sends, and how a pivot table looks in
 /// the report, left out of the tools of [`ToolSet::Small`]: the commands
 /// still take them.
-const WINDOW_FIELDS: [&str; 10] = [
+const WINDOW_FIELDS: [&str; 12] = [
     "ids",
     "line_after",
     "places",
@@ -127,6 +127,8 @@ const WINDOW_FIELDS: [&str; 10] = [
     "form",
     "repeat_labels",
     "blank_lines",
+    "subtotals_on_top",
+    "total_column",
 ];
 
 /// How the instructions go with [`ToolSet::Small`], before the folders.

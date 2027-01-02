@@ -172,8 +172,8 @@ data_paste: name, text | dry_run
 data_remove_source: source | dry_run
 data_add_view: input, name | dry_run, pivot, steps
 pivot_fields: from | values_of
-add_pivot: from | blank_lines, columns, dry_run, filters, form, formats, name, repeat_labels, rows, subtotals_on_top, total_column, totals, values
-change_pivot: pivot | blank_lines, closed, columns, dry_run, filters, form, formats, from, name, repeat_labels, rows, subtotals_on_top, total_column, totals, values
+add_pivot: from | blank_lines, columns, conditions, dry_run, filters, form, formats, name, repeat_labels, rows, sort, subtotals_on_top, total_column, totals, values
+change_pivot: pivot | blank_lines, closed, columns, conditions, dry_run, filters, form, formats, from, name, repeat_labels, rows, sort, subtotals_on_top, total_column, totals, values
 data_update_view: name, view | dry_run, pivot, steps
 data_set_steps: pipeline, steps | dry_run, off
 data_steps_text: pipeline
