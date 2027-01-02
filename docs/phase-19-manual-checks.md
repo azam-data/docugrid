@@ -93,3 +93,27 @@ b3	1
 29. Removing a link that one of these uses is refused, with the name of the view.
 30. Save the report, close it and open it again: links, pivots and the chart are as before. An older report with a linked pivot opens, and
     **Edit pivot** and **Refresh all** give the same figures as before.
+
+## Session 3: the rows behind a figure
+
+Use a pivot table in the report with **Region** and **Branch** in Rows, **Month** in Columns, **Sum of Amount** in Values, subtotals and a
+Total column, sent to Calc and put on a page.
+
+31. Double-click a figure on the page: **Rows behind ...** opens with the figure in words, its value and its rows. Add the amounts of the rows up:
+    they come to the figure.
+32. The same for a subtotal, the grand total and the **Total** column.
+33. Double-click the same figures in Tables & Calc: the same window.
+34. Double-click a label on the page: the box opens, as before. Double-click a figure of an ordinary table: the box opens too.
+35. Click a figure on the page and press F2, then Escape; type a letter, then Escape. Both open the box and change nothing. In Calc, F2 edits.
+36. Right-click a figure on the page: **Show the rows behind this figure** is the first choice. On a label it isn't there.
+37. Close the window with **Close** and with Escape: you can go on typing where you were.
+38. Show the value as **share of grand total** and refresh. The window says that the rows are of the value behind the share, and gives it.
+39. **Keep only** the top 1 branch and refresh. The grand total's rows still have the other branches, and the window says so.
+40. Put **Date by month** in Rows: a month's figure shows only the rows of that month.
+41. A calculated field (**Margin = Profit / Sales**): the window gives the sums that it is made from.
+42. The pivot table of check 20 (targets by branch with amounts of the loans): a figure of **Amount** shows the loans. **Rows of** changes to the branches
+    and back.
+43. A figure with more than 100 rows behind it: **Next** and **Previous** work, and the window says which rows are shown and how many there are.
+44. Change an amount in the source, don't refresh, and double-click the figure: the window has the new value and says what the report still shows.
+45. Close a group, or use the compact form: a double-click finds the right figure.
+46. Open a report from someone else with a linked file that isn't allowed yet: a double-click says that the file isn't trusted, and reads nothing.

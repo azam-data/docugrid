@@ -15,7 +15,7 @@ The plan: `roadmap-v2.md`, "Phases 18 and 19: Pivots".
 
 1. **19-1, first half (done):** calculated fields.
 2. **19-1, second half (done):** links more than one step deep and both ways; the chart dialog lists linked columns.
-3. **19-2:** the rows behind a value.
+3. **19-2 (done):** the rows behind a value.
 4. **19-3, first half:** slicers.
 5. **19-3, second half:** the timeline, the filters in the PDF's caption, guide.
 
@@ -101,14 +101,46 @@ The plan: `roadmap-v2.md`, "Phases 18 and 19: Pivots".
 - Templates use the columns of their own source only, as before.
 - Older builds can't open a report that uses the new settings; other reports still open there.
 
-## What session 3 needs to know
+## What session 3 built
 
-- The rows behind a value: of a pivot table with a "many" side, they are rows of the source (branches), each with its sums. To show the loans
-  behind a sum, go the hops of the `Related` step the other way: `Hop` with `reverse` turned round, in the opposite order, is a way to the "one" side.
-- The steps before the Group or Pivot step give the rows, the filters included; the Related steps of a "many" side come last, just before it.
-- A summary of a "many" side reads another column than its name says (`Amount (count)`, summed): go by the layout, not by the steps.
-- For slicers (sessions 4 and 5): a slicer on a label of the "many" side would have to filter that table before it is summed up; the step has no
-  place for a condition yet.
+- **The command** `pivot_rows` (read-only, `docugrid-core/src/pivot_rows_ops.rs`): `pivot`, `row` (the labels, outermost first; fewer for a
+  subtotal, none for the grand total), `column` (as `add_pivot` names it), `table`, `offset`, `limit` (100, at most 200). The answer has
+  the figure in words, `value` (worked out again from the rows), `shown` (as the pivot table has it), the rows, `total` and `notes`.
+- **How:** the pivot table is read as a refresh reads it, `row_names` (`pivot_look.rs`) says what names each row, and the steps before the
+  Group or Pivot step, a filter on the labels and the column's values give the rows. The views are added to a copy of the queries, so
+  nothing in the file changes and the trust question and the SQL rules are as before.
+- **The value agrees with the rows** because the same summary is run over them with no labels. Shares, ranks, differences and running totals: the
+  rows are of the plain value, and a note says so. A calculated field: the sums that it is made from are in a note.
+- **Keep only** works after the sums, so a total's rows have what it leaves out, and a note says so. A label that it leaves out is refused.
+- **A "many" side:** the rows are the linked table's own (`rows_far_away` goes the links back and joins on the source's key). `tables` has the
+  other choice: the source's rows, each with its sum. A formula of both tables shows the source first.
+- **Labels:** exact, then without capitals, then as numbers; `(empty)` for none; `Total` for a total row when no label is called that.
+- **Older figures in the report:** the answer is of the data now; a note says what the report still shows.
+- **Window:** `rowsbehind.js` (and `rowsbehindmodel.js`), opened by a double-click on a figure on the pages and in Calc, and from the cell menu on
+  the pages. `pivot_figure` (people only) says which figure a Calc cell is. Labels, column names and other tables: a double-click edits
+  as before. F2, Enter and typing still edit a figure's cell. While a cell of Calc is being edited, a double-click in it selects a word.
+- **Small AI tools:** `pivot_rows` is no tool of its own there, for room; `run_command` takes it.
+- **A stand-in for the data engine** (project folder's `.task-notes`, this session): the app's own SQL, compiled by the app's own code, run in
+  PostgreSQL 16. All of `core/tests/pivot.rs` passes with it, sessions 1 and 2 included, and the window in jsdom runs against the real app.
+  DuckDB itself has still not run it. Start there for sessions 4 and 5: its `working-notes.md` says how.
+
+## Limits of session 3
+
+- Running total: the rows are of that one figure, not of those before it that it adds up.
+- The window is to look at only. It makes no Data view and has no copy or export button; the text can be selected.
+- In the Data panel's preview of a pivot table a double-click does nothing.
+- The rows come in the order of the source, where the links leave it so. They can't be sorted in the window.
+- Two rows with the same label (an empty text and no value at all) are refused, because one name would mean both.
+- A pivot table with more rows than can be sent to Calc is refused.
+
+## What session 4 needs to know
+
+- A slicer should be a Filter step before the Group or Pivot step: then `pivot_rows` has it at once, and its rows add up. If it is kept anywhere
+  else (in the document, applied when a query is made), put it in the queries that `pivot_rows` copies too.
+- A slicer on a label of a "many" side would have to filter that table before it is summed up; the Related step has no place for a condition
+  yet. `rows_far_away` must then filter the same rows.
+- The Calc table of a pivot table keeps the figures of the last refresh: a slicer that changes only the view makes the report's figures
+  "older", and the note in the window will say so until they are refreshed.
 
 ## What the full checks run for the first time
 
@@ -119,3 +151,7 @@ The plan: `roadmap-v2.md`, "Phases 18 and 19: Pivots".
 - From session 2: `a_pivot_reads_tables_more_than_one_link_away`, `a_pivot_sums_up_the_many_side_first` and
   `a_chart_reads_columns_of_linked_tables` in `core/tests/pivot.rs` (the data engine), and two new steps in the test of relationships in
   `data.spec.mjs` (a browser). DuckDB has not run the new SQL yet.
+- From session 3: `the_rows_behind_a_figure_add_up_to_it`, `the_rows_behind_groups_dates_and_numbers`,
+  `the_rows_behind_a_sum_of_the_many_side_are_its_own` and `a_cell_of_calc_says_which_figure_it_shows` in `core/tests/pivot.rs`, the example
+  of `pivot_rows` in the CLI's `commands.rs` (the data engine), and the step "a double-click on a figure in Calc shows the rows behind it"
+  in `data.spec.mjs` (a browser).

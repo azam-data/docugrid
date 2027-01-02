@@ -2609,7 +2609,7 @@ export const GUIDE = {
       },
       {
        "t": "text",
-       "v": ". "
+       "v": ". (A double-click on a figure of a pivot table shows the rows behind it instead.) "
       },
       {
        "t": "code",
@@ -15474,6 +15474,105 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "See the rows behind a figure"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Double-click a figure of the pivot table, on the page or in Tables & Calc, to see the rows that it was worked out from. On the page you can also right-click it and pick "
+      },
+      {
+       "t": "bold",
+       "v": "Show the rows behind this figure"
+      },
+      {
+       "t": "text",
+       "v": ". It works for subtotals, totals and the "
+      },
+      {
+       "t": "bold",
+       "v": "Total"
+      },
+      {
+       "t": "text",
+       "v": " column too."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The window shows what the figure is and what the rows come to. You can only look at the rows there. They come 100 at a time, and the figure counts all of them."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "When the figure is shown as a share, a difference, a rank or a running total, the rows are those of the plain value behind it, and the window says so."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "When it adds up a linked table, you see that table's rows, such as the loans of a branch. "
+       },
+       {
+        "t": "bold",
+        "v": "Rows of"
+       },
+       {
+        "t": "text",
+        "v": " changes to the other table."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "When the data changed after the last refresh, the window says what the report still shows."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To type over a cell of a pivot table, press "
+      },
+      {
+       "t": "code",
+       "v": "F2"
+      },
+      {
+       "t": "text",
+       "v": " in Tables & Calc, or "
+      },
+      {
+       "t": "code",
+       "v": "F2"
+      },
+      {
+       "t": "text",
+       "v": " or a letter on the page. A refresh puts the pivot table's own figure back."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "A pivot chart"
       }
      ]
@@ -18849,6 +18948,40 @@ export const GUIDE = {
        {
         "t": "text",
         "v": " the values to filter by."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "{\"cmd\":\"pivot_rows\",\"pivot\":\"By branch\",\"row\":[\"Dhaka\"],\"column\":\"Sum of Amount\"}"
+       },
+       {
+        "t": "text",
+        "v": " shows the rows behind a figure. "
+       },
+       {
+        "t": "code",
+        "v": "row"
+       },
+       {
+        "t": "text",
+        "v": " has its labels, the outermost first: fewer of them for a subtotal, none for the grand total. The answer has 100 rows at most unless "
+       },
+       {
+        "t": "code",
+        "v": "limit"
+       },
+       {
+        "t": "text",
+        "v": " says otherwise (200 at most), and "
+       },
+       {
+        "t": "code",
+        "v": "total"
+       },
+       {
+        "t": "text",
+        "v": " says how many there are."
        }
       ],
       [

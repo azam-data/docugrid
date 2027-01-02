@@ -1773,7 +1773,9 @@ function onDoubleClick(e) {
   if (!e.target.closest('.live-page')) return;
   const point = pointAt(e.clientX, e.clientY);
   live.keys = live.keys.then(async () => {
-    // The second click's caret may still be on its way.
+    // The second click's caret may still be on its way, and put in place
+    // only once the page's pictures are known.
+    await live.landing;
     await live.click;
     if (point && (await runningAt(point))) return;
     const cell = cellOf(live.focus);

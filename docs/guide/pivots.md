@@ -114,6 +114,18 @@ A closed group shows only its subtotal. On the page, right-click a row of the pi
 
 The layout and closed groups change only what the report shows. The table in Calc keeps every row and every label, so formulas and charts that read it stay right.
 
+## See the rows behind a figure
+
+Double-click a figure of the pivot table, on the page or in Tables & Calc, to see the rows that it was worked out from. On the page you can also right-click it and pick **Show the rows behind this figure**. It works for subtotals, totals and the **Total** column too.
+
+The window shows what the figure is and what the rows come to. You can only look at the rows there. They come 100 at a time, and the figure counts all of them.
+
+- When the figure is shown as a share, a difference, a rank or a running total, the rows are those of the plain value behind it, and the window says so.
+- When it adds up a linked table, you see that table's rows, such as the loans of a branch. **Rows of** changes to the other table.
+- When the data changed after the last refresh, the window says what the report still shows.
+
+To type over a cell of a pivot table, press `F2` in Tables & Calc, or `F2` or a letter on the page. A refresh puts the pivot table's own figure back.
+
 ## A pivot chart
 
 In the builder, click **Create pivot chart** instead of **Create pivot table** to make the pivot table and open the chart maker on it straight away. In the **Charts** panel, **+ Pivot chart** starts the same way.

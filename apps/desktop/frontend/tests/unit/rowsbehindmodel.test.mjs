@@ -8,7 +8,7 @@ test('the window says how many rows there are and which are shown', () => {
   assert.equal(rowsSaid({ table: 'Loans', offset: 0, rows: [], total: 0 }), 'No rows of Loans are behind this figure.');
   assert.equal(
     rowsSaid({ table: 'Loans', offset: 1100, rows: rows(100), total: 12345 }),
-    '12,345 rows of Loans, to look at only. Rows 1,101 to 1,200 are shown; the figure counts all of them.',
+    '12,345 rows of Loans, to look at only. Rows 1,101 to 1,200 are shown. The figure counts all of them.',
   );
 });
 

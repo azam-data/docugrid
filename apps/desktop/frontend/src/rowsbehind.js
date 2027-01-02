@@ -36,7 +36,7 @@ export async function showRowsBehind(figure, after = () => {}) {
     fill(
       body,
       h('p', { class: 'rows-behind-figure' }, h('strong', null, r.figure), r.value === null ? ': empty' : `: ${r.value}`),
-      r.notes.map((n) => h('p', { class: 'muted' }, n)),
+      (r.notes || []).map((n) => h('p', { class: 'muted' }, n)),
       r.tables.length > 1
         ? h(
             'div',

@@ -1697,6 +1697,7 @@ pub enum Request {
     /// out from. Nothing changes. `row` has the figure's row labels, the
     /// outermost first: all of them for a row, fewer for a subtotal, none for
     /// the grand total. `column` is its column, as `add_pivot` names them.
+    /// The answer's `value` counts all `total` rows, however few are given.
     PivotRows {
         /// The pivot table, by name.
         pivot: String,

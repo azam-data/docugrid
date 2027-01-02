@@ -659,12 +659,6 @@ impl<H: Host> Session<H> {
                 says(&told)
             ));
         }
-        let given = rows.rows.len() as u64;
-        if given < count {
-            notes.push(format!(
-                "These are {given} of {count} rows. The value counts all of them."
-            ));
-        }
         Ok(Response::PivotRows(PivotRowsView {
             figure: figure_words(summary, &layout, &path, column),
             pivot,

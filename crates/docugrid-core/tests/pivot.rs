@@ -1096,7 +1096,6 @@ fn the_rows_behind_a_figure_add_up_to_it() {
         json!([[dhaka[1]], 3]),
         "{r}"
     );
-    assert!(r["notes"].to_string().contains("1 of 3 rows"), "{r}");
 
     for (more, why) in [
         (

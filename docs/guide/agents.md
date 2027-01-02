@@ -119,6 +119,7 @@ Numbers that an agent puts in Calc cells count as data, so look at those too.
 - `"calculated_fields":["Profit = Sales - Cost","Margin = Profit / Sales"]` with `"values":["Profit","Margin"]` adds fields that the app works out. A column in a formula stands for its sum, so a margin is right in every total too. A formula can use + - * / and brackets, numbers, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF; write a name with signs in it in square brackets.
 - `{"cmd":"change_pivot","pivot":"By branch","columns":["Month"]}` changes one; what is left out stays. `"form":"compact"`, `"blank_lines":true` and `"closed":["East"]` change only how the report shows it, so they need no refresh; the table in Calc keeps every row.
 - `{"cmd":"pivot_fields","from":"Loans"}` lists the columns to use, and with `"values_of":"Branch"` the values to filter by.
+- `{"cmd":"pivot_rows","pivot":"By branch","row":["Dhaka"],"column":"Sum of Amount"}` shows the rows behind a figure. `row` has its labels, the outermost first: fewer of them for a subtotal, none for the grand total. The answer has 100 rows at most unless `limit` says otherwise (200 at most), and `total` says how many there are.
 - `{"cmd":"data_send_to_calc","pipeline":"view2","table":"Totals"}`, with the `view` that `add_pivot` answered, makes a table of it for the report.
 
 A column that isn't there is refused, with the columns that are.

@@ -610,6 +610,21 @@ The columns that a pivot table on a table or view can use: its own, and those of
 {"cmd":"pivot_fields","from":"Loans"}
 ```
 
+### pivot_rows
+
+The rows behind one figure of a pivot table: those that it was worked out from. Nothing changes. `row` has the figure's row labels, the outermost first: all of them for a row, fewer for a subtotal, none for the grand total. `column` is its column, as `add_pivot` names them. The answer's `value` counts all `total` rows, however few are given.
+
+- **`pivot`** (text): The pivot table, by name.
+- `column` (text): Its column: "Sum of Amount", or "Jan". It can be left out when there is only one.
+- `limit` (whole number): How many to give: 100 unless this says otherwise, 200 at most.
+- `offset` (whole number): How many rows to pass over.
+- `row` (list of text): The labels of its row: `["East", "Jan"]`.
+- `table` (text): Which table's rows to show, when the figure sums up a linked table: one of `tables` in the answer.
+
+```json
+{"cmd":"pivot_rows","pivot":"By branch","row":["Dhaka"],"column":"Sum of Amount"}
+```
+
 ### data_steps_text
 
 A pipeline's Applied Steps as text, each step ending in `;`, for the Steps Editor (part 4b-7b).
@@ -2201,6 +2216,7 @@ An agent or script that sends one is refused.
 - `signback_open_review`: the sign-back reviews kept on this PC are for people; agents open the PDF with signback_open_pdf and see what is in the studio with signback_state.
 - `signback_drop_review`: the sign-back reviews kept on this PC are for people; agents open the PDF with signback_open_pdf and see what is in the studio with signback_state.
 - `open_link`: agents can't open links outside DocuGrid.
+- `pivot_figure`: it says what a click on a cell of a pivot table is at; agents name the figure to pivot_rows.
 - `close_window`: agents have no windows.
 - `open_editor_window`: agents have no windows.
 - `data_sql_clear_log`: only a person can clear the SQL change log.

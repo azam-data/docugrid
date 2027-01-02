@@ -261,6 +261,23 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#duckdb-grid-container')).toContainText('Dhaka');
   });
 
+  await test.step('a double-click on a figure in Calc shows the rows behind it', async () => {
+    const { tables } = await app.ipc({ cmd: 'calc_overview' });
+    const t = tables.find((x) => x.name === 'SalesPivot');
+    const at = (col) => page.locator(`#calc-grid-container td[data-row="${t.header_row + 1}"][data-col="${col}"]`);
+    await app.workspace('calc');
+    await page.locator('#nav-shown-tables .table-nav-item', { hasText: 'SalesPivot' }).first().click();
+    await at(t.left_col + t.columns.length - 1).dblclick();
+    await expect(page.locator('#modal-calc-title')).toContainText('Rows behind');
+    await expect(page.locator('.rows-behind-grid')).toContainText('Dhaka');
+    await page.locator('#modal-calc-card button', { hasText: 'Close' }).click();
+    // A label is edited, as before.
+    await at(t.left_col).dblclick();
+    await expect(page.locator('#calc-grid-container .excel-cell-input')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await app.workspace('data');
+  });
+
   await test.step('fold the Sources list and show it again', async () => {
     await page.click('#data-sources-panel button[aria-label="Fold the Sources list"]');
     await expect(page.locator('#data-sources-panel')).toHaveClass(/folded/);

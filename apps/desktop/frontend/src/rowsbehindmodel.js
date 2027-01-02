@@ -12,5 +12,5 @@ export function rowsSaid({ table, offset, rows, total }) {
   const all = `${counted(total)} of ${table}`;
   if (rows.length >= total) return `${all}, to look at only.`;
   const [from, to] = [offset + 1, offset + rows.length].map((n) => n.toLocaleString('en-US'));
-  return `${all}, to look at only. Rows ${from} to ${to} are shown; the figure counts all of them.`;
+  return `${all}, to look at only. Rows ${from} to ${to} are shown. The figure counts all of them.`;
 }
