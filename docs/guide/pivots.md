@@ -11,6 +11,8 @@ A **pivot table** turns a long list into a short summary, such as total deposits
    - **C** (Columns): the labels across the top, such as *Month*.
    - **V** (Values): the numbers in the middle, such as *Amount*. Pick how to work them out next to the field, such as sum or count: see **Ways to summarise** below.
    - **F** (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out.
+
+   Next to a field in Rows or Columns you can also group it and pick its order: see **Group dates and numbers** and **Put the labels in order** below.
 4. Below the areas, choose the totals:
    - **Total rows**: none, a grand total at the end, or a subtotal for each group too. **Subtotals above their group** puts each one first, before the rows that it adds up.
    - **Total column**: a last column that adds up the others. It is there when a field is in Columns.
@@ -55,9 +57,39 @@ Next to each field in Values, the **Show** list changes what its numbers say. Th
 - **Rank, largest first** (or smallest first): each number's place among the rows of its group, 1 for the largest. The grand total has no place.
 - **Running total in…**: pick a field in Rows or Columns, such as *Month*. Each number then adds up everything from the first month to its own, in the order in which the table shows them. Rows where that field is added up, and the Total column when the field is in Columns, stay empty. It works for a **Sum** and a **Count**, as averages and the like don't add up.
 
-The table puts months written as text in the order of the alphabet, so *Feb* comes before *Jan*. For a running total through the year, use dates or names that sort in order, such as *2026-01*.
-
 Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick **Share of grand total** for one of them. Its column is then called, for example, *Sum of Amount as share of grand total*.
+
+## Group dates and numbers
+
+Next to a date in Rows or Columns, pick how to put its dates together: **Year**, **Quarter** (*2026 Q1*), **Month** (*Jan 2026*), **Month, all years** (*Jan*, with every January together), **Week** (shown by its first day, a Sunday) or **Day**. To compare the years month by month, put the date in Columns by **Year**, and the same date in Rows by **Month, all years**: add it once in each, and group the first before you add the second.
+
+Next to a number, pick **In ranges of…** and type either:
+
+- The size of each range, such as *100000* or *1 lakh*: the labels are then *0 to 100,000*, *100,000 to 200,000* and so on.
+- The numbers between the ranges, such as *0, 100000, 500000*: the labels are then *Below 0*, *0 to 100,000*, *100,000 to 500,000* and *500,000 and above*.
+
+A number is in the range that starts with it, so 100,000 is in *100,000 to 200,000*. Dates that are only text work when they are written as *2026-01-31*.
+
+## Put the labels in order
+
+Labels go by name, numbers by size and dates by time. Names of months, such as *Jan*, *January 2026* or *জানুয়ারি*, go by the calendar when everything in the field is a month. A pivot table made before this version keeps its old order until you save it again with **Edit pivot**.
+
+Next to a field in Rows or Columns, the list **In order** changes that:
+
+- **Last to first** turns the order round.
+- For a field in Rows, **Sum of Amount, largest first** (or smallest first) puts the largest branch at the top. With two or more fields in Rows, each goes in order within its group. Every subtotal stays with its group, and the grand total stays last.
+
+A running total follows the order that the table shows.
+
+## Keep only some labels
+
+Under **Keep only**, pick a field and a test, type the number or text, and click **Add**. You can add more than one; a label must pass them all.
+
+- **Top** or **bottom**: such as the 10 branches with the largest **Sum of Amount**. With a field before it in Rows, it is the top 10 of each group. Two with the same amount share a place, so you can get one more.
+- **Where a value…**: such as the branches where **Sum of Amount** is more than 1,000,000. A group with nothing left goes too.
+- **By its label…**: such as the branches whose name begins with *Dh*, or the dates from *2026-01-01*. It works for every column of the source, also one that isn't in the table.
+
+**Top**, **bottom** and **where a value** leave labels out after everything is added up. So the totals, and the shares of a total, still count what you no longer see. Say so in the report, so that readers don't look for a mistake. **By its label** and **Filters** leave rows out before, so the totals don't count them.
 
 ## Close and open groups
 

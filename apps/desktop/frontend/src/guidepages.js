@@ -14067,7 +14067,37 @@ export const GUIDE = {
         "t": "text",
         "v": " (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out."
        }
-      ],
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a field in Rows or Columns you can also group it and pick its order: see "
+      },
+      {
+       "t": "bold",
+       "v": "Group dates and numbers"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Put the labels in order"
+      },
+      {
+       "t": "text",
+       "v": " below."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
       [
        {
         "t": "text",
@@ -14644,39 +14674,6 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
-       "v": "The table puts months written as text in the order of the alphabet, so "
-      },
-      {
-       "t": "italic",
-       "v": "Feb"
-      },
-      {
-       "t": "text",
-       "v": " comes before "
-      },
-      {
-       "t": "italic",
-       "v": "Jan"
-      },
-      {
-       "t": "text",
-       "v": ". For a running total through the year, use dates or names that sort in order, such as "
-      },
-      {
-       "t": "italic",
-       "v": "2026-01"
-      },
-      {
-       "t": "text",
-       "v": "."
-      }
-     ]
-    },
-    {
-     "t": "p",
-     "c": [
-      {
-       "t": "text",
        "v": "Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick "
       },
       {
@@ -14694,6 +14691,502 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Group dates and numbers"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a date in Rows or Columns, pick how to put its dates together: "
+      },
+      {
+       "t": "bold",
+       "v": "Year"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Quarter"
+      },
+      {
+       "t": "text",
+       "v": " ("
+      },
+      {
+       "t": "italic",
+       "v": "2026 Q1"
+      },
+      {
+       "t": "text",
+       "v": "), "
+      },
+      {
+       "t": "bold",
+       "v": "Month"
+      },
+      {
+       "t": "text",
+       "v": " ("
+      },
+      {
+       "t": "italic",
+       "v": "Jan 2026"
+      },
+      {
+       "t": "text",
+       "v": "), "
+      },
+      {
+       "t": "bold",
+       "v": "Month, all years"
+      },
+      {
+       "t": "text",
+       "v": " ("
+      },
+      {
+       "t": "italic",
+       "v": "Jan"
+      },
+      {
+       "t": "text",
+       "v": ", with every January together), "
+      },
+      {
+       "t": "bold",
+       "v": "Week"
+      },
+      {
+       "t": "text",
+       "v": " (shown by its first day, a Sunday) or "
+      },
+      {
+       "t": "bold",
+       "v": "Day"
+      },
+      {
+       "t": "text",
+       "v": ". To compare the years month by month, put the date in Columns by "
+      },
+      {
+       "t": "bold",
+       "v": "Year"
+      },
+      {
+       "t": "text",
+       "v": ", and the same date in Rows by "
+      },
+      {
+       "t": "bold",
+       "v": "Month, all years"
+      },
+      {
+       "t": "text",
+       "v": ": add it once in each, and group the first before you add the second."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a number, pick "
+      },
+      {
+       "t": "bold",
+       "v": "In ranges of…"
+      },
+      {
+       "t": "text",
+       "v": " and type either:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "The size of each range, such as "
+       },
+       {
+        "t": "italic",
+        "v": "100000"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "italic",
+        "v": "1 lakh"
+       },
+       {
+        "t": "text",
+        "v": ": the labels are then "
+       },
+       {
+        "t": "italic",
+        "v": "0 to 100,000"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "italic",
+        "v": "100,000 to 200,000"
+       },
+       {
+        "t": "text",
+        "v": " and so on."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The numbers between the ranges, such as "
+       },
+       {
+        "t": "italic",
+        "v": "0, 100000, 500000"
+       },
+       {
+        "t": "text",
+        "v": ": the labels are then "
+       },
+       {
+        "t": "italic",
+        "v": "Below 0"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "italic",
+        "v": "0 to 100,000"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "italic",
+        "v": "100,000 to 500,000"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "italic",
+        "v": "500,000 and above"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A number is in the range that starts with it, so 100,000 is in "
+      },
+      {
+       "t": "italic",
+       "v": "100,000 to 200,000"
+      },
+      {
+       "t": "text",
+       "v": ". Dates that are only text work when they are written as "
+      },
+      {
+       "t": "italic",
+       "v": "2026-01-31"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Put the labels in order"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Labels go by name, numbers by size and dates by time. Names of months, such as "
+      },
+      {
+       "t": "italic",
+       "v": "Jan"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "italic",
+       "v": "January 2026"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "italic",
+       "v": "জানুয়ারি"
+      },
+      {
+       "t": "text",
+       "v": ", go by the calendar when everything in the field is a month. A pivot table made before this version keeps its old order until you save it again with "
+      },
+      {
+       "t": "bold",
+       "v": "Edit pivot"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a field in Rows or Columns, the list "
+      },
+      {
+       "t": "bold",
+       "v": "In order"
+      },
+      {
+       "t": "text",
+       "v": " changes that:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Last to first"
+       },
+       {
+        "t": "text",
+        "v": " turns the order round."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "For a field in Rows, "
+       },
+       {
+        "t": "bold",
+        "v": "Sum of Amount, largest first"
+       },
+       {
+        "t": "text",
+        "v": " (or smallest first) puts the largest branch at the top. With two or more fields in Rows, each goes in order within its group. Every subtotal stays with its group, and the grand total stays last."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A running total follows the order that the table shows."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Keep only some labels"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Under "
+      },
+      {
+       "t": "bold",
+       "v": "Keep only"
+      },
+      {
+       "t": "text",
+       "v": ", pick a field and a test, type the number or text, and click "
+      },
+      {
+       "t": "bold",
+       "v": "Add"
+      },
+      {
+       "t": "text",
+       "v": ". You can add more than one; a label must pass them all."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Top"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "bottom"
+       },
+       {
+        "t": "text",
+        "v": ": such as the 10 branches with the largest "
+       },
+       {
+        "t": "bold",
+        "v": "Sum of Amount"
+       },
+       {
+        "t": "text",
+        "v": ". With a field before it in Rows, it is the top 10 of each group. Two with the same amount share a place, so you can get one more."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Where a value…"
+       },
+       {
+        "t": "text",
+        "v": ": such as the branches where "
+       },
+       {
+        "t": "bold",
+        "v": "Sum of Amount"
+       },
+       {
+        "t": "text",
+        "v": " is more than 1,000,000. A group with nothing left goes too."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "By its label…"
+       },
+       {
+        "t": "text",
+        "v": ": such as the branches whose name begins with "
+       },
+       {
+        "t": "italic",
+        "v": "Dh"
+       },
+       {
+        "t": "text",
+        "v": ", or the dates from "
+       },
+       {
+        "t": "italic",
+        "v": "2026-01-01"
+       },
+       {
+        "t": "text",
+        "v": ". It works for every column of the source, also one that isn't in the table."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Top"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "bottom"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "where a value"
+      },
+      {
+       "t": "text",
+       "v": " leave labels out after everything is added up. So the totals, and the shares of a total, still count what you no longer see. Say so in the report, so that readers don't look for a mistake. "
+      },
+      {
+       "t": "bold",
+       "v": "By its label"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Filters"
+      },
+      {
+       "t": "text",
+       "v": " leave rows out before, so the totals don't count them."
       }
      ]
     },
@@ -17953,6 +18446,68 @@ export const GUIDE = {
        {
         "t": "text",
         "v": " too."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "In "
+       },
+       {
+        "t": "code",
+        "v": "rows"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "columns"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "\"Date by month\""
+       },
+       {
+        "t": "text",
+        "v": " (or year, quarter, month name, week, day) groups dates, and "
+       },
+       {
+        "t": "code",
+        "v": "\"Amount by 100000\""
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "\"Amount by 0, 100000, 500000\""
+       },
+       {
+        "t": "text",
+        "v": " puts numbers in ranges. "
+       },
+       {
+        "t": "code",
+        "v": "\"sort\":[\"Branch by Sum of Amount\"]"
+       },
+       {
+        "t": "text",
+        "v": " puts the largest first. "
+       },
+       {
+        "t": "code",
+        "v": "\"conditions\":[\"Branch top 10 by Sum of Amount\",\"Branch contains Dhaka\"]"
+       },
+       {
+        "t": "text",
+        "v": " keeps only those; totals still count what top, bottom and where leave out. Names of months go by the calendar."
        }
       ],
       [

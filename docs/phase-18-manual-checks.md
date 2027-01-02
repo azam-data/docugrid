@@ -104,8 +104,8 @@ Use the Sales source from checks 1 to 11.
 Use the Sales source from checks 1 to 11, with its first amounts.
 
 45. Make a pivot table with Region in Rows, Month in Columns, and Amount in Values. Beside it set **Show** to **Running total
-    in…**: a second list appears and says Month. Create it. Feb comes first, as the table sorts the months by name: East 3000
-    then 4500, West 4000 then 6000, the Total row 7000 then 10500. The Total column is empty.
+    in…**: a second list appears and says Month. Create it. (Since session 5 Jan comes first: East 1500 then
+    4500, West 2000 then 6000, the Total row 3500 then 10500.) The Total column is empty.
 46. **Edit pivot**, take Month out of Columns, put Branch in Rows after Region, pick **Subtotals and grand total**, and pick
     Branch in the second list. Save: Banani 500, Gulshan 4500, East Total empty, Uttara 6000.
 47. Pick Region in the second list and save: East Total 4500 and West Total 10500.
@@ -127,3 +127,34 @@ Use the Sales source from checks 1 to 11, with its first amounts.
 58. With a larger source (10,000 rows or more, such as a CSV of transactions), make a pivot table with **Last** of a balance.
     Refresh it five times: the figures never change, and they match the last row of each group in the file.
 59. Read **Help > Summarise with a pivot table**, "Ways to summarise" and "Running total in…": does it say what you saw?
+
+
+## Month order, grouping, sorting and conditions (session 5)
+
+Use the Sales source from checks 1 to 11 for 60 to 72. Checks 60, 62, 66, 69 and 73 first. In the checks above, Jan now stands before Feb.
+
+60. Open a copy of an older report with a pivot table that has months written as Jan, Feb. It looks as before. Press **Refresh all**: it still does.
+    Now **Edit pivot** and **Save pivot**: the months go Jan, Feb, Mar. Press Ctrl+Z: the old order is back.
+61. Make a pivot table with Month in Rows and Amount in Values: Jan comes before Feb. Move Month to Columns: the same.
+62. With Month in Columns, set **Show** to **Running total in…** Month: the amounts add up from Jan on.
+63. Try names such as January, Feb 2026 and Dec 2025, or জানুয়ারি and ফেব্রুয়ারি, in a small pasted table: they go by the calendar, Dec 2025 first.
+64. Paste a table with a column of dates and one of amounts, over two years or more. Put the date in Rows: a list beside it says **Each date**. Pick
+    **Month**: the labels say Jan 2026 and so on, in order. Try **Year**, **Quarter**, **Week** and **Day** too. A week is named by its Sunday.
+65. Put the date in Rows by **Month, all years**, then add the date to Columns and group it by **Year**: the years stand side by side.
+66. Put an amount in Rows and pick **In ranges of…**. Type *1 lakh* and press Tab. Create: the labels say 0 to 100,000, 100,000 to 200,000, in order of
+    size. Type *0, 100000, 500000* in its place: Below 0 (if any), 0 to 100,000, 100,000 to 500,000, 500,000 and above.
+67. Put a field with numbers such as branch codes 9, 10 and 11 in Rows with a grand total: 9 comes before 10.
+68. Put Region and Branch in Rows with **Subtotals and grand total**. Beside each pick **Sum of Amount, largest first**: West before East, and in East
+    Gulshan before Banani. Each subtotal is still the last of its group and the grand total the last of all. Try it with **Subtotals above their group**,
+    the Compact layout and a closed group too.
+69. Under **Keep only** pick Branch, **top**, type 1 and click **Add**. Save: one branch for each region is left. The totals are as before, and a message
+    says that they still count everything.
+70. Take it off with ✕ and add Branch, **where a value…**, Sum of Amount, **is more than**, 5000. Only Uttara is left; East is gone with its subtotal.
+71. Take it off and add Branch, **by its label…**, **begins with**, G. Save: only Gulshan is left, and now the totals count only it.
+72. Type a word where a number belongs (top *many*) and save: a message says what to write, and nothing changes.
+73. **Send to Calc** and put such a table in the report: the page, the PDF and the Word copy have the same rows in the same order. Change an amount in
+    Sales so that another branch is the largest, and **Refresh all**: the order follows.
+74. **Edit pivot** again: the groupings, orders and conditions are as you left them. Press Ctrl+Z after a save: one step takes it all back.
+75. Open the pivot's steps in the Steps Editor: they say ORDER and KEEP. Save without a change: the figures stay.
+76. Is the builder window easy to use on your screen with the new lists, or too crowded?
+77. Read **Help > Summarise with a pivot table**, from "Group dates and numbers" to "Keep only some labels": does it say what you saw?

@@ -216,6 +216,22 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(head).toContainText('Jan · Sum of Amount as running total in Month');
     await expect(head).toContainText('Jan · Last of Amount');
     await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('30');
+    // January comes before February, the largest branch first, and only the largest.
+    const headers = await head.locator('th').allInnerTexts();
+    expect(headers.findIndex((t) => t.includes('Jan ·'))).toBeLessThan(headers.findIndex((t) => t.includes('Feb ·')));
+    await page.click('#btn-edit-pivot');
+    await page.selectOption('#pb-rows select[aria-label="Order of Branch"]', 'Branch by Sum of Amount');
+    await page.fill('#pb-conditions .pb-cond-a', '1');
+    await page.click('#pb-conditions button[aria-label="Add this condition"]');
+    await expect(page.locator('#pb-conditions .pb-condition')).toHaveText(/Branch top 1 by Sum of Amount/);
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
+    await page.click('#btn-edit-pivot');
+    await expect(page.locator('#pb-rows select[aria-label="Order of Branch"]')).toHaveValue('Branch by Sum of Amount');
+    await page.click('#pb-conditions button[aria-label="Remove the condition Branch top 1 by Sum of Amount"]');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
   });
 
   await test.step('send the pivot to Calc and use it as a source', async () => {

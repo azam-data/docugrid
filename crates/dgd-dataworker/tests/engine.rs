@@ -508,6 +508,54 @@ fn part_3_steps_run_against_duckdb() {
     let (_, rows) = run_steps(&mut e, pivot(json!({"totals": "grand"})));
     assert_eq!(rows, [a, b, c, all], "{rows:?}");
 
+    // The order of the rows and which are kept: a subtotal stays with its
+    // group, and totals still count what is left out.
+    let by_total = json!({"totals": "subtotals", "arrange": {
+        "order": [{"field": "Region", "by": {"summary": 1}},
+            {"field": "Branch", "by": {"summary": 1}}],
+        "keep": [{"field": "Branch", "summary": 1, "test": {"bottom": 1}}]}});
+    let (_, rows) = run_steps(&mut e, pivot(by_total));
+    assert_eq!(rows, [c, west, b, east, all], "{rows:?}");
+    let few = json!({"totals": "subtotals", "arrange": {
+        "keep": [{"field": "Branch", "summary": 1, "test": {"is": {"op": "gt", "value": 10.0}}}]}});
+    let (_, rows) = run_steps(&mut e, pivot(few));
+    assert_eq!(rows, [a, east, all], "{rows:?}");
+    let call = |function: &str, more: &[serde_json::Value]| {
+        let mut args = vec![json!({"kind": "column", "name": "Amount"})];
+        args.extend_from_slice(more);
+        json!({"op": "calculated_column", "name": "New",
+            "expr": {"kind": "call", "function": function, "args": args}})
+    };
+    let in_order = |by: &str, field: &str| {
+        json!({"op": "group", "by": [field], "totals": "grand",
+            "aggregates": [{"name": "N", "function": "count"}],
+            "arrange": {"order": [{"field": field, "by": by}]}})
+    };
+    let (_, rows) = run_steps(&mut e, json!([in_order("calendar", "Month")]));
+    assert_eq!(
+        rows,
+        [["Jan", "3"], ["Feb", "1"], ["Mar", "1"], ["Total", "5"]]
+    );
+    let (_, rows) = run_steps(&mut e, json!([in_order("label", "Branch")]));
+    assert_eq!(rows, [["2", "2"], ["9", "2"], ["10", "1"], ["Total", "5"]]);
+    for (size, labels) in [
+        (json!(5), ["5 to 10", "10 to 15", "30 to 35", "100 to 105"]),
+        (
+            json!(0.5),
+            ["5.0 to 5.5", "7.0 to 7.5", "10.0 to 10.5", "30.0 to 30.5"],
+        ),
+    ] {
+        let range = call("number_range", &[json!({"kind": "literal", "value": size})]);
+        let (_, rows) = run_steps(&mut e, json!([range, in_order("ranges", "New")]));
+        let shown: Vec<&str> = rows.iter().map(|r| r[0].as_str()).take(4).collect();
+        assert_eq!(shown, labels, "{rows:?}");
+    }
+    let day = |d: &str| json!({"kind": "literal", "value": {"date": d}});
+    let week = json!({"op": "calculated_column", "name": "New",
+        "expr": {"kind": "call", "function": "week_start", "args": [day("2026-02-07")]}});
+    let (_, rows) = run_steps(&mut e, json!([week, {"op": "limit", "count": 1}]));
+    assert_eq!(rows[0].last().unwrap(), "2026-02-01", "the Sunday before");
+
     // The summaries that go by the spread or by the order of the rows.
     let by_region = |before: serde_json::Value, functions: &[&str], column: &str| {
         let each = functions

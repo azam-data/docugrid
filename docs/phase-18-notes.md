@@ -20,7 +20,9 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
    line after each group, groups that open and close.
 3. **18-2, first half (done):** Show values as: shares, differences, ranks.
 4. **18-2, second half (done):** running total (the last of the eight ways to show values); standard deviation, variance, product, first, last.
-5. **18-3:** date and number grouping, sort by value, top and bottom N, value and label filters; guide, phase end.
+5. **18-3 (done):** names of months in calendar order; date and number grouping, sort by value, top and bottom N, value and label filters; guide.
+
+All five are built. Next: one pull request, the full checks and the merge, in a small session of its own, on the owner's go.
 
 ## What session 1 built
 
@@ -106,6 +108,48 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
   (`run.py`, in the project folder's `.task-notes`). `EXCLUDE`, `REPLACE` and `ORDER BY ALL` in `numbered_step` exist only in
   DuckDB, so a test for each kind of step in `engine.rs` runs them first in CI.
 
+## What session 5 built
+
+- **Steps** (`docugrid-pipeline/src/arrange.rs`): `Group` and `Pivot` have `arrange`: `order` (a row field by `label`, `calendar`, `ranges` or
+  `{"summary": 1}`, maybe `descending`) and `keep` (a row field's labels by a summary: `top`, `bottom`, `is`, `between`). Written only when used.
+  As text, after the totals: `ORDER Month BY CALENDAR, Branch BY SUMMARY 1 DESC KEEP Branch TOP 10 BY SUMMARY 1, Branch WHERE SUMMARY 1 > 5`.
+  Two new functions: `WEEK_START` (the Sunday) and `NUMBER_RANGE(x, size)`.
+- **SQL:** a step with `arrange` goes through `Compiler::shown`. Over the grouped rows it works out each label's place (`__dg_q`), spreads it and
+  the summaries that order and test over all the rows inside that label (`__dg_w`, `__dg_o`), then the shown values, and only then leaves rows
+  out (`__dg_k`; `__dg_h` takes out a group with no row left). So shares and totals count all the rows, subtotals keep their place, and a running
+  total takes its order from the same `keys_of` as the rows.
+- **Calendar:** `month_place` reads Jan, January, Sept, Jan 2026, Jan-26, 2026 Jan and the Bangla names, also with Bangla digits; `month_place_sql`
+  is the same for the engine. The pivot commands look at the field's values (50 at most, after the filters) and use the calendar when **all** are
+  months. So it is settled when the pivot is made or saved, and written in its steps.
+- **Old reports stay as they were:** a refresh runs the saved steps, which have no `arrange`. The calendar comes with the next `change_pivot` or
+  Edit pivot (a change of the look alone doesn't make new steps). Values that became columns are put in calendar order then too.
+- **Number labels in a Group step with totals (settled):** a pivot made or saved now says `ORDER Branch BY LABEL`, so 9 comes before 10; an old
+  step without it still goes by text. Template and refresh now agree.
+- **In words** (`docugrid-core/src/pivot_arrange.rs`, read and written back; the layout keeps the words in `sort` and `conditions`):
+  - a grouping is the field's name: `Date by month` (year, quarter, month name, week, day), `Amount by 100000`, `Amount by 0, 100000, 500000`;
+    a real column of that name wins. `group_field` adds it to the fields, and its step is a calculated column before the filters.
+  - `sort`: `Branch by Sum of Amount`, `..., smallest first`, `Month descending`. A field in columns only turns round.
+  - `conditions`: `Branch top 10 by Count`, `Branch where Count > 5`, and by the label, for any column: `contains`, `begins with`, `ends with`,
+    `does not contain`, `=`, `<>`, `>`, `between 1 and 5`. The last kind is a Filter step before the sums. `>` on names of months is refused.
+  - Both go by the plain summary, never by how it is shown. A saved one that no longer fits is dropped with a note.
+- **Templates:** `sort` and `conditions`, and grouped names in `rows`, `columns`, `filters`; the first result is worked out the same way
+  (`Groups::inside`, `drop_rows`).
+- **Window** (`data.js`): `groupSelect`, `sortSelect`, `drawConditions` (**Keep only**). **Preview:** "in order: ...", "keep only: ...".
+- **Small AI tools:** `sort` and `conditions` are in; `subtotals_on_top` and `total_column` went out of the small set to make room (they still
+  work through `run_command`).
+- **Tried:** the SQL of every order and test with each kind of totals, and of every grouping, in PostgreSQL 16 with stand-ins for DuckDB's own functions
+  (`run.py`, `run2.py`); the window in jsdom (`arrange.mjs`). Scripts in the project folder's `.task-notes`.
+
+## Limits of session 5
+
+- A column field can't go by a value, and has no top or bottom; only the rows do.
+- After a refresh new months become rows in the right place, but not new columns: columns are set when the pivot is saved, as before.
+- Whether a field is all months is not looked at again at a refresh. A label that is no month then comes last.
+- 50 values at most become columns, so a month column holds about four years.
+- The month of a fiscal year (July first) isn't there. Weeks start on Sunday. Ranges are written 100,000 and not 1,00,000.
+- No row for "the others" under a top 10.
+- Older builds refuse a report with `arrange` in its steps, and now also get it from a plain pivot on months or on numbers with totals.
+
 ## The points that were settled
 
 - **Old reports look the same.** The old window saved `totals: grand` with Column fields too, where it did nothing.
@@ -117,10 +161,6 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
   the total rows that it asked for, and a change that adds columns to a pivot with a grand total keeps it.
 - **A format wins over one set by hand** in the same columns of the Calc table at each refresh. With none, the table's stays.
   Taking a format off leaves the cells as they are; `general` resets them.
-- **Number labels** (branch 9, 10): a Pivot step with totals sorts them as numbers (`min(..)` in `ORDER BY`). A Group step
-  with totals sorts them as text, as before (10 before 9), to keep old reports the same; the template's first
-  result sorts them as numbers, so it can change at the first refresh. Decide in session 2 or 5.
-
 - **Closed groups need subtotals**, since that is what they show. Other `rows`, or totals without subtotals, open all groups.
 - **The columns in Calc stay as in the steps**: a chart or formula on a pivot names `Region` and `Branch`, never the compact "Region / Branch".
 
@@ -132,26 +172,23 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
   next cell can be a hidden one; the caret then stays where it was.
 - Merged cells in the data rows of a laid out pivot table are not shown in the report.
 
-## For the next sessions
+## For later
 
 - Charts still tell total rows by the word Total (`is_total` in `session.rs`).
-- **Session 5:** sorting by a value, top N and value filters must keep each subtotal last or first in its group and the grand total last, or
-  `read_tree` can't read the groups and the report falls back to the plain table. Number labels in old Group steps with totals: still open.
-- **Session 5:** the texts of the tools for a small AI model have about 30 bytes left of their 16,000
-  (`small_tools_are_few_short_and_flat` in `docugrid-cli/tests/mcp.rs`; run it after any change to the doc comments of `AddPivot` in
-  `ipc.rs`, then `dgd reference`). New fields of `add_pivot` need a shorter text elsewhere, or to be left out of the small set.
-- **Session 5:** a running total goes in the order of the labels (`ShowAs::RunningTotal` in `shown`, and in `Shows` of
-  `template/pivot.rs`). If rows or columns get another order, such as by value, it must follow that one. Month names in the order of the
-  year would help it most: now Feb comes before Jan.
-- **Session 5:** top N and value filters must come after `Compiler::shown`'s values (shares stay of all the rows). A difference
-  from the previous item (Excel's "(previous)") is not there yet; it needs the items' order.
+- A difference from the previous item (Excel's "(previous)") is not there; with the order of the items known it now could be.
 - Not done: a difference from an item of one of several Column fields (refused), and "Show values as" in the Steps Editor's form
   (only its text).
 - With several Column fields there is one Total column, no subtotal for each of the first field's values.
 
-## What isn't tested here
+## What the full checks will run for the first time
 
-The data engine isn't on the cloud machine, so these run first in CI: the pivot part of
-`dgd-dataworker/tests/engine.rs`, five tests in `docugrid-core/tests/pivot.rs` (and `running_totals_and_the_new_summaries_are_made_and_undone`; `values_are_shown_as_differences_and_ranks` too), `add_pivot` and `change_pivot` in
-`docugrid-cli/tests/commands.jsonl`, and the browser tests (`data.spec.mjs`). The SQL's order and totals were
-tried in PostgreSQL with the same query, and the window in jsdom with made-up answers.
+The data engine and a browser aren't on the cloud machine, so these first run in CI:
+
+- `dgd-dataworker/tests/engine.rs`, the pivot part: totals, shares, running totals, the new summaries, and (session 5) order, top and bottom,
+  ranges and weeks. Most likely to need a fix: DuckDB's own functions, `format('{:,}', ..)`, `regexp_extract`, `translate`, `dayofweek`,
+  `arg_min`, `EXCLUDE` and `REPLACE`.
+- `docugrid-core/tests/pivot.rs`: seven tests need the engine. Their expected order is Jan before Feb since session 5;
+  `months_numbers_and_branches_are_put_in_order_and_some_are_kept` is new.
+- `add_pivot` and `change_pivot` in `docugrid-cli/tests/commands.jsonl`.
+- The browser tests (`data.spec.mjs`): the builder's order and **Keep only**.
+- The Windows app itself, and the whole red-team corpus and speed test.

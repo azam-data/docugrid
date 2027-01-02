@@ -1689,37 +1689,36 @@ pub enum Request {
         #[serde(default)]
         values_of: Option<String>,
     },
-    /// Make a pivot table: a Data view that sums up a Calc table or another
-    /// view. `values` say what to work out: "Sum of Amount", "Count". Then
-    /// `data_send_to_calc`, with its `view`, makes a table of it for the
-    /// report.
+    /// Make a pivot table: a Data view that sums up a table or view.
+    /// `values` say what to work out: "Sum of Amount", "Count". Then
+    /// `data_send_to_calc`, with its `view`, makes a table for the report.
     AddPivot {
-        /// A Calc table or Data view, by name.
+        /// A table or view, by name.
         from: String,
-        /// Its name; else "Pivot of" and the table's.
+        /// Its name.
         #[serde(default)]
         name: Option<String>,
-        /// Columns whose values become the rows. Dates and numbers can be
-        /// grouped: "Date by month" (year, quarter, month name, week, day),
-        /// "Amount by 1000", "Amount by 0, 1000, 5000".
+        /// Columns whose values become the rows. Groups: "Date by month" (or
+        /// year, quarter, month name, week, day), "Amount by 1000", "Amount
+        /// by 0, 1000, 5000".
         #[serde(default)]
         rows: Vec<String>,
-        /// Columns whose values become columns.
+        /// The same, for columns.
         #[serde(default)]
         columns: Vec<String>,
         /// Sum, Average, Count, Distinct count, Min, Max, Median, Standard
         /// deviation, Variance, Product, First or Last, "of" and a column.
         /// After "as", how it is shown: share of grand total (or row, column,
         /// parent total), difference (or % difference) from Month = Jan, rank,
-        /// rank smallest first, running total in Month: "Count as rank".
+        /// rank smallest first, running total in Month.
         #[serde(default)]
         values: Vec<String>,
         /// Rows that count: a column and the values to `keep`, or the
         /// document `setting` whose value to keep.
         #[serde(default)]
         filters: Vec<PivotFilter>,
-        /// Total rows: `grand` for one at the end, `subtotals` for one in each
-        /// group too.
+        /// Total rows: `grand` (at the end) or `subtotals` (in each group
+        /// too).
         #[serde(default)]
         totals: GroupTotals,
         /// With `subtotals`: each stands above its group, not below it.
@@ -1728,8 +1727,8 @@ pub enum Request {
         /// With `columns`: a Total column too.
         #[serde(default)]
         total_column: bool,
-        /// Number formats: "Count: thousands" (or general, number, percent,
-        /// taka, accounting, #,##0.0).
+        /// Number formats: "Count: thousands" (or number, percent, taka,
+        /// accounting, #,##0.0).
         #[serde(default)]
         formats: Vec<String>,
         /// The look in the report: `tabular`, a column for each of `rows`;
@@ -1747,7 +1746,7 @@ pub enum Request {
         /// Count, smallest first", "Month descending".
         #[serde(default)]
         sort: Vec<String>,
-        /// What to keep: "Branch top 10 by Count" (or bottom), "Branch where
+        /// Keep: "Branch top 10 by Count" (or bottom), "Branch where
         /// Count > 5", "Branch contains Dhaka" (or begins with), "Date >=
         /// 2026-01-01", "Amount between 1 and 5".
         #[serde(default)]

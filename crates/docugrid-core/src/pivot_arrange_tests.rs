@@ -298,3 +298,56 @@ fn labels_go_by_the_calendar_or_their_ranges() {
     );
     assert_eq!(sorted(&["10", "9", "8"], OrderBy::Label, true), "10; 9; 8");
 }
+
+/// The steps that groupings and conditions make are ones that the data engine
+/// takes. `DG_SHOW_SQL=dir` writes each query out, to be tried in a database.
+#[test]
+fn the_steps_compile() {
+    use docugrid_pipeline::{DataQueries, Id, Limits, compile};
+    let mut all = Vec::new();
+    for by in [
+        "Date by year",
+        "Date by quarter",
+        "Date by month",
+        "Date by month name",
+        "Date by week",
+        "Date by day",
+        "Amount by 100000",
+        "Amount by 0.25",
+        "Amount by 0, 100000, 500000",
+    ] {
+        let g = Grouping::read(by, &columns()).unwrap().unwrap();
+        let arrange = serde_json::json!({"order": [{"field": by, "by": g.order()}]});
+        all.push(serde_json::json!([
+            g.step().unwrap(),
+            {"op": "group", "by": [by], "totals": "grand", "arrange": arrange,
+             "aggregates": [{"name": "N", "function": "count"}]}
+        ]));
+    }
+    for c in [
+        "Branch contains a",
+        "Branch does not contain a",
+        "Branch <> Dhaka",
+        "Date >= 2026-01-04",
+        "Amount between 1 and 100000",
+    ] {
+        let KeptBy::Rows { column, test } = read_condition(c, &columns(), &[], &[]).unwrap().what
+        else {
+            unreachable!()
+        };
+        let holds = columns().iter().find(|(n, _)| *n == column).unwrap().1;
+        all.push(serde_json::json!([row_step(&column, holds, &test)]));
+    }
+    for (i, steps) in all.iter().enumerate() {
+        let q = serde_json::json!({"version": 1,
+            "sources": [{"id": "a", "display_name": "A", "kind": {"type": "clipboard"}}],
+            "pipelines": [{"id": "p", "input": {"source": "a"}, "steps": steps}]});
+        let q = DataQueries::from_json(q.to_string().as_bytes(), &Limits::default()).unwrap();
+        let c = compile(&q, &Id::new("p").unwrap(), &Limits::default()).unwrap();
+        if let Ok(dir) = std::env::var("DG_SHOW_SQL") {
+            let params = serde_json::to_string(&c.params).unwrap();
+            let text = format!("-- {steps}\n{}\n{params}\n", c.sql);
+            std::fs::write(format!("{dir}/q{i}.sql"), text).unwrap();
+        }
+    }
+}
