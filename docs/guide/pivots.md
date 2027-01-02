@@ -9,7 +9,7 @@ A **pivot table** turns a long list into a short summary, such as total deposits
 3. The builder lists the source's columns. Each has four small buttons that put it in an area:
    - **R** (Rows): the labels down the side, such as *Branch*.
    - **C** (Columns): the labels across the top, such as *Month*.
-   - **V** (Values): the numbers in the middle, such as *Amount*. Pick how to work them out next to the field, such as sum or count.
+   - **V** (Values): the numbers in the middle, such as *Amount*. Pick how to work them out next to the field, such as sum or count: see **Ways to summarise** below.
    - **F** (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out.
 4. Below the areas, choose the totals:
    - **Total rows**: none, a grand total at the end, or a subtotal for each group too. **Subtotals above their group** puts each one first, before the rows that it adds up.
@@ -30,7 +30,21 @@ Next to each field in Values you can also pick a **number format**, such as *1,2
 
 To change it later, pick it and click **Edit pivot**, then **Save pivot**.
 
-## Show values as shares, differences or ranks
+## Ways to summarise
+
+Next to each field in Values, pick how its numbers become one. Empty cells never count.
+
+- **Sum**, **Average**, **Min**, **Max** and **Median**.
+- **Count**: how many cells are filled. **Distinct count**: how many different values there are.
+- **Standard deviation** and **Variance**: how far the numbers spread around their average. They treat the rows as a sample, like STDEV.S and VAR.S in Excel, so one number alone gives an empty cell.
+- **Product**: the numbers multiplied together.
+- **First** and **Last**: the first and the last filled value, such as the closing balance of each month. They work for text and dates too.
+
+**First** and **Last** go by the order of the rows in the source, from top to bottom, before the pivot table sorts anything. To use another order, such as by date, add a **Sort** step to the source: rows with the same date keep the order they had. Where the source itself groups, pivots or removes duplicates, its rows are taken in the order of their columns, from left to right, unless a **Sort** step comes after. A source made with the SQL Editor needs an `ORDER BY`.
+
+Total rows and the Total column are worked out from all their rows, not from the numbers shown. So the total of **Last** is the last value of them all, and the total of a **Standard deviation** is that of all the rows.
+
+## Show values as shares, differences, ranks or running totals
 
 Next to each field in Values, the **Show** list changes what its numbers say. The app works them out from the rows, so a share of an average is of the average of all the rows.
 
@@ -39,6 +53,9 @@ Next to each field in Values, the **Show** list changes what its numbers say. Th
 - **Share of parent total**: as a part of the group it is in, such as a branch's part of its region.
 - **Difference from…**: pick a field in Rows or Columns and type an item, such as *Month* and *Jan*. Each number then shows how far it is from Jan's. **% difference from…** shows it as a percentage. Jan itself, and rows where the field is added up, stay empty.
 - **Rank, largest first** (or smallest first): each number's place among the rows of its group, 1 for the largest. The grand total has no place.
+- **Running total in…**: pick a field in Rows or Columns, such as *Month*. Each number then adds up everything from the first month to its own, in the order in which the table shows them. Rows where that field is added up, and the Total column when the field is in Columns, stay empty. It works for a **Sum** and a **Count**, as averages and the like don't add up.
+
+The table puts months written as text in the order of the alphabet, so *Feb* comes before *Jan*. For a running total through the year, use dates or names that sort in order, such as *2026-01*.
 
 Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick **Share of grand total** for one of them. Its column is then called, for example, *Sum of Amount as share of grand total*.
 

@@ -98,3 +98,32 @@ Use the Sales source from checks 1 to 11.
 43. Open a copy of an older report with a pivot table: it looks as before, and **Edit pivot** shows **Show: as they are**.
 44. Read **Help > Summarise with a pivot table**, "Show values as shares, differences or ranks": does it say what you saw?
 
+
+## Running totals and new summaries (session 4)
+
+Use the Sales source from checks 1 to 11, with its first amounts.
+
+45. Make a pivot table with Region in Rows, Month in Columns, and Amount in Values. Beside it set **Show** to **Running total
+    in…**: a second list appears and says Month. Create it. Feb comes first, as the table sorts the months by name: East 3000
+    then 4500, West 4000 then 6000, the Total row 7000 then 10500. The Total column is empty.
+46. **Edit pivot**, take Month out of Columns, put Branch in Rows after Region, pick **Subtotals and grand total**, and pick
+    Branch in the second list. Save: Banani 500, Gulshan 4500, East Total empty, Uttara 6000.
+47. Pick Region in the second list and save: East Total 4500 and West Total 10500.
+48. Set its summary to Average and save: a message says that it can't be a running total and to use Sum or Count. Nothing
+    changes.
+49. Make a pivot table with Region in Rows and Amount in Values five times: **First**, **Last**, **Product**, **Variance** and
+    **Standard deviation**. East: 1000, 500, 1500000000, 1750000, 1322.88 (with more decimals). West: 2000, 4000, 8000000,
+    2000000, 1414.21. The Total row: First 1000, Last 4000.
+50. In Excel, type East's three amounts and try STDEV.S and VAR.S on them: the same figures.
+51. Put Branch in Rows in place of Region: Banani has one amount, so its Variance and Standard deviation are empty.
+52. Put Region back. On Sales, add a **Sort** step by Amount, largest first. The pivot table now says First 3000 and Last 500 for
+    East, 4000 and 2000 for West. Remove the step: the figures of check 49 are back.
+53. Put Month in Values with **First**: it says Jan for both regions.
+54. **Send to Calc** and put the table in the report: the page, the PDF and the Word copy show the same figures.
+55. Change an amount in Sales and **Refresh all**: the running totals and the new summaries follow.
+56. Open the steps of a running total in the Steps Editor: the summary says SHOW RUNNING TOTAL IN Region. Save without a change:
+    the figures stay.
+57. Press Ctrl+Z after a **Save pivot**: the pivot table is as it was, in one step.
+58. With a larger source (10,000 rows or more, such as a CSV of transactions), make a pivot table with **Last** of a balance.
+    Refresh it five times: the figures never change, and they match the last row of each group in the file.
+59. Read **Help > Summarise with a pivot table**, "Ways to summarise" and "Running total in…": does it say what you saw?

@@ -52,6 +52,8 @@ fn every_kind_compiles_for_both_steps() {
         json!({"kind": "percent_difference_from", "field": "Branch", "item": "Gulshan"}),
         json!({"kind": "rank"}),
         json!({"kind": "rank", "smallest_first": true}),
+        json!({"kind": "running_total", "field": "Region"}),
+        json!({"kind": "running_total", "field": "Branch"}),
     ];
     for kind in &kinds {
         for totals in ["none", "grand", "subtotals"] {
@@ -65,6 +67,16 @@ fn every_kind_compiles_for_both_steps() {
         json!({"kind": "difference_from", "field": "Month", "item": "Jan"}),
         "grand",
     ));
+    for totals in ["grand", "subtotals"] {
+        let (p, _) = compiled(&pivot(
+            json!({"kind": "running_total", "field": "Month"}),
+            totals,
+        ));
+        assert!(
+            p.contains("coalesce(\"__dg_v0\", 0) + coalesce(\"__dg_v1\", 0)"),
+            "{p}"
+        );
+    }
     assert!(!p.contains("Jan'"), "items are parameters: {p}");
     assert!(params.len() >= 2);
 }
@@ -118,6 +130,10 @@ fn shown_values_are_written_as_text_and_read_back() {
             "SHOW RANK SMALLEST FIRST",
         ),
         (
+            json!({"kind": "running_total", "field": "Branch"}),
+            "SHOW RUNNING TOTAL IN Branch",
+        ),
+        (
             json!({"kind": "difference_from", "field": "Branch", "item": "9"}),
             "SHOW DIFFERENCE FROM Branch = '9'",
         ),
@@ -131,4 +147,103 @@ fn shown_values_are_written_as_text_and_read_back() {
             .steps;
         assert_eq!(&back, steps);
     }
+}
+
+#[test]
+fn a_running_total_goes_along_a_field_and_adds_up() {
+    let along = |field: &str| json!({"kind": "running_total", "field": field});
+    let e = queries(&group(along("Month"), "none")).unwrap_err();
+    assert!(e.contains("goes along a row field"), "{e}");
+    let mut steps = group(along("Branch"), "none");
+    steps[0]["aggregates"][1]["function"] = json!("average");
+    let e = queries(&steps).unwrap_err();
+    assert!(e.contains("a sum or a count"), "{e}");
+}
+
+fn summaries(functions: &[&str]) -> serde_json::Value {
+    let each = functions
+        .iter()
+        .map(|f| json!({"name": f, "function": f, "column": "Amount"}));
+    json!({"op": "group", "by": ["Region"], "totals": "grand", "aggregates": each.collect::<Vec<_>>()})
+}
+
+#[test]
+fn the_new_summaries_compile_and_are_written_as_text() {
+    let all = ["standard_deviation", "variance", "product", "first", "last"];
+    let steps = json!([summaries(&all)]);
+    let (sql, _) = compiled(&steps);
+    for part in [
+        "stddev_samp(",
+        "var_samp(",
+        "product(",
+        "arg_min(\"Amount\", \"__dg_row\")",
+        "arg_max(\"Amount\", \"__dg_row\")",
+        "row_number() OVER () AS \"__dg_row\"",
+    ] {
+        assert!(sql.contains(part), "{part}: {sql}");
+    }
+    let q = queries(&steps).unwrap();
+    let steps = &q.pipeline(&Id::new("p").unwrap()).unwrap().steps;
+    let text = steps_to_text(steps, &[], &[]).unwrap();
+    for word in ["STDDEV(", "VARIANCE(", "PRODUCT(", "FIRST(", "LAST("] {
+        assert!(text.contains(word), "{text}");
+    }
+    let back = steps_from_text(&text, &[], &Limits::default()).unwrap();
+    assert_eq!(&back.steps, steps);
+    // Both steps, with totals and with shares.
+    for totals in ["none", "grand", "subtotals"] {
+        for f in all {
+            let share = json!({"kind": "share_of_parent_total"});
+            let mut g = group(share.clone(), totals);
+            g[0]["aggregates"][0]["function"] = json!(f);
+            g[0]["aggregates"][1]["function"] = json!(f);
+            compiled(&g);
+            let mut p = pivot(share, totals);
+            p[0]["function"] = json!(f);
+            compiled(&p);
+            p[0].as_object_mut().unwrap().remove("show");
+            compiled(&p);
+        }
+    }
+}
+
+#[test]
+fn first_and_last_go_by_the_order_of_the_rows() {
+    // Only they number the rows.
+    let (sql, _) = compiled(&json!([summaries(&["sum", "product"])]));
+    assert!(!sql.contains("__dg_row"), "{sql}");
+    // A sort before them is what counts, rows alike in it as they were.
+    let (sql, _) = compiled(&json!([
+        {"op": "sort", "by": [{"column": "Amount", "descending": true}]},
+        summaries(&["first"]),
+        {"op": "sort", "by": [{"column": "Region"}]}
+    ]));
+    assert!(
+        sql.contains("row_number() OVER (ORDER BY \"Amount\" DESC NULLS LAST, \"__dg_row\")"),
+        "{sql}"
+    );
+    assert!(sql.contains("ORDER BY \"Region\" ASC NULLS LAST)"), "{sql}");
+    // So is one in the view that the pivot table reads.
+    let v = json!({
+        "version": 1,
+        "sources": [{"id": "a", "display_name": "A", "kind": {"type": "clipboard"}}],
+        "pipelines": [
+            {"id": "v", "input": {"source": "a"},
+             "steps": [{"op": "sort", "by": [{"column": "Month"}]}]},
+            {"id": "p", "input": {"pipeline": "v"}, "steps": [summaries(&["last"])]}
+        ]
+    });
+    let q = DataQueries::from_json(v.to_string().as_bytes(), &Limits::default()).unwrap();
+    let sql = compile(&q, &Id::new("p").unwrap(), &Limits::default())
+        .unwrap()
+        .sql;
+    assert!(
+        sql.contains("row_number() OVER (ORDER BY \"Month\" ASC NULLS LAST, \"__dg_row\")"),
+        "{sql}"
+    );
+    // The view itself is read as before.
+    let sql = compile(&q, &Id::new("v").unwrap(), &Limits::default())
+        .unwrap()
+        .sql;
+    assert!(!sql.contains("__dg_row"), "{sql}");
 }

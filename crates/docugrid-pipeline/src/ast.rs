@@ -281,7 +281,7 @@ impl PivotLayout {
             }
             if let Some(show) = &v.show {
                 let fields: Vec<&ColumnName> = self.rows.iter().chain(&self.columns).collect();
-                show.validate(&fields, limits)?;
+                show.validate(v.function, &fields, limits)?;
             }
         }
         Ok(())
@@ -570,6 +570,32 @@ pub enum Aggregate {
     Max,
     /// Median (needs a column).
     Median,
+    /// Standard deviation of a sample (needs a column and two numbers).
+    StandardDeviation,
+    /// Variance of a sample (needs a column and two numbers).
+    Variance,
+    /// The numbers multiplied together (needs a column).
+    Product,
+    /// The first non-empty value, in the order of the rows read (needs a
+    /// column).
+    First,
+    /// The last non-empty value, in the order of the rows read (needs a
+    /// column).
+    Last,
+}
+
+impl Aggregate {
+    /// Whether the order of the rows decides the result.
+    #[must_use]
+    pub fn needs_order(self) -> bool {
+        matches!(self, Self::First | Self::Last)
+    }
+
+    /// Whether the summaries of parts add up to that of the whole.
+    #[must_use]
+    pub fn adds_up(self) -> bool {
+        matches!(self, Self::Sum | Self::Count)
+    }
 }
 
 /// One aggregate output column of a Group step.
@@ -626,9 +652,27 @@ pub enum ShowAs {
         #[serde(default, skip_serializing_if = "is_false")]
         smallest_first: bool,
     },
+    /// Each value added to those of the items of `field` before it, the other
+    /// fields the same (for a sum or a count). Empty where `field` is summed up.
+    RunningTotal {
+        /// A row field, or the column whose values became columns.
+        field: ColumnName,
+    },
 }
 
 impl ShowAs {
+    /// The field whose items it goes along: for a difference and a running
+    /// total.
+    #[must_use]
+    pub fn field(&self) -> Option<&ColumnName> {
+        match self {
+            Self::DifferenceFrom { field, .. }
+            | Self::PercentDifferenceFrom { field, .. }
+            | Self::RunningTotal { field } => Some(field),
+            _ => None,
+        }
+    }
+
     /// The field and item compared with, for a difference.
     #[must_use]
     pub fn compared(&self) -> Option<(&ColumnName, &str)> {
@@ -640,7 +684,22 @@ impl ShowAs {
         }
     }
 
-    fn validate(&self, fields: &[&ColumnName], limits: &Limits) -> Result<(), PipelineError> {
+    fn validate(
+        &self,
+        function: Aggregate,
+        fields: &[&ColumnName],
+        limits: &Limits,
+    ) -> Result<(), PipelineError> {
+        if let Self::RunningTotal { field } = self {
+            if !fields.contains(&field) {
+                return Err(step_err(format!(
+                    "a running total goes along a row field or the pivot column, not {field}"
+                )));
+            }
+            if !function.adds_up() {
+                return Err(step_err("a running total is of a sum or a count"));
+            }
+        }
         let Some((field, item)) = self.compared() else {
             return Ok(());
         };
@@ -1376,7 +1435,7 @@ impl Step {
                 for a in aggregates {
                     check_agg(a.function, a.column.as_ref())?;
                     if let Some(show) = &a.show {
-                        show.validate(&by.iter().collect::<Vec<_>>(), limits)?;
+                        show.validate(a.function, &by.iter().collect::<Vec<_>>(), limits)?;
                     }
                 }
                 check_unique(
@@ -1405,9 +1464,11 @@ impl Step {
                 ..
             } => {
                 let fields: Vec<&ColumnName> = rows.iter().chain([pivot_column]).collect();
-                for s in std::iter::once(show).chain(measures.iter().map(|m| &m.show)) {
+                let shows = std::iter::once((*function, show))
+                    .chain(measures.iter().map(|m| (m.function, &m.show)));
+                for (f, s) in shows {
                     let Some(s) = s else { continue };
-                    s.validate(&fields, limits)?;
+                    s.validate(f, &fields, limits)?;
                     if let Some((field, item)) = s.compared()
                         && field == pivot_column
                         && !values.iter().any(|v| value_text(&v.value) == item)

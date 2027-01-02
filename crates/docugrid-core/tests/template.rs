@@ -1263,3 +1263,67 @@ fn a_pivot_table_shows_shares_differences_and_ranks() {
     let text = messages(&check(&t).0);
     assert!(text.contains("isn't a value of \"Month\""), "{text}");
 }
+
+#[test]
+fn a_pivot_table_has_running_totals_and_the_new_summaries() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"] = json!([
+        ["North", "Jan", 100],
+        ["South", "Jan", 2000],
+        ["North", "Feb", 110],
+        ["South", "Feb", 50],
+        ["South", "Mar", 40]
+    ]);
+    let running = |field: &str| {
+        json!({ "column": "Balance", "function": "sum",
+            "show": { "kind": "running_total", "field": field } })
+    };
+    let of = |f: &str| json!({ "column": "Balance", "function": f });
+    t["pivots"]["Across"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [running("Month")], "totals": "grand", "total_column": true });
+    t["pivots"]["Down"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [running("Month"), running("Region")], "totals": "subtotals" });
+    t["pivots"]["Spread"] = json!({ "from": "Deposits", "rows": ["Region"],
+        "values": [of("first"), of("last"), of("product"), of("variance"),
+            of("standard_deviation"), { "column": "Month", "function": "last" }],
+        "totals": "grand" });
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut s = session(Vec::new());
+    s.start_from_template(built.expect("built"))
+        .expect("a report");
+    // North has no March: its total so far stays. The Total column has none.
+    assert_eq!(
+        cells(&mut s, "Across"),
+        [
+            vec!["Region", "Jan", "Feb", "Mar", "Total"],
+            vec!["North", "100", "210", "210"],
+            vec!["South", "2000", "2050", "2090"],
+            vec!["Total", "2100", "2260", "2300"]
+        ]
+    );
+    // Within each region; and the same month of the regions before.
+    let down = cells(&mut s, "Down");
+    assert_eq!(
+        down[1..],
+        [
+            vec!["North", "Feb", "110", "110"],
+            vec!["North", "Jan", "210", "100"],
+            vec!["North", "Total", "", "210"],
+            vec!["South", "Feb", "50", "160"],
+            vec!["South", "Jan", "2050", "2100"],
+            vec!["South", "Mar", "2090", "40"],
+            vec!["South", "Total", "", "2300"],
+            vec!["Total", "Total"]
+        ]
+    );
+    let spread = cells(&mut s, "Spread");
+    assert_eq!(spread[1][..5], ["North", "100", "110", "11000", "50"]);
+    assert_eq!(spread[2][..4], ["South", "2000", "40", "4000000"]);
+    assert_eq!(spread[3][1..3], ["100", "40"]);
+    assert_eq!(spread[1][6], "Feb");
+    assert_eq!(spread[2][6], "Mar");
+    t["pivots"]["Down"]["values"][0]["function"] = json!("average");
+    let text = messages(&check(&t).0);
+    assert!(text.contains("doesn't add up"), "{text}");
+}

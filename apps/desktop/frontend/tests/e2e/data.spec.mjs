@@ -206,6 +206,16 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#pb-totals')).toHaveValue('grand');
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
     await expect(page.locator('#modal-data')).toBeHidden();
+    // A running total along the months, and the last amount of each.
+    await page.click('#btn-edit-pivot');
+    await page.locator('#pb-values select[aria-label="Summary for Amount"]').nth(1).selectOption('last');
+    await page.locator('#pb-values .pb-show').first().selectOption('running_total');
+    await expect(page.locator('#pb-values .pb-show-field')).toHaveValue('Month');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(head).toContainText('Jan · Sum of Amount as running total in Month');
+    await expect(head).toContainText('Jan · Last of Amount');
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('30');
   });
 
   await test.step('send the pivot to Calc and use it as a source', async () => {

@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use crate::PipelineError;
 use crate::ast::{
     Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, GroupTotals, Input,
-    JoinKind, Limits, ShowAs, Step, TextOp, Value, ValueType, WindowFunction, value_text,
+    JoinKind, Limits, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, value_text,
 };
 use crate::names::{ColumnName, Id, quote_ident};
 use crate::source::{Source, SourceKind};
@@ -77,14 +77,46 @@ pub fn compile(
     })
 }
 
+/// The order of the rows, where First or Last needs it.
+const ROW: &str = "\"__dg_row\"";
+/// Which of two tables a row comes from, while their rows are put in order.
+const PART: &str = "\"__dg_part\"";
+
+/// Whether a step's result depends on the order of its rows.
+fn needs_order(step: &Step) -> bool {
+    match step {
+        Step::Group { aggregates, .. } => aggregates.iter().any(|a| a.function.needs_order()),
+        Step::Pivot {
+            function, measures, ..
+        } => function.needs_order() || measures.iter().any(|m| m.function.needs_order()),
+        _ => false,
+    }
+}
+
+/// `"a" DESC NULLS LAST, "b" ASC NULLS LAST`
+fn sort_keys(by: &[SortKey]) -> String {
+    let keys: Vec<String> = by
+        .iter()
+        .map(|k| {
+            format!(
+                "{} {} NULLS LAST",
+                k.column.quoted(),
+                if k.descending { "DESC" } else { "ASC" }
+            )
+        })
+        .collect();
+    keys.join(", ")
+}
+
 struct Compiler<'a> {
     queries: &'a DataQueries,
     limits: &'a Limits,
     ctes: Vec<(String, String)>,
     params: Vec<Value>,
     sources: BTreeSet<Id>,
-    /// Pipeline ID -> name of its last CTE (each pipeline is compiled once).
-    done: BTreeMap<Id, String>,
+    /// Pipeline ID, and whether its rows are numbered -> name of its last CTE
+    /// (each is compiled once).
+    done: BTreeMap<(Id, bool), String>,
     visiting: BTreeSet<Id>,
     total_steps: usize,
     /// SQL name -> pipeline, worked out on the first saved SQL view.
@@ -96,7 +128,20 @@ struct Compiler<'a> {
 
 impl Compiler<'_> {
     fn pipeline(&mut self, id: &Id, depth: usize) -> Result<String, PipelineError> {
-        if let Some(name) = self.done.get(id) {
+        self.pipeline_rows(id, depth, false)
+    }
+
+    /// The CTE of a pipeline's rows; `numbered`, with their order in the
+    /// column [`ROW`], which First and Last read: the data engine promises no
+    /// order of its own after a join or a group.
+    fn pipeline_rows(
+        &mut self,
+        id: &Id,
+        depth: usize,
+        numbered: bool,
+    ) -> Result<String, PipelineError> {
+        let key = (id.clone(), numbered);
+        if let Some(name) = self.done.get(&key) {
             return Ok(name.clone());
         }
         if depth > self.limits.max_pipeline_depth {
@@ -113,13 +158,43 @@ impl Compiler<'_> {
         if self.total_steps > self.limits.max_total_steps {
             return Err(PipelineError::Limit("too many steps in this query".into()));
         }
-        let base = self.input(&p.input, depth)?;
-        let mut prev = self.push(format!("SELECT * FROM {base}"));
+        // The last step that reads the order of the rows, if any: up to it
+        // they are numbered.
+        let reads = p
+            .steps
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| !p.off.contains(i) && needs_order(s))
+            .map(|(i, _)| i)
+            .next_back();
+        let mut prev = if numbered || reads.is_some() {
+            match &p.input {
+                Input::Pipeline(id) => {
+                    let base = self.pipeline_rows(id, depth + 1, true)?;
+                    self.push(format!("SELECT * FROM {base}"))
+                }
+                Input::Source(_) => {
+                    let base = self.input(&p.input, depth)?;
+                    self.push(format!(
+                        "SELECT *, row_number() OVER () AS {ROW} FROM {base}"
+                    ))
+                }
+            }
+        } else {
+            let base = self.input(&p.input, depth)?;
+            self.push(format!("SELECT * FROM {base}"))
+        };
         for (i, step) in p.steps.iter().enumerate() {
             if p.off.contains(&i) {
                 continue;
             }
-            let body = self.step(step, &prev, depth).map_err(|e| match e {
+            let keep = numbered || reads.is_some_and(|last| i < last);
+            let body = if keep {
+                self.numbered_step(step, &prev, depth)
+            } else {
+                self.step(step, &prev, depth)
+            };
+            let body = body.map_err(|e| match e {
                 PipelineError::Step { reason, .. } => PipelineError::Step {
                     pipeline: id.to_string(),
                     step: i,
@@ -130,8 +205,101 @@ impl Compiler<'_> {
             prev = self.push(body);
         }
         self.visiting.remove(id);
-        self.done.insert(id.clone(), prev.clone());
+        self.done.insert(key, prev.clone());
         Ok(prev)
+    }
+
+    /// A step that reads rows numbered in [`ROW`] and gives its own numbered,
+    /// each number once, so that their order is certain.
+    fn numbered_step(
+        &mut self,
+        step: &Step,
+        prev: &str,
+        depth: usize,
+    ) -> Result<String, PipelineError> {
+        Ok(match step {
+            Step::Select { columns } => format!("SELECT {}, {ROW} FROM {prev}", list(columns)),
+            Step::Limit { count } => {
+                format!("SELECT * FROM {prev} ORDER BY {ROW} LIMIT {count}")
+            }
+            // Rows that are alike in the sort keep their order.
+            Step::Sort { by } => format!(
+                "SELECT * REPLACE (row_number() OVER (ORDER BY {}, {ROW}) AS {ROW}) FROM {prev}",
+                sort_keys(by)
+            ),
+            Step::FillDown { columns } => {
+                let r: Vec<String> = columns
+                    .iter()
+                    .map(|c| {
+                        let q = c.quoted();
+                        format!(
+                            "last_value({q} IGNORE NULLS) OVER (ORDER BY {ROW} \
+                             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS {q}"
+                        )
+                    })
+                    .collect();
+                format!("SELECT * REPLACE ({}) FROM {prev}", r.join(", "))
+            }
+            // The left row's order, then what the right one brought in (rows
+            // alike in both are the same).
+            Step::Join { columns, .. } => {
+                let body = self.step(step, prev, depth)?;
+                let mut keys = vec![format!("{ROW} NULLS LAST")];
+                keys.extend(
+                    columns
+                        .iter()
+                        .map(|c| format!("{} NULLS LAST", c.alias.quoted())),
+                );
+                format!(
+                    "SELECT * REPLACE (row_number() OVER (ORDER BY {}) AS {ROW}) FROM ({body})",
+                    keys.join(", ")
+                )
+            }
+            Step::Append { right } => {
+                let right = match right {
+                    Input::Pipeline(id) => self.pipeline_rows(id, depth + 1, true)?,
+                    Input::Source(_) => {
+                        let right = self.input(right, depth)?;
+                        self.push(format!(
+                            "SELECT *, row_number() OVER () AS {ROW} FROM {right}"
+                        ))
+                    }
+                };
+                format!(
+                    "SELECT * EXCLUDE ({PART}) REPLACE (row_number() OVER (ORDER BY {PART}, {ROW}) \
+                     AS {ROW}) FROM (SELECT *, 0 AS {PART} FROM {prev} UNION ALL BY NAME \
+                     SELECT *, 1 AS {PART} FROM {right})"
+                )
+            }
+            // Each column's rows after those of the one before it.
+            Step::Unpivot { columns, name, .. } => {
+                let body = self.step(step, prev, depth)?;
+                let mut case = format!("CASE {}", name.quoted());
+                for (i, c) in columns.iter().enumerate() {
+                    let p = self.param(&Value::Text(c.as_str().to_owned()))?;
+                    let _ = write!(case, " WHEN {p} THEN {i}");
+                }
+                format!(
+                    "SELECT * REPLACE (row_number() OVER (ORDER BY {case} END, {ROW}) AS {ROW}) \
+                     FROM ({body})"
+                )
+            }
+            // These make rows of their own: in the order of their columns,
+            // from left to right.
+            Step::Distinct | Step::Group { .. } | Step::Pivot { .. } => {
+                let body = if matches!(step, Step::Distinct) {
+                    format!("SELECT DISTINCT * EXCLUDE ({ROW}) FROM {prev}")
+                } else {
+                    self.step(step, prev, depth)?
+                };
+                format!(
+                    "SELECT *, row_number() OVER () AS {ROW} FROM (SELECT * FROM ({body}) \
+                     ORDER BY ALL)"
+                )
+            }
+            // They change or add columns, or leave rows out.
+            _ => self.step(step, prev, depth)?,
+        })
     }
 
     fn input(&mut self, input: &Input, depth: usize) -> Result<String, PipelineError> {
@@ -411,19 +579,7 @@ impl Compiler<'_> {
                 )
             }
             Step::Distinct => format!("SELECT DISTINCT * FROM {prev}"),
-            Step::Sort { by } => {
-                let keys: Vec<String> = by
-                    .iter()
-                    .map(|k| {
-                        format!(
-                            "{} {} NULLS LAST",
-                            k.column.quoted(),
-                            if k.descending { "DESC" } else { "ASC" }
-                        )
-                    })
-                    .collect();
-                format!("SELECT * FROM {prev} ORDER BY {}", keys.join(", "))
-            }
+            Step::Sort { by } => format!("SELECT * FROM {prev} ORDER BY {}", sort_keys(by)),
             Step::Limit { count } => format!("SELECT * FROM {prev} LIMIT {count}"),
             Step::Append { right } => {
                 let right = self.input(right, depth)?;
@@ -540,19 +696,10 @@ impl Compiler<'_> {
                 if !partition_by.is_empty() {
                     let _ = write!(over, "PARTITION BY {}", list(partition_by));
                 }
-                let order: Vec<String> = order_by
-                    .iter()
-                    .map(|k| {
-                        format!(
-                            "{} {} NULLS LAST",
-                            k.column.quoted(),
-                            if k.descending { "DESC" } else { "ASC" }
-                        )
-                    })
-                    .collect();
+                let order = sort_keys(order_by);
                 let ordered = |over: &str, frame: &str| {
                     let sp = if over.is_empty() { "" } else { " " };
-                    format!("{over}{sp}ORDER BY {}{frame}", order.join(", "))
+                    format!("{over}{sp}ORDER BY {order}{frame}")
                 };
                 let e = match function {
                     WindowFunction::RunningTotal => format!(
@@ -761,6 +908,43 @@ impl Compiler<'_> {
                     }
                     case.push_str(" END");
                     case
+                }
+                Some(ShowAs::RunningTotal { field }) => {
+                    if let Some(j) = s.by.iter().position(|b| b == field) {
+                        // A row field: the rows before it, the others alike, in
+                        // the order that the rows are put in below.
+                        let q = field.quoted();
+                        let key = if s.totals == GroupTotals::None || s.raw_order {
+                            q
+                        } else {
+                            format!("CAST({q} AS VARCHAR)")
+                        };
+                        let others = s.by.iter().enumerate().filter(|(i, _)| *i != j);
+                        let mut part: Vec<String> = others.map(|(_, b)| b.quoted()).collect();
+                        part.extend(rolled.iter().cloned());
+                        format!(
+                            "CASE WHEN {} = 0 THEN sum({x}) OVER (PARTITION BY {} ORDER BY {key} \
+                             NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) END",
+                            g(j),
+                            part.join(", ")
+                        )
+                    } else if let Some(at) = c.item {
+                        // The pivot column: the columns up to this one. A row
+                        // without one of them keeps the total so far.
+                        let before = s.cells.iter().enumerate().filter(|(_, o)| {
+                            o.summary == c.summary && o.item.is_some_and(|i| i <= at)
+                        });
+                        let before: Vec<String> = before.map(|(b, _)| v(b)).collect();
+                        let sum: Vec<String> =
+                            before.iter().map(|b| format!("coalesce({b}, 0)")).collect();
+                        format!(
+                            "CASE WHEN coalesce({}) IS NOT NULL THEN {} END",
+                            before.join(", "),
+                            sum.join(" + ")
+                        )
+                    } else {
+                        "NULL".to_owned()
+                    }
                 }
                 Some(ShowAs::DifferenceFrom { field, item })
                 | Some(ShowAs::PercentDifferenceFrom { field, item }) => {
@@ -1146,6 +1330,14 @@ fn agg_sql(f: Aggregate, col: Option<String>) -> String {
         (Aggregate::Min, Some(c)) => format!("min({c})"),
         (Aggregate::Max, Some(c)) => format!("max({c})"),
         (Aggregate::Median, Some(c)) => format!("median({c})"),
+        // Of a sample, as Excel's own: none for a single number.
+        (Aggregate::StandardDeviation, Some(c)) => format!("stddev_samp({c})"),
+        (Aggregate::Variance, Some(c)) => format!("var_samp({c})"),
+        (Aggregate::Product, Some(c)) => format!("product({c})"),
+        // `first` takes whichever row a thread reads first; these go by the
+        // rows' numbers, and pass over empty values.
+        (Aggregate::First, Some(c)) => format!("arg_min({c}, {ROW})"),
+        (Aggregate::Last, Some(c)) => format!("arg_max({c}, {ROW})"),
         // Rejected by validation; keep total.
         (_, None) => "count(*)".into(),
     }

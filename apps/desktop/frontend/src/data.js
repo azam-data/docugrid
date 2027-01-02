@@ -179,7 +179,7 @@ const WINDOWS = {
   previous: 'Previous row’s value',
   next: 'Next row’s value',
 };
-const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median'];
+const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median', 'standard_deviation', 'variance', 'product', 'first', 'last'];
 const TOTALS = { none: 'No totals', grand: 'Grand total row', subtotals: 'Subtotals and grand total' };
 /** How a pivot table stands in the report. */
 const FORMS = { tabular: 'Tabular: a column for each field', outline: 'Outline: a row for each group’s name', compact: 'Compact: all labels in one column' };
@@ -545,7 +545,7 @@ const STEP_FORMS = {
         caption('Group by'),
         columnSelect('sf-cols', true, s ? s.by : []),
         caption('Summary'),
-        choice('sf-op', Object.fromEntries(AGGREGATES.map((f) => [f, f.replace('_', ' ')])), a ? a.function : 'sum', 'Summary'),
+        choice('sf-op', Object.fromEntries(AGGREGATES.map((f) => [f, f.replaceAll('_', ' ')])), a ? a.function : 'sum', 'Summary'),
         columnSelect('sf-col', false, a ? a.column || '' : ''),
         textBox('sf-name', 'Result column name', a ? a.name : ''),
         choice('sf-totals', TOTALS, s ? s.totals || 'none' : 'none', 'Totals'),
@@ -769,7 +769,7 @@ const STEP_FORMS = {
         h('button', { id: 'sf-find', class: 'btn-subtle btn-xs', type: 'button', onclick: find }, 'Find values'),
         list,
         caption('Fill each cell with'),
-        choice('sf-op', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f])), s ? s.function : 'sum', 'Summary'),
+        choice('sf-op', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f.replaceAll('_', ' ')])), s ? s.function : 'sum', 'Summary'),
         columnSelect('sf-col', false, s ? s.column || '' : ''),
       ];
     },
@@ -997,7 +997,7 @@ function pipelineLabel(p) {
 
 /** Number formats of a value field, by the names that `add_pivot` takes. */
 const PIVOT_FORMATS = { '': 'Format: not set', general: 'General', thousands: '1,234', number: '1,234.56', percent: '12.34%', taka: '৳1,234.56', accounting: '(1,234.56)' };
-const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', count_distinct: 'Distinct count', min: 'Min', max: 'Max', median: 'Median' };
+const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', count_distinct: 'Distinct count', min: 'Min', max: 'Max', median: 'Median', standard_deviation: 'Standard deviation', variance: 'Variance', product: 'Product', first: 'First', last: 'Last' };
 // Each area has a letter and a colour: the field list's buttons and the
 // area boxes share them, so a field name keeps the room.
 const AREAS = [
@@ -1026,6 +1026,7 @@ const SHOW_AS = {
   percent_difference_from: '% difference from…',
   rank: 'Rank, largest first',
   rank_smallest: 'Rank, smallest first',
+  running_total: 'Running total in…',
 };
 /** How values are shown, in the words that `add_pivot` reads after "as". */
 function showWords(show) {
@@ -1033,6 +1034,7 @@ function showWords(show) {
   const { kind, field, item, smallest_first: smallest } = show;
   if (kind === 'difference_from') return `difference from ${field} = ${item}`;
   if (kind === 'percent_difference_from') return `% difference from ${field} = ${item}`;
+  if (kind === 'running_total') return `running total in ${field}`;
   if (kind === 'rank') return smallest ? 'rank smallest first' : 'rank';
   return kind.replaceAll('_', ' ');
 }
@@ -1099,20 +1101,22 @@ function formatSelect(item, label) {
 
 /**
  * How a value field's numbers are shown: as they are, a share, a difference
- * from an item of a Rows or Columns field, or a rank. `fields` are those in
+ * from an item of a Rows or Columns field, a rank, or a running total along
+ * such a field. `fields` are those in
  * Rows and Columns; `items(field)` lists a field's values for the item box.
  */
 function showSelect(item, label, fields, items, redraw) {
   const s = item.show;
   const chosen = !s ? '' : s.kind === 'rank' && s.smallest_first ? 'rank_smallest' : s.kind;
   const compare = chosen.endsWith('difference_from');
+  const along = chosen === 'running_total';
   const fieldPick = h(
     'select',
     {
       class: 'pb-show-field',
-      'aria-label': `Field to compare ${label} in`,
+      'aria-label': along ? `Field that ${label} adds up along` : `Field to compare ${label} in`,
       onchange: (e) => {
-        item.show = { ...item.show, field: e.target.value, item: '' };
+        item.show = { ...item.show, field: e.target.value, ...(along ? {} : { item: '' }) };
         redraw();
       },
     },
@@ -1141,12 +1145,15 @@ function showSelect(item, label, fields, items, redraw) {
         if (!v) delete item.show;
         else if (v === 'rank_smallest') item.show = { kind: 'rank', smallest_first: true };
         else if (v.endsWith('difference_from')) item.show = { kind: v, field: (s && s.field) || fields[0] || '', item: (s && s.item) || '' };
+        // The field nearest the numbers, as most running totals go along it.
+        else if (v === 'running_total') item.show = { kind: v, field: (s && s.field) || fields.at(-1) || '' };
         else item.show = { kind: v };
         redraw();
       },
     },
     Object.entries(SHOW_AS).map(([v, l]) => option(v, l, v === chosen)),
   );
+  if (along) return [pick, fieldPick];
   return compare ? [pick, fieldPick, itemBox, list] : [pick];
 }
 
@@ -1462,6 +1469,11 @@ async function pivotBuilder(edit = null) {
     const unfinished = pb.values.find((v) => v.show && v.show.kind.endsWith('difference_from') && !(v.show.field && v.show.item && v.show.item.trim()));
     if (unfinished) {
       toast(`Pick the field and type the item that ${SUMMARY_LABELS[unfinished.fn]} of ${unfinished.column || 'the rows'} is compared with.`, 'error');
+      return;
+    }
+    const lost = pb.values.find((v) => v.show && v.show.kind === 'running_total' && !v.show.field);
+    if (lost) {
+      toast(`Put a field in Rows or Columns for ${SUMMARY_LABELS[lost.fn]} of ${lost.column || 'the rows'} to add up along.`, 'error');
       return;
     }
     const blank = pb.values.find((v) => v.format !== undefined && v.format !== '' && !v.format.trim());

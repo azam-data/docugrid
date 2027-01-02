@@ -390,6 +390,11 @@ fn aggregate(f: Aggregate, column: Option<&ColumnName>) -> String {
                 Aggregate::Min => "MIN",
                 Aggregate::Max => "MAX",
                 Aggregate::Median => "MEDIAN",
+                Aggregate::StandardDeviation => "STDDEV",
+                Aggregate::Variance => "VARIANCE",
+                Aggregate::Product => "PRODUCT",
+                Aggregate::First => "FIRST",
+                Aggregate::Last => "LAST",
             };
             format!("{word}({})", c.map(name).unwrap_or_default())
         }
@@ -423,6 +428,7 @@ fn shown(f: Aggregate, column: Option<&ColumnName>, show: Option<&ShowAs>) -> W 
         ShowAs::Rank {
             smallest_first: true,
         } => "RANK SMALLEST FIRST".to_owned(),
+        ShowAs::RunningTotal { field } => format!("RUNNING TOTAL IN {}", name(field)),
     };
     let _ = write!(out, " SHOW {words}");
     Ok(out)
@@ -1264,19 +1270,26 @@ impl<'a> Reader<'a> {
                     (Aggregate::Count, Some(self.column()?))
                 }
             }
-            "SUM" | "AVG" | "AVERAGE" | "MIN" | "MAX" | "MEDIAN" => {
+            "SUM" | "AVG" | "AVERAGE" | "MIN" | "MAX" | "MEDIAN" | "STDDEV" | "VARIANCE"
+            | "PRODUCT" | "FIRST" | "LAST" => {
                 let f = match fname.as_str() {
                     "SUM" => Aggregate::Sum,
                     "AVG" | "AVERAGE" => Aggregate::Average,
                     "MIN" => Aggregate::Min,
                     "MAX" => Aggregate::Max,
+                    "STDDEV" => Aggregate::StandardDeviation,
+                    "VARIANCE" => Aggregate::Variance,
+                    "PRODUCT" => Aggregate::Product,
+                    "FIRST" => Aggregate::First,
+                    "LAST" => Aggregate::Last,
                     _ => Aggregate::Median,
                 };
                 (f, Some(self.column()?))
             }
             other => {
                 return Err(format!(
-                    "{other} is not a summary here; use COUNT, SUM, AVG, MIN, MAX or MEDIAN"
+                    "{other} is not a summary here; use COUNT, SUM, AVG, MIN, MAX, MEDIAN, \
+                     STDDEV, VARIANCE, PRODUCT, FIRST or LAST"
                 ));
             }
         };
@@ -1325,8 +1338,13 @@ impl<'a> Reader<'a> {
             }
             return Ok(Some(ShowAs::Rank { smallest_first }));
         }
+        if !percent && self.words(&["RUNNING", "TOTAL", "IN"]) {
+            let field = self.column()?;
+            return Ok(Some(ShowAs::RunningTotal { field }));
+        }
         Err(format!(
-            "after SHOW, say SHARE OF, DIFFERENCE FROM, PERCENT DIFFERENCE FROM or RANK; found {}",
+            "after SHOW, say SHARE OF, DIFFERENCE FROM, PERCENT DIFFERENCE FROM, RANK or \
+             RUNNING TOTAL IN; found {}",
             self.found()
         ))
     }

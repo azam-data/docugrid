@@ -17,7 +17,7 @@ Data rarely comes ready to use. In the Data Panel you fix it with **Applied Step
 - **Keep columns** or **Remove columns:** drop columns you do not need.
 - **Rename a column:** give a column a clearer name.
 - **Sort:** put rows in order; tick **Largest first** in the form to turn it round.
-- **Group and summarise:** add up, count or average by a column, such as total deposits per branch. This turns thousands of rows into a short table.
+- **Group and summarise:** add up, count or average by a column (or take the first or last value, in the order of the rows), such as total deposits per branch. This turns thousands of rows into a short table.
 - **Add a calculated column:** work out a new column from others, such as a rate.
 - **Remove duplicate rows**, **Fill down** (fill empty cells from the row above) and **Replace values**.
 - **Merge with another source:** bring in columns from another source where a column matches, such as a region for each branch. The step says how many rows matched, so you can see at once if some did not.

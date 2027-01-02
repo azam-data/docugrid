@@ -25817,7 +25817,7 @@
     previous: "Previous row’s value",
     next: "Next row’s value"
   };
-  var AGGREGATES = ["sum", "average", "count", "count_distinct", "min", "max", "median"];
+  var AGGREGATES = ["sum", "average", "count", "count_distinct", "min", "max", "median", "standard_deviation", "variance", "product", "first", "last"];
   var TOTALS = { none: "No totals", grand: "Grand total row", subtotals: "Subtotals and grand total" };
   var FORMS = { tabular: "Tabular: a column for each field", outline: "Outline: a row for each group’s name", compact: "Compact: all labels in one column" };
   var totalsText = (s) => [s.totals && s.totals !== "none" ? TOTALS[s.totals] + (s.subtotals_on_top ? ", subtotals on top" : "") : "", s.total_names && s.total_names.length ? "Total column" : ""].filter(Boolean).map((t) => ` · ${t}`).join("");
@@ -26144,7 +26144,7 @@
           caption("Group by"),
           columnSelect("sf-cols", true, s ? s.by : []),
           caption("Summary"),
-          choice("sf-op", Object.fromEntries(AGGREGATES.map((f) => [f, f.replace("_", " ")])), a ? a.function : "sum", "Summary"),
+          choice("sf-op", Object.fromEntries(AGGREGATES.map((f) => [f, f.replaceAll("_", " ")])), a ? a.function : "sum", "Summary"),
           columnSelect("sf-col", false, a ? a.column || "" : ""),
           textBox("sf-name", "Result column name", a ? a.name : ""),
           choice("sf-totals", TOTALS, s ? s.totals || "none" : "none", "Totals")
@@ -26365,7 +26365,7 @@
           h("button", { id: "sf-find", class: "btn-subtle btn-xs", type: "button", onclick: find2 }, "Find values"),
           list2,
           caption("Fill each cell with"),
-          choice("sf-op", Object.fromEntries(AGGREGATES.filter((f) => f !== "count_distinct").map((f) => [f, f])), s ? s.function : "sum", "Summary"),
+          choice("sf-op", Object.fromEntries(AGGREGATES.filter((f) => f !== "count_distinct").map((f) => [f, f.replaceAll("_", " ")])), s ? s.function : "sum", "Summary"),
           columnSelect("sf-col", false, s ? s.column || "" : "")
         ];
       },
@@ -26563,7 +26563,7 @@
     return s ? s.display_name : p.input;
   }
   var PIVOT_FORMATS = { "": "Format: not set", general: "General", thousands: "1,234", number: "1,234.56", percent: "12.34%", taka: "৳1,234.56", accounting: "(1,234.56)" };
-  var SUMMARY_LABELS = { sum: "Sum", average: "Average", count: "Count", count_distinct: "Distinct count", min: "Min", max: "Max", median: "Median" };
+  var SUMMARY_LABELS = { sum: "Sum", average: "Average", count: "Count", count_distinct: "Distinct count", min: "Min", max: "Max", median: "Median", standard_deviation: "Standard deviation", variance: "Variance", product: "Product", first: "First", last: "Last" };
   var AREAS = [
     ["filters", "Filters", "F"],
     ["rows", "Rows", "R"],
@@ -26585,13 +26585,15 @@
     difference_from: "Difference from…",
     percent_difference_from: "% difference from…",
     rank: "Rank, largest first",
-    rank_smallest: "Rank, smallest first"
+    rank_smallest: "Rank, smallest first",
+    running_total: "Running total in…"
   };
   function showWords(show3) {
     if (!show3) return "";
     const { kind, field, item: item2, smallest_first: smallest } = show3;
     if (kind === "difference_from") return `difference from ${field} = ${item2}`;
     if (kind === "percent_difference_from") return `% difference from ${field} = ${item2}`;
+    if (kind === "running_total") return `running total in ${field}`;
     if (kind === "rank") return smallest ? "rank smallest first" : "rank";
     return kind.replaceAll("_", " ");
   }
@@ -26648,13 +26650,14 @@
     const s = item2.show;
     const chosen = !s ? "" : s.kind === "rank" && s.smallest_first ? "rank_smallest" : s.kind;
     const compare = chosen.endsWith("difference_from");
+    const along = chosen === "running_total";
     const fieldPick = h(
       "select",
       {
         class: "pb-show-field",
-        "aria-label": `Field to compare ${label2} in`,
+        "aria-label": along ? `Field that ${label2} adds up along` : `Field to compare ${label2} in`,
         onchange: (e) => {
-          item2.show = { ...item2.show, field: e.target.value, item: "" };
+          item2.show = { ...item2.show, field: e.target.value, ...along ? {} : { item: "" } };
           redraw2();
         }
       },
@@ -26683,12 +26686,14 @@
           if (!v) delete item2.show;
           else if (v === "rank_smallest") item2.show = { kind: "rank", smallest_first: true };
           else if (v.endsWith("difference_from")) item2.show = { kind: v, field: s && s.field || fields[0] || "", item: s && s.item || "" };
+          else if (v === "running_total") item2.show = { kind: v, field: s && s.field || fields.at(-1) || "" };
           else item2.show = { kind: v };
           redraw2();
         }
       },
       Object.entries(SHOW_AS).map(([v, l]) => option(v, l, v === chosen))
     );
+    if (along) return [pick2, fieldPick];
     return compare ? [pick2, fieldPick, itemBox, list2] : [pick2];
   }
   function editablePivot() {
@@ -26980,6 +26985,11 @@
       const unfinished = pb.values.find((v) => v.show && v.show.kind.endsWith("difference_from") && !(v.show.field && v.show.item && v.show.item.trim()));
       if (unfinished) {
         toast(`Pick the field and type the item that ${SUMMARY_LABELS[unfinished.fn]} of ${unfinished.column || "the rows"} is compared with.`, "error");
+        return;
+      }
+      const lost = pb.values.find((v) => v.show && v.show.kind === "running_total" && !v.show.field);
+      if (lost) {
+        toast(`Put a field in Rows or Columns for ${SUMMARY_LABELS[lost.fn]} of ${lost.column || "the rows"} to add up along.`, "error");
         return;
       }
       const blank = pb.values.find((v) => v.format !== void 0 && v.format !== "" && !v.format.trim());
@@ -44575,7 +44585,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " add up, count or average by a column, such as total deposits per branch. This turns thousands of rows into a short table."
+                  "v": " add up, count or average by a column (or take the first or last value, in the order of the rows), such as total deposits per branch. This turns thousands of rows into a short table."
                 }
               ],
               [
@@ -45083,7 +45093,15 @@
                 },
                 {
                   "t": "text",
-                  "v": ". Pick how to work them out next to the field, such as sum or count."
+                  "v": ". Pick how to work them out next to the field, such as sum or count: see "
+                },
+                {
+                  "t": "bold",
+                  "v": "Ways to summarise"
+                },
+                {
+                  "t": "text",
+                  "v": " below."
                 },
                 {
                   "t": "text",
@@ -45328,7 +45346,206 @@
             "c": [
               {
                 "t": "text",
-                "v": "Show values as shares, differences or ranks"
+                "v": "Ways to summarise"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to each field in Values, pick how its numbers become one. Empty cells never count."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Sum"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Average"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Min"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Max"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Median"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Count"
+                },
+                {
+                  "t": "text",
+                  "v": ": how many cells are filled. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Distinct count"
+                },
+                {
+                  "t": "text",
+                  "v": ": how many different values there are."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Standard deviation"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Variance"
+                },
+                {
+                  "t": "text",
+                  "v": ": how far the numbers spread around their average. They treat the rows as a sample, like STDEV.S and VAR.S in Excel, so one number alone gives an empty cell."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Product"
+                },
+                {
+                  "t": "text",
+                  "v": ": the numbers multiplied together."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "First"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Last"
+                },
+                {
+                  "t": "text",
+                  "v": ": the first and the last filled value, such as the closing balance of each month. They work for text and dates too."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "First"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "bold",
+                "v": "Last"
+              },
+              {
+                "t": "text",
+                "v": " go by the order of the rows in the source, from top to bottom, before the pivot table sorts anything. To use another order, such as by date, add a "
+              },
+              {
+                "t": "bold",
+                "v": "Sort"
+              },
+              {
+                "t": "text",
+                "v": " step to the source: rows with the same date keep the order they had. Where the source itself groups, pivots or removes duplicates, its rows are taken in the order of their columns, from left to right, unless a "
+              },
+              {
+                "t": "bold",
+                "v": "Sort"
+              },
+              {
+                "t": "text",
+                "v": " step comes after. A source made with the SQL Editor needs an "
+              },
+              {
+                "t": "code",
+                "v": "ORDER BY"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Total rows and the Total column are worked out from all their rows, not from the numbers shown. So the total of "
+              },
+              {
+                "t": "bold",
+                "v": "Last"
+              },
+              {
+                "t": "text",
+                "v": " is the last value of them all, and the total of a "
+              },
+              {
+                "t": "bold",
+                "v": "Standard deviation"
+              },
+              {
+                "t": "text",
+                "v": " is that of all the rows."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Show values as shares, differences, ranks or running totals"
               }
             ]
           },
@@ -45433,7 +45650,74 @@
                   "t": "text",
                   "v": " (or smallest first): each number's place among the rows of its group, 1 for the largest. The grand total has no place."
                 }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Running total in…"
+                },
+                {
+                  "t": "text",
+                  "v": ": pick a field in Rows or Columns, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Month"
+                },
+                {
+                  "t": "text",
+                  "v": ". Each number then adds up everything from the first month to its own, in the order in which the table shows them. Rows where that field is added up, and the Total column when the field is in Columns, stay empty. It works for a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Sum"
+                },
+                {
+                  "t": "text",
+                  "v": " and a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Count"
+                },
+                {
+                  "t": "text",
+                  "v": ", as averages and the like don't add up."
+                }
               ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The table puts months written as text in the order of the alphabet, so "
+              },
+              {
+                "t": "italic",
+                "v": "Feb"
+              },
+              {
+                "t": "text",
+                "v": " comes before "
+              },
+              {
+                "t": "italic",
+                "v": "Jan"
+              },
+              {
+                "t": "text",
+                "v": ". For a running total through the year, use dates or names that sort in order, such as "
+              },
+              {
+                "t": "italic",
+                "v": "2026-01"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
             ]
           },
           {
@@ -48694,7 +48978,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " makes a pivot table by the names of the columns. The app works out the figures."
+                  "v": ' makes a pivot table by the names of the columns. The app works out the figures. A value is Sum, Average, Count, Distinct count, Min, Max, Median, Standard deviation, Variance, Product, First or Last, "of" and a column; First and Last go by the order of the rows in the source.'
                 }
               ],
               [
@@ -48708,7 +48992,7 @@
                 },
                 {
                   "t": "text",
-                  "v": ". The others are share of row total, share of column total, share of parent total, difference from Month = Jan, % difference from Month = Jan, rank and rank smallest first. The app works them out; that is then the value's name, in "
+                  "v": ". The others are share of row total, share of column total, share of parent total, difference from Month = Jan, % difference from Month = Jan, rank, rank smallest first and running total in Month (of a Sum or a Count). The app works them out; that is then the value's name, in "
                 },
                 {
                   "t": "code",

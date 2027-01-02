@@ -193,16 +193,17 @@ fn find<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
 /// The ways to show values, in words, for a refusal.
 const SHOW_CHOICES: &str = "share of grand total, share of row total, share of column total, \
     share of parent total, difference from Month = Jan, % difference from Month = Jan, rank, \
-    rank smallest first";
+    rank smallest first, running total in Month";
 
 /// Words that start how values are shown, after " as ".
-const SHOW_STARTS: [&str; 6] = [
+const SHOW_STARTS: [&str; 7] = [
     "share ",
     "% ",
     "percent ",
     "difference ",
     "rank",
     "percentage ",
+    "running total",
 ];
 
 /// Reads a summary and how its values are shown: "Sum of Amount as share of
@@ -278,6 +279,24 @@ fn read_show(text: &str, fields: &[Field]) -> Result<ShowAs> {
             });
         }
     }
+    let along = "running total";
+    if text
+        .get(..along.len())
+        .is_some_and(|t| t.eq_ignore_ascii_case(along))
+    {
+        let rest = text[along.len()..].trim_start();
+        let Some(name) = rest
+            .strip_prefix("in ")
+            .or_else(|| rest.strip_prefix("In "))
+        else {
+            return Err(format!(
+                "{text}: name the field that it goes along, as in \u{201c}running total in \
+                 Month\u{201d}."
+            ));
+        };
+        let field = find(fields, name)?.name.clone();
+        return Ok(ShowAs::RunningTotal { field });
+    }
     match lower.as_str() {
         "rank" | "rank largest first" => Ok(ShowAs::Rank {
             smallest_first: false,
@@ -290,8 +309,15 @@ fn read_show(text: &str, fields: &[Field]) -> Result<ShowAs> {
 }
 
 /// A share or a difference is worked out from numbers: a summary of a column
-/// of text or dates can only be ranked.
+/// of text or dates can only be ranked. A running total adds up, which the
+/// averages (or the largest, or the different values) of parts don't.
 fn check_show(summary: &PivotSummary, show: &ShowAs, fields: &[Field]) -> Result<()> {
+    if matches!(show, ShowAs::RunningTotal { .. }) && !summary.function.adds_up() {
+        return Err(format!(
+            "{} can't be shown as a running total, because it doesn't add up. Use Sum or Count.",
+            label(summary)
+        ));
+    }
     let counts = matches!(
         summary.function,
         Aggregate::Count | Aggregate::CountDistinct
@@ -360,7 +386,12 @@ fn read_plain_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
     let field = find(fields, &text[at..])?;
     let any = matches!(
         function,
-        Aggregate::Count | Aggregate::CountDistinct | Aggregate::Min | Aggregate::Max
+        Aggregate::Count
+            | Aggregate::CountDistinct
+            | Aggregate::Min
+            | Aggregate::Max
+            | Aggregate::First
+            | Aggregate::Last
     );
     if !any && !is_number(&field.kind) {
         return Err(format!(
@@ -1130,20 +1161,25 @@ fn read_layout(
         ));
     }
     for v in &layout.values {
-        let Some((field, _)) = v.show.as_ref().and_then(ShowAs::compared) else {
+        let Some((show, field)) = v.show.as_ref().and_then(|s| Some((s, s.field()?))) else {
             continue;
         };
         let across = layout.columns.contains(field);
         if !layout.rows.contains(field) && !across {
+            let does = if show.compared().is_some() {
+                "compares items of"
+            } else {
+                "goes along"
+            };
             return Err(format!(
-                "{} compares items of {field}, which is in neither rows nor columns. Put {field} \
+                "{} {does} {field}, which is in neither rows nor columns. Put {field} \
                  there, or give values again.",
                 label(v)
             ));
         }
         if across && layout.columns.len() > 1 {
             return Err(format!(
-                "{}: with more than one column in columns, compare items of a column in rows.",
+                "{}: with more than one column in columns, name a column in rows.",
                 label(v)
             ));
         }
@@ -1317,6 +1353,15 @@ mod tests {
                 Some("Rate of return"),
             ),
             ("Count", Aggregate::Count, None),
+            (
+                "standard deviation of Amount",
+                Aggregate::StandardDeviation,
+                Some("Amount"),
+            ),
+            ("Variance of Amount", Aggregate::Variance, Some("Amount")),
+            ("Product of Amount", Aggregate::Product, Some("Amount")),
+            ("first of Branch", Aggregate::First, Some("Branch")),
+            ("Last of Amount", Aggregate::Last, Some("Amount")),
             // Made by another pivot table.
             ("Sum of Rates", Aggregate::Sum, Some("Sum of Rates")),
             ("Max of Sum of Rates", Aggregate::Max, Some("Sum of Rates")),

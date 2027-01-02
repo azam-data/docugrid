@@ -16,7 +16,7 @@ use docugrid_pipeline::{
 pub(crate) const JOINT: &str = " · ";
 
 /// Each summary and its name in words.
-pub(crate) const SUMMARIES: [(Aggregate, &str); 7] = [
+pub(crate) const SUMMARIES: [(Aggregate, &str); 12] = [
     (Aggregate::Sum, "Sum"),
     (Aggregate::Average, "Average"),
     (Aggregate::Count, "Count"),
@@ -24,6 +24,11 @@ pub(crate) const SUMMARIES: [(Aggregate, &str); 7] = [
     (Aggregate::Min, "Min"),
     (Aggregate::Max, "Max"),
     (Aggregate::Median, "Median"),
+    (Aggregate::StandardDeviation, "Standard deviation"),
+    (Aggregate::Variance, "Variance"),
+    (Aggregate::Product, "Product"),
+    (Aggregate::First, "First"),
+    (Aggregate::Last, "Last"),
 ];
 
 /// The names in use, in lower case: the data engine ignores case.
@@ -86,6 +91,7 @@ pub(crate) fn show_words(show: &ShowAs) -> String {
         ShowAs::Rank {
             smallest_first: true,
         } => "rank smallest first".into(),
+        ShowAs::RunningTotal { field } => format!("running total in {field}"),
     }
 }
 
@@ -94,7 +100,9 @@ pub(crate) fn show_words(show: &ShowAs) -> String {
 pub(crate) fn is_fraction(show: Option<&ShowAs>) -> bool {
     !matches!(
         show,
-        None | Some(ShowAs::Rank { .. } | ShowAs::DifferenceFrom { .. })
+        None | Some(
+            ShowAs::Rank { .. } | ShowAs::DifferenceFrom { .. } | ShowAs::RunningTotal { .. }
+        )
     )
 }
 

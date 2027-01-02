@@ -286,7 +286,7 @@ impl TemplatePivot {
         items: &[String],
     ) -> Result<(), String> {
         for show in shows.iter().flatten() {
-            let Some((field, item)) = show.compared() else {
+            let Some(field) = show.field() else {
                 continue;
             };
             let there: Vec<String> = if self.rows.contains(field) {
@@ -299,10 +299,13 @@ impl TemplatePivot {
                 items.to_vec()
             } else {
                 return Err(format!(
-                    "compares items of \"{}\", which is no column in \"rows\" (nor the one in \
+                    "has a \"show\" along \"{}\", which is no column in \"rows\" (nor the one in \
                      \"columns\")",
                     field.as_str()
                 ));
+            };
+            let Some((_, item)) = show.compared() else {
+                continue;
             };
             if !there.iter().any(|t| t == item) {
                 return Err(format!(
@@ -367,9 +370,21 @@ impl Summary {
             };
         };
         let column = source.column(name)?;
-        let counts = matches!(v.function, Aggregate::Count | Aggregate::CountDistinct);
+        // These take text and dates too.
+        let any = matches!(
+            v.function,
+            Aggregate::Count | Aggregate::CountDistinct | Aggregate::First | Aggregate::Last
+        );
+        if matches!(v.show, Some(ShowAs::RunningTotal { .. })) && !v.function.adds_up() {
+            return Err(format!(
+                "can't show the {} of \"{}\" as a running total, because it doesn't add up; use \
+                 \"sum\" or \"count\"",
+                words(v.function).to_lowercase(),
+                name.as_str()
+            ));
+        }
         let number = |v: &CalcValue| matches!(v, CalcValue::Number(_)) || is_empty(v);
-        if !counts && !source.rows.iter().all(|r| number(&r[column])) {
+        if !any && !source.rows.iter().all(|r| number(&r[column])) {
             return Err(format!(
                 "can't work out the {} of \"{}\", because not all of it is numbers",
                 words(v.function).to_lowercase(),
@@ -390,12 +405,15 @@ impl Summary {
         let Some(column) = self.column else {
             return count(rows.len());
         };
-        let filled = rows.iter().map(|r| &r[column]).filter(|v| !is_empty(v));
+        let mut filled = rows.iter().map(|r| &r[column]).filter(|v| !is_empty(v));
         match self.function {
             Aggregate::Count => return count(filled.count()),
             Aggregate::CountDistinct => {
                 return count(filled.map(text).collect::<BTreeSet<_>>().len());
             }
+            // The rows are in the order of the table.
+            Aggregate::First => return filled.next().map_or(CellInput::Empty, input),
+            Aggregate::Last => return filled.next_back().map_or(CellInput::Empty, input),
             _ => {}
         }
         let mut numbers: Vec<f64> = filled
@@ -410,7 +428,17 @@ impl Summary {
         };
         let n = numbers.len();
         let sum: f64 = numbers.iter().sum();
+        // Of a sample: a single number has none.
+        let variance = || {
+            let mean = sum / n as f64;
+            let squares: f64 = numbers.iter().map(|x| (x - mean).powi(2)).sum();
+            (n > 1).then(|| squares / (n - 1) as f64)
+        };
+        let number = |x: Option<f64>| x.map_or(CellInput::Empty, CellInput::Number);
         CellInput::Number(match self.function {
+            Aggregate::StandardDeviation => return number(variance().map(f64::sqrt)),
+            Aggregate::Variance => return number(variance()),
+            Aggregate::Product => numbers.iter().product(),
             Aggregate::Min => *first,
             Aggregate::Max => *last,
             Aggregate::Average => sum / n as f64,
@@ -602,6 +630,30 @@ impl Shows<'_, '_> {
                     .filter(|&y| if *smallest_first { y < x } else { y > x })
                     .count();
                 Some(before as f64 + 1.0)
+            }
+            ShowAs::RunningTotal { field } => {
+                let sum = |parts: Vec<f64>| (!parts.is_empty()).then(|| parts.iter().sum());
+                if let Some(j) = self.rows_named.iter().position(|r| r == field) {
+                    if level <= j {
+                        return None;
+                    }
+                    // The rows before it, the other fields the same.
+                    let before = meta.iter().zip(raw).filter(|((ks, _), _)| {
+                        ks.len() == level
+                            && ks.iter().zip(keys).enumerate().all(|(i, (a, b))| {
+                                let o = compare(a, b);
+                                if i == j { o.is_le() } else { o.is_eq() }
+                            })
+                    });
+                    return sum(before.filter_map(|(_, r)| r[k]).collect());
+                }
+                // The columns up to this one; a Total column has none.
+                let at = spec.item?;
+                let upto = (0..=at).map(|i| Spec {
+                    summary: spec.summary,
+                    item: Some(i),
+                });
+                sum(upto.filter_map(|s| (self.value)(s, members)).collect())
             }
             ShowAs::DifferenceFrom { field, item }
             | ShowAs::PercentDifferenceFrom { field, item } => {

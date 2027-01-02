@@ -19,7 +19,7 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 2. **18-1, second half (done):** the three layout forms (compact, outline, tabular), repeated row labels, a blank
    line after each group, groups that open and close.
 3. **18-2, first half (done):** Show values as: shares, differences, ranks.
-4. **18-2, second half:** the rest of Show values as; standard deviation, variance, product, first, last.
+4. **18-2, second half (done):** running total (the last of the eight ways to show values); standard deviation, variance, product, first, last.
 5. **18-3:** date and number grouping, sort by value, top and bottom N, value and label filters; guide, phase end.
 
 ## What session 1 built
@@ -86,6 +86,26 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 - **Tried:** every kind with each kind of totals, in PostgreSQL 16 with the same SQL (`DOUBLE` as `DOUBLE PRECISION`); the
   template's numbers match. The window in jsdom. Scripts: `run.py` and `show.mjs` in the project folder's `.task-notes`.
 
+## What session 4 built
+
+- **Running total:** `ShowAs::RunningTotal { field }`, in words "running total in Month", as step text `SHOW RUNNING TOTAL IN Month`.
+  The field is always named (a row field, or the only column field). Along a row field it is a window over the rows with the other
+  fields alike, ordered as the rows are put in order; along the column field, the sum of the columns up to this one (a row that
+  lacks one keeps its total so far). Empty where the field is summed up. `ShowAs::field` is the field of a difference or a
+  running total; `compared` only a difference's.
+- **Only of a sum or a count** (`Aggregate::adds_up`); refused for the others, in the steps, commands and templates.
+- **New summaries:** `standard_deviation`, `variance` (of a sample: `stddev_samp`, `var_samp`), `product`, `first`, `last`. In
+  words as in `SUMMARIES`; as step text `STDDEV`, `VARIANCE`, `PRODUCT`, `FIRST`, `LAST`.
+- **First and last go by a row number** (`arg_min` and `arg_max` over `__dg_row`; empty values are passed over), never by the
+  engine's own `first`. `Compiler::pipeline_rows` numbers the rows from the source on, through the views that the pivot reads, only for
+  a query that needs it; `numbered_step` keeps each number once after every kind of step (a sort renumbers, ties as they
+  were; an append puts the second table after the first; distinct, group and pivot give rows in the order of their columns,
+  as they have none of their own). A new kind of step that changes the order or the number of rows needs its arm there.
+- A SQL view's rows are numbered as they come, so it needs an `ORDER BY` (said in the Help).
+- **Tried:** the SQL of every kind and every new summary in PostgreSQL 16, with `product`, `arg_min` and `arg_max` made there
+  (`run.py`, in the project folder's `.task-notes`). `EXCLUDE`, `REPLACE` and `ORDER BY ALL` in `numbered_step` exist only in
+  DuckDB, so a test for each kind of step in `engine.rs` runs them first in CI.
+
 ## The points that were settled
 
 - **Old reports look the same.** The old window saved `totals: grand` with Column fields too, where it did nothing.
@@ -117,9 +137,9 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 - Charts still tell total rows by the word Total (`is_total` in `session.rs`).
 - **Session 5:** sorting by a value, top N and value filters must keep each subtotal last or first in its group and the grand total last, or
   `read_tree` can't read the groups and the report falls back to the plain table. Number labels in old Group steps with totals: still open.
-- **Session 4:** running total fits `Compiler::shown` as another `ShowAs` (a window over the siblings, ordered like the rows);
-  add it to `read_show`, `show_words`, `showWords` and `SHOW_AS` in `data.js`, the step text and `Shows` in `template/pivot.rs`.
-  New summaries need `agg_sql`, `SUMMARIES`, `SUMMARY_LABELS` and the step text's `aggregate`.
+- **Session 5:** a running total goes in the order of the labels (`ShowAs::RunningTotal` in `shown`, and in `Shows` of
+  `template/pivot.rs`). If rows or columns get another order, such as by value, it must follow that one. Month names in the order of the
+  year would help it most: now Feb comes before Jan.
 - **Session 5:** top N and value filters must come after `Compiler::shown`'s values (shares stay of all the rows). A difference
   from the previous item (Excel's "(previous)") is not there yet; it needs the items' order.
 - Not done: a difference from an item of one of several Column fields (refused), and "Show values as" in the Steps Editor's form
@@ -129,6 +149,6 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 ## What isn't tested here
 
 The data engine isn't on the cloud machine, so these run first in CI: the pivot part of
-`dgd-dataworker/tests/engine.rs`, five tests in `docugrid-core/tests/pivot.rs` (`values_are_shown_as_differences_and_ranks` too), `add_pivot` and `change_pivot` in
+`dgd-dataworker/tests/engine.rs`, five tests in `docugrid-core/tests/pivot.rs` (and `running_totals_and_the_new_summaries_are_made_and_undone`; `values_are_shown_as_differences_and_ranks` too), `add_pivot` and `change_pivot` in
 `docugrid-cli/tests/commands.jsonl`, and the browser tests (`data.spec.mjs`). The SQL's order and totals were
 tried in PostgreSQL with the same query, and the window in jsdom with made-up answers.
