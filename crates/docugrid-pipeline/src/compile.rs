@@ -22,9 +22,9 @@ use crate::arrange::{
     Arrange, KeepTest, OrderBy, month_place_sql, range_decimals, range_label_sql, range_start_sql,
 };
 use crate::ast::{
-    Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, GroupTotals, Input,
-    JoinKind, Limits, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, range_size,
-    value_text,
+    Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, GroupTotals, Hop,
+    Input, JoinKind, Limits, RelatedColumn, ShowAs, SortKey, Step, TextOp, Value, ValueType,
+    WindowFunction, range_size, value_text,
 };
 use crate::formula::Calculated;
 use crate::names::{ColumnName, Id, quote_ident};
@@ -311,6 +311,58 @@ impl Compiler<'_> {
         })
     }
 
+    /// The rows that a Related columns step joins on: the key `k` of the
+    /// table that the first of `hops` leads to, once each, with the values
+    /// `c0`, `c1`, ... of `columns`, which are in the last table. Gives the
+    /// column here that matches `k` too.
+    fn related(
+        &mut self,
+        hops: &[Hop],
+        columns: &[RelatedColumn],
+        depth: usize,
+    ) -> Result<(String, String), PipelineError> {
+        let Some((hop, rest)) = hops.split_first() else {
+            return Err(PipelineError::Value("a link is missing".into()));
+        };
+        let unknown = || PipelineError::UnknownReference(hop.relationship.to_string());
+        let r = self.queries.relationship(&hop.relationship);
+        let r = r.ok_or_else(unknown)?;
+        let (here, there, key) = if hop.reverse {
+            (&r.one_column, &r.many, &r.many_column)
+        } else {
+            (&r.many_column, &r.one, &r.one_column)
+        };
+        let there = self.input(&Input::Pipeline(there.clone()), depth)?;
+        // With more links, this table takes the values from the next one.
+        let (table, from) = if rest.is_empty() {
+            ("", there)
+        } else {
+            let (next, inner) = self.related(rest, columns, depth)?;
+            let from = format!("{there} AS t LEFT JOIN ({inner}) AS r ON t.{next} = r.k");
+            ("t.", from)
+        };
+        let key = format!("{table}{}", key.quoted());
+        let mut sel = format!("{key} AS k");
+        for (i, c) in columns.iter().enumerate() {
+            let value = if rest.is_empty() {
+                c.column.quoted()
+            } else {
+                format!("r.c{i}")
+            };
+            // One row per key, so rows never repeat even if a key the link
+            // expects once appears twice.
+            let value = match c.summary {
+                None => format!("any_value({value})"),
+                // Counts of counts add up.
+                Some(Aggregate::Count) if !rest.is_empty() => format!("sum({value})"),
+                Some(f) => agg_sql(f, Some(value)),
+            };
+            let _ = write!(sel, ", {value} AS c{i}");
+        }
+        let inner = format!("SELECT {sel} FROM {from} WHERE {key} IS NOT NULL GROUP BY {key}");
+        Ok((here.quoted(), inner))
+    }
+
     fn input(&mut self, input: &Input, depth: usize) -> Result<String, PipelineError> {
         match input {
             Input::Source(id) => {
@@ -504,39 +556,21 @@ impl Compiler<'_> {
                     keys.join(" AND ")
                 )
             }
-            Step::Related {
-                relationship,
-                reverse,
-                columns,
-            } => {
-                let r = self
-                    .queries
-                    .relationship(relationship)
-                    .ok_or_else(|| PipelineError::UnknownReference(relationship.to_string()))?;
-                let (here, there, key) = if *reverse {
-                    (&r.one_column, &r.many, &r.many_column)
-                } else {
-                    (&r.many_column, &r.one, &r.one_column)
-                };
-                let there = self.input(&Input::Pipeline(there.clone()), depth)?;
-                // One row per key on the other side, so rows never repeat
-                // even if a key the link expects once appears twice.
-                let mut inner = format!("SELECT {} AS k", key.quoted());
+            Step::Related { columns, .. } => {
+                let hops = step.hops();
+                let (here, inner) = self.related(&hops, columns, depth)?;
+                let to_many = self.queries.leads_to_many(&hops);
                 let mut sel = String::from("l.*");
                 for (i, c) in columns.iter().enumerate() {
-                    let _ = write!(inner, ", any_value({}) AS c{i}", c.column.quoted());
-                    let _ = write!(sel, ", r.c{i} AS {}", c.alias.quoted());
+                    // No row there: a count of 0, and nothing for the others.
+                    let value = if to_many && c.summary == Some(Aggregate::Count) {
+                        format!("coalesce(r.c{i}, 0)")
+                    } else {
+                        format!("r.c{i}")
+                    };
+                    let _ = write!(sel, ", {value} AS {}", c.alias.quoted());
                 }
-                let _ = write!(
-                    inner,
-                    " FROM {there} WHERE {} IS NOT NULL GROUP BY {}",
-                    key.quoted(),
-                    key.quoted()
-                );
-                format!(
-                    "SELECT {sel} FROM {prev} AS l LEFT JOIN ({inner}) AS r ON l.{} = r.k",
-                    here.quoted()
-                )
+                format!("SELECT {sel} FROM {prev} AS l LEFT JOIN ({inner}) AS r ON l.{here} = r.k")
             }
             Step::Pivot {
                 rows,

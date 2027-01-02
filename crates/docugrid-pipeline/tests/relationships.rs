@@ -122,6 +122,98 @@ fn bad_relationships_are_refused() {
     );
 }
 
+/// Sales -> Customers -> Regions, with a Related step on `input`.
+fn three_tables(input: &str, step: serde_json::Value) -> Result<String, String> {
+    let source = |id: &str| json!({"id": id, "display_name": id, "kind": {"type": "clipboard"}});
+    let v = json!({
+        "version": 1,
+        "sources": [source("s"), source("c"), source("r")],
+        "pipelines": [
+            {"id": "sales", "input": {"source": "s"}},
+            {"id": "customers", "input": {"source": "c"}},
+            {"id": "regions", "input": {"source": "r"}},
+            {"id": "v", "input": {"pipeline": input}, "name": "View", "steps": [step]}
+        ],
+        "relationships": [
+            {"id": "link1", "many": "sales", "many_column": "Cust", "one": "customers", "one_column": "Id"},
+            {"id": "link2", "many": "customers", "many_column": "RegionId", "one": "regions", "one_column": "Code"},
+        ]
+    });
+    let q = DataQueries::from_json(v.to_string().as_bytes(), &Limits::default())
+        .map_err(|e| e.to_string())?;
+    compile(&q, &Id::new("v").unwrap(), &Limits::default())
+        .map(|c| c.sql)
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_related_step_goes_through_more_links() {
+    let sql = three_tables(
+        "sales",
+        json!({"op": "related", "relationship": "link1", "then": [{"relationship": "link2"}],
+               "columns": [{"column": "Name", "as": "Region"}]}),
+    )
+    .unwrap();
+    for part in [
+        "any_value(\"Name\") AS c0",
+        "GROUP BY \"Code\"",
+        "ON t.\"RegionId\" = r.k",
+        "any_value(r.c0) AS c0",
+        "GROUP BY t.\"Id\"",
+        "ON l.\"Cust\" = r.k",
+        "r.c0 AS \"Region\"",
+    ] {
+        assert!(sql.contains(part), "{part}: {sql}");
+    }
+}
+
+#[test]
+fn the_many_side_is_summed_up_first() {
+    let many = |columns: serde_json::Value| {
+        json!({"op": "related", "relationship": "link2", "reverse": true,
+               "then": [{"relationship": "link1", "reverse": true}], "columns": columns})
+    };
+    let sql = three_tables(
+        "regions",
+        many(json!([
+            {"column": "Amount", "as": "Amount", "summary": "sum"},
+            {"column": "Amount", "as": "Deals", "summary": "count"},
+            {"column": "Amount", "as": "Largest", "summary": "max"}
+        ])),
+    )
+    .unwrap();
+    for part in [
+        "sum(\"Amount\") AS c0, count(\"Amount\") AS c1, max(\"Amount\") AS c2",
+        "sum(r.c0) AS c0, sum(r.c1) AS c1, max(r.c2) AS c2",
+        "coalesce(r.c1, 0) AS \"Deals\"",
+        "ON l.\"Code\" = r.k",
+    ] {
+        assert!(sql.contains(part), "{part}: {sql}");
+    }
+    // Without a summary, or with one that doesn't add up.
+    let e = three_tables("regions", many(json!([{"column": "Amount", "as": "A"}]))).unwrap_err();
+    assert!(e.contains("give its sum, count, min or max"), "{e}");
+    let average = json!([{"column": "Amount", "as": "A", "summary": "average"}]);
+    let e = three_tables("regions", many(average)).unwrap_err();
+    assert!(e.contains("as a sum, count, min or max only"), "{e}");
+    // One row for each row here takes none.
+    let e = three_tables(
+        "sales",
+        json!({"op": "related", "relationship": "link1",
+               "columns": [{"column": "Limit", "as": "Limit", "summary": "sum"}]}),
+    )
+    .unwrap_err();
+    assert!(e.contains("takes no summary"), "{e}");
+    // To one side and back to many.
+    let e = three_tables(
+        "sales",
+        json!({"op": "related", "relationship": "link1", "then": [{"relationship": "link2", "reverse": true}],
+               "columns": [{"column": "X", "as": "X", "summary": "sum"}]}),
+    )
+    .unwrap_err();
+    assert!(e.contains("count more than once"), "{e}");
+}
+
 #[test]
 fn a_link_that_makes_a_loop_is_refused() {
     // pb reads v through the link, while v is built on pa ... and pb reads v.

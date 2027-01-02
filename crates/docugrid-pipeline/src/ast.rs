@@ -861,6 +861,46 @@ pub struct JoinColumn {
     pub alias: ColumnName,
 }
 
+/// A column of a linked table, brought into the result under a new name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RelatedColumn {
+    /// Column of the linked table.
+    pub column: ColumnName,
+    /// Name in the result.
+    #[serde(rename = "as")]
+    pub alias: ColumnName,
+    /// How the rows that match one row here are summed up first (sum, count,
+    /// min or max): needed when the links lead to a "many" side, and only then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Aggregate>,
+}
+
+/// One link on the way to another table, and which way it is read.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Hop {
+    /// The relationship.
+    pub relationship: Id,
+    /// Read from the "one" side to the "many" side.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reverse: bool,
+}
+
+/// Most links that one Related columns step goes through.
+pub const MAX_HOPS: usize = 5;
+
+/// The summaries of a linked table's rows that can be summed up again: a sum
+/// of sums is the sum of all the rows, an average of averages isn't.
+pub const SUMMED_FIRST: [Aggregate; 4] = [
+    Aggregate::Sum,
+    Aggregate::Count,
+    Aggregate::Min,
+    Aggregate::Max,
+];
+
 /// A renamed column.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -983,14 +1023,20 @@ pub enum Step {
     /// a left join on the relationship's columns, worked out when it runs,
     /// so changing the relationship changes every step that uses it. Each
     /// key of the other table brings one row at most, so rows never repeat.
+    /// `then` goes on through more links, to a table further away.
     Related {
         /// The relationship.
         relationship: Id,
-        /// Read the "many" table from the "one" side (one-to-one links only).
+        /// Read the "many" table from the "one" side. Of a one-to-many link,
+        /// each column then needs a `summary`.
         #[serde(default, skip_serializing_if = "is_false")]
         reverse: bool,
-        /// The other table's columns to bring in (at least one).
-        columns: Vec<JoinColumn>,
+        /// The links after that one, each from the table that the one before
+        /// it leads to.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        then: Vec<Hop>,
+        /// The last table's columns to bring in (at least one).
+        columns: Vec<RelatedColumn>,
     },
     /// Turn the values of one column into columns.
     Pivot {
@@ -1324,30 +1370,89 @@ impl DataQueries {
         }
         for p in &self.pipelines {
             for (i, step) in p.steps.iter().enumerate() {
-                let Step::Related {
-                    relationship,
-                    reverse,
-                    ..
-                } = step
-                else {
+                let Step::Related { columns, .. } = step else {
                     continue;
                 };
-                let fail = |reason: String| PipelineError::Step {
-                    pipeline: p.id.to_string(),
-                    step: i,
-                    reason,
-                };
-                let r = self
-                    .relationship(relationship)
-                    .ok_or_else(|| fail(format!("there is no relationship {relationship}")))?;
-                if *reverse && r.kind != Cardinality::OneToOne {
-                    return Err(fail(
-                        "only a one-to-one relationship can be read from its \"one\" side".into(),
-                    ));
-                }
+                self.validate_path(&step.hops(), columns)
+                    .map_err(|reason| PipelineError::Step {
+                        pipeline: p.id.to_string(),
+                        step: i,
+                        reason,
+                    })?;
             }
         }
         Ok(())
+    }
+
+    /// Checks the links that a Related columns step goes through: all towards
+    /// the "one" side (each row finds one row), or all towards the "many"
+    /// side (its rows are summed up first). Mixed, a value would count more
+    /// than once.
+    fn validate_path(&self, hops: &[Hop], columns: &[RelatedColumn]) -> Result<(), String> {
+        let (mut to_one, mut to_many) = (false, false);
+        for hop in hops {
+            let r = self
+                .relationship(&hop.relationship)
+                .ok_or_else(|| format!("there is no relationship {}", hop.relationship))?;
+            if r.kind == Cardinality::OneToMany {
+                to_one |= !hop.reverse;
+                to_many |= hop.reverse;
+            }
+        }
+        if to_one && to_many {
+            return Err(
+                "its links go to a \"one\" side and to a \"many\" side, so values would count \
+                 more than once"
+                    .into(),
+            );
+        }
+        for c in columns {
+            match c.summary {
+                None if to_many => {
+                    return Err(format!(
+                        "{} has many rows for each row here: give its sum, count, min or max",
+                        c.column
+                    ));
+                }
+                Some(f) if to_many && !SUMMED_FIRST.contains(&f) => {
+                    return Err(format!(
+                        "{} can be brought in as a sum, count, min or max only",
+                        c.column
+                    ));
+                }
+                Some(_) if !to_many => {
+                    return Err(format!(
+                        "{} has one row for each row here, so it takes no summary",
+                        c.column
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a Related columns step through `hops` leads to a "many" side.
+    #[must_use]
+    pub fn leads_to_many(&self, hops: &[Hop]) -> bool {
+        hops.iter().any(|h| {
+            h.reverse
+                && self
+                    .relationship(&h.relationship)
+                    .is_some_and(|r| r.kind == Cardinality::OneToMany)
+        })
+    }
+
+    /// Everything that `p` reads: its input, the right side of every join,
+    /// and every table on the way through its links.
+    #[must_use]
+    pub fn inputs_of(&self, p: &Pipeline) -> Vec<Input> {
+        let linked = p.steps.iter().flat_map(Step::hops).filter_map(|h| {
+            let r = self.relationship(&h.relationship)?;
+            let there = if h.reverse { &r.many } else { &r.one };
+            Some(Input::Pipeline(there.clone()))
+        });
+        p.inputs().cloned().chain(linked).collect()
     }
 
     /// Finds a relationship by ID.
@@ -1366,6 +1471,28 @@ impl DataQueries {
     #[must_use]
     pub fn pipeline(&self, id: &Id) -> Option<&Pipeline> {
         self.pipelines.iter().find(|p| &p.id == id)
+    }
+}
+
+impl Step {
+    /// The links that a Related columns step goes through, in order; none for
+    /// any other step.
+    #[must_use]
+    pub fn hops(&self) -> Vec<Hop> {
+        let Self::Related {
+            relationship,
+            reverse,
+            then,
+            ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let first = Hop {
+            relationship: relationship.clone(),
+            reverse: *reverse,
+        };
+        std::iter::once(first).chain(then.iter().cloned()).collect()
     }
 }
 
@@ -1530,7 +1657,12 @@ impl Step {
                     "output columns",
                 )
             }
-            Step::Related { columns, .. } => {
+            Step::Related { then, columns, .. } => {
+                if then.len() >= MAX_HOPS {
+                    return Err(step_err(format!(
+                        "it goes through more than {MAX_HOPS} links"
+                    )));
+                }
                 check_list(columns, "related columns", 1, limits)?;
                 check_unique(columns.iter().map(|c| &c.alias), "related column names")
             }

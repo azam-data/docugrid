@@ -74,6 +74,8 @@ mod outline_ops;
 #[path = "paste_ops.rs"]
 mod paste_ops;
 use paste_ops::{Clip, PasteTo};
+#[path = "linked_ops.rs"]
+mod linked_ops;
 #[path = "picture_ops.rs"]
 pub(crate) mod picture_ops;
 #[path = "pivot_ops.rs"]
@@ -509,9 +511,8 @@ pub(crate) fn views_using_link(q: &DataQueries, id: &Id) -> Vec<String> {
     q.pipelines
         .iter()
         .filter(|p| {
-            p.steps.iter().any(|s| {
-                matches!(s, docugrid_pipeline::Step::Related { relationship, .. } if relationship == id)
-            })
+            let hops = p.steps.iter().flat_map(docugrid_pipeline::Step::hops);
+            hops.into_iter().any(|h| h.relationship == *id)
         })
         .map(|p| table_label(q, &p.id))
         .collect()
@@ -1569,7 +1570,16 @@ impl<H: Host> Session<H> {
                     skip_totals,
                 };
                 let mut spec = new_spec(kind, &series_columns)?;
-                let total_rows = self.fill_chart(&binding, &mut spec)?;
+                // Linked columns come through a view, which is made only
+                // when the chart is saved.
+                let total_rows = if self.doc.queries.relationships.is_empty() {
+                    self.fill_chart(&binding, &mut spec)?
+                } else {
+                    self.on_trial(|s| {
+                        let binding = s.chart_view(binding)?.binding;
+                        s.fill_chart(&binding, &mut spec)
+                    })?
+                };
                 let points = spec.validate().map_err(|e| e.to_string())?;
                 reply(Response::ChartSpec {
                     spec,
@@ -2741,6 +2751,7 @@ impl<H: Host> Session<H> {
         if let Some(answer) = &self.test_engine {
             return answer(&queries, view).map(Ok);
         }
+        self.check_added_once(view)?;
         match self.engine()?.request(&WorkerRequest::Materialize {
             queries,
             pipeline: view.clone(),
@@ -2800,9 +2811,16 @@ impl<H: Host> Session<H> {
             }
             None => new_id("chart", &self.doc.charts.charts)?,
         };
-        if let Some(b) = &binding {
-            self.fill_chart(b, &mut spec)?;
-        }
+        let mut made = None;
+        let binding = match binding {
+            Some(b) => {
+                let read = self.chart_view(b)?;
+                made = read.made;
+                self.fill_chart(&read.binding, &mut spec)?;
+                Some(read.binding)
+            }
+            None => None,
+        };
         if let Some(n) = &mut spec.name {
             *n = n.trim().chars().filter(|c| !c.is_control()).collect();
             if n.is_empty() {
@@ -2824,7 +2842,7 @@ impl<H: Host> Session<H> {
         ChartSet::from_json(&json).map_err(|e| e.to_string())?;
         self.doc.charts = next;
         self.doc.changes.mark();
-        Ok(Response::ChartSaved { id })
+        Ok(Response::ChartSaved { id, view: made })
     }
 
     fn refresh_bound_charts(&mut self) {
@@ -3225,8 +3243,7 @@ impl<H: Host> Session<H> {
             let Some(pl) = self.doc.queries.pipelines.iter().find(|x| x.id == p) else {
                 continue;
             };
-            let inputs: Vec<PipelineInput> = pl.inputs().cloned().collect();
-            for i in inputs {
+            for i in self.doc.queries.inputs_of(pl) {
                 match i {
                     PipelineInput::Source(s) => {
                         let src = self.doc.queries.sources.iter().find(|x| x.id == s);

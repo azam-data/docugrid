@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 
 use docugrid_pipeline::{
     Aggregate, AggregateColumn, Cardinality, ColumnName, CompareOp, Condition, DataQueries, Expr,
-    Id, Input as PipelineInput, JoinColumn, Pipeline, PivotLayout, Relationship, SortKey,
-    SourceKind, Step, Value as PipelineValue,
+    Id, Input as PipelineInput, JoinColumn, Pipeline, PivotLayout, RelatedColumn, Relationship,
+    SortKey, SourceKind, Step, Value as PipelineValue,
 };
 
 use super::timeline::Copies;
@@ -28,7 +28,7 @@ pub(super) const MAX_SUMMARY_COLUMNS: usize = 100;
 pub(super) const MAX_DISTINCT: u64 = 50;
 
 /// Hidden column the join summary adds; DocuGrid never shows it.
-const MATCH_COLUMN: &str = "__dg_match";
+pub(super) const MATCH_COLUMN: &str = "__dg_match";
 
 /// What a view is built on ([`Session::behind`]).
 #[derive(Default)]
@@ -110,13 +110,13 @@ impl<H: Host> Session<H> {
             if !out.views.insert(view.clone()) {
                 continue;
             }
-            for input in q.pipeline(&view).into_iter().flat_map(Pipeline::inputs) {
+            for input in q.pipeline(&view).into_iter().flat_map(|p| q.inputs_of(p)) {
                 let source = match input {
                     PipelineInput::Pipeline(view) => {
-                        todo.push(view.clone());
+                        todo.push(view);
                         continue;
                     }
-                    PipelineInput::Source(source) => q.source(source),
+                    PipelineInput::Source(source) => q.source(&source),
                 };
                 match source.map(|s| &s.kind) {
                     Some(SourceKind::CalcTable { table }) => {
@@ -423,7 +423,7 @@ impl<H: Host> Session<H> {
         Ok(Response::Values { values, more })
     }
 
-    fn count_rows(&mut self, q: DataQueries, id: &Id) -> Result<u64> {
+    pub(super) fn count_rows(&mut self, q: DataQueries, id: &Id) -> Result<u64> {
         let w = self.engine()?;
         match w.request(&WorkerRequest::Count {
             queries: q,
@@ -666,9 +666,11 @@ impl<H: Host> Session<H> {
         p.steps.push(Step::Related {
             relationship: check,
             reverse: false,
-            columns: vec![JoinColumn {
+            then: Vec::new(),
+            columns: vec![RelatedColumn {
                 column: one_column.clone(),
                 alias: marker.clone(),
+                summary: None,
             }],
         });
         p.steps.push(Step::Filter {
@@ -680,60 +682,65 @@ impl<H: Host> Session<H> {
         let matched_rows = self.count_rows(q, &many)?;
 
         // Keys of `one`, and the keys that appear more than once.
-        let count = ColumnName::new(MATCH_COLUMN).map_err(|e| e.to_string())?;
-        let key_steps = |repeated: bool| {
-            let mut steps = vec![
-                Step::Filter {
-                    condition: Condition::IsNull {
-                        expr: Expr::Column {
-                            name: one_column.clone(),
-                        },
-                        null: false,
-                    },
-                },
-                Step::Group {
-                    by: vec![one_column.clone()],
-                    aggregates: vec![AggregateColumn {
-                        name: count.clone(),
-                        function: Aggregate::Count,
-                        column: None,
-                        show: None,
-                    }],
-                    totals: docugrid_pipeline::GroupTotals::None,
-                    subtotals_on_top: false,
-                    arrange: None,
-                    calculated: Vec::new(),
-                },
-            ];
-            if repeated {
-                steps.push(Step::Filter {
-                    condition: Condition::Compare {
-                        left: Expr::Column {
-                            name: count.clone(),
-                        },
-                        op: CompareOp::Gt,
-                        right: Expr::Literal {
-                            value: PipelineValue::Int(1),
-                        },
-                    },
-                });
-            }
-            steps
-        };
-        let mut keys = [0u64; 2];
-        for (i, repeated) in [false, true].into_iter().enumerate() {
-            let mut q = self.queries_upto(&one, None)?;
-            if let Some(p) = q.pipelines.iter_mut().find(|p| p.id == one) {
-                p.steps.extend(key_steps(repeated));
-            }
-            keys[i] = self.count_rows(q, &one)?;
-        }
+        let q = self.queries_upto(&one, None)?;
+        let keys = self.count_keys(q.clone(), &one, &one_column, false)?;
+        let repeated = self.count_keys(q, &one, &one_column, true)?;
         Ok(Response::RelationshipCheck {
             many_rows,
             matched_rows,
-            one_keys: keys[0],
-            repeated_keys: keys[1],
+            one_keys: keys,
+            repeated_keys: repeated,
         })
+    }
+
+    /// How many values the key `column` of `view` has; `repeated`, how many
+    /// of them are in more than one row.
+    pub(super) fn count_keys(
+        &mut self,
+        mut q: DataQueries,
+        view: &Id,
+        column: &ColumnName,
+        repeated: bool,
+    ) -> Result<u64> {
+        let count = ColumnName::new(MATCH_COLUMN).map_err(|e| e.to_string())?;
+        let mut steps = vec![
+            Step::Filter {
+                condition: Condition::IsNull {
+                    expr: Expr::Column {
+                        name: column.clone(),
+                    },
+                    null: false,
+                },
+            },
+            Step::Group {
+                by: vec![column.clone()],
+                aggregates: vec![AggregateColumn {
+                    name: count.clone(),
+                    function: Aggregate::Count,
+                    column: None,
+                    show: None,
+                }],
+                totals: docugrid_pipeline::GroupTotals::None,
+                subtotals_on_top: false,
+                arrange: None,
+                calculated: Vec::new(),
+            },
+        ];
+        if repeated {
+            steps.push(Step::Filter {
+                condition: Condition::Compare {
+                    left: Expr::Column { name: count },
+                    op: CompareOp::Gt,
+                    right: Expr::Literal {
+                        value: PipelineValue::Int(1),
+                    },
+                },
+            });
+        }
+        if let Some(p) = q.pipelines.iter_mut().find(|p| p.id == *view) {
+            p.steps.extend(steps);
+        }
+        self.count_rows(q, view)
     }
 
     pub(super) fn data_rename_source(&mut self, source: &str, name: &str) -> Result<Response> {

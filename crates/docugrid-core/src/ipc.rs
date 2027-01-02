@@ -3149,6 +3149,9 @@ pub enum Response {
     },
     ChartSaved {
         id: String,
+        /// The Data view that was made to bring in columns of linked tables.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        view: Option<String>,
     },
     ChartInfo {
         id: String,
@@ -4090,6 +4093,13 @@ pub struct PivotField {
     /// The linked table that it comes from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<String>,
+    /// What the way to that table goes through, when it has more than one
+    /// link or isn't the only way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub way: Option<String>,
+    /// Each row here has many rows there: it goes in values only, summed up.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub summed: bool,
 }
 
 /// The shield popover.

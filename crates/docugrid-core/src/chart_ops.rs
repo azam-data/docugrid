@@ -125,7 +125,10 @@ impl<H: Host> Session<H> {
             }
             Ok(id)
         })?;
-        Ok(Response::ChartSaved { id: new })
+        Ok(Response::ChartSaved {
+            id: new,
+            view: None,
+        })
     }
 
     pub(super) fn chart_delete(

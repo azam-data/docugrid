@@ -34,9 +34,9 @@ use sqlparser::tokenizer::Token;
 use crate::arrange::{Arrange, FieldOrder, KeepItems, KeepTest, OrderBy};
 use crate::ast::{
     Aggregate, AggregateColumn, BinaryOp, CaseBranch, CompareOp, Condition, DateValue, Expr,
-    Function, GroupTotals, Input, JoinColumn, JoinKey, JoinKind, Limits, PivotMeasure, PivotValue,
-    Rename, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
-    value_text,
+    Function, GroupTotals, Hop, Input, JoinColumn, JoinKey, JoinKind, Limits, PivotMeasure,
+    PivotValue, RelatedColumn, Rename, ShowAs, SortKey, Step, TextOp, Value, ValueType,
+    WindowFunction, is_iso_date, value_text,
 };
 use crate::formula::Calculated;
 use crate::names::{ColumnName, Id};
@@ -868,24 +868,22 @@ impl Writer<'_> {
     fn simple(&self, s: &Step) -> W {
         Ok(match s {
             Step::Filter { condition } => format!("FILTER {}", self.condition(condition)?),
-            Step::Related {
-                relationship,
-                reverse,
-                columns,
-            } => format!(
-                "RELATED {}{} TAKE {}",
-                relationship.as_str(),
-                if *reverse { " REVERSE" } else { "" },
-                columns
-                    .iter()
-                    .map(|c| if c.column == c.alias {
-                        name(&c.column)
-                    } else {
-                        format!("{} AS {}", name(&c.column), name(&c.alias))
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            Step::Related { columns, .. } => {
+                let links = s.hops().into_iter().map(|h| {
+                    let reverse = if h.reverse { " REVERSE" } else { "" };
+                    format!("{}{reverse}", h.relationship.as_str())
+                });
+                let columns = columns.iter().map(|c| match c.summary {
+                    Some(f) => format!("{} AS {}", aggregate(f, Some(&c.column)), name(&c.alias)),
+                    None if c.column == c.alias => name(&c.column),
+                    None => format!("{} AS {}", name(&c.column), name(&c.alias)),
+                });
+                format!(
+                    "RELATED {} TAKE {}",
+                    links.collect::<Vec<_>>().join(" THEN "),
+                    columns.collect::<Vec<_>>().join(", ")
+                )
+            }
             Step::Select { columns } => format!("SELECT {}", names(columns)),
             Step::Drop { columns } => format!("DROP {}", names(columns)),
             Step::Rename { renames } => format!(
@@ -1454,6 +1452,43 @@ impl<'a> Reader<'a> {
             })
     }
 
+    /// `link1` or `link1 REVERSE`, of a RELATED step.
+    fn hop(&mut self) -> R<Hop> {
+        let link = self.column()?;
+        let relationship = Id::new(link.as_str()).map_err(|_| {
+            format!(
+                "after RELATED, give the link's name, such as link1; found {:?}",
+                link.as_str()
+            )
+        })?;
+        Ok(Hop {
+            relationship,
+            reverse: self.word("REVERSE"),
+        })
+    }
+
+    /// `Region`, `Region AS Area` or `SUM(Amount) AS Amount`.
+    fn related_column(&mut self) -> R<RelatedColumn> {
+        let summed = self.p.peek_nth_token(1).token == Token::LParen;
+        let (summary, column) = if summed {
+            let (function, column) = self.aggregate()?;
+            let column = column.ok_or("name the column that is counted, as in COUNT(Id)")?;
+            (Some(function), column)
+        } else {
+            (None, self.column()?)
+        };
+        let alias = if self.word("AS") {
+            self.column()?
+        } else {
+            column.clone()
+        };
+        Ok(RelatedColumn {
+            column,
+            alias,
+            summary,
+        })
+    }
+
     fn aggregate(&mut self) -> R<(Aggregate, Option<ColumnName>)> {
         let fname = match self.p.next_token().token {
             Token::Word(w) if w.quote_style.is_none() => w.value.to_ascii_uppercase(),
@@ -1764,31 +1799,23 @@ impl<'a> Reader<'a> {
             };
         }
         if self.word("RELATED") {
-            let link = self.column()?;
-            let relationship = Id::new(link.as_str()).map_err(|_| {
-                format!(
-                    "after RELATED, give the link's name, such as link1; found {:?}",
-                    link.as_str()
-                )
-            })?;
-            let reverse = self.word("REVERSE");
+            let first = self.hop()?;
+            let mut then = Vec::new();
+            while self.word("THEN") {
+                then.push(self.hop()?);
+            }
             self.expect_word("TAKE")?;
             let mut columns = Vec::new();
             loop {
-                let column = self.column()?;
-                let alias = if self.word("AS") {
-                    self.column()?
-                } else {
-                    column.clone()
-                };
-                columns.push(JoinColumn { column, alias });
+                columns.push(self.related_column()?);
                 if !self.token(&Token::Comma) {
                     break;
                 }
             }
             return Ok(Step::Related {
-                relationship,
-                reverse,
+                relationship: first.relationship,
+                reverse: first.reverse,
+                then,
                 columns,
             });
         }
@@ -2411,6 +2438,8 @@ REPLACE NULL WITH 0 IN Jan, Feb;
 REPLACE 'it''s' WITH 1.5 IN Code;
 RELATED link1 TAKE Region, Manager AS Boss;
 RELATED link2 REVERSE TAKE \"Related\";
+RELATED link1 THEN link3 REVERSE THEN link2 TAKE Region AS \"Then\";
+RELATED link2 REVERSE TAKE SUM(Amount) AS Amount, COUNT(Id) AS Deals;
 ";
         let got = round_trip(text);
         assert_eq!(got.steps.len(), 36);

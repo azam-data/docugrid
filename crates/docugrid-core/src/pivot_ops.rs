@@ -8,20 +8,23 @@ use std::collections::BTreeSet;
 use docugrid_ast::setting;
 use docugrid_pipeline::sql::sql_names;
 use docugrid_pipeline::{
-    Aggregate, Arrange, Calculated, Cardinality, ColumnName, DataQueries, FieldOrder, GroupTotals,
-    Id, Input as PipelineInput, JoinColumn, KeepItems, OrderBy, Pipeline, PivotFilter, PivotForm,
-    PivotLayout, PivotSummary, ShowAs, SourceKind, Step, Value, is_iso_date, split_name,
+    Aggregate, Arrange, Calculated, ColumnName, FieldOrder, GroupTotals, Id,
+    Input as PipelineInput, KeepItems, OrderBy, Pipeline, PivotFilter, PivotForm, PivotLayout,
+    PivotSummary, ShowAs, SourceKind, Step, Value, is_iso_date, split_name,
 };
 
 use super::calc_ops::no_such;
+use super::linked_ops::{
+    Linked, check_first, first_steps, linked_notes, read_summed, related_steps, summed_first,
+};
 use super::outline_ops::calc_columns;
 use super::timeline::Copies;
 use super::{Result, Session, table_label};
 use crate::host::Host;
 use crate::ipc::{PivotField, Request, Response};
 use crate::pivot::{
-    JOINT, SUMMARIES, Taken, Totals, as_shown, column_name, filter_step, free_name, key_column,
-    label, read_format, show_words, summing_steps, values_or_count,
+    JOINT, SUMMARIES, Totals, as_shown, column_name, filter_step, free_name, key_column, label,
+    read_format, show_words, summing_steps, values_or_count,
 };
 
 use crate::pivot_arrange::{
@@ -69,38 +72,33 @@ impl PivotAsk {
 
 /// A column that a pivot table can use.
 #[derive(Clone)]
-struct Field {
-    name: ColumnName,
-    kind: String,
-    /// Of a linked table: which, through which link, and its column there.
-    linked: Option<Linked>,
+pub(super) struct Field {
+    pub(super) name: ColumnName,
+    pub(super) kind: String,
+    /// Of a linked table: which, through which links, and its column there.
+    pub(super) linked: Option<Linked>,
     /// Another column whose values are put together: dates by month.
-    group: Option<Grouping>,
+    pub(super) group: Option<Grouping>,
     /// A calculated field of the pivot table, which only `values` can name.
-    calculated: Option<Calculated>,
+    pub(super) calculated: Option<Calculated>,
 }
 
-#[derive(Clone)]
-struct Linked {
-    table: String,
-    link: Id,
-    /// Read from the "one" side.
-    reverse: bool,
-    column: ColumnName,
+impl Field {
+    pub(super) fn plain(name: ColumnName, kind: String) -> Self {
+        Self {
+            name,
+            kind,
+            linked: None,
+            group: None,
+            calculated: None,
+        }
+    }
 }
 
 /// What a field's labels go by, and whether the order is turned round.
 type LabelOrder = (OrderBy, bool);
 
-/// A link that a table can read another through.
-struct Usable {
-    link: Id,
-    reverse: bool,
-    other: Id,
-    other_column: ColumnName,
-}
-
-fn is_number(kind: &str) -> bool {
+pub(super) fn is_number(kind: &str) -> bool {
     let kind = kind.to_uppercase();
     ["INT", "DOUBLE", "DECIMAL", "FLOAT", "NUMERIC", "REAL"]
         .iter()
@@ -118,96 +116,32 @@ fn shown(v: &Value) -> String {
     }
 }
 
-/// `id` and the views it is built on, nearest first.
-fn built_on(q: &DataQueries, id: &Id) -> Vec<Id> {
-    let mut out = Vec::new();
-    let mut next = Some(id.clone());
-    while let Some(id) = next.filter(|id| !out.contains(id)) {
-        next = match q.pipeline(&id).map(|p| &p.input) {
-            Some(PipelineInput::Pipeline(p)) => Some(p.clone()),
-            _ => None,
-        };
-        out.push(id);
-    }
-    out
-}
-
-/// The links that a table with these `columns` can read through: those whose
-/// "many" side is the table or what it is built on, and one-to-one links
-/// from either side.
-fn usable_links(q: &DataQueries, id: &Id, columns: &[String]) -> Vec<Usable> {
-    let chain = built_on(q, id);
-    let has = |c: &ColumnName| columns.iter().any(|x| x.eq_ignore_ascii_case(c.as_str()));
-    let links = q.relationships.iter().filter_map(|r| {
-        let reverse = !(chain.contains(&r.many) && has(&r.many_column));
-        if reverse
-            && !(r.kind == Cardinality::OneToOne && chain.contains(&r.one) && has(&r.one_column))
-        {
-            return None;
-        }
-        let (other, other_column) = if reverse {
-            (&r.many, &r.many_column)
-        } else {
-            (&r.one, &r.one_column)
-        };
-        Some(Usable {
-            link: r.id.clone(),
-            reverse,
-            other: other.clone(),
-            other_column: other_column.clone(),
-        })
-    });
-    links.collect()
-}
-
-/// The Related columns steps that bring in the linked fields in `used`: one
-/// for each link, in the order in which they first come.
-fn related_steps(used: &[&ColumnName], fields: &[Field]) -> Vec<Step> {
-    let mut out: Vec<Step> = Vec::new();
-    for name in used {
-        let field = fields.iter().find(|f| f.name == **name);
-        let Some(linked) = field.and_then(|f| f.linked.as_ref()) else {
-            continue;
-        };
-        let new = JoinColumn {
-            column: linked.column.clone(),
-            alias: (*name).clone(),
-        };
-        let there = out.iter_mut().find_map(|s| match s {
-            Step::Related {
-                relationship,
-                reverse,
-                columns,
-            } if *relationship == linked.link && *reverse == linked.reverse => Some(columns),
-            _ => None,
-        });
-        match there {
-            Some(columns) if columns.iter().any(|c| c.alias == **name) => {}
-            Some(columns) => columns.push(new),
-            None => out.push(Step::Related {
-                relationship: linked.link.clone(),
-                reverse: linked.reverse,
-                columns: vec![new],
-            }),
-        }
-    }
-    out
-}
-
-fn find<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
+pub(super) fn find<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
     let lower = name.trim().to_lowercase();
     fields
         .iter()
         .find(|f| f.name.as_str().to_lowercase() == lower)
         .ok_or_else(|| {
             let names: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
+            // One that several ways lead to is never picked silently.
+            let via = format!("{lower} via ");
+            let ways = names.iter().filter(|n| n.to_lowercase().starts_with(&via));
+            let ways: Vec<&str> = ways.map(String::as_str).collect();
+            if ways.len() > 1 {
+                return format!(
+                    "There are {} ways to {}. Name one of them: {}.",
+                    ways.len(),
+                    name.trim(),
+                    ways.join(", ")
+                );
+            }
             no_such("column", name.trim(), "Columns here", &names)
         })
 }
 
 /// The same for a column that holds labels or that rows are left out by: a
 /// calculated field has a value only for rows summed up.
-fn find_column<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
+pub(super) fn find_column<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
     let found = find(fields, name)?;
     if found.calculated.is_some() {
         return Err(format!(
@@ -216,14 +150,23 @@ fn find_column<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
             found.name, found.name
         ));
     }
+    if let Some(l) = found.linked.as_ref().filter(|l| l.many) {
+        return Err(format!(
+            "{0} can't be used as a label or a filter here, because each row has many rows of {1}. \
+             It can go in values, summed up. To use it as a label, take {1} as the source.",
+            found.name, l.table
+        ));
+    }
     Ok(found)
 }
 
 /// The columns as conditions and groupings name them.
 fn named(fields: &[Field]) -> Vec<Column> {
     let column = |f: &Field| (f.name.clone(), Holds::of(&f.kind));
-    let own = fields.iter().filter(|f| f.calculated.is_none());
-    own.map(column).collect()
+    let labels = fields
+        .iter()
+        .filter(|f| f.calculated.is_none() && !f.linked.as_ref().is_some_and(|l| l.many));
+    labels.map(column).collect()
 }
 
 /// Adds the calculated fields that `ask`, or the layout that it changes, has
@@ -297,6 +240,18 @@ fn ungrouped(fields: &[Field]) -> Vec<Column> {
 fn group_field(text: &str, fields: &mut Vec<Field>) -> Result<String> {
     if find(fields, text).is_ok() {
         return Ok(text.to_owned());
+    }
+    let own: Vec<Field> = fields
+        .iter()
+        .filter(|f| f.group.is_none())
+        .cloned()
+        .collect();
+    let many = own
+        .iter()
+        .filter(|f| f.linked.as_ref().is_some_and(|l| l.many));
+    let many: Vec<Column> = many.map(|f| (f.name.clone(), Holds::of(&f.kind))).collect();
+    if let Ok(Some(g)) = Grouping::read(text, &many) {
+        find_column(&own, g.column.as_str())?;
     }
     match Grouping::read(text, &ungrouped(fields))? {
         Some(g) => add_grouping(g, fields),
@@ -567,6 +522,7 @@ fn read_plain_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
             field.name, field.name
         ));
     }
+    check_first(text, field, function)?;
     Ok(PivotSummary {
         column: Some(field.name.clone()),
         function,
@@ -668,58 +624,11 @@ impl<H: Host> Session<H> {
     }
 
     /// The columns of a view and their types.
-    fn view_columns(&mut self, id: &Id) -> Result<(Vec<String>, Vec<String>)> {
+    pub(super) fn view_columns(&mut self, id: &Id) -> Result<(Vec<String>, Vec<String>)> {
         match self.data_preview(id.as_str(), 0, 1, None)? {
             Response::Rows(r) => Ok((r.columns, r.types)),
             _ => Err("This source could not be read.".into()),
         }
-    }
-
-    /// The columns that a pivot table on `source` can use: its own, then
-    /// those of the tables linked to it, with names that are free here.
-    fn fields_of(&mut self, source: &Id) -> Result<Vec<Field>> {
-        let (columns, types) = self.view_columns(source)?;
-        let mut taken: Taken = columns.iter().map(|c| c.to_lowercase()).collect();
-        let mut out = Vec::new();
-        for (name, kind) in columns.iter().zip(types) {
-            out.push(Field {
-                name: column_name(name)?,
-                kind,
-                linked: None,
-                group: None,
-                calculated: None,
-            });
-        }
-        for link in usable_links(&self.doc.queries, source, &columns) {
-            let Ok((columns, types)) = self.view_columns(&link.other) else {
-                continue;
-            };
-            let table = table_label(&self.doc.queries, &link.other);
-            for (column, kind) in columns.into_iter().zip(types) {
-                // The other table's key is the same as the column here.
-                if column.eq_ignore_ascii_case(link.other_column.as_str()) {
-                    continue;
-                }
-                let name = if taken.contains(&column.to_lowercase()) {
-                    free_name(&format!("{table} {column}"), &mut taken)
-                } else {
-                    free_name(&column, &mut taken)
-                };
-                out.push(Field {
-                    name: column_name(&name)?,
-                    kind,
-                    linked: Some(Linked {
-                        table: table.clone(),
-                        link: link.link.clone(),
-                        reverse: link.reverse,
-                        column: column_name(&column)?,
-                    }),
-                    group: None,
-                    calculated: None,
-                });
-            }
-        }
-        Ok(out)
     }
 
     /// The columns to use and, when asked, the values in one of them.
@@ -740,6 +649,8 @@ impl<H: Host> Session<H> {
                 name,
                 kind: kind.to_owned(),
                 table: None,
+                way: None,
+                summed: false,
             };
             return Ok(Response::PivotFields {
                 fields: columns.into_iter().map(field).collect(),
@@ -747,13 +658,13 @@ impl<H: Host> Session<H> {
                 more: false,
             });
         };
-        let fields = self.fields_of(&id)?;
+        let fields = self.fields_of(&id, &[], &[])?;
         let (values, more) = match values_of {
             Some(column) => {
                 // Those of a grouping too: "Date by month".
                 let mut all = fields.clone();
                 let column = group_field(column, &mut all)?;
-                let column = find(&all, &column)?.name.clone();
+                let column = find_column(&all, &column)?.name.clone();
                 let before = self.source_steps(&id, &[&column], &all)?;
                 let (values, more) = self.values_in(&id, &column, before)?;
                 (Some(values), more)
@@ -761,14 +672,18 @@ impl<H: Host> Session<H> {
             None => (None, false),
         };
         Ok(Response::PivotFields {
-            fields: fields.into_iter().map(PivotField::from).collect(),
+            fields: fields
+                .into_iter()
+                .filter(|f| !f.linked.as_ref().is_some_and(|l| l.again))
+                .map(PivotField::from)
+                .collect(),
             values,
             more,
         })
     }
 
     /// What `look` finds; the changes that it makes for that are taken back.
-    fn on_trial<T>(&mut self, look: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    pub(super) fn on_trial<T>(&mut self, look: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         let mut found = None;
         let _: Result<()> = self.file_step("", Copies::NoCalc, |s| {
             found = Some(look(s));
@@ -941,7 +856,10 @@ impl<H: Host> Session<H> {
         mut ask: PivotAsk,
         was: PivotLayout,
     ) -> Result<Response> {
-        let mut fields = self.fields_of(&source)?;
+        let saved = self.doc.queries.pipeline(id).map(|p| p.steps.clone());
+        let spoken = was.calculated.iter().chain(ask.calculated.iter().flatten());
+        let spoken: Vec<String> = spoken.map(|t| split_name(t).0.to_owned()).collect();
+        let mut fields = self.fields_of(&source, &saved.unwrap_or_default(), &spoken)?;
         let mut notes = Vec::new();
         let calculated = add_calculated(&ask, &was, &mut fields, &mut notes)?;
         add_groupings(&mut ask, &was, &mut fields)?;
@@ -998,6 +916,7 @@ impl<H: Host> Session<H> {
         let used: Vec<&ColumnName> = used.into_iter().chain(tested).collect();
         // Linked tables' fields first, so every later step can read them.
         let mut steps = self.source_steps(&source, &used, &fields)?;
+        notes.extend(linked_notes(&used, &layout.values, &formulas, &fields));
         for c in &conditions {
             if let KeptBy::Rows { column, test } = &c.what {
                 let holds = Holds::of(&find(&fields, column.as_str())?.kind);
@@ -1032,7 +951,8 @@ impl<H: Host> Session<H> {
         {
             notes.push("Total rows still count everything, also what is left out.".into());
         }
-        let summed = if layout.columns.is_empty() {
+        let firsts = summed_first(&values, &formulas, &fields)?;
+        let mut summed = if layout.columns.is_empty() {
             summing_steps(&layout.rows, None, &values, totals, arrange, &formulas)?
         } else {
             let all: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
@@ -1087,6 +1007,11 @@ impl<H: Host> Session<H> {
                 &formulas,
             )?
         };
+        for step in &mut summed.steps {
+            read_summed(step, &firsts);
+        }
+        let first = first_steps(&firsts, &fields);
+        steps.extend(first.clone());
         steps.extend(summed.steps);
         let mut q = self.doc.queries.clone();
         let new = Pipeline {
@@ -1102,6 +1027,10 @@ impl<H: Host> Session<H> {
             None => q.pipelines.push(new),
         }
         self.set_queries(q)?;
+        if !first.is_empty() {
+            self.check_added_once(id)?;
+            notes.extend(self.left_out_notes(&first)?);
+        }
         // A chart that no longer fits keeps its last values.
         notes.extend(self.refresh_view_charts(|v| v == id.as_str()));
         let q = &self.doc.queries;
@@ -1625,6 +1554,8 @@ impl From<Field> for PivotField {
             number: is_number(&f.kind),
             name: f.name.to_string(),
             kind: f.kind,
+            way: f.linked.as_ref().and_then(|l| l.way.clone()),
+            summed: f.linked.as_ref().is_some_and(|l| l.many),
             table: f.linked.map(|l| l.table),
         }
     }
@@ -1635,6 +1566,7 @@ impl From<Field> for PivotField {
 mod tests {
     use super::*;
     use crate::pivot::column_formats;
+    use docugrid_pipeline::Hop;
 
     fn fields() -> Vec<Field> {
         let field = |name: &str, kind: &str| Field {
@@ -1653,10 +1585,17 @@ mod tests {
         ];
         all.push(Field {
             linked: Some(Linked {
+                to: Id::new("regions").unwrap(),
                 table: "Regions".into(),
-                link: Id::new("link1").unwrap(),
-                reverse: false,
+                hops: vec![Hop {
+                    relationship: Id::new("link1").unwrap(),
+                    reverse: false,
+                }],
                 column: column_name("Name").unwrap(),
+                many: false,
+                shared: true,
+                way: None,
+                again: false,
             }),
             ..field("Region", "VARCHAR")
         });
