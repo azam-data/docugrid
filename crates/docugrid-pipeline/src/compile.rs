@@ -1033,11 +1033,13 @@ impl Compiler<'_> {
                 Some(ShowAs::DifferenceFrom { field, item })
                 | Some(ShowAs::PercentDifferenceFrom { field, item }) => {
                     let percent = matches!(c.show, Some(ShowAs::PercentDifferenceFrom { .. }));
-                    let p = self.param(&Value::Text(item.clone()))?;
                     let (is_base, base, keep) = if let Some(j) =
                         s.by.iter().position(|b| b == field)
                     {
                         // A row field: the row with the item, the others alike.
+                        // The item is bound only here: the engine refuses a
+                        // parameter that the statement doesn't use.
+                        let p = self.param(&Value::Text(item.clone()))?;
                         let label = format!("CAST({} AS VARCHAR)", field.quoted());
                         let mut part: Vec<String> =
                             s.by.iter()

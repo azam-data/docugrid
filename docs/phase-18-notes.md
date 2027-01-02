@@ -187,4 +187,7 @@ All five are built; the full checks and the merge are in PR #78.
 - `ammonia` went from 4.2.7 to 4.2.9 for RUSTSEC-2026-0756, published after the last merge. Nothing to do with pivots.
 - In `engine.rs`, the last test of part 3 expects 6 rows: its source now holds the five deals of the pivot tests.
 - The test steps in `ci.yml` run with `--no-fail-fast`, so one run shows every failure.
-- DuckDB gave the same results as PostgreSQL for the SQL of all the sessions.
+- A difference from an item of the **column** field was refused by DuckDB: the item was bound as a parameter that the SQL
+  never used. It is bound only where a row field needs it, and `show_values.rs` checks that every parameter is used.
+- `core/tests/pivot.rs`: a table with a grand total and Column fields has its Total row in Calc too (3 rows, not 2).
+- Otherwise DuckDB gave the same results as PostgreSQL for the SQL of all the sessions.

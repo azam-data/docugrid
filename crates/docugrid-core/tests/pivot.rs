@@ -202,7 +202,8 @@ fn a_pivot_table_is_made_changed_and_undone_by_name() {
         &json!({"cmd": "data_send_to_calc", "pipeline": view, "table": "Branches"}),
     );
     let r = ok(&mut s, &json!({"cmd": "outline", "table": "Branches"}));
-    assert_eq!(r["tables"][0]["rows"], 2);
+    // Two branches and the Total row.
+    assert_eq!(r["tables"][0]["rows"], 3);
 }
 
 #[test]

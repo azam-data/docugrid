@@ -24,6 +24,14 @@ fn compiled(steps: &serde_json::Value) -> (String, Vec<docugrid_pipeline::Value>
         let params = serde_json::to_string(&c.params).unwrap();
         std::fs::write(format!("{dir}/q{n}.sql"), format!("{}\n{params}\n", c.sql)).unwrap();
     }
+    // The engine refuses a query that leaves a parameter unused.
+    for i in 1..=c.params.len() {
+        assert!(
+            c.sql.contains(&format!("${i}")),
+            "${i} is unused: {}",
+            c.sql
+        );
+    }
     (c.sql, c.params)
 }
 
@@ -78,7 +86,7 @@ fn every_kind_compiles_for_both_steps() {
         );
     }
     assert!(!p.contains("Jan'"), "items are parameters: {p}");
-    assert!(params.len() >= 2);
+    assert_eq!(params.len(), 2, "Jan and Feb; the item is one of them");
 }
 
 #[test]
