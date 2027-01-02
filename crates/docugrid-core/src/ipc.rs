@@ -1693,6 +1693,34 @@ pub enum Request {
         #[serde(default)]
         pivot: Option<String>,
     },
+    /// The rows behind one figure of a pivot table: those that it was worked
+    /// out from. Nothing changes. `row` has the figure's row labels, the
+    /// outermost first: all of them for a row, fewer for a subtotal, none for
+    /// the grand total. `column` is its column, as `add_pivot` names them.
+    PivotRows {
+        /// The pivot table, by name.
+        pivot: String,
+        /// The labels of its row: `["East", "Jan"]`.
+        #[serde(default)]
+        row: Vec<String>,
+        /// Its column: "Sum of Amount", or "Jan". It can be left out when
+        /// there is only one.
+        #[serde(default)]
+        column: Option<String>,
+        /// Which table's rows to show, when the figure sums up a linked
+        /// table: one of `tables` in the answer.
+        #[serde(default)]
+        table: Option<String>,
+        /// How many rows to pass over.
+        #[serde(default)]
+        offset: u64,
+        /// How many to give: 100 unless this says otherwise, 200 at most.
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    /// Which figure of a pivot table a cell of Calc shows, by the names that
+    /// `pivot_rows` takes: what a double-click asks.
+    PivotFigure { sheet: String, row: i32, col: i32 },
     /// Make a pivot table: a Data view that sums up a table or view.
     /// `values` say what to work out: "Sum of Amount", "Count". Then
     /// `data_send_to_calc`, with its `view`, makes a table for the report.
@@ -3190,6 +3218,13 @@ pub enum Response {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         more: bool,
     },
+    /// The rows behind a figure of a pivot table.
+    PivotRows(PivotRowsView),
+    /// The figure that a Calc cell shows; `None` when it is no value of a
+    /// pivot table.
+    PivotFigure {
+        figure: Option<PivotFigureName>,
+    },
     /// A pivot table made or changed.
     PivotTable {
         /// The view's ID.
@@ -4072,6 +4107,35 @@ pub struct RowsView {
     pub rows: Vec<Vec<Option<String>>>,
     pub offset: u64,
     pub total: u64,
+}
+
+/// A figure of a pivot table, as `pivot_rows` takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PivotFigureName {
+    pub pivot: String,
+    pub row: Vec<String>,
+    pub column: String,
+}
+
+/// A page of the rows behind a figure of a pivot table.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PivotRowsView {
+    pub pivot: String,
+    /// What the figure is: "Sum of Amount for Region = East".
+    pub figure: String,
+    /// The figure as the rows give it, before it is shown as a share, a rank
+    /// or the like.
+    pub value: Option<String>,
+    /// The figure as the pivot table shows it.
+    pub shown: Option<String>,
+    /// The table that the rows are from, and all that can be asked for.
+    pub table: String,
+    pub tables: Vec<String>,
+    #[serde(flatten)]
+    pub rows: RowsView,
+    /// What to know about it, in words.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// The pivot table behind a table cell on the pages.

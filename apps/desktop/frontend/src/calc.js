@@ -10,6 +10,7 @@ import { colorPanel } from './colorpicker.js';
 import { applyLook, LINE_NAMES, spansIn } from './celllook.js';
 import { promptText, setDocument } from './editor.js';
 import { attachFormulaHelp, hideFormulaHelp } from './fxhelp.js';
+import { pivotFigureAt, showRowsBehind } from './rowsbehind.js';
 import { BY_GROUP, FUNCTIONS, MAIN_GROUPS, MORE_GROUPS, syntaxText } from './functions.js';
 
 const PAGE_ROWS = 40;
@@ -309,7 +310,7 @@ function renderGrid() {
               calc.dragging = 'select';
               $('calc-grid-container').focus({ preventScroll: true });
             },
-            ondblclick: () => editCell(R, C),
+            ondblclick: () => openCell(R, C, Boolean(t && R !== t.header_row)),
           },
           cell.text,
         );
@@ -539,6 +540,16 @@ async function move(dr, dc, extend) {
 }
 
 // ------------------------------------------------------------ typing
+
+/** A double-click on a cell: on a figure of a pivot table, the rows behind
+ * it, as in Excel (F2 or typing still edits it); else the cell is edited.
+ * `inTable`: it is one of a table's rows. */
+async function openCell(row, col, inTable) {
+  if (calc.editing && calc.editing.row === row && calc.editing.col === col) return;
+  const figure = inTable ? await pivotFigureAt(calc.sheet, row, col) : null;
+  if (figure) showRowsBehind(figure);
+  else editCell(row, col);
+}
 
 function editCell(row, col, first) {
   const td = document.querySelector(`#calc-grid-container td[data-row="${row}"][data-col="${col}"]`);
@@ -869,7 +880,7 @@ export async function calcRedo() {
  * A small form. Fields are { id, label, type ('text' | 'number' |
  * 'checkbox'), value }. `done(values)` resolves true to close.
  */
-export function dialog(title, intro, fields, okLabel, done, danger = false) {
+export function dialog(title, intro, fields, okLabel, done, danger = false, closed = null) {
   const modal = $('modal-calc');
   const inputs = {};
   const rows = fields.map((f) => {
@@ -897,6 +908,7 @@ export function dialog(title, intro, fields, okLabel, done, danger = false) {
     show(modal, false);
     modal.onkeydown = null;
     if (store.workspace === 'calc') $('calc-grid-container').focus({ preventScroll: true });
+    if (closed) closed();
   };
   const submit = async () => {
     const values = {};

@@ -168,6 +168,44 @@ pub(crate) fn groups_in(
     Some(out)
 }
 
+/// What names each row of a pivot table whose labels are `labels`: all of its
+/// labels for a row of data, those of its group for a subtotal, and none for
+/// the grand total. `None` when the rows are not as the builder's step gives
+/// them.
+pub(crate) fn row_names(layout: &PivotLayout, labels: &[Vec<String>]) -> Option<Vec<Vec<String>>> {
+    fn walk(nodes: &[Node], depth: usize, out: &mut [Vec<String>]) {
+        for n in nodes {
+            let Node::Group(g) = n else { continue };
+            if let Some(total) = g.total {
+                out[total].truncate(depth);
+            }
+            walk(&g.inside, depth + 1, out);
+        }
+    }
+    let mut out = labels.to_vec();
+    if layout.rows.is_empty() {
+        return Some(out);
+    }
+    let tree = read_tree(layout, labels)?;
+    walk(&tree.nodes, 1, &mut out);
+    if let Some(grand) = tree.grand {
+        out[grand].clear();
+    }
+    Some(out)
+}
+
+/// The same for each row of the pivot table in Calc table `t`.
+pub(crate) fn row_names_in(
+    calc: &CalcWorkbook,
+    t: &TableGeometry,
+    layout: &PivotLayout,
+) -> Option<Vec<Vec<String>>> {
+    if layout.rows.is_empty() {
+        return Some((0..t.rows).map(|_| Vec::new()).collect());
+    }
+    row_names(layout, &labels_of(calc, t, layout)?)
+}
+
 /// Whether the first columns of `t` are the pivot table's row labels.
 fn fits(t: &TableGeometry, layout: &PivotLayout) -> bool {
     !layout.rows.is_empty()

@@ -129,6 +129,7 @@ import {
   pageShown,
 } from './pagemath.js';
 import { runningOf, runningPages } from './pagelook.js';
+import { pivotFigureAt, showRowsBehind } from './rowsbehind.js';
 import { startList } from './recent.js';
 import { askWriting } from './writing.js';
 
@@ -1405,6 +1406,17 @@ async function editCell(cell, start) {
   openCellBox(cell, info, start === null ? info.input : start);
 }
 
+/** A double-click on a figure of a pivot table shows the rows behind it, as
+ * in Excel; typing, or Enter, still opens the box. False for other cells. */
+async function rowsBehind(cell) {
+  await cellsCaughtUp();
+  const info = await call('live_cell', { block: cell.block, row: cell.row, col: cell.col });
+  const figure = info.kind === 'live_cell' && info.source ? await pivotFigureAt(info.sheet, info.row, info.col) : null;
+  if (!figure) return false;
+  await showRowsBehind(figure, focusPages);
+  return true;
+}
+
 /** Delete in a cell: empties it in Calc. */
 async function clearCell(cell) {
   await cellsCaughtUp();
@@ -1597,12 +1609,15 @@ function onContextMenu(e) {
     drawShade([]);
     drawCaret(hit.at);
     const info = await call('live_cell', { block: cell.block, row: cell.row, col: cell.col });
-    if (info.kind === 'live_cell') cellMenu(cell, info, x, y);
+    if (info.kind !== 'live_cell') return;
+    const figure = info.source ? await pivotFigureAt(info.sheet, info.row, info.col) : null;
+    cellMenu(cell, info, figure, x, y);
   });
 }
 
-/** The menu for `cell` at screen point (`x`, `y`). */
-function cellMenu(cell, info, x, y) {
+/** The menu for `cell` at screen point (`x`, `y`); `figure` is the pivot
+ * table's figure in it, if any. */
+function cellMenu(cell, info, figure, x, y) {
   let menu = $('page-cell-menu');
   if (!menu) {
     menu = h('div', { id: 'page-cell-menu', class: 'context-menu hidden', role: 'menu', 'aria-label': 'Table cell' });
@@ -1655,8 +1670,10 @@ function cellMenu(cell, info, x, y) {
   const groups = pivotGroupItems(info.pivot).map(([label, closed]) => item(label, () => (live.keys = live.keys.then(() => closeGroups(info.pivot, closed)))));
   const current = editorCommands.tableLook(cell.block);
   const choices = (key, options) => options.map(([value, label]) => item(label, () => setTableLook(cell, { [key]: value }), { checked: current?.[key] === value }));
+  const behind = figure ? item('Show the rows behind this figure', () => showRowsBehind(figure, focusPages)) : null;
   fill(
     menu,
+    behind ? [behind, h('div', { class: 'menu-sep', role: 'separator' })] : null,
     groups.length ? [groups, h('div', { class: 'menu-sep', role: 'separator' })] : null,
     edits,
     h('div', { class: 'menu-sep', role: 'separator' }),
@@ -1761,7 +1778,7 @@ function onDoubleClick(e) {
     if (point && (await runningAt(point))) return;
     const cell = cellOf(live.focus);
     if (cell) {
-      await editCell(cell, null);
+      if (!(await rowsBehind(cell))) await editCell(cell, null);
       return;
     }
     if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });

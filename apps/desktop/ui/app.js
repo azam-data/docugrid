@@ -15286,6 +15286,75 @@
     });
   }
 
+  // src/rowsbehindmodel.js
+  var NUMBERS2 = /INT|DOUBLE|DECIMAL|FLOAT/i;
+  var counted2 = (n) => `${n.toLocaleString("en-US")} ${n === 1 ? "row" : "rows"}`;
+  function rowsSaid({ table: table2, offset, rows: rows2, total }) {
+    if (!total) return `No rows of ${table2} are behind this figure.`;
+    const all2 = `${counted2(total)} of ${table2}`;
+    if (rows2.length >= total) return `${all2}, to look at only.`;
+    const [from, to] = [offset + 1, offset + rows2.length].map((n) => n.toLocaleString("en-US"));
+    return `${all2}, to look at only. Rows ${from} to ${to} are shown; the figure counts all of them.`;
+  }
+
+  // src/rowsbehind.js
+  var PAGE = 100;
+  async function pivotFigureAt(sheet2, row3, col2) {
+    const r = await call("pivot_figure", { sheet: sheet2, row: row3, col: col2 });
+    return r.kind === "pivot_figure" ? r.figure : null;
+  }
+  async function showRowsBehind(figure, after = () => {
+  }) {
+    const first = await call("pivot_rows", { ...figure, limit: PAGE });
+    if (first.kind !== "pivot_rows") {
+      toast(first.message || "The rows behind this figure could not be read.", "error");
+      after();
+      return;
+    }
+    const body = h("div", { class: "rows-behind" });
+    const load = async (table2, offset) => {
+      const r = await call("pivot_rows", { ...figure, table: table2, offset, limit: PAGE });
+      if (r.kind === "pivot_rows") draw10(r);
+      else toast(r.message, "error");
+    };
+    const draw10 = (r) => {
+      const numbers = r.types.map((t) => NUMBERS2.test(t));
+      const pages2 = r.total > r.rows.length;
+      fill(
+        body,
+        h("p", { class: "rows-behind-figure" }, h("strong", null, r.figure), r.value === null ? ": empty" : `: ${r.value}`),
+        r.notes.map((n) => h("p", { class: "muted" }, n)),
+        r.tables.length > 1 ? h(
+          "div",
+          { class: "rows-behind-tables", role: "group", "aria-label": "Rows of" },
+          "Rows of ",
+          r.tables.map(
+            (t) => h("button", { class: `btn-subtle${t === r.table ? " btn-active" : ""}`, type: "button", "aria-pressed": String(t === r.table), onclick: () => load(t, 0) }, t)
+          )
+        ) : null,
+        h("p", { class: "muted", role: "status" }, rowsSaid(r)),
+        r.rows.length ? h(
+          "div",
+          { class: "rows-behind-grid", tabindex: "0" },
+          h(
+            "table",
+            { class: "excel-grid", "aria-label": `Rows of ${r.table}` },
+            h("thead", null, h("tr", null, r.columns.map((c) => h("th", null, c)))),
+            h("tbody", null, r.rows.map((row3) => h("tr", null, row3.map((v, i2) => h("td", { class: numbers[i2] ? "num" : null }, v ?? "")))))
+          )
+        ) : null,
+        pages2 ? h(
+          "div",
+          { class: "grid-pager" },
+          h("button", { class: "btn-subtle", type: "button", disabled: r.offset === 0, onclick: () => load(r.table, Math.max(0, r.offset - PAGE)) }, "← Previous"),
+          h("button", { class: "btn-subtle", type: "button", disabled: r.offset + r.rows.length >= r.total, onclick: () => load(r.table, r.offset + PAGE) }, "Next →")
+        ) : null
+      );
+    };
+    draw10(first);
+    dialog(`Rows behind ${first.pivot}`, body, [], "Close", () => true, false, after);
+  }
+
   // src/calc.js
   var PAGE_ROWS = 40;
   var PAGE_COLS = 12;
@@ -15548,7 +15617,7 @@
                 calc.dragging = "select";
                 $("calc-grid-container").focus({ preventScroll: true });
               },
-              ondblclick: () => editCell(R2, C)
+              ondblclick: () => openCell(R2, C, Boolean(t && R2 !== t.header_row))
             },
             cell.text
           );
@@ -15749,6 +15818,12 @@
     }
     if (reload2) await loadGrid();
     else showSelection();
+  }
+  async function openCell(row3, col2, inTable) {
+    if (calc.editing && calc.editing.row === row3 && calc.editing.col === col2) return;
+    const figure = inTable ? await pivotFigureAt(calc.sheet, row3, col2) : null;
+    if (figure) showRowsBehind(figure);
+    else editCell(row3, col2);
   }
   function editCell(row3, col2, first) {
     const td = document.querySelector(`#calc-grid-container td[data-row="${row3}"][data-col="${col2}"]`);
@@ -16020,7 +16095,7 @@
   async function calcRedo() {
     await change("calc_redo");
   }
-  function dialog(title, intro, fields, okLabel, done2, danger = false) {
+  function dialog(title, intro, fields, okLabel, done2, danger = false, closed = null) {
     const modal = $("modal-calc");
     const inputs = {};
     const rows2 = fields.map((f) => {
@@ -16046,6 +16121,7 @@
       show(modal, false);
       modal.onkeydown = null;
       if (store.workspace === "calc") $("calc-grid-container").focus({ preventScroll: true });
+      if (closed) closed();
     };
     const submit2 = async () => {
       const values = {};
@@ -19676,6 +19752,14 @@
     if (info.source) toast(`Table ${info.table} is filled by the pipeline ${info.source}, so Refresh All puts its values back.`);
     openCellBox(cell, info, start2 === null ? info.input : start2);
   }
+  async function rowsBehind(cell) {
+    await cellsCaughtUp();
+    const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
+    const figure = info.kind === "live_cell" && info.source ? await pivotFigureAt(info.sheet, info.row, info.col) : null;
+    if (!figure) return false;
+    await showRowsBehind(figure, focusPages);
+    return true;
+  }
   async function clearCell(cell) {
     await cellsCaughtUp();
     const info = await cellInCalc(cell);
@@ -19829,10 +19913,12 @@
       drawShade([]);
       drawCaret(hit.at);
       const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
-      if (info.kind === "live_cell") cellMenu(cell, info, x, y);
+      if (info.kind !== "live_cell") return;
+      const figure = info.source ? await pivotFigureAt(info.sheet, info.row, info.col) : null;
+      cellMenu(cell, info, figure, x, y);
     });
   }
-  function cellMenu(cell, info, x, y) {
+  function cellMenu(cell, info, figure, x, y) {
     let menu = $("page-cell-menu");
     if (!menu) {
       menu = h("div", { id: "page-cell-menu", class: "context-menu hidden", role: "menu", "aria-label": "Table cell" });
@@ -19882,8 +19968,10 @@
     const groups = pivotGroupItems(info.pivot).map(([label2, closed]) => item2(label2, () => live.keys = live.keys.then(() => closeGroups(info.pivot, closed))));
     const current6 = editorCommands.tableLook(cell.block);
     const choices2 = (key3, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key3]: value2 }), { checked: current6?.[key3] === value2 }));
+    const behind2 = figure ? item2("Show the rows behind this figure", () => showRowsBehind(figure, focusPages)) : null;
     fill(
       menu,
+      behind2 ? [behind2, h("div", { class: "menu-sep", role: "separator" })] : null,
       groups.length ? [groups, h("div", { class: "menu-sep", role: "separator" })] : null,
       edits,
       h("div", { class: "menu-sep", role: "separator" }),
@@ -19969,7 +20057,7 @@
       if (point && await runningAt(point)) return;
       const cell = cellOf(live.focus);
       if (cell) {
-        await editCell2(cell, null);
+        if (!await rowsBehind(cell)) await editCell2(cell, null);
         return;
       }
       if (point) await editItemAt(point, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });

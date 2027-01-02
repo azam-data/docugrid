@@ -1308,6 +1308,13 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .ol-act { border: none; background: transparent; padding: 0 3px; font-size: 11px; line-height: 18px; border-radius: 3px; color: var(--text-secondary); }
 .ol-act:hover { background: var(--bg-surface); color: var(--accent); }
 
+/* The rows behind a figure of a pivot table */
+#modal-calc-card:has(.rows-behind) { width: min(900px, 94vw); max-width: none; }
+.rows-behind-grid { max-height: 50vh; overflow: auto; }
+.rows-behind-grid .excel-grid td { padding: 3px 6px; white-space: nowrap; user-select: text; }
+.rows-behind-grid .excel-grid td.num { text-align: right; }
+.rows-behind-tables { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 6px 0; }
+
 /* Calc */
 td.excel-cell-static { display: table-cell; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; cursor: cell; }
 /* Cells copied (or cut) in Calc, until pasted or Escape. */

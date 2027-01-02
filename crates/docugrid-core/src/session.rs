@@ -81,6 +81,9 @@ pub(crate) mod picture_ops;
 #[path = "pivot_ops.rs"]
 mod pivot_ops;
 use pivot_ops::PivotAsk;
+#[path = "pivot_rows_ops.rs"]
+mod pivot_rows_ops;
+use pivot_rows_ops::RowsAsk;
 #[path = "known_ops.rs"]
 mod known_ops;
 #[path = "print_ops.rs"]
@@ -1634,6 +1637,24 @@ impl<H: Host> Session<H> {
                 values_of,
                 pivot,
             } => reply(self.pivot_fields(&from, values_of.as_deref(), pivot.as_deref())?),
+            Request::PivotRows {
+                pivot,
+                row,
+                column,
+                table,
+                offset,
+                limit,
+            } => reply(self.pivot_rows(&RowsAsk {
+                pivot,
+                row,
+                column,
+                table,
+                offset,
+                limit,
+            })?),
+            Request::PivotFigure { sheet, row, col } => reply(Response::PivotFigure {
+                figure: self.pivot_figure(&sheet, row, col),
+            }),
             Request::AddPivot {
                 from,
                 name,

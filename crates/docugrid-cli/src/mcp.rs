@@ -260,7 +260,8 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          which fields it asks for; template_create {values: {field: text}} then makes a new report from it in \
          place of the open one, or with add_to: a group's name, a document of the open file. \
          Pivot tables: add_pivot sums up a table by the columns you name (pivot_fields lists them), and \
-         change_pivot changes one, and closes and opens its groups in the report. \
+         change_pivot changes one, and closes and opens its groups in the report. pivot_rows shows the rows \
+         behind one of its figures, named by its row labels and its column. \
          Sample figures: a report made from a template can have some (sample_tables and sample_pivots in the \
          state). Put the real figures in those tables with calc_set_cells, then refresh_all; keep_sample_figures \
          {tables} says that some are right as they are. \

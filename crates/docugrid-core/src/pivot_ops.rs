@@ -729,7 +729,7 @@ impl<H: Host> Session<H> {
     }
 
     /// The pivot table called `name`.
-    fn pivot_called(&self, name: &str) -> Result<Pipeline> {
+    pub(super) fn pivot_called(&self, name: &str) -> Result<Pipeline> {
         let q = &self.doc.queries;
         let found = self.find_view(name).and_then(|id| q.pipeline(&id));
         found.filter(|p| p.pivot.is_some()).cloned().ok_or_else(|| {
@@ -1280,7 +1280,7 @@ fn plain_field(name: &ColumnName) -> Field {
 }
 
 /// Whether the view `id` fills the Calc table `t`.
-fn filled_by(t: &docugrid_calc::TableGeometry, id: &Id) -> bool {
+pub(super) fn filled_by(t: &docugrid_calc::TableGeometry, id: &Id) -> bool {
     t.source.as_deref() == Some(id.as_str())
 }
 

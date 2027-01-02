@@ -70,6 +70,10 @@ impl Policy {
 const RECENT: &str =
     "the list of recent reports is for people; agents open files with open_document";
 
+/// Why agents don't ask what is at a cell: they name a figure, not a place.
+const AT_A_CELL: &str = "it says what a click on a cell of a pivot table is at; agents name the \
+     figure to pivot_rows";
+
 /// Why agents don't search a text they send: they have it themselves.
 const EDITORS: &str = "it searches the text in the app's SQL Editor and Steps Editor; agents have \
      the text they write themselves";
@@ -305,6 +309,8 @@ pub fn policy(request: &Request) -> (&'static str, Policy) {
         Request::DataRemoveSource { .. } => ("data_remove_source", Policy::Change),
         Request::DataAddView { .. } => ("data_add_view", Policy::Change),
         Request::PivotFields { .. } => ("pivot_fields", Policy::Read),
+        Request::PivotRows { .. } => ("pivot_rows", Policy::Read),
+        Request::PivotFigure { .. } => ("pivot_figure", Policy::PeopleOnly(AT_A_CELL)),
         Request::AddPivot { .. } => ("add_pivot", Policy::Change),
         Request::ChangePivot { .. } => ("change_pivot", Policy::Change),
         Request::DataUpdateView { .. } => ("data_update_view", Policy::Change),
@@ -568,6 +574,8 @@ pub const COMMANDS: &[(&str, Policy)] = &[
     ("data_remove_source", Policy::Change),
     ("data_add_view", Policy::Change),
     ("pivot_fields", Policy::Read),
+    ("pivot_rows", Policy::Read),
+    ("pivot_figure", Policy::PeopleOnly(AT_A_CELL)),
     ("add_pivot", Policy::Change),
     ("change_pivot", Policy::Change),
     ("data_update_view", Policy::Change),

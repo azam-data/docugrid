@@ -1028,3 +1028,301 @@ fn a_chart_reads_columns_of_linked_tables() {
     }
     assert_eq!(data(&mut s), before);
 }
+
+/// What `pivot_rows` says: the figure's words, its value, how the table
+/// shows it, the table of the rows and the rows.
+fn behind(s: &mut App, req: &Value) -> Value {
+    let mut ask = json!({"cmd": "pivot_rows"});
+    let more = req.as_object().unwrap().clone();
+    ask.as_object_mut().unwrap().extend(more);
+    let before = data(s);
+    let r = ok(s, &ask);
+    assert_eq!(data(s), before, "{ask}"); // a look changes nothing
+    // The engine promises no order of the rows after a link.
+    let mut rows = r["rows"].as_array().unwrap().clone();
+    rows.sort_by_key(ToString::to_string);
+    json!([r["figure"], r["value"], r["shown"], r["table"], rows])
+}
+
+#[test]
+fn the_rows_behind_a_figure_add_up_to_it() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    let made = json!({"cmd": "add_pivot", "from": "Sales", "name": "Grid", "rows": ["Branch"],
+        "columns": ["Month"], "values": ["Sum of Amount", "Sum of Amount as share of grand total"],
+        "totals": "grand", "total_column": true, "conditions": ["Branch top 1 by Sum of Amount"]});
+    ok(&mut s, &made);
+    let dhaka = [json!(["Dhaka", "Jan", "10"]), json!(["Dhaka", "Feb", "20"])];
+    assert_eq!(
+        behind(
+            &mut s,
+            &json!({"pivot": "grid", "row": ["dhaka"], "column": "Jan · Sum of Amount"})
+        ),
+        json!([
+            "Sum of Amount for Branch = Dhaka, Month = Jan",
+            "10",
+            "10",
+            "Sales",
+            [dhaka[0]]
+        ])
+    );
+    // A share: the rows are of the value behind it.
+    let share = json!({"cmd": "pivot_rows", "pivot": "Grid", "row": ["Dhaka"],
+        "column": "Total · Sum of Amount as share of grand total"});
+    let r = ok(&mut s, &share);
+    assert_eq!(json!([r["value"], r["rows"]]), json!(["30", dhaka]), "{r}");
+    let note = r["notes"][0].as_str().unwrap();
+    assert!(
+        note.starts_with("Grid shows this as share of grand total: 0.857142857142857"),
+        "{note}"
+    );
+    // The grand total counts Sylhet, which Keep only leaves out, and says so.
+    let total = json!({"cmd": "pivot_rows", "pivot": "Grid", "column": "Total · Sum of Amount"});
+    let r = ok(&mut s, &total);
+    assert_eq!(json!([r["value"], r["total"]]), json!(["35", 3]), "{r}");
+    assert!(
+        r["notes"].to_string().contains("Keep only leaves out"),
+        "{r}"
+    );
+    // A page of them, and how many there are.
+    let mut page = total.clone();
+    (page["offset"], page["limit"]) = (json!(1), json!(1));
+    let r = ok(&mut s, &page);
+    assert_eq!(
+        json!([r["rows"], r["total"]]),
+        json!([[dhaka[1]], 3]),
+        "{r}"
+    );
+    assert!(r["notes"].to_string().contains("1 of 3 rows"), "{r}");
+
+    for (more, why) in [
+        (
+            json!({"column": "Mar"}),
+            "Grid has no column Mar. Its columns of figures: Jan · Sum of Amount,",
+        ),
+        (
+            json!({}),
+            "Grid has several columns of figures. Give column: Jan · Sum of Amount,",
+        ),
+        (
+            json!({"row": ["Sylhet"], "column": "Jan · Sum of Amount"}),
+            "No row label of Branch called Sylhet. Labels there: Dhaka.",
+        ),
+        (
+            json!({"row": ["Dhaka", "Jan"], "column": "Jan · Sum of Amount"}),
+            "Give one label at most for each of: Branch.",
+        ),
+        (
+            json!({"column": "Jan · Sum of Amount", "table": "Loans"}),
+            "No table behind this figure called Loans. Tables: Sales.",
+        ),
+        (
+            json!({"pivot": "Nowhere"}),
+            "No pivot table called Nowhere. Pivot tables here: Grid.",
+        ),
+    ] {
+        let mut req = json!({"cmd": "pivot_rows", "pivot": "Grid"});
+        let more = more.as_object().unwrap().clone();
+        req.as_object_mut().unwrap().extend(more);
+        let said = refused(&mut s, &req);
+        assert!(said.contains(why), "{req}: {said}");
+    }
+}
+
+#[test]
+fn the_rows_behind_groups_dates_and_numbers() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    let text = "Day\tYear\tRate\tSales\tCost\tRegion\n\
+        2026-01-05\t2025\t0.5\t100\t50\tEast\n\
+        2026-01-20\t2026\t0.5\t300\t90\tEast\n\
+        2026-02-02\t2026\t1.25\t400\t300\tWest\n\
+        2026-02-03\t2026\t1.25\t\t\t\n";
+    ok(
+        &mut s,
+        &json!({"cmd": "data_paste", "name": "Sold", "text": text}),
+    );
+    // With subtotals the labels are text; dates by month, and a number.
+    ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sold", "name": "Deep", "rows": ["Region", "Day by month", "Year"],
+            "values": ["Margin", "Count", "Sum of Sales as running total in Year"], "totals": "subtotals",
+            "calculated_fields": ["Margin = (Sales - Cost) / Sales"]}),
+    );
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "pivot_rows", "pivot": "Deep", "row": ["East"], "column": "Margin"}),
+    );
+    assert_eq!(json!([r["value"], r["total"]]), json!(["0.65", 2]), "{r}");
+    assert_eq!(
+        r["notes"][0],
+        "Margin is worked out from these sums: Sales 400, Cost 140."
+    );
+    let at = |row: Value, column: &str| json!({"pivot": "Deep", "row": row, "column": column});
+    let r = behind(&mut s, &at(json!(["East", "Jan 2026", "2025"]), "Count"));
+    assert_eq!(json!([r[1], r[4][0][0]]), json!(["1", "2026-01-05"]), "{r}");
+    // The row without a region; and a running total, whose rows are its own.
+    let r = behind(&mut s, &at(json!(["(empty)", "feb 2026"]), "Count"));
+    assert_eq!(json!([r[1], r[4][0][0]]), json!(["1", "2026-02-03"]), "{r}");
+    let running = "Sum of Sales as running total in Year";
+    let r = behind(&mut s, &at(json!(["East", "Jan 2026", "2026"]), running));
+    assert_eq!(json!([r[1], r[2]]), json!(["300", "400"]), "{r}");
+    let said = refused(
+        &mut s,
+        &json!({"cmd": "pivot_rows", "pivot": "Deep", "row": ["East", "Feb 2026"], "column": "Count"}),
+    );
+    assert_eq!(
+        said,
+        "No row label of Day by month called Feb 2026. Labels there: Jan 2026."
+    );
+
+    // Without totals the labels are dates and numbers themselves.
+    ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sold", "name": "Flat", "rows": ["Day", "Rate"]}),
+    );
+    let r = behind(
+        &mut s,
+        &json!({"pivot": "Flat", "row": ["2026-02-02", "1.250"]}),
+    );
+    assert_eq!(json!([r[1], r[4][0][3]]), json!(["1", "400"]), "{r}");
+    let said = refused(
+        &mut s,
+        &json!({"cmd": "pivot_rows", "pivot": "Flat", "row": ["2026-02-02"]}),
+    );
+    assert_eq!(
+        said,
+        "Flat shows no total of 2026-02-02. Give a label of Rate too: 1.25."
+    );
+    // Several fields in columns: the column that joins them stays hidden.
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sold", "name": "Wide", "columns": ["Region", "Year"],
+            "values": ["Sum of Sales"]}),
+    );
+    assert!(r["columns"].to_string().contains("East · 2026"), "{r}");
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "pivot_rows", "pivot": "Wide", "column": "East · 2026"}),
+    );
+    assert_eq!(json!([r["value"], r["total"]]), json!(["300", 1]), "{r}");
+    assert_eq!(
+        r["columns"],
+        json!(["Day", "Year", "Rate", "Sales", "Cost", "Region"])
+    );
+}
+
+#[test]
+fn the_rows_behind_a_sum_of_the_many_side_are_its_own() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = linked();
+    ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Offices", "name": "Reached", "rows": ["Region", "Code"],
+            "values": ["Sum of Amount", "Count of Amount", "Sum of Visitors", "Reached"],
+            "calculated_fields": ["Reached = Amount / Target"], "totals": "subtotals"}),
+    );
+    // Two links away, then one.
+    let deals = json!([["p1", "p3", "10"], ["p1", "p3", "20"], ["p2", "p1", "5"]]);
+    let at = |row: Value, column: &str| json!({"pivot": "Reached", "row": row, "column": column});
+    for (column, value) in [("Sum of Amount", "35"), ("Count of Amount", "3")] {
+        let r = behind(&mut s, &at(json!(["East", "b1"]), column));
+        assert_eq!(
+            json!([r[1], r[2], r[3], r[4]]),
+            json!([value, value, "Deals", deals])
+        );
+    }
+    let r = behind(&mut s, &at(json!(["West"]), "Sum of Visitors"));
+    assert_eq!(json!([r[1], r[3]]), json!(["3", "Visits"]), "{r}");
+    assert_eq!(r[4].as_array().unwrap().len(), 2, "{r}");
+    // The offices themselves can be asked for, each with its sum.
+    let mut ask = at(json!(["East"]), "Sum of Amount");
+    ask["table"] = json!("offices");
+    let r = behind(&mut s, &ask);
+    assert_eq!(
+        json!([r[1], r[3], r[4][0]]),
+        json!(["75", "Offices", ["b1", "East", "100", "35"]]),
+        "{r}"
+    );
+    // A formula of both tables shows the offices, and can show the deals.
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "pivot_rows", "pivot": "Reached", "column": "Reached", "row": ["East"]}),
+    );
+    assert_eq!(
+        json!([r["value"], r["tables"], r["total"]]),
+        json!(["0.5", ["Offices", "Deals"], 2]),
+        "{r}"
+    );
+    assert!(
+        r["notes"]
+            .to_string()
+            .contains("the sum of its rows of Deals"),
+        "{r}"
+    );
+}
+
+#[test]
+fn a_cell_of_calc_says_which_figure_it_shows() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sales", "name": "Deep", "rows": ["Branch", "Month"],
+            "values": ["Sum of Amount"], "totals": "subtotals", "formats": ["Sum of Amount: #,##0.0"]}),
+    );
+    ok(
+        &mut s,
+        &json!({"cmd": "data_send_to_calc", "pipeline": r["view"], "table": "Deep"}),
+    );
+    let state = ok(&mut s, &json!({"cmd": "outline", "table": "Deep"}));
+    let sheet = state["tables"][0]["sheet"].clone();
+    let figure = |s: &mut App, row: i32, col: i32| {
+        ok(
+            s,
+            &json!({"cmd": "pivot_figure", "sheet": sheet, "row": row, "col": col}),
+        )["figure"]
+            .clone()
+    };
+    let named = |row: Value| json!({"pivot": "Deep", "row": row, "column": "Sum of Amount"});
+    assert_eq!(figure(&mut s, 2, 3), named(json!(["Dhaka", "Jan"])));
+    assert_eq!(figure(&mut s, 4, 3), named(json!(["Dhaka"])));
+    assert_eq!(figure(&mut s, 7, 3), named(json!([])));
+    for (row, col) in [(1, 3), (2, 1), (2, 4), (8, 3)] {
+        assert_eq!(figure(&mut s, row, col), Value::Null, "{row} {col}");
+    }
+    let ask = json!({"cmd": "pivot_rows", "pivot": "Deep", "row": ["Dhaka"]});
+    let r = ok(&mut s, &ask);
+    assert_eq!(
+        json!([r["shown"], r["notes"]]),
+        json!(["30.0", null]),
+        "{r}"
+    );
+    // The data changed since: the answer is of now, and says what the report has.
+    let sales = ok(&mut s, &json!({"cmd": "outline", "table": "Sales"}));
+    let sales = sales["tables"][0]["sheet"].clone();
+    ok(
+        &mut s,
+        &json!({"cmd": "calc_set_cell", "sheet": sales, "row": 2, "col": 3, "input": "15"}),
+    );
+    let r = ok(&mut s, &ask);
+    assert_eq!(r["value"], "35", "{r}");
+    assert!(
+        r["notes"].to_string().contains(
+            "The report still shows 30.0, from before the data changed. Refresh it to show 35."
+        ),
+        "{r}"
+    );
+}
