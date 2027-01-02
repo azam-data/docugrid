@@ -113,10 +113,10 @@ pub const SMALL_COMMANDS: [&str; 13] = [
     "export_pdf",
 ];
 
-/// Fields that only the app's window sends, and how a pivot table looks in
-/// the report, left out of the tools of [`ToolSet::Small`]: the commands
+/// Fields that only the app's window sends, and how a pivot table and its
+/// numbers look in the report, left out of the tools of [`ToolSet::Small`]: the commands
 /// still take them.
-const WINDOW_FIELDS: [&str; 12] = [
+const WINDOW_FIELDS: [&str; 13] = [
     "ids",
     "line_after",
     "places",
@@ -129,6 +129,7 @@ const WINDOW_FIELDS: [&str; 12] = [
     "blank_lines",
     "subtotals_on_top",
     "total_column",
+    "formats",
 ];
 
 /// How the instructions go with [`ToolSet::Small`], before the folders.

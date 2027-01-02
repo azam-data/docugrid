@@ -1751,8 +1751,8 @@ pub enum Request {
         /// 2026-01-01", "Amount between 1 and 5".
         #[serde(default)]
         conditions: Vec<String>,
-        /// Fields worked out from sums: "Profit = Sales - Cost", "Margin =
-        /// Profit / Sales". Then name them in `values`: "Profit".
+        /// Fields worked out from sums: "Profit = Sales - Cost". Then put
+        /// "Profit" in `values`.
         #[serde(default)]
         calculated_fields: Vec<String>,
     },

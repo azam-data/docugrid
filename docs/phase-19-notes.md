@@ -45,3 +45,33 @@ The plan: `roadmap-v2.md`, "Phases 18 and 19: Pivots".
 - **Running total** only for a formula that adds up (`Calculated::adds_up`: Sales - Cost, Sales * 0.15; not Cost / Sales).
 - **Templates:** `calculated_fields`, and `"function": "formula"` in `values`; `Calculated::value` works out the first result.
 - **Window:** the box **Calculated fields** in the builder (`drawCalculated` in `data.js`). **Preview:** "calculated field: ...".
+- **Small AI tools:** `calculated_fields` is in; `formats` went out to make room (`run_command` still takes it). 15.9 KB of 16 on Linux.
+- **Tried:** the SQL of both steps with every kind of totals, an order, a top and five ways to show values, in PostgreSQL 16; the
+  template's figures match. The window in jsdom (`calc.mjs` in the project folder's `.task-notes`).
+
+## Limits of session 1
+
+- A formula can't read a setting of the document, nor an average, count or another summary. Work per row (price times
+  quantity) is a calculated column in the source's steps.
+- A calculated field can't be in Rows, Columns or Filters, as in Excel. **Keep only** takes it: "Branch where Margin > 0.1".
+- It lives in its pivot table: another pivot table on the same source needs its own. A pivot on a pivot reads it as a plain column.
+- Adding up is by numbers with a point (15 digits), as in Calc, not by exact decimals.
+- Older builds refuse a report that uses one, as with each new setting; other reports still open there.
+- In the Steps Editor's form a formula summary can only be kept; its formula is changed in the text or the builder.
+
+## What session 2 needs to know
+
+- `put_pivot` takes the columns of each formula into `used`, so linked columns come in by `related_steps`, as for any value. With
+  links more than one step deep, nothing in the formula changes: `read_fields` gets all of `fields_of`.
+- `Field` in `pivot_ops.rs` has `calculated`; `find_column` is `find` for what can't be a calculated field. Use it for new places that
+  take a label or a filter.
+- A sum of a linked column counts its value once for each row of the source. So a target of each branch in a formula is right only per
+  row, and too large in sums: links both ways (the "many" side summed up first) would settle that.
+- The chart dialog doesn't know calculated fields; it reads the pivot table's columns, which have them.
+
+## What the full checks run for the first time
+
+- `a_calculated_field_is_worked_out_from_the_sums` in `core/tests/pivot.rs` and the examples of `change_pivot` in the
+  CLI's `commands.rs`: they need the data engine.
+- The step "a calculated field is worked out from the sums" in `data.spec.mjs`: it needs a browser.
+- The size of the small tools on Windows, where folder names are longer.

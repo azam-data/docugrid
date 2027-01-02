@@ -1880,6 +1880,7 @@ Make a pivot table: a Data view that sums up a table or view. `values` say what 
 
 - **`from`** (text): A table or view, by name.
 - `blank_lines` (true or false): A blank line after each group, in the report.
+- `calculated_fields` (list of text): Fields worked out from sums: "Profit = Sales - Cost". Then put "Profit" in `values`.
 - `columns` (list of text): The same, for columns.
 - `conditions` (list of text): Keep: "Branch top 10 by Count" (or bottom), "Branch where Count > 5", "Branch contains Dhaka" (or begins with), "Date >= 2026-01-01", "Amount between 1 and 5".
 - `filters` (list of PivotFilter): Rows that count: a column and the values to `keep`, or the document `setting` whose value to keep.
@@ -1904,6 +1905,7 @@ Change a pivot table; what is left out stays as it is. Charts that read it follo
 
 - **`pivot`** (text): The pivot table's name.
 - `blank_lines` (true or false)
+- `calculated_fields` (list of text): All its calculated fields, as in `add_pivot`.
 - `closed` (list of text): All the groups that are closed in the report, by name: `East`, or `East > Gulshan` for a group in a group. They show only their subtotal. An empty list opens all.
 - `columns` (list of text)
 - `conditions` (list of text)
@@ -1921,7 +1923,7 @@ Change a pivot table; what is left out stays as it is. Charts that read it follo
 - `values` (list of text)
 
 ```json
-{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count","Sum of Amount as share of grand total","Sum of Amount as running total in Branch"],"formats":["Sum of Amount: thousands"],"form":"compact","conditions":["Branch top 2 by Sum of Amount"]}
+{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count","Sum of Amount as share of grand total","Sum of Amount as running total in Branch","Tax"],"formats":["Sum of Amount: thousands"],"form":"compact","conditions":["Branch top 2 by Sum of Amount"],"calculated_fields":["Tax = Amount * 0.15"]}
 ```
 
 ### data_update_view
