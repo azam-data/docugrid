@@ -1357,8 +1357,9 @@ fn arranged(p: Value) -> Result<Vec<Vec<String>>, String> {
 #[test]
 fn a_pivot_table_groups_dates_and_numbers() {
     let sum = json!([{ "column": "Taka", "function": "sum" }]);
-    let by =
-        |rows: &str| arranged(json!({ "rows": [rows], "values": sum, "totals": "grand" })).unwrap();
+    let by = |rows: &str| {
+        arranged(json!({ "rows": [rows], "values": sum, "totals": "grand" })).expect("there")
+    };
     assert_eq!(
         by("Date by month"),
         [
@@ -1399,7 +1400,7 @@ fn a_pivot_table_groups_dates_and_numbers() {
         "show": { "kind": "running_total", "field": "Date by month" } }]);
     let across = json!({ "rows": ["Region"], "columns": ["Date by month"], "values": running });
     assert_eq!(
-        arranged(across).unwrap(),
+        arranged(across).expect("there"),
         [
             vec!["East", "50", "550", "950"],
             vec!["West", "", "20", "50"]
@@ -1416,7 +1417,7 @@ fn a_pivot_table_groups_dates_and_numbers() {
             "not all of it is dates",
         ),
     ] {
-        let e = arranged(p).unwrap_err();
+        let e = arranged(p).expect_err("refused");
         assert!(e.contains(said), "{e}");
     }
 }
@@ -1429,7 +1430,7 @@ fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
                 { "column": "Taka", "function": "sum", "show": { "kind": "share_of_grand_total" } },
                 { "column": "Taka", "function": "sum",
                   "show": { "kind": "running_total", "field": "Branch" } }] });
-        for (k, v) in more.as_object().unwrap() {
+        for (k, v) in more.as_object().expect("there") {
             p[k] = v.clone();
         }
         arranged(p)
@@ -1438,7 +1439,7 @@ fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
     // the grand total stay last, and the running total follows.
     assert_eq!(
         make(json!({ "sort": ["Region by Sum of Taka, smallest first", "Branch by Sum of Taka"] }))
-            .unwrap(),
+            .expect("there"),
         [
             vec!["West", "Savar", "30", "3.00%", "30"],
             vec!["West", "Mirpur", "20", "2.00%", "50"],
@@ -1452,7 +1453,7 @@ fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
     );
     // Totals and shares still count what is left out.
     assert_eq!(
-        make(json!({ "conditions": ["Branch top 1 by Sum of Taka"] })).unwrap(),
+        make(json!({ "conditions": ["Branch top 1 by Sum of Taka"] })).expect("there"),
         [
             vec!["East", "Gulshan", "600", "60.00%", "650"],
             vec!["East", "Total", "950", "95.00%"],
@@ -1466,7 +1467,7 @@ fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
         make(
             json!({ "subtotals_on_top": true, "conditions": ["Branch where Sum of Taka >= 300"] })
         )
-        .unwrap(),
+        .expect("there"),
         [
             vec!["East", "Total", "950", "95.00%"],
             vec!["East", "Gulshan", "600", "60.00%", "650"],
@@ -1477,8 +1478,8 @@ fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
     // A condition on a column leaves its rows out before anything is added up.
     let only =
         make(json!({ "conditions": ["Date by year >= 2026", "Branch does not contain sh"] }));
-    let only = only.unwrap();
-    assert_eq!(only.last().unwrap()[2], "350");
+    let only = only.expect("there");
+    assert_eq!(only.last().expect("there")[2], "350");
     assert_eq!(only.len(), 6, "{only:?}");
     for (more, said) in [
         (
@@ -1490,7 +1491,7 @@ fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
             "Columns here: Region, Branch, Date, Taka",
         ),
     ] {
-        let e = make(more).unwrap_err();
+        let e = make(more).expect_err("refused");
         assert!(e.contains(said), "{e}");
     }
 }
