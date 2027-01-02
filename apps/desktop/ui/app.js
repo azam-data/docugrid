@@ -25628,6 +25628,10 @@
     }
     return out;
   }
+  function linkedHeading({ table: table2, way, summed }) {
+    if (!table2) return "";
+    return `From ${table2}${way ? `, through ${way}` : ""} (linked${summed ? ", summed up first" : ""})`;
+  }
   function relatedNames(table2, columns, taken) {
     const free = (name) => {
       let out = name;
@@ -25853,8 +25857,9 @@
       case "join":
         return ["Merge", `${JOIN_KINDS[s.how] || s.how} · ${inputName(s.right)} on ${s.on.map((k) => k.left === k.right ? k.left : `${k.left} = ${k.right}`).join(", ")}`];
       case "related": {
-        const r = data.view && (data.view.relationships || []).find((x) => x.id === s.relationship);
-        const from = r ? ` from ${inputName({ pipeline: s.reverse ? r.many : r.one })}` : " (the link is gone)";
+        const last = (s.then || []).at(-1) || s;
+        const r = data.view && (data.view.relationships || []).find((x) => x.id === last.relationship);
+        const from = r ? ` from ${inputName({ pipeline: last.reverse ? r.many : r.one })}` : " (the link is gone)";
         return ["Related columns", `${s.columns.map((c) => c.as).join(", ")}${from}`];
       }
       case "append":
@@ -26302,6 +26307,9 @@
     related: {
       label: "Columns from a linked table",
       fields: (s) => {
+        if (isFarRelated(s)) {
+          return [h("p", { class: "muted" }, "This step goes through several links or sums up rows first. Change it in the pivot table builder, or as text in the Steps Editor.")];
+        }
         const here2 = data.rows ? data.rows.columns : [];
         const links = usableLinks(data.view, data.pipeline, here2);
         const chosen = s ? links.find((l) => l.link === s.relationship && Boolean(l.reverse) === Boolean(s.reverse)) : links[0];
@@ -26322,6 +26330,7 @@
         return [caption("Linked table (Combine > Relationships)"), linkSel, cols];
       },
       build: (s) => {
+        if (isFarRelated(s)) return s;
         const here2 = data.rows ? data.rows.columns : [];
         const l = usableLinks(data.view, data.pipeline, here2)[Number($("sf-link").value)];
         let picked3 = $("sf-rel-cols") ? chosenCols("sf-rel-cols") : [];
@@ -26574,6 +26583,7 @@
     return s ? s.display_name : p.input;
   }
   var PIVOT_FORMATS = { "": "Format: not set", general: "General", thousands: "1,234", number: "1,234.56", percent: "12.34%", taka: "৳1,234.56", accounting: "(1,234.56)" };
+  var SUMMED_LABELS = { sum: "Sum", count: "Count", min: "Min", max: "Max" };
   var SUMMARY_LABELS = { sum: "Sum", average: "Average", count: "Count", count_distinct: "Distinct count", min: "Min", max: "Max", median: "Median", standard_deviation: "Standard deviation", variance: "Variance", product: "Product", first: "First", last: "Last" };
   var AREAS = [
     ["filters", "Filters", "F"],
@@ -26627,6 +26637,7 @@
     between: "is between"
   };
   var VALUE_TESTS = Object.fromEntries([">", ">=", "<", "<=", "=", "<>", "between"].map((k) => [k, LABEL_TESTS[k]]));
+  var isFarRelated = (s) => Boolean(s && ((s.then || []).length || s.columns.some((c) => c.summary)));
   function baseField(fields, name) {
     if (fields.some((f) => f.name === name)) return name;
     const fits = fields.filter((f) => name.startsWith(`${f.name} by `));
@@ -26806,7 +26817,7 @@
       draw10();
     });
     const listValues = async (item2, keep = null) => {
-      const r = await call("pivot_fields", { from: pb.source, values_of: item2.column });
+      const r = await call("pivot_fields", { from: pb.source, values_of: item2.column, ...editing ? { pivot: editing.id } : {} });
       if (r.kind !== "pivot_fields") return r.message || "Could not list the values.";
       const kept2 = keep && new Set(keep.map((v) => JSON.stringify(v)));
       item2.values = r.values;
@@ -26817,7 +26828,7 @@
     const itemCache = /* @__PURE__ */ new Map();
     const itemsOf = async (column) => {
       if (!itemCache.has(column)) {
-        const r = await call("pivot_fields", { from: pb.source, values_of: column });
+        const r = await call("pivot_fields", { from: pb.source, values_of: column, ...editing ? { pivot: editing.id } : {} });
         itemCache.set(column, r.kind === "pivot_fields" ? r.values.map(valueText) : []);
       }
       return itemCache.get(column);
@@ -27035,7 +27046,7 @@
                 draw10();
               }
             },
-            Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
+            Object.entries(pb.fields.find((f) => f.name === item2.column)?.summed ? SUMMED_LABELS : SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
           ),
           formatSelect(item2, label2),
           showSelect(item2, label2, [...pb.rows, ...pb.cols].map((x) => x.column), itemsOf, draw10)
@@ -27109,9 +27120,9 @@
       fill(
         fieldList,
         pb.fields.length ? null : h("div", { class: "muted" }, "This source has no columns."),
-        pb.fields.map(({ name: c, kind, table: table2 }, i2) => [
+        pb.fields.map(({ name: c, kind, table: table2, summed, ...rest }, i2) => [
           // A heading before the first field of each linked table.
-          table2 && table2 !== pb.fields[i2 - 1]?.table ? h("div", { class: "pb-group" }, `From ${table2} (linked)`) : null,
+          table2 && linkedHeading({ table: table2, summed, ...rest }) !== linkedHeading(pb.fields[i2 - 1] || {}) ? h("div", { class: "pb-group" }, linkedHeading({ table: table2, summed, ...rest })) : null,
           h(
             "div",
             { class: "pb-field", "data-field": c },
@@ -27119,7 +27130,7 @@
             h(
               "span",
               { class: "pb-field-actions" },
-              AREAS.map(([key3, title, letter]) => areaButton(key3, title, letter, c, () => add(key3, c)))
+              AREAS.filter(([key3]) => key3 === "values" || !summed).map(([key3, title, letter]) => areaButton(key3, title, letter, c, () => add(key3, c)))
             )
           )
         ]),
@@ -27149,7 +27160,7 @@
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
       Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [], calculated: [] });
       draw10();
-      const r = await call("pivot_fields", { from: pb.source });
+      const r = await call("pivot_fields", { from: pb.source, ...editing ? { pivot: editing.id } : {} });
       if (r.kind !== "pivot_fields") {
         fill(fieldList, h("div", { class: "preview-warning" }, r.message || "This source could not be read."));
         return;
@@ -28336,6 +28347,10 @@
     // Data views: { id, label, pivot }
     columns: /* @__PURE__ */ new Map(),
     // Data view id → column names
+    linked: /* @__PURE__ */ new Map(),
+    // Data view id → columns of linked tables, as pivot_fields gives them
+    links: false,
+    // whether the report links any tables
     spec: null,
     binding: null,
     url: null,
@@ -28432,7 +28447,9 @@
     if (ov.kind !== "calc_overview") return;
     store.overview = ov;
     cc.views = dv.kind === "data" ? dv.pipelines.map((p) => ({ id: p.id, label: viewLabel(p, dv), pivot: p.pivot || null })) : [];
+    cc.links = dv.kind === "data" && dv.relationships.length > 0;
     cc.columns.clear();
+    cc.linked.clear();
     const wanted = pick2.view ? `view:${pick2.view}` : pick2.table;
     const select3 = $("cc-source");
     fill(
@@ -28451,6 +28468,11 @@
     );
     await renderColumns(pick2);
   }
+  function byTable(fields) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const f of fields) groups.set(linkedHeading(f), [...groups.get(linkedHeading(f)) || [], f]);
+    return [...groups];
+  }
   async function currentSource() {
     const value2 = $("cc-source").value;
     if (value2.startsWith("view:")) {
@@ -28461,8 +28483,10 @@
         const r = await call("data_preview", { pipeline: id, offset: 0, limit: 1 });
         if (r.kind !== "rows") return { view: id, columns: [], problem: r.message || "This Data view could not be read." };
         cc.columns.set(id, r.columns);
+        const f = cc.links ? await call("pivot_fields", { from: id }) : null;
+        cc.linked.set(id, f && f.kind === "pivot_fields" ? f.fields.filter((x) => x.table && (x.number || !x.summed)) : []);
       }
-      return { view: id, pivot: v.pivot, columns: cc.columns.get(id) };
+      return { view: id, pivot: v.pivot, columns: cc.columns.get(id), linked: cc.linked.get(id) };
     }
     const t = store.overview && store.overview.tables.find((x) => x.name === value2);
     return t ? { table: t.name, columns: t.columns } : null;
@@ -28492,18 +28516,22 @@
     fill(
       $("cc-category"),
       h("option", { value: "", selected: !category }, "(row numbers)"),
-      cols.map((c) => h("option", { value: c, selected: c === category }, c))
+      cols.map((c) => h("option", { value: c, selected: c === category }, c)),
+      // A label has one value for each row, so none that is summed up.
+      byTable((src.linked || []).filter((f) => !f.summed)).map(
+        ([label2, fields]) => h("optgroup", { label: label2 }, fields.map((f) => h("option", { value: f.name, selected: f.name === category }, f.name)))
+      )
+    );
+    const valueRow = (c) => h(
+      "div",
+      { class: "layer-check-row" },
+      h("label", null, h("input", { type: "checkbox", class: "cc-value", value: c, checked: values.includes(c), onchange: schedule }), ` ${c}`),
+      h("label", { class: "muted cc-right-axis" }, h("input", { type: "checkbox", class: "cc-right", value: c, checked: right.has(c), onchange: schedule }), " right axis")
     );
     fill(
       $("cc-col-checks"),
-      cols.map(
-        (c) => h(
-          "div",
-          { class: "layer-check-row" },
-          h("label", null, h("input", { type: "checkbox", class: "cc-value", value: c, checked: values.includes(c), onchange: schedule }), ` ${c}`),
-          h("label", { class: "muted cc-right-axis" }, h("input", { type: "checkbox", class: "cc-right", value: c, checked: right.has(c), onchange: schedule }), " right axis")
-        )
-      )
+      cols.map(valueRow),
+      byTable((src.linked || []).filter((f) => f.number)).map(([label2, fields]) => [h("div", { class: "pb-group" }, label2), fields.map((f) => valueRow(f.name))])
     );
     schedule();
   }
@@ -28577,15 +28605,16 @@
       return;
     }
     absorb(await call("state"));
+    if (r.view) toast(`The chart reads the new Data view ${r.view}.`);
     const caption2 = $("cc-caption").value.trim();
     close2();
     if (cc.editId) {
       refreshChart(r.id);
       emit("charts-changed", r.id);
-      toast("Chart updated.");
+      if (!r.view) toast("Chart updated.");
     } else if (cc.keep) {
       emit("charts-changed", r.id);
-      toast("Chart saved. Use Insert into document to place it.");
+      if (!r.view) toast("Chart saved. Use Insert into document to place it.");
     } else {
       emit("show-workspace", "document");
       editorCommands.chart(r.id, caption2);

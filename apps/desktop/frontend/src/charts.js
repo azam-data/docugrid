@@ -4,6 +4,7 @@
 import { call, callInOrder } from './ipc.js';
 import { $, h, fill, show, svgUrl, toast } from './dom.js';
 import { store, on, emit, absorb } from './store.js';
+import { linkedHeading } from './relations.js';
 import { editorCommands, refreshChart } from './editor.js';
 
 export const KINDS = [
@@ -26,6 +27,8 @@ const cc = {
   kind: 'bar',
   views: [], // Data views: { id, label, pivot }
   columns: new Map(), // Data view id → column names
+  linked: new Map(), // Data view id → columns of linked tables, as pivot_fields gives them
+  links: false, // whether the report links any tables
   spec: null,
   binding: null,
   url: null,
@@ -129,7 +132,9 @@ async function loadSources(pick) {
   if (ov.kind !== 'calc_overview') return;
   store.overview = ov;
   cc.views = dv.kind === 'data' ? dv.pipelines.map((p) => ({ id: p.id, label: viewLabel(p, dv), pivot: p.pivot || null })) : [];
+  cc.links = dv.kind === 'data' && dv.relationships.length > 0;
   cc.columns.clear();
+  cc.linked.clear();
   const wanted = pick.view ? `view:${pick.view}` : pick.table;
   const select = $('cc-source');
   fill(
@@ -153,6 +158,13 @@ async function loadSources(pick) {
   await renderColumns(pick);
 }
 
+/** Columns of linked tables under their headings: [heading, columns]. */
+function byTable(fields) {
+  const groups = new Map();
+  for (const f of fields) groups.set(linkedHeading(f), [...(groups.get(linkedHeading(f)) || []), f]);
+  return [...groups];
+}
+
 /** The picked source: { table } or { view }, with its columns. */
 async function currentSource() {
   const value = $('cc-source').value;
@@ -164,8 +176,10 @@ async function currentSource() {
       const r = await call('data_preview', { pipeline: id, offset: 0, limit: 1 });
       if (r.kind !== 'rows') return { view: id, columns: [], problem: r.message || 'This Data view could not be read.' };
       cc.columns.set(id, r.columns);
+      const f = cc.links ? await call('pivot_fields', { from: id }) : null;
+      cc.linked.set(id, f && f.kind === 'pivot_fields' ? f.fields.filter((x) => x.table && (x.number || !x.summed)) : []);
     }
-    return { view: id, pivot: v.pivot, columns: cc.columns.get(id) };
+    return { view: id, pivot: v.pivot, columns: cc.columns.get(id), linked: cc.linked.get(id) };
   }
   const t = store.overview && store.overview.tables.find((x) => x.name === value);
   return t ? { table: t.name, columns: t.columns } : null;
@@ -203,17 +217,22 @@ async function renderColumns(pick = {}) {
     $('cc-category'),
     h('option', { value: '', selected: !category }, '(row numbers)'),
     cols.map((c) => h('option', { value: c, selected: c === category }, c)),
+    // A label has one value for each row, so none that is summed up.
+    byTable((src.linked || []).filter((f) => !f.summed)).map(([label, fields]) =>
+      h('optgroup', { label }, fields.map((f) => h('option', { value: f.name, selected: f.name === category }, f.name))),
+    ),
   );
+  const valueRow = (c) =>
+    h(
+      'div',
+      { class: 'layer-check-row' },
+      h('label', null, h('input', { type: 'checkbox', class: 'cc-value', value: c, checked: values.includes(c), onchange: schedule }), ` ${c}`),
+      h('label', { class: 'muted cc-right-axis' }, h('input', { type: 'checkbox', class: 'cc-right', value: c, checked: right.has(c), onchange: schedule }), ' right axis'),
+    );
   fill(
     $('cc-col-checks'),
-    cols.map((c) =>
-      h(
-        'div',
-        { class: 'layer-check-row' },
-        h('label', null, h('input', { type: 'checkbox', class: 'cc-value', value: c, checked: values.includes(c), onchange: schedule }), ` ${c}`),
-        h('label', { class: 'muted cc-right-axis' }, h('input', { type: 'checkbox', class: 'cc-right', value: c, checked: right.has(c), onchange: schedule }), ' right axis'),
-      ),
-    ),
+    cols.map(valueRow),
+    byTable((src.linked || []).filter((f) => f.number)).map(([label, fields]) => [h('div', { class: 'pb-group' }, label), fields.map((f) => valueRow(f.name))]),
   );
   schedule();
 }
@@ -292,15 +311,17 @@ async function submit() {
     return;
   }
   absorb(await call('state'));
+  // Columns of linked tables come through a view made for the chart.
+  if (r.view) toast(`The chart reads the new Data view ${r.view}.`);
   const caption = $('cc-caption').value.trim();
   close();
   if (cc.editId) {
     refreshChart(r.id);
     emit('charts-changed', r.id);
-    toast('Chart updated.');
+    if (!r.view) toast('Chart updated.');
   } else if (cc.keep) {
     emit('charts-changed', r.id);
-    toast('Chart saved. Use Insert into document to place it.');
+    if (!r.view) toast('Chart saved. Use Insert into document to place it.');
   } else {
     emit('show-workspace', 'document');
     editorCommands.chart(r.id, caption);

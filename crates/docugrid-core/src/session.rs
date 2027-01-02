@@ -1629,9 +1629,11 @@ impl<H: Host> Session<H> {
                 let label = format!("New view {}", name.trim());
                 reply(self.data_step(&label, |s| s.data_add_view(&input, &name, steps, pivot))?)
             }
-            Request::PivotFields { from, values_of } => {
-                reply(self.pivot_fields(&from, values_of.as_deref())?)
-            }
+            Request::PivotFields {
+                from,
+                values_of,
+                pivot,
+            } => reply(self.pivot_fields(&from, values_of.as_deref(), pivot.as_deref())?),
             Request::AddPivot {
                 from,
                 name,

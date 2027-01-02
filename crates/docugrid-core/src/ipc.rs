@@ -1688,6 +1688,10 @@ pub enum Request {
         /// Also list the values in this column, 50 at most, to filter by.
         #[serde(default)]
         values_of: Option<String>,
+        /// The pivot table on it that is to be changed: columns of linked
+        /// tables keep the names that they have there.
+        #[serde(default)]
+        pivot: Option<String>,
     },
     /// Make a pivot table: a Data view that sums up a table or view.
     /// `values` say what to work out: "Sum of Amount", "Count". Then

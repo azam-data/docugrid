@@ -38,6 +38,16 @@ export function usableLinks(view, id, columns) {
 }
 
 /**
+ * The heading over the columns of a linked table, as `pivot_fields` gives
+ * them: the table, what the way to it goes through, and whether its rows are
+ * summed up first.
+ */
+export function linkedHeading({ table, way, summed }) {
+  if (!table) return '';
+  return `From ${table}${way ? `, through ${way}` : ''} (linked${summed ? ', summed up first' : ''})`;
+}
+
+/**
  * Names for another table's columns in this table: the column's own name
  * when it is free, else "<table> <column>", then numbered. `taken` holds
  * the names in use, lower case, and gains the new ones.

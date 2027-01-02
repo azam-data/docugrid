@@ -7,7 +7,7 @@ import { detectedType, sampleValues, pickedSteps } from './pickcols.js';
 import { sqlEditor } from './sqledit.js';
 import { formatSql, tablesIn } from './sqltext.js';
 import { settingNames } from './settingsmodel.js';
-import { checkText, relatedNames, suggestPair, usableLinks } from './relations.js';
+import { checkText, linkedHeading, relatedNames, suggestPair, usableLinks } from './relations.js';
 
 const data = {
   view: null, // DataView
@@ -224,8 +224,10 @@ function stepText(s) {
     case 'join':
       return ['Merge', `${JOIN_KINDS[s.how] || s.how} · ${inputName(s.right)} on ${s.on.map((k) => (k.left === k.right ? k.left : `${k.left} = ${k.right}`)).join(', ')}`];
     case 'related': {
-      const r = data.view && (data.view.relationships || []).find((x) => x.id === s.relationship);
-      const from = r ? ` from ${inputName({ pipeline: s.reverse ? r.many : r.one })}` : ' (the link is gone)';
+      // The last link leads to the table.
+      const last = (s.then || []).at(-1) || s;
+      const r = data.view && (data.view.relationships || []).find((x) => x.id === last.relationship);
+      const from = r ? ` from ${inputName({ pipeline: last.reverse ? r.many : r.one })}` : ' (the link is gone)';
       return ['Related columns', `${s.columns.map((c) => c.as).join(', ')}${from}`];
     }
     case 'append':
@@ -706,6 +708,9 @@ const STEP_FORMS = {
   related: {
     label: 'Columns from a linked table',
     fields: (s) => {
+      if (isFarRelated(s)) {
+        return [h('p', { class: 'muted' }, 'This step goes through several links or sums up rows first. Change it in the pivot table builder, or as text in the Steps Editor.')];
+      }
       const here = data.rows ? data.rows.columns : [];
       const links = usableLinks(data.view, data.pipeline, here);
       const chosen = s ? links.find((l) => l.link === s.relationship && Boolean(l.reverse) === Boolean(s.reverse)) : links[0];
@@ -726,6 +731,7 @@ const STEP_FORMS = {
       return [caption('Linked table (Combine > Relationships)'), linkSel, cols];
     },
     build: (s) => {
+      if (isFarRelated(s)) return s;
       const here = data.rows ? data.rows.columns : [];
       const l = usableLinks(data.view, data.pipeline, here)[Number($('sf-link').value)];
       let picked = $('sf-rel-cols') ? chosenCols('sf-rel-cols') : [];
@@ -1009,6 +1015,8 @@ function pipelineLabel(p) {
 
 /** Number formats of a value field, by the names that `add_pivot` takes. */
 const PIVOT_FORMATS = { '': 'Format: not set', general: 'General', thousands: '1,234', number: '1,234.56', percent: '12.34%', taka: '৳1,234.56', accounting: '(1,234.56)' };
+/** The summaries of a linked table whose rows are summed up first. */
+const SUMMED_LABELS = { sum: 'Sum', count: 'Count', min: 'Min', max: 'Max' };
 const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', count_distinct: 'Distinct count', min: 'Min', max: 'Max', median: 'Median', standard_deviation: 'Standard deviation', variance: 'Variance', product: 'Product', first: 'First', last: 'Last' };
 // Each area has a letter and a colour: the field list's buttons and the
 // area boxes share them, so a field name keeps the room.
@@ -1074,6 +1082,9 @@ const LABEL_TESTS = {
   between: 'is between',
 };
 const VALUE_TESTS = Object.fromEntries(['>', '>=', '<', '<=', '=', '<>', 'between'].map((k) => [k, LABEL_TESTS[k]]));
+
+/** Whether a Related columns step is one that its form can't show. */
+const isFarRelated = (s) => Boolean(s && ((s.then || []).length || s.columns.some((c) => c.summary)));
 
 /** The column that a field of the pivot table is made from: "Date" for "Date by month". */
 function baseField(fields, name) {
@@ -1286,7 +1297,7 @@ async function pivotBuilder(edit = null) {
   });
   // The values in a field, ticked where `keep` has them (all without it).
   const listValues = async (item, keep = null) => {
-    const r = await call('pivot_fields', { from: pb.source, values_of: item.column });
+    const r = await call('pivot_fields', { from: pb.source, values_of: item.column, ...(editing ? { pivot: editing.id } : {}) });
     if (r.kind !== 'pivot_fields') return r.message || 'Could not list the values.';
     const kept = keep && new Set(keep.map((v) => JSON.stringify(v)));
     item.values = r.values;
@@ -1299,7 +1310,7 @@ async function pivotBuilder(edit = null) {
   const itemCache = new Map();
   const itemsOf = async (column) => {
     if (!itemCache.has(column)) {
-      const r = await call('pivot_fields', { from: pb.source, values_of: column });
+      const r = await call('pivot_fields', { from: pb.source, values_of: column, ...(editing ? { pivot: editing.id } : {}) });
       itemCache.set(column, r.kind === 'pivot_fields' ? r.values.map(valueText) : []);
     }
     return itemCache.get(column);
@@ -1540,7 +1551,7 @@ async function pivotBuilder(edit = null) {
                   draw();
                 },
               },
-              Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn)),
+              Object.entries(pb.fields.find((f) => f.name === item.column)?.summed ? SUMMED_LABELS : SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn)),
             ),
         formatSelect(item, label),
         showSelect(item, label, [...pb.rows, ...pb.cols].map((x) => x.column), itemsOf, draw),
@@ -1616,9 +1627,11 @@ async function pivotBuilder(edit = null) {
     fill(
       fieldList,
       pb.fields.length ? null : h('div', { class: 'muted' }, 'This source has no columns.'),
-      pb.fields.map(({ name: c, kind, table }, i) => [
+      pb.fields.map(({ name: c, kind, table, summed, ...rest }, i) => [
         // A heading before the first field of each linked table.
-        table && table !== pb.fields[i - 1]?.table ? h('div', { class: 'pb-group' }, `From ${table} (linked)`) : null,
+        table && linkedHeading({ table, summed, ...rest }) !== linkedHeading(pb.fields[i - 1] || {})
+          ? h('div', { class: 'pb-group' }, linkedHeading({ table, summed, ...rest }))
+          : null,
         h(
           'div',
           { class: 'pb-field', 'data-field': c },
@@ -1626,7 +1639,7 @@ async function pivotBuilder(edit = null) {
           h(
             'span',
             { class: 'pb-field-actions' },
-            AREAS.map(([key, title, letter]) => areaButton(key, title, letter, c, () => add(key, c))),
+            AREAS.filter(([key]) => key === 'values' || !summed).map(([key, title, letter]) => areaButton(key, title, letter, c, () => add(key, c))),
           ),
         ),
       ]),
@@ -1657,7 +1670,7 @@ async function pivotBuilder(edit = null) {
     if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
     Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [], calculated: [] });
     draw();
-    const r = await call('pivot_fields', { from: pb.source });
+    const r = await call('pivot_fields', { from: pb.source, ...(editing ? { pivot: editing.id } : {}) });
     if (r.kind !== 'pivot_fields') {
       fill(fieldList, h('div', { class: 'preview-warning' }, r.message || 'This source could not be read.'));
       return;

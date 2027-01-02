@@ -225,6 +225,11 @@ fn add_calculated(
     Ok(texts)
 }
 
+/// The names of the calculated fields in `texts`.
+fn calculated_names(texts: &[String]) -> Vec<String> {
+    texts.iter().map(|t| split_name(t).0.to_owned()).collect()
+}
+
 /// The columns of the source itself, which can be grouped.
 fn ungrouped(fields: &[Field]) -> Vec<Column> {
     let own: Vec<Field> = fields
@@ -632,7 +637,13 @@ impl<H: Host> Session<H> {
     }
 
     /// The columns to use and, when asked, the values in one of them.
-    pub(super) fn pivot_fields(&mut self, from: &str, values_of: Option<&str>) -> Result<Response> {
+    pub(super) fn pivot_fields(
+        &mut self,
+        from: &str,
+        values_of: Option<&str>,
+        pivot: Option<&str>,
+    ) -> Result<Response> {
+        let pivot = pivot.map(|p| self.pivot_called(p)).transpose()?;
         let Some(id) = self.find_view(from) else {
             // A Calc table that is no source yet: add_pivot makes it one.
             let table = self.doc.calc.table(from.trim());
@@ -640,7 +651,7 @@ impl<H: Host> Session<H> {
             if values_of.is_some() {
                 return self.on_trial(|s| {
                     s.pivot_source(from)?;
-                    s.pivot_fields(from, values_of)
+                    s.pivot_fields(from, values_of, None)
                 });
             }
             let columns = calc_columns(&self.doc.calc, table);
@@ -658,7 +669,11 @@ impl<H: Host> Session<H> {
                 more: false,
             });
         };
-        let fields = self.fields_of(&id, &[], &[])?;
+        let (saved, spoken) = pivot.map_or_else(Default::default, |p| {
+            let layout = p.pivot.unwrap_or_default();
+            (p.steps, calculated_names(&layout.calculated))
+        });
+        let fields = self.fields_of(&id, &saved, &spoken)?;
         let (values, more) = match values_of {
             Some(column) => {
                 // Those of a grouping too: "Date by month".
@@ -713,22 +728,20 @@ impl<H: Host> Session<H> {
         })
     }
 
-    pub(super) fn change_pivot(&mut self, pivot: &str, ask: PivotAsk) -> Result<Response> {
-        let id = self.find_view(pivot);
+    /// The pivot table called `name`.
+    fn pivot_called(&self, name: &str) -> Result<Pipeline> {
         let q = &self.doc.queries;
-        let old = id
-            .and_then(|id| q.pipeline(&id))
-            .filter(|p| p.pivot.is_some());
-        let Some(old) = old.cloned() else {
+        let found = self.find_view(name).and_then(|id| q.pipeline(&id));
+        found.filter(|p| p.pivot.is_some()).cloned().ok_or_else(|| {
             let pivots = q.pipelines.iter().filter(|p| p.pivot.is_some());
             let names: Vec<String> = pivots.map(|p| table_label(q, &p.id)).collect();
-            return Err(no_such(
-                "pivot table",
-                pivot.trim(),
-                "Pivot tables here",
-                &names,
-            ));
-        };
+            no_such("pivot table", name.trim(), "Pivot tables here", &names)
+        })
+    }
+
+    pub(super) fn change_pivot(&mut self, pivot: &str, ask: PivotAsk) -> Result<Response> {
+        let old = self.pivot_called(pivot)?;
+        let q = &self.doc.queries;
         let was = table_label(q, &old.id);
         self.file_step(&format!("Change {was}"), Copies::NoCalc, |s| {
             let source = match (&ask.from, &old.input) {
@@ -857,8 +870,10 @@ impl<H: Host> Session<H> {
         was: PivotLayout,
     ) -> Result<Response> {
         let saved = self.doc.queries.pipeline(id).map(|p| p.steps.clone());
-        let spoken = was.calculated.iter().chain(ask.calculated.iter().flatten());
-        let spoken: Vec<String> = spoken.map(|t| split_name(t).0.to_owned()).collect();
+        let mut spoken = calculated_names(&was.calculated);
+        spoken.extend(calculated_names(
+            ask.calculated.as_deref().unwrap_or_default(),
+        ));
         let mut fields = self.fields_of(&source, &saved.unwrap_or_default(), &spoken)?;
         let mut notes = Vec::new();
         let calculated = add_calculated(&ask, &was, &mut fields, &mut notes)?;
