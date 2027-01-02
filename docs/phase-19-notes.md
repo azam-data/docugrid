@@ -122,7 +122,7 @@ The plan: `roadmap-v2.md`, "Phases 18 and 19: Pivots".
 - **Small AI tools:** `pivot_rows` is no tool of its own there, for room; `run_command` takes it.
 - **A stand-in for the data engine** (project folder's `.task-notes`, this session): the app's own SQL, compiled by the app's own code, run in
   PostgreSQL 16. All of `core/tests/pivot.rs` passes with it, sessions 1 and 2 included, and the window in jsdom runs against the real app.
-  DuckDB itself has still not run it. Start there for sessions 4 and 5: its `working-notes.md` says how.
+  DuckDB itself has still not run it. It found a wrong expected text of session 1 (the example of `change_pivot`), now right. Start there for sessions 4 and 5: its `working-notes.md` says how.
 
 ## Limits of session 3
 
