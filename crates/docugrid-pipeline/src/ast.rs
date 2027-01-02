@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::PipelineError;
+use crate::arrange::Arrange;
 use crate::names::{ColumnName, Id};
 use crate::source::Source;
 
@@ -178,6 +179,14 @@ pub struct PivotLayout {
     /// after those of the groups that it is in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub closed: Vec<Vec<String>>,
+    /// The order of its fields, each as the pivot commands take it: "Branch
+    /// by Sum of Amount", "Month descending".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sort: Vec<String>,
+    /// What is kept, each as the pivot commands take it: "Branch top 10 by
+    /// Sum of Amount", "Branch contains Dhaka".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<String>,
 }
 
 /// How a pivot table's row labels stand in the report.
@@ -258,6 +267,14 @@ impl PivotLayout {
                 return Err(bad("too many kept values"));
             }
             f.keep.iter().try_for_each(|v| v.validate(limits))?;
+        }
+        for list in [&self.sort, &self.conditions] {
+            let long = |t: &String| {
+                t.chars().count() > limits.max_text_value_chars || t.chars().any(char::is_control)
+            };
+            if list.len() > limits.max_list_items || list.iter().any(long) {
+                return Err(bad("its order or conditions are too long"));
+            }
         }
         for path in &self.closed {
             if path.is_empty()
@@ -486,6 +503,12 @@ pub enum Function {
     /// The part of a text that matches a pattern; the second argument is a
     /// text literal (RE2 regular expression). Empty when nothing matches.
     ExtractPattern,
+    /// The Sunday that a date's week starts with (1 argument).
+    WeekStart,
+    /// The range that a number is in, as "100 to 200": from the first number
+    /// up to the second, without it. The second argument is the size of the
+    /// ranges, a number above 0.
+    NumberRange,
 }
 
 /// A scalar expression (calculated columns, conditions).
@@ -921,6 +944,10 @@ pub enum Step {
         /// stays last.
         #[serde(default, skip_serializing_if = "is_false")]
         subtotals_on_top: bool,
+        /// The order of the rows, and which are kept; left out, all of them
+        /// as the engine gives them (with totals, by their labels).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arrange: Option<Arrange>,
     },
     /// Join another source or pipeline.
     Join {
@@ -978,6 +1005,9 @@ pub enum Step {
         /// How the first summary's values are shown; left out, as they are.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         show: Option<ShowAs>,
+        /// The order of the rows, and which are kept, as in a Group step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arrange: Option<Arrange>,
     },
     /// Remove duplicate rows.
     Distinct,
@@ -1371,7 +1401,7 @@ impl Pipeline {
     }
 }
 
-fn step_err(reason: impl Into<String>) -> PipelineError {
+pub(crate) fn step_err(reason: impl Into<String>) -> PipelineError {
     PipelineError::Step {
         pipeline: String::new(),
         step: 0,
@@ -1394,7 +1424,7 @@ fn check_list<T>(
     Ok(())
 }
 
-fn check_unique<'a>(
+pub(crate) fn check_unique<'a>(
     names: impl IntoIterator<Item = &'a ColumnName>,
     what: &str,
 ) -> Result<(), PipelineError> {
@@ -1429,9 +1459,17 @@ impl Step {
                 check_unique(renames.iter().map(|r| &r.to), "new names")
             }
             Step::CalculatedColumn { expr, .. } => expr.validate(limits),
-            Step::Group { by, aggregates, .. } => {
+            Step::Group {
+                by,
+                aggregates,
+                arrange,
+                ..
+            } => {
                 check_list(by, "group columns", 0, limits)?;
                 check_list(aggregates, "aggregates", 1, limits)?;
+                if let Some(a) = arrange {
+                    a.validate(by, aggregates.len(), limits)?;
+                }
                 for a in aggregates {
                     check_agg(a.function, a.column.as_ref())?;
                     if let Some(show) = &a.show {
@@ -1461,8 +1499,12 @@ impl Step {
                 measures,
                 total_names,
                 show,
+                arrange,
                 ..
             } => {
+                if let Some(a) = arrange {
+                    a.validate(rows, 1 + measures.len(), limits)?;
+                }
                 let fields: Vec<&ColumnName> = rows.iter().chain([pivot_column]).collect();
                 let shows = std::iter::once((*function, show))
                     .chain(measures.iter().map(|m| (m.function, &m.show)));
@@ -1735,6 +1777,11 @@ impl Expr {
                         }
                     }
                 }
+                if *function == Function::NumberRange && range_size(args).is_none() {
+                    return Err(step_err(
+                        "Number range's second argument is a number above 0",
+                    ));
+                }
                 args.iter().try_for_each(|a| a.walk(b, depth + 1))
             }
             Expr::Case { when, otherwise } => {
@@ -1749,12 +1796,27 @@ impl Expr {
     }
 }
 
+/// The size of the ranges that a Number range function is asked for.
+#[allow(clippy::cast_precision_loss)]
+pub(crate) fn range_size(args: &[Expr]) -> Option<f64> {
+    let size = match args.get(1) {
+        Some(Expr::Literal {
+            value: Value::Int(n),
+        }) => *n as f64,
+        Some(Expr::Literal {
+            value: Value::Float(n),
+        }) => *n,
+        _ => return None,
+    };
+    (size.is_finite() && size > 0.0).then_some(size)
+}
+
 impl Function {
     /// Minimum and maximum argument counts.
     #[must_use]
     pub fn arity(self) -> (usize, usize) {
         match self {
-            Function::Round | Function::ExtractPattern => (2, 2),
+            Function::Round | Function::ExtractPattern | Function::NumberRange => (2, 2),
             Function::Concat | Function::Coalesce => (1, 32),
             _ => (1, 1),
         }

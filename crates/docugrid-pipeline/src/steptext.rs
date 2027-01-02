@@ -31,6 +31,7 @@ use sqlparser::dialect::DuckDbDialect;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::Token;
 
+use crate::arrange::{Arrange, FieldOrder, KeepItems, KeepTest, OrderBy};
 use crate::ast::{
     Aggregate, AggregateColumn, BinaryOp, CaseBranch, CompareOp, Condition, DateValue, Expr,
     Function, GroupTotals, Input, JoinColumn, JoinKey, JoinKind, Limits, PivotMeasure, PivotValue,
@@ -134,6 +135,7 @@ const SQL_WORDS: &[&str] = &[
     "INNER",
     "LEFT",
     "RIGHT",
+    "KEEP",
     "FULL",
     "ASOF",
     "CAST",
@@ -167,6 +169,65 @@ fn totals_text(totals: GroupTotals, on_top: bool) -> Option<String> {
         (GroupTotals::Subtotals, true) => "WITH SUBTOTALS ON TOP",
     };
     Some(text.to_owned())
+}
+
+/// The order of the rows and which are kept: `ORDER Branch BY SUMMARY 1 DESC`,
+/// `KEEP Branch TOP 10 BY SUMMARY 1, Branch WHERE SUMMARY 1 > 1000`.
+fn arrange_text(arrange: Option<&Arrange>) -> Result<Vec<String>, String> {
+    let Some(a) = arrange else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let order = a.order.iter().map(|o| {
+        let by = match o.by {
+            OrderBy::Label => "LABEL".to_owned(),
+            OrderBy::Calendar => "CALENDAR".to_owned(),
+            OrderBy::Ranges => "RANGES".to_owned(),
+            OrderBy::Summary(n) => format!("SUMMARY {n}"),
+        };
+        let last = if o.descending { " DESC" } else { "" };
+        format!("{} BY {by}{last}", name(&o.field))
+    });
+    let order: Vec<String> = order.collect();
+    if !order.is_empty() {
+        out.push(format!("ORDER {}", order.join(", ")));
+    }
+    let keep = a.keep.iter().map(|k| {
+        let (field, n) = (name(&k.field), k.summary);
+        Ok(match &k.test {
+            KeepTest::Top(count) => format!("{field} TOP {count} BY SUMMARY {n}"),
+            KeepTest::Bottom(count) => format!("{field} BOTTOM {count} BY SUMMARY {n}"),
+            KeepTest::Is { op, value: v } => format!(
+                "{field} WHERE SUMMARY {n} {} {}",
+                compare_sign(*op),
+                value(&Value::Float(*v))?
+            ),
+            KeepTest::Between { from, to } => format!(
+                "{field} WHERE SUMMARY {n} BETWEEN {} AND {}",
+                value(&Value::Float(*from))?,
+                value(&Value::Float(*to))?
+            ),
+        })
+    });
+    let keep: Vec<String> = keep.collect::<Result<_, String>>()?;
+    if !keep.is_empty() {
+        out.push(format!("KEEP {}", keep.join(", ")));
+    }
+    Ok(out)
+}
+
+const COMPARE_SIGNS: [(CompareOp, &str); 6] = [
+    (CompareOp::Eq, "="),
+    (CompareOp::Ne, "<>"),
+    (CompareOp::Lt, "<"),
+    (CompareOp::Le, "<="),
+    (CompareOp::Gt, ">"),
+    (CompareOp::Ge, ">="),
+];
+
+fn compare_sign(op: CompareOp) -> &'static str {
+    let found = COMPARE_SIGNS.iter().find(|(o, _)| *o == op);
+    found.map_or("=", |(_, sign)| sign)
 }
 
 /// Longest step kept on one line when written; a longer one puts each
@@ -314,6 +375,8 @@ fn function_name(f: Function) -> &'static str {
         Function::MonthName => "MONTH_NAME",
         Function::WeekdayName => "WEEKDAY_NAME",
         Function::ExtractPattern => "EXTRACT_PATTERN",
+        Function::WeekStart => "WEEK_START",
+        Function::NumberRange => "NUMBER_RANGE",
     }
 }
 
@@ -342,6 +405,8 @@ const ALL_FUNCTIONS: &[Function] = &[
     Function::MonthName,
     Function::WeekdayName,
     Function::ExtractPattern,
+    Function::WeekStart,
+    Function::NumberRange,
 ];
 
 fn function_by_name(upper: &str) -> Option<Function> {
@@ -624,6 +689,7 @@ impl Writer<'_> {
                 aggregates,
                 totals,
                 subtotals_on_top,
+                arrange,
             } => {
                 let head = if by.is_empty() {
                     "GROUP:".to_owned()
@@ -641,6 +707,7 @@ impl Writer<'_> {
                     ));
                 }
                 out.extend(totals_text(*totals, *subtotals_on_top));
+                out.extend(arrange_text(arrange.as_ref())?);
                 out
             }
             Step::Join {
@@ -692,6 +759,7 @@ impl Writer<'_> {
                 subtotals_on_top,
                 total_names,
                 show,
+                arrange,
             } => {
                 let vs = values
                     .iter()
@@ -721,6 +789,7 @@ impl Writer<'_> {
                     out.push(format!("ROWS {}", names(rows)));
                 }
                 out.extend(totals_text(*totals, *subtotals_on_top));
+                out.extend(arrange_text(arrange.as_ref())?);
                 out
             }
             Step::Window {
@@ -1132,6 +1201,106 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The order of the rows and which are kept, if given.
+    fn arrange(&mut self) -> R<Option<Arrange>> {
+        let mut a = Arrange::default();
+        if self.word("ORDER") {
+            loop {
+                let field = self.column()?;
+                self.expect_word("BY")?;
+                let by = if self.word("LABEL") {
+                    OrderBy::Label
+                } else if self.word("CALENDAR") {
+                    OrderBy::Calendar
+                } else if self.word("RANGES") {
+                    OrderBy::Ranges
+                } else {
+                    OrderBy::Summary(self.summary()?)
+                };
+                let descending = self.word("DESC");
+                a.order.push(FieldOrder {
+                    field,
+                    by,
+                    descending,
+                });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        if self.word("KEEP") {
+            loop {
+                let field = self.column()?;
+                let few: Option<fn(u32) -> KeepTest> = if self.word("TOP") {
+                    Some(KeepTest::Top)
+                } else if self.word("BOTTOM") {
+                    Some(KeepTest::Bottom)
+                } else {
+                    None
+                };
+                let (summary, test) = if let Some(few) = few {
+                    let count = self.amount()?;
+                    self.expect_word("BY")?;
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let count = count.clamp(0.0, f64::from(u32::MAX)) as u32;
+                    (self.summary()?, few(count))
+                } else {
+                    self.expect_word("WHERE")?;
+                    let summary = self.summary()?;
+                    let test = if self.word("BETWEEN") {
+                        let from = self.amount()?;
+                        self.expect_word("AND")?;
+                        KeepTest::Between {
+                            from,
+                            to: self.amount()?,
+                        }
+                    } else {
+                        let op = match self.p.next_token().token {
+                            Token::Eq => CompareOp::Eq,
+                            Token::Neq => CompareOp::Ne,
+                            Token::Lt => CompareOp::Lt,
+                            Token::LtEq => CompareOp::Le,
+                            Token::Gt => CompareOp::Gt,
+                            Token::GtEq => CompareOp::Ge,
+                            t => return Err(format!("expected a sign such as >, found \"{t}\"")),
+                        };
+                        KeepTest::Is {
+                            op,
+                            value: self.amount()?,
+                        }
+                    };
+                    (summary, test)
+                };
+                a.keep.push(KeepItems {
+                    field,
+                    summary,
+                    test,
+                });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        Ok((!a.is_empty()).then_some(a))
+    }
+
+    /// `SUMMARY 2`: one of the step's summaries.
+    fn summary(&mut self) -> R<usize> {
+        self.expect_word("SUMMARY")?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Ok(self.amount()?.max(0.0) as usize)
+    }
+
+    /// A number.
+    #[allow(clippy::cast_precision_loss)]
+    fn amount(&mut self) -> R<f64> {
+        match self.literal()? {
+            Value::Int(n) => Ok(n as f64),
+            Value::Float(n) => Ok(n),
+            _ => Err("expected a number".into()),
+        }
+    }
+
     fn expect_word(&mut self, w: &str) -> R<()> {
         if self.word(w) {
             Ok(())
@@ -1416,11 +1585,13 @@ impl<'a> Reader<'a> {
                 }
             }
             let (totals, subtotals_on_top) = self.totals();
+            let arrange = self.arrange()?;
             return Ok(Step::Group {
                 by,
                 aggregates,
                 totals,
                 subtotals_on_top,
+                arrange,
             });
         }
         if self.word("JOIN") {
@@ -1521,6 +1692,7 @@ impl<'a> Reader<'a> {
                 Vec::new()
             };
             let (totals, subtotals_on_top) = self.totals();
+            let arrange = self.arrange()?;
             return Ok(Step::Pivot {
                 rows,
                 pivot_column,
@@ -1532,6 +1704,7 @@ impl<'a> Reader<'a> {
                 subtotals_on_top,
                 total_names,
                 show,
+                arrange,
             });
         }
         if self.word("DISTINCT") {

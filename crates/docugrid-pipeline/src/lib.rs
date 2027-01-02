@@ -13,6 +13,7 @@
 //! This crate is pure Rust with no I/O; the sandboxed worker
 //! (`dgd-dataworker`) compiles and runs the queries.
 
+mod arrange;
 mod ast;
 mod compile;
 mod error;
@@ -23,6 +24,10 @@ pub mod sql;
 pub mod steptext;
 mod trust;
 
+pub use arrange::{
+    Arrange, BELOW, FieldOrder, KeepItems, KeepTest, MAX_TOP, OrderBy, month_place, range_label,
+    range_number, range_start,
+};
 pub use ast::{
     Aggregate, AggregateColumn, BinaryOp, Cardinality, CaseBranch, ChangeEntry, CompareOp,
     Condition, DATA_QUERIES_VERSION, DataQueries, DateValue, Expr, Function, GroupTotals, Input,

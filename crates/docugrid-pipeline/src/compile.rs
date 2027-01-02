@@ -18,9 +18,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::PipelineError;
+use crate::arrange::{
+    Arrange, KeepTest, OrderBy, month_place_sql, range_decimals, range_label_sql, range_start_sql,
+};
 use crate::ast::{
     Aggregate, BinaryOp, CompareOp, Condition, DataQueries, Expr, Function, GroupTotals, Input,
-    JoinKind, Limits, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, value_text,
+    JoinKind, Limits, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, range_size, value_text,
 };
 use crate::names::{ColumnName, Id, quote_ident};
 use crate::source::{Source, SourceKind};
@@ -419,8 +422,10 @@ impl Compiler<'_> {
                 aggregates,
                 totals,
                 subtotals_on_top,
+                arrange,
             } => {
-                if aggregates.iter().any(|a| a.show.is_some()) {
+                let arrange = arrange.as_ref().filter(|a| !a.is_empty());
+                if arrange.is_some() || aggregates.iter().any(|a| a.show.is_some()) {
                     let cells = aggregates.iter().enumerate().map(|(k, a)| Cell {
                         sql: agg_sql(a.function, a.column.as_ref().map(ColumnName::quoted)),
                         name: &a.name,
@@ -437,6 +442,7 @@ impl Compiler<'_> {
                         totals: *totals,
                         on_top: *subtotals_on_top,
                         raw_order: false,
+                        arrange,
                     };
                     return self.shown(&shown, prev);
                 }
@@ -535,10 +541,13 @@ impl Compiler<'_> {
                 subtotals_on_top,
                 total_names,
                 show,
+                arrange,
             } => {
                 let shows =
                     std::iter::once(show.as_ref()).chain(measures.iter().map(|m| m.show.as_ref()));
-                if shows.clone().any(|s| s.is_some()) {
+                if arrange.as_ref().is_some_and(|a| !a.is_empty())
+                    || shows.clone().any(|s| s.is_some())
+                {
                     return self.shown_pivot(step, prev, &shows.collect::<Vec<_>>());
                 }
                 let mut cols = labels(rows, *totals);
@@ -738,6 +747,7 @@ impl Compiler<'_> {
             totals,
             subtotals_on_top,
             total_names,
+            arrange,
             ..
         } = step
         else {
@@ -799,6 +809,7 @@ impl Compiler<'_> {
             totals: *totals,
             on_top: *subtotals_on_top,
             raw_order: true,
+            arrange: arrange.as_ref().filter(|a| !a.is_empty()),
         };
         self.shown(&shown, prev)
     }
@@ -850,7 +861,8 @@ impl Compiler<'_> {
         let level = |l: usize| n - l;
         // The value of column `x` in the row of level `l` that the row
         // belongs to (its group at that level).
-        let at_level = |x: &str, l: usize| {
+        // (`only`: the rows it is read from).
+        let within = |only: &str, x: &str, l: usize| {
             let mut part = Vec::new();
             for i in 0..l {
                 part.push(s.by[i].quoted());
@@ -861,12 +873,85 @@ impl Compiler<'_> {
             } else {
                 format!("PARTITION BY {}", part.join(", "))
             };
-            format!(
-                "max(CASE WHEN {up} = {} THEN {x} END) OVER ({over})",
-                level(l)
-            )
+            format!("max(CASE WHEN {only} THEN {x} END) OVER ({over})")
         };
+        let at_level = |x: &str, l: usize| within(&format!("{up} = {}", level(l)), x, l);
         let share = |x: &str, of: &str| format!("CAST({x} AS DOUBLE) / NULLIF({of}, 0)");
+        // Summary `k` (1 for the first) of all the columns of a row.
+        let summary = |k: usize| match &s.pivot_column {
+            Some(_) => t(k - 1),
+            None => v(k - 1),
+        };
+        let place = |c: &ColumnName| s.by.iter().position(|b| b == c);
+        let keep = s.arrange.map_or(&[][..], |a| &a.keep);
+        // For each label kept by its place among those of its group: that
+        // place, in the row of its own, then in all the rows inside it.
+        let mut ranks = Vec::new();
+        let mut spread = Vec::new();
+        for (m, k) in keep.iter().enumerate() {
+            let Some(i) = place(&k.field) else { continue };
+            let x = summary(k.summary);
+            let value = match k.test {
+                KeepTest::Top(_) | KeepTest::Bottom(_) => {
+                    let dir = if matches!(k.test, KeepTest::Top(_)) {
+                        "DESC"
+                    } else {
+                        "ASC"
+                    };
+                    let mut part = rolled.clone();
+                    part.extend(s.by[..i].iter().map(ColumnName::quoted));
+                    ranks.push(format!(
+                        "CASE WHEN {up} = {} AND {x} IS NOT NULL THEN rank() OVER (PARTITION BY {} \
+                         ORDER BY {x} {dir} NULLS LAST) END AS \"__dg_q{m}\"",
+                        level(i + 1),
+                        part.join(", ")
+                    ));
+                    format!("\"__dg_q{m}\"")
+                }
+                _ => x,
+            };
+            spread.push(format!("{} AS \"__dg_w{m}\"", at_level(&value, i + 1)));
+        }
+        for (i, c) in s.by.iter().enumerate() {
+            if let Some(OrderBy::Summary(k)) =
+                s.arrange.and_then(|a| a.order_of(c)).map(|o| o.by)
+            {
+                spread.push(format!("{} AS \"__dg_o{i}\"", at_level(&summary(k), i + 1)));
+            }
+        }
+        for more in [ranks, spread] {
+            if !more.is_empty() {
+                body = format!("SELECT *, {} FROM ({body}) AS \"__dg_l\"", more.join(", "));
+            }
+        }
+        // What the labels of field `i` are put in order by; `raw` is the label.
+        let keys_of = |i: usize, raw: &str| -> Vec<String> {
+            let Some(o) = s.arrange.and_then(|a| a.order_of(&s.by[i])) else {
+                return vec![if s.totals == GroupTotals::None || s.raw_order {
+                    raw.to_owned()
+                } else {
+                    format!("CAST({raw} AS VARCHAR)")
+                }];
+            };
+            let dir = if o.descending { "DESC" } else { "ASC" };
+            let first = match o.by {
+                OrderBy::Label => None,
+                OrderBy::Calendar => Some(month_place_sql(raw)),
+                OrderBy::Ranges => Some(range_start_sql(raw)),
+                OrderBy::Summary(_) => Some(format!("\"__dg_o{i}\"")),
+            };
+            // Labels alike in a summary go by name.
+            let last = if matches!(o.by, OrderBy::Summary(_)) {
+                "ASC"
+            } else {
+                dir
+            };
+            let first = first.map(|k| format!("{k} {dir} NULLS LAST"));
+            first
+                .into_iter()
+                .chain([format!("{raw} {last} NULLS LAST")])
+                .collect()
+        };
         let mut mid: Vec<String> = vec!["*".to_owned()];
         // The labels as they are, to sort by (a label of the same name is text).
         for (i, c) in s.by.iter().enumerate() {
@@ -913,18 +998,18 @@ impl Compiler<'_> {
                     if let Some(j) = s.by.iter().position(|b| b == field) {
                         // A row field: the rows before it, the others alike, in
                         // the order that the rows are put in below.
-                        let q = field.quoted();
-                        let key = if s.totals == GroupTotals::None || s.raw_order {
-                            q
+                        let key = keys_of(j, &field.quoted()).join(", ");
+                        let end = if key.ends_with("NULLS LAST") {
+                            ""
                         } else {
-                            format!("CAST({q} AS VARCHAR)")
+                            " NULLS LAST"
                         };
                         let others = s.by.iter().enumerate().filter(|(i, _)| *i != j);
                         let mut part: Vec<String> = others.map(|(_, b)| b.quoted()).collect();
                         part.extend(rolled.iter().cloned());
                         format!(
-                            "CASE WHEN {} = 0 THEN sum({x}) OVER (PARTITION BY {} ORDER BY {key} \
-                             NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) END",
+                            "CASE WHEN {} = 0 THEN sum({x}) OVER (PARTITION BY {} ORDER BY {key}\
+                             {end} ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) END",
                             g(j),
                             part.join(", ")
                         )
@@ -994,7 +1079,41 @@ impl Compiler<'_> {
             };
             mid.push(format!("{out} AS \"__dg_s{k}\""));
         }
-        let mid = format!("SELECT {} FROM ({body}) AS \"__dg_a\"", mid.join(", "));
+        let mut mid = format!("SELECT {} FROM ({body}) AS \"__dg_a\"", mid.join(", "));
+        // Left out only now, when every total and share is worked out.
+        let mut kept = Vec::new();
+        for (m, k) in keep.iter().enumerate() {
+            let Some(i) = place(&k.field) else { continue };
+            let w = format!("\"__dg_w{m}\"");
+            let passes = match k.test {
+                KeepTest::Top(n) | KeepTest::Bottom(n) => format!("{w} <= {n}"),
+                KeepTest::Is { op, value } => {
+                    format!("{w} {} {}", sign(op), self.param(&Value::Float(value))?)
+                }
+                KeepTest::Between { from, to } => format!(
+                    "{w} BETWEEN {} AND {}",
+                    self.param(&Value::Float(from))?,
+                    self.param(&Value::Float(to))?
+                ),
+            };
+            kept.push(format!("({} = 1 OR coalesce({passes}, FALSE))", g(i)));
+        }
+        if !kept.is_empty() {
+            mid = format!(
+                "SELECT *, ({}) AS \"__dg_k\" FROM ({mid}) AS \"__dg_c\"",
+                kept.join(" AND ")
+            );
+            // A group with none of its rows left goes too.
+            let mut case = format!("CASE {up}");
+            for l in 1..n {
+                let inside = within(&format!("{up} = 0 AND \"__dg_k\""), "1", l);
+                let _ = write!(case, " WHEN {} THEN {inside}", level(l));
+            }
+            case.push_str(" ELSE 1 END");
+            if n > 1 {
+                mid = format!("SELECT *, {case} AS \"__dg_h\" FROM ({mid}) AS \"__dg_d\"");
+            }
+        }
         // The rows asked for, with their labels, in order.
         let mut cols: Vec<String> =
             s.by.iter()
@@ -1023,20 +1142,22 @@ impl Compiler<'_> {
                 GroupTotals::Grand => {
                     let _ = write!(out, " WHERE {up} IN (0, {n})");
                 }
-                GroupTotals::Subtotals => {}
+                GroupTotals::Subtotals => out.push_str(" WHERE TRUE"),
             }
-            if s.totals != GroupTotals::None {
+            if !kept.is_empty() {
+                out.push_str(" AND \"__dg_k\"");
+                if n > 1 {
+                    out.push_str(" AND \"__dg_h\" = 1");
+                }
+            }
+            if s.totals != GroupTotals::None || s.arrange.is_some() {
                 let keys: Vec<String> =
                     s.by.iter()
                         .enumerate()
                         .map(|(i, _)| {
                             let first = if s.on_top && i > 0 { " DESC" } else { "" };
                             let raw = format!("\"__dg_r{i}\"");
-                            let key = if s.raw_order {
-                                raw
-                            } else {
-                                format!("CAST({raw} AS VARCHAR)")
-                            };
+                            let key = keys_of(i, &raw).join(", ");
                             format!("{}{first}, {key}", g(i))
                         })
                         .collect();
@@ -1112,6 +1233,14 @@ impl Compiler<'_> {
             // An integer 0..=12 validated above; inline so DuckDB sees a constant scale.
             return Ok(format!("round({x}, {digits})"));
         }
+        if f == Function::NumberRange {
+            let size = range_size(args).ok_or_else(|| {
+                PipelineError::Value("Number range needs a size above 0".into())
+            })?;
+            let x = self.expr(&args[0])?;
+            let p = self.expr(&args[1])?;
+            return Ok(range_label_sql(&x, &p, range_decimals(size)));
+        }
         let a = args
             .iter()
             .map(|e| self.expr(e))
@@ -1141,7 +1270,13 @@ impl Compiler<'_> {
             Function::MonthEnd => format!("last_day(TRY_CAST({one} AS DATE))"),
             Function::MonthName => format!("monthname(TRY_CAST({one} AS DATE))"),
             Function::WeekdayName => format!("dayname(TRY_CAST({one} AS DATE))"),
-            Function::Round | Function::ExtractPattern => unreachable_round(),
+            // `dayofweek` is 0 on a Sunday.
+            Function::WeekStart => format!(
+                "CAST(TRY_CAST({one} AS DATE) - CAST(dayofweek(TRY_CAST({one} AS DATE)) AS INTEGER) AS DATE)"
+            ),
+            Function::Round | Function::ExtractPattern | Function::NumberRange => {
+                unreachable_round()
+            }
         })
     }
 
@@ -1152,15 +1287,7 @@ impl Compiler<'_> {
             Condition::Not { condition } => format!("(NOT {})", self.cond(condition)?),
             Condition::Compare { left, op, right } => {
                 let (l, r) = (self.expr(left)?, self.expr(right)?);
-                let op = match op {
-                    CompareOp::Eq => "=",
-                    CompareOp::Ne => "<>",
-                    CompareOp::Lt => "<",
-                    CompareOp::Le => "<=",
-                    CompareOp::Gt => ">",
-                    CompareOp::Ge => ">=",
-                };
-                format!("({l} {op} {r})")
+                format!("({l} {} {r})", sign(*op))
             }
             Condition::IsNull { expr, null } => {
                 let e = self.expr(expr)?;
@@ -1260,6 +1387,19 @@ struct Shown<'a> {
     on_top: bool,
     /// Order the labels by the column itself (as a Pivot step does), not as text.
     raw_order: bool,
+    /// The order asked for, and which rows are kept.
+    arrange: Option<&'a Arrange>,
+}
+
+fn sign(op: CompareOp) -> &'static str {
+    match op {
+        CompareOp::Eq => "=",
+        CompareOp::Ne => "<>",
+        CompareOp::Lt => "<",
+        CompareOp::Le => "<=",
+        CompareOp::Gt => ">",
+        CompareOp::Ge => ">=",
+    }
 }
 
 fn unreachable_round() -> String {
