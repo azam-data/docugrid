@@ -25821,7 +25821,11 @@
   var AGGREGATES = ["sum", "average", "count", "count_distinct", "min", "max", "median", "standard_deviation", "variance", "product", "first", "last"];
   var TOTALS = { none: "No totals", grand: "Grand total row", subtotals: "Subtotals and grand total" };
   var FORMS = { tabular: "Tabular: a column for each field", outline: "Outline: a row for each group’s name", compact: "Compact: all labels in one column" };
-  var totalsText = (s) => [s.totals && s.totals !== "none" ? TOTALS[s.totals] + (s.subtotals_on_top ? ", subtotals on top" : "") : "", s.total_names && s.total_names.length ? "Total column" : ""].filter(Boolean).map((t) => ` · ${t}`).join("");
+  function keepArrange(step2, old, rows2) {
+    const named2 = [...old?.arrange?.order || [], ...old?.arrange?.keep || []].map((x) => x.field);
+    if (named2.length && named2.every((f) => rows2.includes(f))) step2.arrange = old.arrange;
+  }
+  var totalsText = (s) => [s.totals && s.totals !== "none" ? TOTALS[s.totals] + (s.subtotals_on_top ? ", subtotals on top" : "") : "", s.total_names && s.total_names.length ? "Total column" : "", s.arrange?.order ? "in an order of its own" : "", s.arrange?.keep ? "some labels left out" : ""].filter(Boolean).map((t) => ` · ${t}`).join("");
   function inputName(input2) {
     if (!input2 || !data.view) return "another source";
     const id = input2.pipeline || input2.source;
@@ -26158,6 +26162,7 @@
         const step2 = { op: "group", by: chosenCols("sf-cols"), aggregates: [agg, ...s ? s.aggregates.slice(1) : []] };
         if ($("sf-totals").value !== "none") step2.totals = $("sf-totals").value;
         if (step2.totals === "subtotals" && s && s.subtotals_on_top) step2.subtotals_on_top = true;
+        keepArrange(step2, s, step2.by);
         return step2;
       }
     },
@@ -26389,6 +26394,7 @@
           step2.totals = old.totals;
           if (old.subtotals_on_top) step2.subtotals_on_top = true;
         }
+        keepArrange(step2, old, step2.rows || []);
         if (old && old.total_names && old.total_names.length) step2.total_names = old.total_names.slice(0, 1 + (step2.measures || []).length);
         return step2;
       }

@@ -1876,22 +1876,22 @@ A new view on another pipeline's output, with its own name and steps (the pivot 
 
 ### add_pivot
 
-Make a pivot table: a Data view that sums up a table or view. `values` say what to work out: "Sum of Amount", "Count". Then `data_send_to_calc`, with its `view`, makes a table of it for the report.
+Make a pivot table: a Data view that sums up a table or view. `values` say what to work out: "Sum of Amount", "Count". Then `data_send_to_calc`, with its `view`, makes a table for the report.
 
-- **`from`** (text): A Calc table or Data view, by name.
+- **`from`** (text): A table or view, by name.
 - `blank_lines` (true or false): A blank line after each group, in the report.
 - `columns` (list of text): The same, for columns.
 - `conditions` (list of text): Keep: "Branch top 10 by Count" (or bottom), "Branch where Count > 5", "Branch contains Dhaka" (or begins with), "Date >= 2026-01-01", "Amount between 1 and 5".
 - `filters` (list of PivotFilter): Rows that count: a column and the values to `keep`, or the document `setting` whose value to keep.
 - `form` (`tabular`, `outline`, `compact`): The look in the report: `tabular`, a column for each of `rows`; `outline`, with a row for each group's name too; or `compact`, all in one column. The Calc table always keeps every row and label.
-- `formats` (list of text): Number formats: "Count: thousands" (or number, percent, taka, accounting, general, #,##0.0).
+- `formats` (list of text): Number formats: "Count: thousands" (or number, percent, taka, accounting, #,##0.0).
 - `name` (text): Its name.
 - `repeat_labels` (true or false): False: a group's label stands only in its first row.
 - `rows` (list of text): Columns whose values become the rows. Groups: "Date by month" (or year, quarter, month name, week, day), "Amount by 1000", "Amount by 0, 1000, 5000".
 - `sort` (list of text): The order: "Branch by Sum of Amount" (largest first), "Branch by Count, smallest first", "Month descending".
 - `subtotals_on_top` (true or false): With `subtotals`: each stands above its group, not below it.
 - `total_column` (true or false): With `columns`: a Total column too.
-- `totals` (`none`, `grand`, `subtotals`): Total rows: `grand` for one at the end, `subtotals` for one in each group too.
+- `totals` (`none`, `grand`, `subtotals`): Total rows: `grand` (at the end) or `subtotals` (in each group too).
 - `values` (list of text): Sum, Average, Count, Distinct count, Min, Max, Median, Standard deviation, Variance, Product, First or Last, "of" and a column. After "as", how it is shown: share of grand total (or row, column, parent total), difference (or % difference) from Month = Jan, rank, rank smallest first, running total in Month.
 
 ```json

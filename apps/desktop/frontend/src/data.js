@@ -184,9 +184,14 @@ const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', '
 const TOTALS = { none: 'No totals', grand: 'Grand total row', subtotals: 'Subtotals and grand total' };
 /** How a pivot table stands in the report. */
 const FORMS = { tabular: 'Tabular: a column for each field', outline: 'Outline: a row for each group’s name', compact: 'Compact: all labels in one column' };
-/** What a Group or Pivot step says of its totals. */
+/** The order of a step's rows and what it keeps stay in its form while its row fields do. */
+function keepArrange(step, old, rows) {
+  const named = [...(old?.arrange?.order || []), ...(old?.arrange?.keep || [])].map((x) => x.field);
+  if (named.length && named.every((f) => rows.includes(f))) step.arrange = old.arrange;
+}
+/** What a Group or Pivot step says of its totals and its order. */
 const totalsText = (s) =>
-  [s.totals && s.totals !== 'none' ? TOTALS[s.totals] + (s.subtotals_on_top ? ', subtotals on top' : '') : '', s.total_names && s.total_names.length ? 'Total column' : '']
+  [s.totals && s.totals !== 'none' ? TOTALS[s.totals] + (s.subtotals_on_top ? ', subtotals on top' : '') : '', s.total_names && s.total_names.length ? 'Total column' : '', s.arrange?.order ? 'in an order of its own' : '', s.arrange?.keep ? 'some labels left out' : '']
     .filter(Boolean)
     .map((t) => ` · ${t}`)
     .join('');
@@ -559,6 +564,7 @@ const STEP_FORMS = {
       const step = { op: 'group', by: chosenCols('sf-cols'), aggregates: [agg, ...(s ? s.aggregates.slice(1) : [])] };
       if ($('sf-totals').value !== 'none') step.totals = $('sf-totals').value;
       if (step.totals === 'subtotals' && s && s.subtotals_on_top) step.subtotals_on_top = true;
+      keepArrange(step, s, step.by);
       return step;
     },
   },
@@ -796,6 +802,7 @@ const STEP_FORMS = {
         step.totals = old.totals;
         if (old.subtotals_on_top) step.subtotals_on_top = true;
       }
+      keepArrange(step, old, step.rows || []);
       if (old && old.total_names && old.total_names.length) step.total_names = old.total_names.slice(0, 1 + (step.measures || []).length);
       return step;
     },

@@ -85,6 +85,9 @@ struct Linked {
     column: ColumnName,
 }
 
+/// What a field's labels go by, and whether the order is turned round.
+type LabelOrder = (OrderBy, bool);
+
 /// A link that a table can read another through.
 struct Usable {
     link: Id,
@@ -1050,7 +1053,7 @@ impl<H: Host> Session<H> {
         conditions: &[crate::pivot_arrange::Kept],
         fields: &[Field],
         steps: &[Step],
-    ) -> Result<(Option<Arrange>, Vec<(OrderBy, bool)>)> {
+    ) -> Result<(Option<Arrange>, Vec<LabelOrder>)> {
         let values = values_or_count(&layout.values);
         let asked = layout
             .sort
