@@ -405,7 +405,11 @@ fn plain_field(schema: &Value, defs: &Value, in_list: bool) -> Option<Value> {
     for key in ["description", "format", "minimum", "maximum", "title"] {
         obj.remove(key);
     }
-    if obj.get("default").is_some_and(Value::is_null) {
+    // A default that says nothing: null, or an empty list.
+    if obj
+        .get("default")
+        .is_some_and(|d| d.is_null() || d.as_array().is_some_and(Vec::is_empty))
+    {
         obj.remove("default");
     }
     // Choices of words, each with a text of its own: one list of them.

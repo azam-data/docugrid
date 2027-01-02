@@ -190,4 +190,8 @@ All five are built; the full checks and the merge are in PR #78.
 - A difference from an item of the **column** field was refused by DuckDB: the item was bound as a parameter that the SQL
   never used. It is bound only where a row field needs it, and `show_values.rs` checks that every parameter is used.
 - `core/tests/pivot.rs`: a table with a grand total and Column fields has its Total row in Calc too (3 rows, not 2).
+- The tools of `--tools small` came to 16,026 bytes on Windows, where folder names are longer; the limit is 16,000. Their schemas
+  no longer say `"default":[]`. There is little room left: a new field there has to push another out.
 - Otherwise DuckDB gave the same results as PostgreSQL for the SQL of all the sessions.
+- **Typing speed** (`typingcheck --in-process --keys 90` on the cloud machine, 95 keys in 100; the target is 100 ms):
+  22 ms at 33 pages, 40 ms at 108 pages, as in Phases 14 and 15. Not measured: through the worker, or on Windows.
