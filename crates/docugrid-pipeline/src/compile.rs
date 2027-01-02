@@ -26,6 +26,7 @@ use crate::ast::{
     JoinKind, Limits, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, range_size,
     value_text,
 };
+use crate::formula::Calculated;
 use crate::names::{ColumnName, Id, quote_ident};
 use crate::source::{Source, SourceKind};
 
@@ -63,6 +64,7 @@ pub fn compile(
         names: None,
         views: BTreeMap::new(),
         view_ctes: BTreeMap::new(),
+        sums: None,
     };
     let last = c.pipeline(target, 0)?;
     let mut sql = String::from("WITH ");
@@ -128,6 +130,9 @@ struct Compiler<'a> {
     views: BTreeMap<Id, String>,
     /// Saved SQL view source -> its CTE.
     view_ctes: BTreeMap<Id, String>,
+    /// Set while a calculated field is written: a column then stands for the
+    /// sum of it, over the rows that the text inside keeps (empty: all).
+    sums: Option<String>,
 }
 
 impl Compiler<'_> {
@@ -424,11 +429,17 @@ impl Compiler<'_> {
                 totals,
                 subtotals_on_top,
                 arrange,
+                calculated,
             } => {
+                let sqls = aggregates
+                    .iter()
+                    .map(|a| self.summary(a.function, a.column.as_ref(), calculated, ""))
+                    .collect::<Result<Vec<_>, _>>()?;
                 let arrange = arrange.as_ref().filter(|a| !a.is_empty());
                 if arrange.is_some() || aggregates.iter().any(|a| a.show.is_some()) {
-                    let cells = aggregates.iter().enumerate().map(|(k, a)| Cell {
-                        sql: agg_sql(a.function, a.column.as_ref().map(ColumnName::quoted)),
+                    let cells = aggregates.iter().zip(sqls).enumerate();
+                    let cells = cells.map(|(k, (a, sql))| Cell {
+                        sql,
                         name: &a.name,
                         total: None,
                         show: a.show.as_ref(),
@@ -448,12 +459,8 @@ impl Compiler<'_> {
                     return self.shown(&shown, prev);
                 }
                 let mut cols = labels(by, *totals);
-                for a in aggregates {
-                    cols.push(format!(
-                        "{} AS {}",
-                        agg_sql(a.function, a.column.as_ref().map(ColumnName::quoted)),
-                        a.name.quoted()
-                    ));
+                for (a, sql) in aggregates.iter().zip(sqls) {
+                    cols.push(format!("{sql} AS {}", a.name.quoted()));
                 }
                 format!(
                     "SELECT {} FROM {prev}{}",
@@ -543,6 +550,7 @@ impl Compiler<'_> {
                 total_names,
                 show,
                 arrange,
+                calculated,
             } => {
                 let shows =
                     std::iter::once(show.as_ref()).chain(measures.iter().map(|m| m.show.as_ref()));
@@ -560,26 +568,20 @@ impl Compiler<'_> {
                 );
                 let key = pivot_column.quoted();
                 for (i, (function, column, names)) in summaries.enumerate() {
-                    let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
-                    let cell = |which: &str| {
-                        let case = format!("CASE WHEN {key} {which} THEN {inner} END");
-                        if function == Aggregate::Count {
-                            format!("count({case})")
-                        } else {
-                            agg_sql(function, Some(case))
-                        }
-                    };
                     let mut all = Vec::new();
                     for (v, name) in values.iter().zip(names) {
                         let p = self.param(&v.value)?;
-                        cols.push(format!("{} AS {}", cell(&format!("= {p}")), name.quoted()));
+                        let when = format!("{key} = {p}");
+                        let cell = self.summary(function, column, calculated, &when)?;
+                        cols.push(format!("{cell} AS {}", name.quoted()));
                         all.push(p);
                     }
                     // Worked out from the rows, not from the columns beside
                     // it: an average or a count of different values doesn't add up.
                     if let Some(name) = total_names.get(i) {
-                        let any = format!("IN ({})", all.join(", "));
-                        cols.push(format!("{} AS {}", cell(&any), name.quoted()));
+                        let when = format!("{key} IN ({})", all.join(", "));
+                        let cell = self.summary(function, column, calculated, &when)?;
+                        cols.push(format!("{cell} AS {}", name.quoted()));
                     }
                 }
                 format!(
@@ -749,6 +751,7 @@ impl Compiler<'_> {
             subtotals_on_top,
             total_names,
             arrange,
+            calculated,
             ..
         } = step
         else {
@@ -770,19 +773,10 @@ impl Compiler<'_> {
         let mut cells = Vec::new();
         let mut totals_sql = Vec::new();
         for (i, (function, column, names)) in summaries.enumerate() {
-            let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
-            let cell = |which: &str| {
-                let case = format!("CASE WHEN {key} {which} THEN {inner} END");
-                if function == Aggregate::Count {
-                    format!("count({case})")
-                } else {
-                    agg_sql(function, Some(case))
-                }
-            };
             let show = shows.get(i).copied().flatten();
             for (j, (p, name)) in params.iter().zip(names).enumerate() {
                 cells.push(Cell {
-                    sql: cell(&format!("= {p}")),
+                    sql: self.summary(function, column, calculated, &format!("{key} = {p}"))?,
                     name,
                     total: Some(i),
                     show,
@@ -790,7 +784,8 @@ impl Compiler<'_> {
                     summary: i,
                 });
             }
-            totals_sql.push(cell(&format!("IN ({})", params.join(", "))));
+            let any = format!("{key} IN ({})", params.join(", "));
+            totals_sql.push(self.summary(function, column, calculated, &any)?);
             if let Some(name) = total_names.get(i) {
                 cells.push(Cell {
                     sql: format!("\"__dg_t{i}\""),
@@ -1168,9 +1163,46 @@ impl Compiler<'_> {
         Ok(out)
     }
 
+    /// A summary of the rows that `when` keeps (empty: all of the group).
+    fn summary(
+        &mut self,
+        function: Aggregate,
+        column: Option<&ColumnName>,
+        calculated: &[Calculated],
+        when: &str,
+    ) -> Result<String, PipelineError> {
+        if function == Aggregate::Formula {
+            let field = calculated.iter().find(|c| Some(&c.name) == column);
+            let field = field.ok_or_else(|| PipelineError::Value("no such formula".into()))?;
+            let sums: Vec<String> = field.columns().iter().map(|c| sum_of(c, when)).collect();
+            self.sums = Some(when.to_owned());
+            let value = self.expr(&field.expr);
+            self.sums = None;
+            // Nothing to sum up in any column: an empty cell, as for a sum.
+            return Ok(format!(
+                "CASE WHEN coalesce({}) IS NOT NULL THEN {} END",
+                sums.join(", "),
+                value?
+            ));
+        }
+        if when.is_empty() {
+            return Ok(agg_sql(function, column.map(ColumnName::quoted)));
+        }
+        let inner = column.map_or_else(|| "1".to_owned(), ColumnName::quoted);
+        let case = format!("CASE WHEN {when} THEN {inner} END");
+        Ok(agg_sql(function, Some(case)))
+    }
+
     fn expr(&mut self, e: &Expr) -> Result<String, PipelineError> {
         Ok(match e {
-            Expr::Column { name } => name.quoted(),
+            Expr::Column { name } => match &self.sums {
+                // Decimals of any size multiply as numbers with a point do.
+                Some(when) => format!("coalesce(CAST({} AS DOUBLE), 0)", sum_of(name, when)),
+                None => name.quoted(),
+            },
+            Expr::Literal { value } if self.sums.is_some() => {
+                format!("CAST({} AS DOUBLE)", self.param(value)?)
+            }
             Expr::Literal { value } => self.param(value)?,
             // `with_settings` left it: the document hasn't got it.
             Expr::Setting { name } => {
@@ -1460,6 +1492,16 @@ fn grouping(
     format!(" GROUP BY {sets} ORDER BY {}", keys.join(", "))
 }
 
+/// The sum of a column over the rows that `when` keeps.
+fn sum_of(column: &ColumnName, when: &str) -> String {
+    let c = column.quoted();
+    if when.is_empty() {
+        format!("sum({c})")
+    } else {
+        format!("sum(CASE WHEN {when} THEN {c} END)")
+    }
+}
+
 fn agg_sql(f: Aggregate, col: Option<String>) -> String {
     match (f, col) {
         (Aggregate::Count, None) => "count(*)".into(),
@@ -1478,7 +1520,9 @@ fn agg_sql(f: Aggregate, col: Option<String>) -> String {
         // rows' numbers, and pass over empty values.
         (Aggregate::First, Some(c)) => format!("arg_min({c}, {ROW})"),
         (Aggregate::Last, Some(c)) => format!("arg_max({c}, {ROW})"),
-        // Rejected by validation; keep total.
+        // Rejected by validation, and written by `Compiler::summary`; keep
+        // total.
+        (Aggregate::Formula, Some(_)) => "NULL".into(),
         (_, None) => "count(*)".into(),
     }
 }

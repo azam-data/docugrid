@@ -59,6 +59,23 @@ Next to each field in Values, the **Show** list changes what its numbers say. Th
 
 Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick **Share of grand total** for one of them. Its column is then called, for example, *Sum of Amount as share of grand total*.
 
+## Add fields of your own
+
+Under **Calculated fields** you can add a field that the source doesn't have, such as a profit or a margin.
+
+1. Type a name, such as *Profit*, and a formula, such as *Sales - Cost*. **Put in a field…** writes a field's name for you.
+2. Click **Add**. The new field goes in Values, where you can pick its number format and how it is shown, like any other.
+
+A column in a formula stands for its **sum**, as in Excel. So *Margin = (Sales - Cost) / Sales* is the whole profit by the whole sales in each row, and in each total too. It is never the sum or the average of the margins above it.
+
+- A formula can use `+ - * /` and brackets, numbers, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF, such as *IF(Sales > 0, Cost / Sales, 0)*.
+- It can name another calculated field: *Margin = Profit / Sales*.
+- Names with spaces can stand as they are. Put a name with signs in it in square brackets, such as *[Cost (BDT)]*.
+- An empty cell counts as 0 when another column of the formula has a number. Where you divide by 0, or nothing is there to add up, the cell stays empty.
+- **Running total** works for a field that adds up, such as *Sales - Cost*, and not for one such as a margin.
+
+To change a formula, click **✎** next to it, type the new one and click **Add**. To work something out for each row first, such as price times quantity, add a calculated column to the source instead.
+
 ## Group dates and numbers
 
 Next to a date in Rows or Columns, pick how to put its dates together: **Year**, **Quarter** (*2026 Q1*), **Month** (*Jan 2026*), **Month, all years** (*Jan*, with every January together), **Week** (shown by its first day, a Sunday) or **Day**. To compare the years month by month, put the date in Columns by **Year**, and the same date in Rows by **Month, all years**: add it once in each, and group the first before you add the second.

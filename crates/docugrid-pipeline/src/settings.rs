@@ -74,7 +74,7 @@ impl Condition {
 }
 
 impl Expr {
-    fn each_expr(&mut self, f: &mut impl FnMut(&mut Expr)) {
+    pub(crate) fn each_expr(&mut self, f: &mut impl FnMut(&mut Expr)) {
         f(self);
         match self {
             Self::Column { .. } | Self::Literal { .. } | Self::Setting { .. } => {}

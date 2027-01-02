@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use docugrid_ast::{Setting, setting};
 use docugrid_calc::{CalcValue, CellInput};
 use docugrid_pipeline::{
-    Aggregate, Arrange, ColumnName, FieldOrder, GroupTotals, KeepItems, KeepTest, OrderBy,
-    PivotFilter, PivotForm, PivotLayout, PivotSummary, ShowAs, Step, Value, is_iso_date,
+    Aggregate, Arrange, Calculated, ColumnName, FieldOrder, GroupTotals, KeepItems, KeepTest,
+    OrderBy, PivotFilter, PivotForm, PivotLayout, PivotSummary, ShowAs, Step, Value, is_iso_date,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,7 @@ use crate::pivot_arrange::{
     Column, Grouping, Holds, KeptBy, are_months, compare_labels, grouping_in, passes,
     read_condition, read_order, row_step, summary_passes,
 };
+use crate::pivot_calculated::read_fields;
 
 /// A pivot table. Its result is a table of its own, by its key.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +73,11 @@ pub struct TemplatePivot {
     /// Amount > 1000", "Branch contains Dhaka", "Date >= 2026-01-01".
     #[serde(default)]
     pub conditions: Vec<String>,
+    /// Fields worked out from sums: "Profit = Sales - Cost", "Margin = Profit
+    /// / Sales". One of `values` shows it, with the function `formula` and
+    /// its name as the `column`.
+    #[serde(default)]
+    pub calculated_fields: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -109,7 +115,20 @@ impl TemplatePivot {
             closed: Vec::new(),
             sort: self.sort.clone(),
             conditions: self.conditions.clone(),
+            calculated: self.calculated_fields.clone(),
         }
+    }
+
+    /// Its calculated fields, for the steps.
+    fn formulas(&self, source: &Source) -> Result<Vec<Calculated>, String> {
+        let columns = source.columns.iter().enumerate().map(|(i, c)| {
+            let mut cells = source.rows.iter().map(|r| &r[i]);
+            let number = cells.all(|v| matches!(v, CalcValue::Number(_)) || is_empty(v));
+            Ok((column_name(c)?, number))
+        });
+        let columns = columns.collect::<Result<Vec<_>, String>>()?;
+        let read = read_fields(&self.calculated_fields, &columns)?;
+        Ok(read.into_iter().map(|f| f.field).collect())
     }
 
     /// Its steps, and its result for `source` in a document with these
@@ -121,6 +140,7 @@ impl TemplatePivot {
         if self.rows.is_empty() && self.columns.is_empty() && self.values.is_empty() {
             return Err("needs at least one column in \"rows\", \"columns\" or \"values\"".into());
         }
+        let formulas = self.formulas(source)?;
         let mut steps = Vec::new();
         let (source, groups) = self.grouped_source(source, &mut steps)?;
         let source = &source;
@@ -138,7 +158,7 @@ impl TemplatePivot {
         let totals = Totals::from(&self.layout());
         let summaries = values
             .iter()
-            .map(|v| Summary::new(v, source))
+            .map(|v| Summary::new(v, source, &formulas))
             .collect::<Result<Vec<_>, _>>()?;
         let known: Vec<Column> = source
             .columns
@@ -187,7 +207,8 @@ impl TemplatePivot {
         let mut rows = Vec::new();
         let columns;
         if self.columns.is_empty() {
-            let summed = summing_steps(&self.rows, None, &values, totals, Some(arrange))?;
+            let summed =
+                summing_steps(&self.rows, None, &values, totals, Some(arrange), &formulas)?;
             steps.extend(summed.steps);
             columns = summed.columns;
             let cells = |members: &[&Vec<CalcValue>]| {
@@ -251,7 +272,14 @@ impl TemplatePivot {
             }
             self.order_columns(&mut found, &orders[self.rows.len()..]);
             let across = Some((key, found.as_slice()));
-            let summed = summing_steps(&self.rows, across, &values, totals, Some(arrange))?;
+            let summed = summing_steps(
+                &self.rows,
+                across,
+                &values,
+                totals,
+                Some(arrange),
+                &formulas,
+            )?;
             steps.extend(summed.steps);
             columns = summed.columns;
             let cells = |members: &[&Vec<CalcValue>]| {
@@ -550,27 +578,34 @@ impl Source {
 struct Summary {
     function: Aggregate,
     column: Option<usize>,
+    /// A calculated field, and where each of its columns is.
+    formula: Option<(Calculated, Vec<(ColumnName, usize)>)>,
 }
 
 impl Summary {
-    fn new(v: &PivotSummary, source: &Source) -> Result<Self, String> {
+    fn new(v: &PivotSummary, source: &Source, formulas: &[Calculated]) -> Result<Self, String> {
         let Some(name) = &v.column else {
             return if v.function == Aggregate::Count {
                 Ok(Self {
                     function: v.function,
                     column: None,
+                    formula: None,
                 })
             } else {
                 Err("a summary other than \"count\" needs a \"column\"".into())
             };
         };
+        let along = matches!(v.show, Some(ShowAs::RunningTotal { .. }));
+        if v.function == Aggregate::Formula {
+            return Self::calculated(name, along, source, formulas);
+        }
         let column = source.column(name)?;
         // These take text and dates too.
         let any = matches!(
             v.function,
             Aggregate::Count | Aggregate::CountDistinct | Aggregate::First | Aggregate::Last
         );
-        if matches!(v.show, Some(ShowAs::RunningTotal { .. })) && !v.function.adds_up() {
+        if along && !v.function.adds_up() {
             return Err(format!(
                 "can't show the {} of \"{}\" as a running total, because it doesn't add up; use \
                  \"sum\" or \"count\"",
@@ -589,6 +624,40 @@ impl Summary {
         Ok(Self {
             function: v.function,
             column: Some(column),
+            formula: None,
+        })
+    }
+
+    fn calculated(
+        name: &ColumnName,
+        along: bool,
+        source: &Source,
+        formulas: &[Calculated],
+    ) -> Result<Self, String> {
+        let Some(field) = formulas.iter().find(|f| f.name == *name) else {
+            let names: Vec<&str> = formulas.iter().map(|f| f.name.as_str()).collect();
+            return Err(format!(
+                "names the calculated field \"{name}\", which isn't in \"calculated_fields\"; \
+                 those there: {}",
+                if names.is_empty() {
+                    "none".to_owned()
+                } else {
+                    names.join(", ")
+                }
+            ));
+        };
+        if along && !field.adds_up() {
+            return Err(format!(
+                "can't show \"{name}\" as a running total, because it doesn't add up"
+            ));
+        }
+        let places = field.columns().into_iter();
+        let places = places.map(|c| Ok((c.clone(), source.column(c)?)));
+        let places = places.collect::<Result<_, String>>()?;
+        Ok(Self {
+            function: Aggregate::Formula,
+            column: None,
+            formula: Some((field.clone(), places)),
         })
     }
 
@@ -596,6 +665,17 @@ impl Summary {
     /// there is nothing to work it out from.
     #[allow(clippy::cast_precision_loss)] // a template has far fewer rows
     fn of(&self, rows: &[&Vec<CalcValue>]) -> CellInput {
+        if let Some((field, places)) = &self.formula {
+            let sum = |c: &ColumnName| {
+                let (_, at) = places.iter().find(|(name, _)| name == c)?;
+                let numbers = rows.iter().filter_map(|r| match &r[*at] {
+                    CalcValue::Number(n) => Some(*n),
+                    _ => None,
+                });
+                numbers.fold(None, |sum, n| Some(sum.unwrap_or(0.0) + n))
+            };
+            return field.value(sum).map_or(CellInput::Empty, CellInput::Number);
+        }
         let count = |n: usize| CellInput::Number(n as f64);
         let Some(column) = self.column else {
             return count(rows.len());

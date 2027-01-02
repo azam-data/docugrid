@@ -1638,6 +1638,7 @@ impl<H: Host> Session<H> {
                 blank_lines,
                 sort,
                 conditions,
+                calculated_fields,
             } => reply(self.add_pivot(PivotAsk {
                 from: Some(from),
                 name,
@@ -1656,6 +1657,7 @@ impl<H: Host> Session<H> {
                 closed: None,
                 sort: Some(sort),
                 conditions: Some(conditions),
+                calculated: Some(calculated_fields),
             })?),
             Request::ChangePivot {
                 pivot,
@@ -1675,6 +1677,7 @@ impl<H: Host> Session<H> {
                 closed,
                 sort,
                 conditions,
+                calculated_fields,
             } => {
                 let ask = PivotAsk {
                     from,
@@ -1693,6 +1696,7 @@ impl<H: Host> Session<H> {
                     closed,
                     sort,
                     conditions,
+                    calculated: calculated_fields,
                 };
                 reply(self.change_pivot(&pivot, ask)?)
             }

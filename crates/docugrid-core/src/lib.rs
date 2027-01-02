@@ -27,6 +27,7 @@ mod layout;
 mod paste;
 mod pivot;
 mod pivot_arrange;
+mod pivot_calculated;
 mod pivot_look;
 pub mod print;
 mod recent;

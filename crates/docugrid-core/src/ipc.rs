@@ -1751,6 +1751,10 @@ pub enum Request {
         /// 2026-01-01", "Amount between 1 and 5".
         #[serde(default)]
         conditions: Vec<String>,
+        /// Fields worked out from sums: "Profit = Sales - Cost", "Margin =
+        /// Profit / Sales". Then name them in `values`: "Profit".
+        #[serde(default)]
+        calculated_fields: Vec<String>,
     },
     /// Change a pivot table; what is left out stays as it is. Charts that read
     /// it follow; a Calc table made from it does with `refresh_all`.
@@ -1797,6 +1801,9 @@ pub enum Request {
         sort: Option<Vec<String>>,
         #[serde(default)]
         conditions: Option<Vec<String>>,
+        /// All its calculated fields, as in `add_pivot`.
+        #[serde(default)]
+        calculated_fields: Option<Vec<String>>,
     },
     /// Replace a view's name, steps and pivot layout (Edit pivot). Charts
     /// that read the view are refreshed.

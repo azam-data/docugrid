@@ -551,7 +551,7 @@ const STEP_FORMS = {
         caption('Group by'),
         columnSelect('sf-cols', true, s ? s.by : []),
         caption('Summary'),
-        choice('sf-op', Object.fromEntries(AGGREGATES.map((f) => [f, f.replaceAll('_', ' ')])), a ? a.function : 'sum', 'Summary'),
+        choice('sf-op', Object.fromEntries([...AGGREGATES, ...(a && a.function === 'formula' ? ['formula'] : [])].map((f) => [f, f.replaceAll('_', ' ')])), a ? a.function : 'sum', 'Summary'),
         columnSelect('sf-col', false, a ? a.column || '' : ''),
         textBox('sf-name', 'Result column name', a ? a.name : ''),
         choice('sf-totals', TOTALS, s ? s.totals || 'none' : 'none', 'Totals'),
@@ -560,10 +560,12 @@ const STEP_FORMS = {
     build: (s) => {
       const fn = $('sf-op').value;
       const agg = { name: $('sf-name').value.trim() || `${fn}_${$('sf-col').value}`, function: fn };
-      if (fn !== 'count') agg.column = $('sf-col').value;
+      if (fn === 'formula') agg.column = s.aggregates[0].column;
+      else if (fn !== 'count') agg.column = $('sf-col').value;
       const step = { op: 'group', by: chosenCols('sf-cols'), aggregates: [agg, ...(s ? s.aggregates.slice(1) : [])] };
       if ($('sf-totals').value !== 'none') step.totals = $('sf-totals').value;
       if (step.totals === 'subtotals' && s && s.subtotals_on_top) step.subtotals_on_top = true;
+      if (s && s.calculated) step.calculated = s.calculated;
       keepArrange(step, s, step.by);
       return step;
     },
@@ -776,7 +778,7 @@ const STEP_FORMS = {
         h('button', { id: 'sf-find', class: 'btn-subtle btn-xs', type: 'button', onclick: find }, 'Find values'),
         list,
         caption('Fill each cell with'),
-        choice('sf-op', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f.replaceAll('_', ' ')])), s ? s.function : 'sum', 'Summary'),
+        choice('sf-op', Object.fromEntries([...AGGREGATES.filter((f) => f !== 'count_distinct'), ...(s && s.function === 'formula' ? ['formula'] : [])].map((f) => [f, f.replaceAll('_', ' ')])), s ? s.function : 'sum', 'Summary'),
         columnSelect('sf-col', false, s ? s.column || '' : ''),
       ];
     },
@@ -787,7 +789,9 @@ const STEP_FORMS = {
       });
       const fn = $('sf-op').value;
       const step = { op: 'pivot', rows: chosenCols('sf-cols'), pivot_column: $('sf-pcol').value, values, function: fn };
-      if (fn !== 'count') step.column = $('sf-col').value;
+      if (fn === 'formula') step.column = old.column;
+      else if (fn !== 'count') step.column = $('sf-col').value;
+      if (old && old.calculated) step.calculated = old.calculated;
       // Further summaries from the pivot table builder stay while the
       // values do; with other values their column names no longer fit.
       if (old && old.measures && old.measures.length) {
@@ -1048,7 +1052,8 @@ function showWords(show) {
 }
 /** "Sum of Amount", "Count", "Sum of Amount as rank": also how `add_pivot` reads them. */
 const summaryLabel = (v) => {
-  const base = v.fn === 'count' && !v.column ? 'Count' : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
+  // A calculated field goes by its own name.
+  const base = v.fn === 'formula' ? v.column : v.fn === 'count' && !v.column ? 'Count' : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
   return v.show ? `${base} as ${showWords(v.show)}` : base;
 };
 
@@ -1253,7 +1258,7 @@ async function pivotBuilder(edit = null) {
     return;
   }
   const start = editing ? editing.input : data.pipeline || choices[0].id;
-  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] };
+  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [], calculated: [] };
   // The saved layout, applied once the source's fields are known.
   let layout = editing ? editing.pivot : null;
   const sourceSel = h(
@@ -1306,7 +1311,8 @@ async function pivotBuilder(edit = null) {
     if (key === 'rows') pb.cols = pb.cols.filter((x) => x.column !== column);
     if (key === 'cols') pb.rows = pb.rows.filter((x) => x.column !== column);
     if (key === 'values') {
-      pb.values.push({ column, fn: pb.fields.find((f) => f.name === column).number ? 'sum' : 'count' });
+      const field = pb.fields.find((f) => f.name === column);
+      pb.values.push({ column, fn: !field ? 'formula' : field.number ? 'sum' : 'count' });
     } else if (key === 'filters') {
       const f = { column, values: null, ticked: new Set(), more: false };
       pb.filters.push(f);
@@ -1335,6 +1341,83 @@ async function pivotBuilder(edit = null) {
     if (key === 'rows') pb.conditions = pb.conditions.filter((t) => !isByValue(t, gone.column));
     draw();
   };
+
+  // Calculated fields: each as a line of text ("Profit = Sales - Cost") that can be changed or removed, and a small form for another.
+  const calculatedList = h('div', { id: 'pb-calculated', class: 'pb-chips' });
+  const calculatedName = (text) => text.split('=')[0].trim();
+  const calculatedNames = () => pb.calculated.map(calculatedName);
+  const formula = { name: '', text: '' };
+  function drawCalculated() {
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+    const box = (key, label, placeholder, max) =>
+      h('input', { type: 'text', class: `pb-calc-${key}`, value: formula[key], maxlength: max, placeholder, 'aria-label': label, oninput: (e) => (formula[key] = e.target.value) });
+    const nameInput = box('name', 'Name of the calculated field', 'Profit', 128);
+    const formulaInput = box('text', 'Formula of the calculated field', 'Sales - Cost', 900);
+    const numbers = [...pb.fields.filter((f) => f.number).map((f) => f.name), ...calculatedNames()];
+    const insert = h(
+      'select',
+      {
+        class: 'pb-calc-field',
+        'aria-label': 'Put a field in the formula',
+        onchange: (e) => {
+          const at = formulaInput.selectionStart ?? formulaInput.value.length;
+          const name = /^\w+$/.test(e.target.value) ? e.target.value : `[${e.target.value}]`;
+          formulaInput.value = formula.text = formulaInput.value.slice(0, at) + name + formulaInput.value.slice(formulaInput.selectionEnd ?? at);
+          e.target.value = '';
+          formulaInput.focus();
+          formulaInput.setSelectionRange(at + name.length, at + name.length);
+        },
+      },
+      option('', 'Put in a field…', true),
+      numbers.map((n) => option(n, n)),
+    );
+    const addIt = () => {
+      const name = formula.name.trim();
+      const text = formula.text.trim().replace(/^=\s*/, '');
+      if (!name || !text) {
+        toast('Give the calculated field a name and a formula, such as Profit and Sales - Cost.', 'error');
+        return;
+      }
+      if (name.includes('=') || pb.fields.some((f) => same(f.name, name))) {
+        toast(name.includes('=') ? 'The name can’t have = in it.' : `${name} is a field of the source already. Give another name.`, 'error');
+        return;
+      }
+      const at = pb.calculated.findIndex((t) => same(calculatedName(t), name));
+      if (at >= 0) pb.calculated[at] = `${calculatedName(pb.calculated[at])} = ${text}`;
+      else {
+        pb.calculated.push(`${name} = ${text}`);
+        // As in Excel: a new one is shown at once.
+        pb.values.push({ column: name, fn: 'formula' });
+      }
+      Object.assign(formula, { name: '', text: '' });
+      draw();
+    };
+    fill(calculatedList, [
+      ...pb.calculated.map((text, i) => {
+        const name = calculatedName(text);
+        return h(
+          'div',
+          { class: 'pb-chip pb-condition' },
+          h(
+            'div',
+            { class: 'pb-chip-head' },
+            h('span', { class: 'pb-chip-name', title: text }, text),
+            stepButton('✎', `Change the formula of ${name}`, () => {
+              Object.assign(formula, { name, text: text.slice(text.indexOf('=') + 1).trim() });
+              drawCalculated();
+              calculatedList.querySelector('.pb-calc-text').focus();
+            }),
+            stepButton('✕', `Remove the calculated field ${name}`, () => {
+              pb.calculated.splice(i, 1);
+              pb.values = pb.values.filter((v) => v.fn !== 'formula' || v.column !== name);
+              draw();
+            }),
+          ),
+        );
+      }),
+      h('div', { class: 'pb-chip-head pb-new-condition pb-new-calculated' }, nameInput, ' = ', formulaInput, insert, stepButton('Add', 'Add or change this calculated field', addIt)),
+    ]);
+  }
 
   // The values as rows are put in order and kept by: without how they are shown.
   const plainValues = () => [...new Set((pb.values.length ? pb.values : [{ fn: 'count', column: null }]).map((v) => summaryLabel({ ...v, show: null })))];
@@ -1445,17 +1528,20 @@ async function pivotBuilder(edit = null) {
     const parts = [h('span', { class: 'pb-chip-name' }, label)];
     if (key === 'values') {
       parts.push(
-        h(
-          'select',
-          {
-            'aria-label': `Summary for ${item.column}`,
-            onchange: (e) => {
-              item.fn = e.target.value;
-              draw();
-            },
-          },
-          Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn)),
-        ),
+        // A calculated field is worked out from sums: it has no other summary.
+        item.fn === 'formula'
+          ? null
+          : h(
+              'select',
+              {
+                'aria-label': `Summary for ${item.column}`,
+                onchange: (e) => {
+                  item.fn = e.target.value;
+                  draw();
+                },
+              },
+              Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn)),
+            ),
         formatSelect(item, label),
         showSelect(item, label, [...pb.rows, ...pb.cols].map((x) => x.column), itemsOf, draw),
       );
@@ -1544,10 +1630,20 @@ async function pivotBuilder(edit = null) {
           ),
         ),
       ]),
+      pb.calculated.length ? h('div', { class: 'pb-group' }, 'Calculated fields') : null,
+      calculatedNames().map((c) =>
+        h(
+          'div',
+          { class: 'pb-field', 'data-field': c },
+          h('span', { class: 'pb-field-name', title: 'Worked out from the sums of its columns' }, c),
+          h('span', { class: 'pb-field-actions' }, areaButton('values', 'Values', 'V', c, () => add('values', c))),
+        ),
+      ),
     );
     for (const [key, title] of AREAS) {
       fill(boxes[key], pb[key].length ? pb[key].map((item, i) => chip(key, title, item, i)) : h('div', { class: 'muted' }, 'None'));
     }
+    drawCalculated();
     drawConditions();
     show(totals.parentElement, pb.rows.length > 0);
     show(onTop, pb.rows.length > 1 && totals.value === 'subtotals');
@@ -1559,7 +1655,7 @@ async function pivotBuilder(edit = null) {
   async function loadFields() {
     const p = data.view.pipelines.find((x) => x.id === pb.source);
     if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
-    Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] });
+    Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [], calculated: [] });
     draw();
     const r = await call('pivot_fields', { from: pb.source });
     if (r.kind !== 'pivot_fields') {
@@ -1577,7 +1673,8 @@ async function pivotBuilder(edit = null) {
 
   /** Puts a saved layout back in the areas; fields the source no longer has are left out. */
   async function applyLayout(saved) {
-    const has = (c) => Boolean(baseField(pb.fields, c));
+    pb.calculated = [...(saved.calculated || [])];
+    const has = (c) => Boolean(baseField(pb.fields, c)) || calculatedNames().includes(c);
     const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
     pb.rows = saved.rows.filter(has).map((column) => ({ column }));
     pb.cols = saved.columns.filter(has).map((column) => ({ column }));
@@ -1630,6 +1727,12 @@ async function pivotBuilder(edit = null) {
     ),
     h(
       'div',
+      { class: 'pivot-box', title: 'A column in a formula stands for its sum, so a margin is right in the totals too. You can use + - * / and brackets, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF.' },
+      h('div', { class: 'panel-label' }, 'Calculated fields'),
+      calculatedList,
+    ),
+    h(
+      'div',
       { class: 'pivot-box', title: 'Top, bottom and “where a value” leave labels out after everything is added up, so totals still count them. “By its label” leaves rows out before.' },
       h('div', { class: 'panel-label' }, 'Keep only'),
       conditionList,
@@ -1670,17 +1773,21 @@ async function pivotBuilder(edit = null) {
     }
     const unfinished = pb.values.find((v) => v.show && v.show.kind.endsWith('difference_from') && !(v.show.field && v.show.item && v.show.item.trim()));
     if (unfinished) {
-      toast(`Pick the field and type the item that ${SUMMARY_LABELS[unfinished.fn]} of ${unfinished.column || 'the rows'} is compared with.`, 'error');
+      toast(`Pick the field and type the item that ${summaryLabel({ ...unfinished, show: null })} is compared with.`, 'error');
       return;
     }
     const lost = pb.values.find((v) => v.show && v.show.kind === 'running_total' && !v.show.field);
     if (lost) {
-      toast(`Put a field in Rows or Columns for ${SUMMARY_LABELS[lost.fn]} of ${lost.column || 'the rows'} to add up along.`, 'error');
+      toast(`Put a field in Rows or Columns for ${summaryLabel({ ...lost, show: null })} to add up along.`, 'error');
       return;
     }
     const blank = pb.values.find((v) => v.format !== undefined && v.format !== '' && !v.format.trim());
     if (blank) {
       toast(`Type the number format of ${summaryLabel(blank)}, or pick another.`, 'error');
+      return;
+    }
+    if (formula.name.trim() || formula.text.trim()) {
+      toast('Press Add to keep the calculated field that you typed, or clear it.', 'error');
       return;
     }
     const ask = {
@@ -1705,6 +1812,7 @@ async function pivotBuilder(edit = null) {
         return f && (!by || (rows.includes(f) && plainValues().includes(by[1])));
       }),
       conditions: pb.conditions,
+      calculated_fields: pb.calculated,
     };
     const r = editing ? await callInOrder('change_pivot', { pivot: editing.id, ...ask }) : await callInOrder('add_pivot', ask);
     if (r.kind !== 'pivot_table') {
@@ -2166,14 +2274,14 @@ const STEP_WORDS = [
   'on', 'take', 'pivot', 'values', 'using', 'rows', 'distinct', 'sort', 'desc', 'asc', 'limit', 'append', 'source', 'view',
   'unpivot', 'into', 'change', 'type', 'to', 'number', 'whole', 'text', 'date', 'true', 'or', 'false', 'fill', 'down',
   'split', 'at', 'replace', 'with', 'in', 'and', 'not', 'is', 'null', 'as', 'case', 'when', 'then', 'else', 'end', 'over',
-  'partition', 'order', 'grand', 'total', 'subtotals', 'top', 'match_case', 'related', 'reverse',
+  'partition', 'order', 'grand', 'total', 'subtotals', 'top', 'match_case', 'related', 'reverse', 'calculate',
 ];
 /** Functions a step line may call (the same list the step forms use). */
 const STEP_FUNCTIONS = [
   'ABS', 'ROUND', 'FLOOR', 'CEIL', 'UPPER', 'LOWER', 'TRIM', 'LENGTH', 'CONCAT', 'COALESCE', 'YEAR', 'MONTH', 'DAY',
   'TO_NUMBER', 'TO_TEXT', 'TO_DATE', 'QUARTER', 'MONTH_END', 'MONTH_NAME', 'WEEKDAY_NAME', 'EXTRACT_PATTERN',
   'CONTAINS', 'STARTS_WITH', 'ENDS_WITH', 'MATCHES', 'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'MEDIAN',
-  'RUNNING_TOTAL', 'RANK', 'ROW_NUMBER', 'PERCENT_OF_TOTAL', 'PREVIOUS', 'NEXT', 'SETTING',
+  'RUNNING_TOTAL', 'RANK', 'ROW_NUMBER', 'PERCENT_OF_TOTAL', 'PREVIOUS', 'NEXT', 'SETTING', 'IF', 'FORMULA',
 ];
 const STEP_EXAMPLES = [
   "FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna');",
@@ -2186,6 +2294,7 @@ const STEP_EXAMPLES = [
   '    SUM(Amount) AS Total,',
   '    COUNT(*) AS Rows',
   '    WITH GRAND TOTAL;',
+  'GROUP BY Branch: FORMULA(Margin) AS Margin CALCULATE Margin = (Sales - Cost) / Sales;',
   'JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss;   APPEND other_view;',
   "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch;",
   "PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Amount) TOTAL AS (Sum) ROWS Region, Branch WITH SUBTOTALS ON TOP;",

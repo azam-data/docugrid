@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 use docugrid_ast::setting;
 use docugrid_pipeline::sql::sql_names;
 use docugrid_pipeline::{
-    Aggregate, Arrange, Cardinality, ColumnName, DataQueries, FieldOrder, GroupTotals, Id,
-    Input as PipelineInput, JoinColumn, KeepItems, OrderBy, Pipeline, PivotFilter, PivotForm,
-    PivotLayout, PivotSummary, ShowAs, SourceKind, Step, Value, is_iso_date,
+    Aggregate, Arrange, Calculated, Cardinality, ColumnName, DataQueries, FieldOrder, GroupTotals,
+    Id, Input as PipelineInput, JoinColumn, KeepItems, OrderBy, Pipeline, PivotFilter, PivotForm,
+    PivotLayout, PivotSummary, ShowAs, SourceKind, Step, Value, is_iso_date, split_name,
 };
 
 use super::calc_ops::no_such;
@@ -28,6 +28,7 @@ use crate::pivot_arrange::{
     Column, Grouping, Holds, KeptBy, are_months, compare_labels, grouping_in, read_condition,
     read_order, row_step,
 };
+use crate::pivot_calculated::read_fields;
 use crate::pivot_look::{group_name, groups_in};
 
 /// What a pivot table is to be; what is `None` stays as it is.
@@ -49,6 +50,7 @@ pub(super) struct PivotAsk {
     pub closed: Option<Vec<String>>,
     pub sort: Option<Vec<String>>,
     pub conditions: Option<Vec<String>>,
+    pub calculated: Option<Vec<String>>,
 }
 
 impl PivotAsk {
@@ -74,6 +76,8 @@ struct Field {
     linked: Option<Linked>,
     /// Another column whose values are put together: dates by month.
     group: Option<Grouping>,
+    /// A calculated field of the pivot table, which only `values` can name.
+    calculated: Option<Calculated>,
 }
 
 #[derive(Clone)]
@@ -201,17 +205,88 @@ fn find<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
         })
 }
 
+/// The same for a column that holds labels or that rows are left out by: a
+/// calculated field has a value only for rows summed up.
+fn find_column<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field> {
+    let found = find(fields, name)?;
+    if found.calculated.is_some() {
+        return Err(format!(
+            "{} is a calculated field, which goes in values only. To keep some groups by it, \
+             give conditions, as in \u{201c}Branch where {} > 0\u{201d}.",
+            found.name, found.name
+        ));
+    }
+    Ok(found)
+}
+
 /// The columns as conditions and groupings name them.
 fn named(fields: &[Field]) -> Vec<Column> {
     let column = |f: &Field| (f.name.clone(), Holds::of(&f.kind));
-    fields.iter().map(column).collect()
+    let own = fields.iter().filter(|f| f.calculated.is_none());
+    own.map(column).collect()
+}
+
+/// Adds the calculated fields that `ask`, or the layout that it changes, has
+/// to `fields`, and gives them as the layout keeps them. One of the layout
+/// that can't be worked out any more is left out with a note.
+fn add_calculated(
+    ask: &PivotAsk,
+    was: &PivotLayout,
+    fields: &mut Vec<Field>,
+    notes: &mut Vec<String>,
+) -> Result<Vec<String>> {
+    let columns: Vec<(ColumnName, bool)> = fields
+        .iter()
+        .map(|f| (f.name.clone(), is_number(&f.kind) || f.kind.is_empty()))
+        .collect();
+    let read = if let Some(texts) = &ask.calculated {
+        read_fields(texts, &columns)?
+    } else {
+        let mut texts = was.calculated.clone();
+        loop {
+            match read_fields(&texts, &columns) {
+                Ok(read) => break read,
+                Err(e) => {
+                    let named = |t: &String| e.starts_with(&format!("{}:", split_name(t).0));
+                    let bad = texts.iter().position(named);
+                    texts.remove(bad.unwrap_or(texts.len() - 1));
+                    notes.push(format!("Left out a calculated field. {e}"));
+                }
+            }
+        }
+    };
+    let gone = |v: &&PivotSummary| {
+        v.function == Aggregate::Formula
+            && !read.iter().any(|f| v.column.as_ref() == Some(f.name()))
+    };
+    if ask.calculated.is_some()
+        && ask.values.is_none()
+        && let Some(v) = was.values.iter().find(gone)
+    {
+        return Err(format!(
+            "{} is in values, so its formula can't be taken out. Give values without it too.",
+            v.column.as_ref().map_or("", ColumnName::as_str)
+        ));
+    }
+    let mut texts = Vec::new();
+    for f in read {
+        fields.push(Field {
+            name: f.name().clone(),
+            kind: "DOUBLE".into(),
+            linked: None,
+            group: None,
+            calculated: Some(f.field),
+        });
+        texts.push(f.text);
+    }
+    Ok(texts)
 }
 
 /// The columns of the source itself, which can be grouped.
 fn ungrouped(fields: &[Field]) -> Vec<Column> {
     let own: Vec<Field> = fields
         .iter()
-        .filter(|f| f.group.is_none())
+        .filter(|f| f.group.is_none() && f.calculated.is_none())
         .cloned()
         .collect();
     named(&own)
@@ -237,6 +312,7 @@ fn add_grouping(g: Grouping, fields: &mut Vec<Field>) -> Result<String> {
             kind: g.kind().to_owned(),
             linked: None,
             group: Some(g),
+            calculated: None,
         });
     }
     Ok(name.to_string())
@@ -393,7 +469,11 @@ fn read_show(text: &str, fields: &[Field]) -> Result<ShowAs> {
 /// of text or dates can only be ranked. A running total adds up, which the
 /// averages (or the largest, or the different values) of parts don't.
 fn check_show(summary: &PivotSummary, show: &ShowAs, fields: &[Field]) -> Result<()> {
-    if matches!(show, ShowAs::RunningTotal { .. }) && !summary.function.adds_up() {
+    let field = summary.column.as_ref();
+    let field = field.and_then(|c| fields.iter().find(|f| f.name == *c));
+    let formula = field.and_then(|f| f.calculated.as_ref());
+    let adds_up = formula.map_or_else(|| summary.function.adds_up(), Calculated::adds_up);
+    if matches!(show, ShowAs::RunningTotal { .. }) && !adds_up {
         return Err(format!(
             "{} can't be shown as a running total, because it doesn't add up. Use Sum or Count.",
             label(summary)
@@ -403,11 +483,7 @@ fn check_show(summary: &PivotSummary, show: &ShowAs, fields: &[Field]) -> Result
         summary.function,
         Aggregate::Count | Aggregate::CountDistinct
     );
-    let numbers = summary
-        .column
-        .as_ref()
-        .and_then(|c| fields.iter().find(|f| f.name == *c))
-        .is_none_or(|f| is_number(&f.kind) || f.kind.is_empty());
+    let numbers = field.is_none_or(|f| is_number(&f.kind) || f.kind.is_empty());
     if counts || numbers || matches!(show, ShowAs::Rank { .. }) {
         return Ok(());
     }
@@ -442,7 +518,9 @@ fn read_plain_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
     let of = known.and_then(|(_, at)| find(fields, &text[at..]).ok());
     let alone = find(fields, text).ok().filter(|_| of.is_none());
     if let Some(field) = alone {
-        let function = if is_number(&field.kind) {
+        let function = if field.calculated.is_some() {
+            Aggregate::Formula
+        } else if is_number(&field.kind) {
             Aggregate::Sum
         } else {
             Aggregate::Count
@@ -465,6 +543,15 @@ fn read_plain_summary(text: &str, fields: &[Field]) -> Result<PivotSummary> {
         ));
     };
     let field = find(fields, &text[at..])?;
+    if field.calculated.is_some() {
+        if function != Aggregate::Sum {
+            return Err(format!(
+                "{text}: {0} is worked out from sums, so it has no other summary. Write {0}.",
+                field.name
+            ));
+        }
+        return read_plain_summary(field.name.as_str(), fields);
+    }
     let any = matches!(
         function,
         Aggregate::Count
@@ -600,6 +687,7 @@ impl<H: Host> Session<H> {
                 kind,
                 linked: None,
                 group: None,
+                calculated: None,
             });
         }
         for link in usable_links(&self.doc.queries, source, &columns) {
@@ -627,6 +715,7 @@ impl<H: Host> Session<H> {
                         column: column_name(&column)?,
                     }),
                     group: None,
+                    calculated: None,
                 });
             }
         }
@@ -759,6 +848,7 @@ impl<H: Host> Session<H> {
         let mut layout = read_layout(ask, was.clone(), &fields, &mut Vec::new())?;
         self.close_groups(id, ask, &was, &mut layout)?;
         (layout.sort, layout.conditions) = (was.sort, was.conditions);
+        layout.calculated = was.calculated;
         let mut q = self.doc.queries.clone();
         if let Some(p) = q.pipelines.iter_mut().find(|p| p.id == *id) {
             p.pivot = Some(layout);
@@ -852,17 +942,42 @@ impl<H: Host> Session<H> {
         was: PivotLayout,
     ) -> Result<Response> {
         let mut fields = self.fields_of(&source)?;
+        let mut notes = Vec::new();
+        let calculated = add_calculated(&ask, &was, &mut fields, &mut notes)?;
         add_groupings(&mut ask, &was, &mut fields)?;
         let (ask, fields) = (&ask, fields);
-        let mut notes = Vec::new();
         let old = was.clone();
         let mut layout = read_layout(ask, was, &fields, &mut notes)?;
         self.close_groups(id, ask, &old, &mut layout)?;
+        layout.calculated = calculated;
+        let formulas: Vec<Calculated> =
+            fields.iter().filter_map(|f| f.calculated.clone()).collect();
+        if ask.calculated.is_some() {
+            // One that another formula names is there for that.
+            let used = |n: &ColumnName| {
+                let name = n.as_str().to_lowercase();
+                let others = layout.calculated.iter().filter_map(|t| split_name(t).1);
+                layout.values.iter().any(|v| v.column.as_ref() == Some(n))
+                    || others.into_iter().any(|t| t.to_lowercase().contains(&name))
+            };
+            let hidden = formulas.iter().map(|f| &f.name).filter(|n| !used(n));
+            let hidden: Vec<&str> = hidden.map(ColumnName::as_str).collect();
+            if !hidden.is_empty() {
+                notes.push(format!(
+                    "Not shown yet: {}. Name it in values to show it.",
+                    hidden.join(", ")
+                ));
+            }
+        }
         let names = layout.rows.iter().chain(&layout.columns);
         let names = names.chain(layout.filters.iter().map(|f| &f.column));
-        let used: Vec<&ColumnName> = names
-            .chain(layout.values.iter().filter_map(|v| v.column.as_ref()))
-            .collect();
+        // A formula reads its own columns, of linked tables too.
+        let summed = layout.values.iter().filter_map(|v| v.column.as_ref());
+        let summed = summed.flat_map(|c| match formulas.iter().find(|f| f.name == *c) {
+            Some(f) => f.columns(),
+            None => vec![c],
+        });
+        let used: Vec<&ColumnName> = names.chain(summed).collect();
         // What only a condition names is read too.
         let conditions = layout
             .conditions
@@ -918,7 +1033,7 @@ impl<H: Host> Session<H> {
             notes.push("Total rows still count everything, also what is left out.".into());
         }
         let summed = if layout.columns.is_empty() {
-            summing_steps(&layout.rows, None, &values, totals, arrange)?
+            summing_steps(&layout.rows, None, &values, totals, arrange, &formulas)?
         } else {
             let all: Vec<String> = fields.iter().map(|f| f.name.to_string()).collect();
             let key = key_column(&layout.columns, &all, &mut steps)?;
@@ -963,7 +1078,14 @@ impl<H: Host> Session<H> {
                 }
             }
             values = values_or_count(&layout.values);
-            summing_steps(&layout.rows, Some((key, &found)), &values, totals, arrange)?
+            summing_steps(
+                &layout.rows,
+                Some((key, &found)),
+                &values,
+                totals,
+                arrange,
+                &formulas,
+            )?
         };
         steps.extend(summed.steps);
         let mut q = self.doc.queries.clone();
@@ -1209,6 +1331,7 @@ fn plain_field(name: &ColumnName) -> Field {
         kind: String::new(),
         linked: None,
         group: None,
+        calculated: None,
     }
 }
 
@@ -1310,7 +1433,7 @@ fn read_layout(
     let by_name = |names: &Vec<String>| -> Result<Vec<ColumnName>> {
         names
             .iter()
-            .map(|n| Ok(find(fields, n)?.name.clone()))
+            .map(|n| Ok(find_column(fields, n)?.name.clone()))
             .collect()
     };
     let rows = match &ask.rows {
@@ -1347,7 +1470,7 @@ fn read_layout(
             .iter()
             .map(|f| {
                 Ok(PivotFilter {
-                    column: find(fields, f.column.as_str())?.name.clone(),
+                    column: find_column(fields, f.column.as_str())?.name.clone(),
                     ..f.clone()
                 })
             })
@@ -1435,6 +1558,8 @@ fn read_layout(
         closed: if same_groups { was.closed } else { Vec::new() },
         sort,
         conditions,
+        // Put in by `put_pivot` and `put_look`.
+        calculated: Vec::new(),
         filters,
         rows,
         total_column: ask.total_column.unwrap_or(was.total_column) && !columns.is_empty(),
@@ -1517,6 +1642,7 @@ mod tests {
             kind: kind.into(),
             linked: None,
             group: None,
+            calculated: None,
         };
         let mut all = vec![
             field("Branch", "VARCHAR"),
@@ -1855,6 +1981,7 @@ mod tests {
                 values,
                 totals,
                 None,
+                &[],
             )
             .unwrap()
         };

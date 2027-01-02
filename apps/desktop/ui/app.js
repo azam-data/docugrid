@@ -26149,7 +26149,7 @@
           caption("Group by"),
           columnSelect("sf-cols", true, s ? s.by : []),
           caption("Summary"),
-          choice("sf-op", Object.fromEntries(AGGREGATES.map((f) => [f, f.replaceAll("_", " ")])), a ? a.function : "sum", "Summary"),
+          choice("sf-op", Object.fromEntries([...AGGREGATES, ...a && a.function === "formula" ? ["formula"] : []].map((f) => [f, f.replaceAll("_", " ")])), a ? a.function : "sum", "Summary"),
           columnSelect("sf-col", false, a ? a.column || "" : ""),
           textBox("sf-name", "Result column name", a ? a.name : ""),
           choice("sf-totals", TOTALS, s ? s.totals || "none" : "none", "Totals")
@@ -26158,10 +26158,12 @@
       build: (s) => {
         const fn = $("sf-op").value;
         const agg = { name: $("sf-name").value.trim() || `${fn}_${$("sf-col").value}`, function: fn };
-        if (fn !== "count") agg.column = $("sf-col").value;
+        if (fn === "formula") agg.column = s.aggregates[0].column;
+        else if (fn !== "count") agg.column = $("sf-col").value;
         const step2 = { op: "group", by: chosenCols("sf-cols"), aggregates: [agg, ...s ? s.aggregates.slice(1) : []] };
         if ($("sf-totals").value !== "none") step2.totals = $("sf-totals").value;
         if (step2.totals === "subtotals" && s && s.subtotals_on_top) step2.subtotals_on_top = true;
+        if (s && s.calculated) step2.calculated = s.calculated;
         keepArrange(step2, s, step2.by);
         return step2;
       }
@@ -26371,7 +26373,7 @@
           h("button", { id: "sf-find", class: "btn-subtle btn-xs", type: "button", onclick: find2 }, "Find values"),
           list2,
           caption("Fill each cell with"),
-          choice("sf-op", Object.fromEntries(AGGREGATES.filter((f) => f !== "count_distinct").map((f) => [f, f.replaceAll("_", " ")])), s ? s.function : "sum", "Summary"),
+          choice("sf-op", Object.fromEntries([...AGGREGATES.filter((f) => f !== "count_distinct"), ...s && s.function === "formula" ? ["formula"] : []].map((f) => [f, f.replaceAll("_", " ")])), s ? s.function : "sum", "Summary"),
           columnSelect("sf-col", false, s ? s.column || "" : "")
         ];
       },
@@ -26382,7 +26384,9 @@
         });
         const fn = $("sf-op").value;
         const step2 = { op: "pivot", rows: chosenCols("sf-cols"), pivot_column: $("sf-pcol").value, values, function: fn };
-        if (fn !== "count") step2.column = $("sf-col").value;
+        if (fn === "formula") step2.column = old.column;
+        else if (fn !== "count") step2.column = $("sf-col").value;
+        if (old && old.calculated) step2.calculated = old.calculated;
         if (old && old.measures && old.measures.length) {
           const same3 = old.values.length === values.length && old.values.every((v, i2) => JSON.stringify(v.value) === JSON.stringify(values[i2].value));
           if (same3) {
@@ -26605,7 +26609,7 @@
     return kind.replaceAll("_", " ");
   }
   var summaryLabel = (v) => {
-    const base2 = v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
+    const base2 = v.fn === "formula" ? v.column : v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
     return v.show ? `${base2} as ${showWords(v.show)}` : base2;
   };
   var DATE_PARTS = { year: "Year", quarter: "Quarter", month: "Month", "month name": "Month, all years", week: "Week", day: "Day" };
@@ -26777,7 +26781,7 @@
       return;
     }
     const start2 = editing ? editing.input : data.pipeline || choices2[0].id;
-    const pb = { source: choices2.some((p) => p.id === start2) ? start2 : choices2[0].id, fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] };
+    const pb = { source: choices2.some((p) => p.id === start2) ? start2 : choices2[0].id, fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [], calculated: [] };
     let layout = editing ? editing.pivot : null;
     const sourceSel = h(
       "select",
@@ -26824,7 +26828,8 @@
       if (key3 === "rows") pb.cols = pb.cols.filter((x) => x.column !== column);
       if (key3 === "cols") pb.rows = pb.rows.filter((x) => x.column !== column);
       if (key3 === "values") {
-        pb.values.push({ column, fn: pb.fields.find((f) => f.name === column).number ? "sum" : "count" });
+        const field = pb.fields.find((f) => f.name === column);
+        pb.values.push({ column, fn: !field ? "formula" : field.number ? "sum" : "count" });
       } else if (key3 === "filters") {
         const f = { column, values: null, ticked: /* @__PURE__ */ new Set(), more: false };
         pb.filters.push(f);
@@ -26852,6 +26857,79 @@
       if (key3 === "rows") pb.conditions = pb.conditions.filter((t) => !isByValue(t, gone.column));
       draw10();
     };
+    const calculatedList = h("div", { id: "pb-calculated", class: "pb-chips" });
+    const calculatedName = (text) => text.split("=")[0].trim();
+    const calculatedNames = () => pb.calculated.map(calculatedName);
+    const formula = { name: "", text: "" };
+    function drawCalculated() {
+      const same3 = (a, b) => a.toLowerCase() === b.toLowerCase();
+      const box3 = (key3, label2, placeholder, max) => h("input", { type: "text", class: `pb-calc-${key3}`, value: formula[key3], maxlength: max, placeholder, "aria-label": label2, oninput: (e) => formula[key3] = e.target.value });
+      const nameInput = box3("name", "Name of the calculated field", "Profit", 128);
+      const formulaInput2 = box3("text", "Formula of the calculated field", "Sales - Cost", 900);
+      const numbers = [...pb.fields.filter((f) => f.number).map((f) => f.name), ...calculatedNames()];
+      const insert2 = h(
+        "select",
+        {
+          class: "pb-calc-field",
+          "aria-label": "Put a field in the formula",
+          onchange: (e) => {
+            const at = formulaInput2.selectionStart ?? formulaInput2.value.length;
+            const name = /^\w+$/.test(e.target.value) ? e.target.value : `[${e.target.value}]`;
+            formulaInput2.value = formula.text = formulaInput2.value.slice(0, at) + name + formulaInput2.value.slice(formulaInput2.selectionEnd ?? at);
+            e.target.value = "";
+            formulaInput2.focus();
+            formulaInput2.setSelectionRange(at + name.length, at + name.length);
+          }
+        },
+        option("", "Put in a field…", true),
+        numbers.map((n) => option(n, n))
+      );
+      const addIt = () => {
+        const name = formula.name.trim();
+        const text = formula.text.trim().replace(/^=\s*/, "");
+        if (!name || !text) {
+          toast("Give the calculated field a name and a formula, such as Profit and Sales - Cost.", "error");
+          return;
+        }
+        if (name.includes("=") || pb.fields.some((f) => same3(f.name, name))) {
+          toast(name.includes("=") ? "The name can’t have = in it." : `${name} is a field of the source already. Give another name.`, "error");
+          return;
+        }
+        const at = pb.calculated.findIndex((t) => same3(calculatedName(t), name));
+        if (at >= 0) pb.calculated[at] = `${calculatedName(pb.calculated[at])} = ${text}`;
+        else {
+          pb.calculated.push(`${name} = ${text}`);
+          pb.values.push({ column: name, fn: "formula" });
+        }
+        Object.assign(formula, { name: "", text: "" });
+        draw10();
+      };
+      fill(calculatedList, [
+        ...pb.calculated.map((text, i2) => {
+          const name = calculatedName(text);
+          return h(
+            "div",
+            { class: "pb-chip pb-condition" },
+            h(
+              "div",
+              { class: "pb-chip-head" },
+              h("span", { class: "pb-chip-name", title: text }, text),
+              stepButton("✎", `Change the formula of ${name}`, () => {
+                Object.assign(formula, { name, text: text.slice(text.indexOf("=") + 1).trim() });
+                drawCalculated();
+                calculatedList.querySelector(".pb-calc-text").focus();
+              }),
+              stepButton("✕", `Remove the calculated field ${name}`, () => {
+                pb.calculated.splice(i2, 1);
+                pb.values = pb.values.filter((v) => v.fn !== "formula" || v.column !== name);
+                draw10();
+              })
+            )
+          );
+        }),
+        h("div", { class: "pb-chip-head pb-new-condition pb-new-calculated" }, nameInput, " = ", formulaInput2, insert2, stepButton("Add", "Add or change this calculated field", addIt))
+      ]);
+    }
     const plainValues = () => [...new Set((pb.values.length ? pb.values : [{ fn: "count", column: null }]).map((v) => summaryLabel({ ...v, show: null })))];
     const fieldNames = () => [...pb.rows, ...pb.cols].map((x) => x.column);
     const sortField = (text) => fieldNames().filter((f) => text.startsWith(`${f} `)).sort((a, b) => b.length - a.length)[0];
@@ -26947,7 +27025,8 @@
       const parts = [h("span", { class: "pb-chip-name" }, label2)];
       if (key3 === "values") {
         parts.push(
-          h(
+          // A calculated field is worked out from sums: it has no other summary.
+          item2.fn === "formula" ? null : h(
             "select",
             {
               "aria-label": `Summary for ${item2.column}`,
@@ -27043,11 +27122,21 @@
               AREAS.map(([key3, title, letter]) => areaButton(key3, title, letter, c, () => add(key3, c)))
             )
           )
-        ])
+        ]),
+        pb.calculated.length ? h("div", { class: "pb-group" }, "Calculated fields") : null,
+        calculatedNames().map(
+          (c) => h(
+            "div",
+            { class: "pb-field", "data-field": c },
+            h("span", { class: "pb-field-name", title: "Worked out from the sums of its columns" }, c),
+            h("span", { class: "pb-field-actions" }, areaButton("values", "Values", "V", c, () => add("values", c)))
+          )
+        )
       );
       for (const [key3, title] of AREAS) {
         fill(boxes[key3], pb[key3].length ? pb[key3].map((item2, i2) => chip(key3, title, item2, i2)) : h("div", { class: "muted" }, "None"));
       }
+      drawCalculated();
       drawConditions();
       show(totals.parentElement, pb.rows.length > 0);
       show(onTop, pb.rows.length > 1 && totals.value === "subtotals");
@@ -27058,7 +27147,7 @@
     async function loadFields() {
       const p = data.view.pipelines.find((x) => x.id === pb.source);
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
-      Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] });
+      Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [], calculated: [] });
       draw10();
       const r = await call("pivot_fields", { from: pb.source });
       if (r.kind !== "pivot_fields") {
@@ -27074,7 +27163,8 @@
       draw10();
     }
     async function applyLayout(saved) {
-      const has = (c) => Boolean(baseField(pb.fields, c));
+      pb.calculated = [...saved.calculated || []];
+      const has = (c) => Boolean(baseField(pb.fields, c)) || calculatedNames().includes(c);
       const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
       pb.rows = saved.rows.filter(has).map((column) => ({ column }));
       pb.cols = saved.columns.filter(has).map((column) => ({ column }));
@@ -27124,6 +27214,12 @@
       ),
       h(
         "div",
+        { class: "pivot-box", title: "A column in a formula stands for its sum, so a margin is right in the totals too. You can use + - * / and brackets, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF." },
+        h("div", { class: "panel-label" }, "Calculated fields"),
+        calculatedList
+      ),
+      h(
+        "div",
         { class: "pivot-box", title: "Top, bottom and “where a value” leave labels out after everything is added up, so totals still count them. “By its label” leaves rows out before." },
         h("div", { class: "panel-label" }, "Keep only"),
         conditionList
@@ -27162,17 +27258,21 @@
       }
       const unfinished = pb.values.find((v) => v.show && v.show.kind.endsWith("difference_from") && !(v.show.field && v.show.item && v.show.item.trim()));
       if (unfinished) {
-        toast(`Pick the field and type the item that ${SUMMARY_LABELS[unfinished.fn]} of ${unfinished.column || "the rows"} is compared with.`, "error");
+        toast(`Pick the field and type the item that ${summaryLabel({ ...unfinished, show: null })} is compared with.`, "error");
         return;
       }
       const lost = pb.values.find((v) => v.show && v.show.kind === "running_total" && !v.show.field);
       if (lost) {
-        toast(`Put a field in Rows or Columns for ${SUMMARY_LABELS[lost.fn]} of ${lost.column || "the rows"} to add up along.`, "error");
+        toast(`Put a field in Rows or Columns for ${summaryLabel({ ...lost, show: null })} to add up along.`, "error");
         return;
       }
       const blank = pb.values.find((v) => v.format !== void 0 && v.format !== "" && !v.format.trim());
       if (blank) {
         toast(`Type the number format of ${summaryLabel(blank)}, or pick another.`, "error");
+        return;
+      }
+      if (formula.name.trim() || formula.text.trim()) {
+        toast("Press Add to keep the calculated field that you typed, or clear it.", "error");
         return;
       }
       const ask = {
@@ -27196,7 +27296,8 @@
           const by = f && t.slice(f.length + 1).match(/^by (.*?)(, smallest first)?$/);
           return f && (!by || rows2.includes(f) && plainValues().includes(by[1]));
         }),
-        conditions: pb.conditions
+        conditions: pb.conditions,
+        calculated_fields: pb.calculated
       };
       const r = editing ? await callInOrder("change_pivot", { pivot: editing.id, ...ask }) : await callInOrder("add_pivot", ask);
       if (r.kind !== "pivot_table") {
@@ -27679,7 +27780,8 @@
     "top",
     "match_case",
     "related",
-    "reverse"
+    "reverse",
+    "calculate"
   ];
   var STEP_FUNCTIONS = [
     "ABS",
@@ -27719,7 +27821,9 @@
     "PERCENT_OF_TOTAL",
     "PREVIOUS",
     "NEXT",
-    "SETTING"
+    "SETTING",
+    "IF",
+    "FORMULA"
   ];
   var STEP_EXAMPLES = [
     "FILTER Amount > 100 AND Branch IN ('Dhaka', 'Khulna');",
@@ -27732,6 +27836,7 @@
     "    SUM(Amount) AS Total,",
     "    COUNT(*) AS Rows",
     "    WITH GRAND TOTAL;",
+    "GROUP BY Branch: FORMULA(Margin) AS Margin CALCULATE Margin = (Sales - Cost) / Sales;",
     "JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss;   APPEND other_view;",
     "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch;",
     "PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Amount) TOTAL AS (Sum) ROWS Region, Branch WITH SUBTOTALS ON TOP;",
@@ -45932,6 +46037,210 @@
             "c": [
               {
                 "t": "text",
+                "v": "Add fields of your own"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Under "
+              },
+              {
+                "t": "bold",
+                "v": "Calculated fields"
+              },
+              {
+                "t": "text",
+                "v": " you can add a field that the source doesn't have, such as a profit or a margin."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Type a name, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Profit"
+                },
+                {
+                  "t": "text",
+                  "v": ", and a formula, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Sales - Cost"
+                },
+                {
+                  "t": "text",
+                  "v": ". "
+                },
+                {
+                  "t": "bold",
+                  "v": "Put in a field…"
+                },
+                {
+                  "t": "text",
+                  "v": " writes a field's name for you."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Click "
+                },
+                {
+                  "t": "bold",
+                  "v": "Add"
+                },
+                {
+                  "t": "text",
+                  "v": ". The new field goes in Values, where you can pick its number format and how it is shown, like any other."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A column in a formula stands for its "
+              },
+              {
+                "t": "bold",
+                "v": "sum"
+              },
+              {
+                "t": "text",
+                "v": ", as in Excel. So "
+              },
+              {
+                "t": "italic",
+                "v": "Margin = (Sales - Cost) / Sales"
+              },
+              {
+                "t": "text",
+                "v": " is the whole profit by the whole sales in each row, and in each total too. It is never the sum or the average of the margins above it."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "A formula can use "
+                },
+                {
+                  "t": "code",
+                  "v": "+ - * /"
+                },
+                {
+                  "t": "text",
+                  "v": " and brackets, numbers, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "IF(Sales > 0, Cost / Sales, 0)"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "It can name another calculated field: "
+                },
+                {
+                  "t": "italic",
+                  "v": "Margin = Profit / Sales"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "Names with spaces can stand as they are. Put a name with signs in it in square brackets, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "[Cost (BDT)]"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "An empty cell counts as 0 when another column of the formula has a number. Where you divide by 0, or nothing is there to add up, the cell stays empty."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Running total"
+                },
+                {
+                  "t": "text",
+                  "v": " works for a field that adds up, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Sales - Cost"
+                },
+                {
+                  "t": "text",
+                  "v": ", and not for one such as a margin."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "To change a formula, click "
+              },
+              {
+                "t": "bold",
+                "v": "✎"
+              },
+              {
+                "t": "text",
+                "v": " next to it, type the new one and click "
+              },
+              {
+                "t": "bold",
+                "v": "Add"
+              },
+              {
+                "t": "text",
+                "v": ". To work something out for each row first, such as price times quantity, add a calculated column to the source instead."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
                 "v": "Group dates and numbers"
               }
             ]
@@ -49741,6 +50050,24 @@
                 {
                   "t": "text",
                   "v": " keeps only those; totals still count what top, bottom and where leave out. Names of months go by the calendar."
+                }
+              ],
+              [
+                {
+                  "t": "code",
+                  "v": '"calculated_fields":["Profit = Sales - Cost","Margin = Profit / Sales"]'
+                },
+                {
+                  "t": "text",
+                  "v": " with "
+                },
+                {
+                  "t": "code",
+                  "v": '"values":["Profit","Margin"]'
+                },
+                {
+                  "t": "text",
+                  "v": " adds fields that the app works out. A column in a formula stands for its sum, so a margin is right in every total too. A formula can use + - * / and brackets, numbers, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF; write a name with signs in it in square brackets."
                 }
               ],
               [

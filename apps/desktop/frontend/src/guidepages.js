@@ -14699,6 +14699,210 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "Add fields of your own"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Under "
+      },
+      {
+       "t": "bold",
+       "v": "Calculated fields"
+      },
+      {
+       "t": "text",
+       "v": " you can add a field that the source doesn't have, such as a profit or a margin."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Type a name, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Profit"
+       },
+       {
+        "t": "text",
+        "v": ", and a formula, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Sales - Cost"
+       },
+       {
+        "t": "text",
+        "v": ". "
+       },
+       {
+        "t": "bold",
+        "v": "Put in a field…"
+       },
+       {
+        "t": "text",
+        "v": " writes a field's name for you."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Click "
+       },
+       {
+        "t": "bold",
+        "v": "Add"
+       },
+       {
+        "t": "text",
+        "v": ". The new field goes in Values, where you can pick its number format and how it is shown, like any other."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A column in a formula stands for its "
+      },
+      {
+       "t": "bold",
+       "v": "sum"
+      },
+      {
+       "t": "text",
+       "v": ", as in Excel. So "
+      },
+      {
+       "t": "italic",
+       "v": "Margin = (Sales - Cost) / Sales"
+      },
+      {
+       "t": "text",
+       "v": " is the whole profit by the whole sales in each row, and in each total too. It is never the sum or the average of the margins above it."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "A formula can use "
+       },
+       {
+        "t": "code",
+        "v": "+ - * /"
+       },
+       {
+        "t": "text",
+        "v": " and brackets, numbers, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF, such as "
+       },
+       {
+        "t": "italic",
+        "v": "IF(Sales > 0, Cost / Sales, 0)"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "It can name another calculated field: "
+       },
+       {
+        "t": "italic",
+        "v": "Margin = Profit / Sales"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "Names with spaces can stand as they are. Put a name with signs in it in square brackets, such as "
+       },
+       {
+        "t": "italic",
+        "v": "[Cost (BDT)]"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "An empty cell counts as 0 when another column of the formula has a number. Where you divide by 0, or nothing is there to add up, the cell stays empty."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Running total"
+       },
+       {
+        "t": "text",
+        "v": " works for a field that adds up, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Sales - Cost"
+       },
+       {
+        "t": "text",
+        "v": ", and not for one such as a margin."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "To change a formula, click "
+      },
+      {
+       "t": "bold",
+       "v": "✎"
+      },
+      {
+       "t": "text",
+       "v": " next to it, type the new one and click "
+      },
+      {
+       "t": "bold",
+       "v": "Add"
+      },
+      {
+       "t": "text",
+       "v": ". To work something out for each row first, such as price times quantity, add a calculated column to the source instead."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
        "v": "Group dates and numbers"
       }
      ]
@@ -18508,6 +18712,24 @@ export const GUIDE = {
        {
         "t": "text",
         "v": " keeps only those; totals still count what top, bottom and where leave out. Names of months go by the calendar."
+       }
+      ],
+      [
+       {
+        "t": "code",
+        "v": "\"calculated_fields\":[\"Profit = Sales - Cost\",\"Margin = Profit / Sales\"]"
+       },
+       {
+        "t": "text",
+        "v": " with "
+       },
+       {
+        "t": "code",
+        "v": "\"values\":[\"Profit\",\"Margin\"]"
+       },
+       {
+        "t": "text",
+        "v": " adds fields that the app works out. A column in a formula stands for its sum, so a margin is right in every total too. A formula can use + - * / and brackets, numbers, and ABS, ROUND, FLOOR, CEIL, COALESCE and IF; write a name with signs in it in square brackets."
        }
       ],
       [

@@ -1495,3 +1495,87 @@ fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
         assert!(e.contains(said), "{e}");
     }
 }
+
+/// The rows of a pivot table `p` of a few sales with what they cost.
+fn of_sales(p: &Value) -> Result<Vec<Vec<String>>, String> {
+    let mut t = figures();
+    t["tables"]["Sold"] = json!({
+        "columns": [{ "name": "Region" }, { "name": "Month" }, { "name": "Net sales" }, { "name": "Cost" }],
+        "rows": [
+            ["East", "Jan", 100, 50],
+            ["East", "Feb", 300, 90],
+            ["West", "Jan", 400, 300],
+            ["West", "Feb", 0, null]
+        ]
+    });
+    let mut p = p.clone();
+    p["from"] = json!("Sold");
+    t["pivots"]["P"] = p;
+    let (report, built) = check(&t);
+    let Some(built) = built.filter(|_| report.ok()) else {
+        return Err(messages(&report));
+    };
+    let mut s = session(Vec::new());
+    s.start_from_template(built).expect("a report");
+    Ok(cells(&mut s, "P").split_off(1))
+}
+
+#[test]
+fn a_pivot_table_has_calculated_fields_worked_out_from_the_sums() {
+    let fields = json!(["Margin = Profit / Net sales", "Profit = Net sales - Cost"]);
+    let margin = json!({ "column": "Margin", "function": "formula", "format": "0.00" });
+    let profit = json!({ "column": "Profit", "function": "formula" });
+    let made = of_sales(
+        &json!({ "rows": ["Region"], "totals": "grand", "calculated_fields": fields,
+        "sort": ["Region by Margin"],
+        "values": [profit, margin,
+            { "column": "Profit", "function": "formula", "show": { "kind": "share_of_grand_total" } },
+            { "column": "Profit", "function": "formula", "show": { "kind": "running_total", "field": "Region" } }] }),
+    );
+    // The margin of the total is 360 of 800, not a sum or an average.
+    assert_eq!(
+        made.expect("there"),
+        [
+            vec!["East", "260", "0.65", "72.22%", "260"],
+            vec!["West", "100", "0.25", "27.78%", "360"],
+            vec!["Total", "360", "0.45", "100.00%"]
+        ]
+    );
+    // West sold nothing in Feb: no margin there, and no error.
+    let across = of_sales(
+        &json!({ "rows": ["Region"], "columns": ["Month"], "totals": "grand",
+        "total_column": true, "calculated_fields": fields, "values": [margin],
+        "conditions": ["Region where Margin > 0.1"] }),
+    );
+    assert_eq!(
+        across.expect("there"),
+        [
+            vec!["East", "0.50", "0.70", "0.65"],
+            vec!["West", "0.25", "", "0.25"],
+            vec!["Total", "0.30", "0.70", "0.45"]
+        ]
+    );
+    for (fields, value, said) in [
+        (
+            json!(["Profit = Net sales - Costs"]),
+            &profit,
+            "no column called Costs. Columns with numbers: Net sales, Cost.",
+        ),
+        (
+            json!(["Gain = Net sales - Cost"]),
+            &profit,
+            "those there: Gain",
+        ),
+        (
+            json!(["Margin = Cost / Net sales"]),
+            &json!({ "column": "Margin", "function": "formula", "show": { "kind": "running_total", "field": "Region" } }),
+            "doesn't add up",
+        ),
+    ] {
+        let e = of_sales(
+            &json!({ "rows": ["Region"], "calculated_fields": fields, "values": [value] }),
+        )
+        .expect_err("refused");
+        assert!(e.contains(said), "{e}");
+    }
+}

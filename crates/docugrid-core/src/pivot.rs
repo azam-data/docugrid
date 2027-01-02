@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 
 use docugrid_calc::{CalcError, CalcWorkbook, CellRange, FormatChange};
 use docugrid_pipeline::{
-    Aggregate, AggregateColumn, Arrange, ColumnName, CompareOp, Condition, Expr, Function,
-    GroupTotals, MAX_FORMAT_CHARS, PivotFilter, PivotLayout, PivotMeasure, PivotSummary,
+    Aggregate, AggregateColumn, Arrange, Calculated, ColumnName, CompareOp, Condition, Expr,
+    Function, GroupTotals, MAX_FORMAT_CHARS, PivotFilter, PivotLayout, PivotMeasure, PivotSummary,
     PivotValue, ShowAs, SortKey, Step, Value,
 };
 
@@ -53,7 +53,12 @@ pub(crate) fn free_name(name: &str, taken: &mut Taken) -> String {
     out
 }
 
-/// A summary's name in words.
+/// Whether two names are one: capitals make no difference.
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// A summary's name in words; a calculated field has only its own.
 pub(crate) fn words(function: Aggregate) -> &'static str {
     let found = SUMMARIES.iter().find(|(f, _)| *f == function);
     found.map_or("", |(_, words)| words)
@@ -64,6 +69,7 @@ pub(crate) fn words(function: Aggregate) -> &'static str {
 pub(crate) fn label(v: &PivotSummary) -> String {
     let words = words(v.function);
     let base = match &v.column {
+        Some(field) if v.function == Aggregate::Formula => field.to_string(),
         Some(column) => format!("{words} of {}", column.as_str()),
         None => words.to_owned(),
     };
@@ -323,14 +329,23 @@ pub(crate) struct Summed {
 /// The steps that sum up `values` for each of `rows`. With `across` (the
 /// column whose values become columns, and those values with their names), a
 /// column for each of them. `arrange` is the order of the rows and which are
-/// kept, where that isn't all of them by their labels.
+/// kept, where that isn't all of them by their labels; `calculated` are the
+/// calculated fields that there are.
 pub(crate) fn summing_steps(
     rows: &[ColumnName],
     across: Option<(ColumnName, &[(String, Value)])>,
     values: &[PivotSummary],
     totals: Totals,
     arrange: Option<Arrange>,
+    calculated: &[Calculated],
 ) -> Result<Summed, String> {
+    let named = |c: &&Calculated| {
+        let of = |v: &PivotSummary| v.function == Aggregate::Formula;
+        values
+            .iter()
+            .any(|v| of(v) && v.column.as_ref() == Some(&c.name))
+    };
+    let calculated: Vec<Calculated> = calculated.iter().filter(named).cloned().collect();
     let arrange = arrange.filter(|a| !rows.is_empty() && !a.is_empty());
     let arranged = arrange.is_some();
     let total_rows = if rows.is_empty() {
@@ -394,6 +409,7 @@ pub(crate) fn summing_steps(
             total_names: total_names.clone(),
             show: values[0].show.clone(),
             arrange,
+            calculated,
         });
     } else {
         let aggregates = values.iter().map(|v| {
@@ -410,6 +426,7 @@ pub(crate) fn summing_steps(
             totals: total_rows,
             subtotals_on_top,
             arrange,
+            calculated,
         });
     }
     // With total rows, or an order of its own, the step above puts the rows

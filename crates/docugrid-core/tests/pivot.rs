@@ -652,3 +652,97 @@ fn months_numbers_and_branches_are_put_in_order_and_some_are_kept() {
         assert!(said.contains(why), "{req}: {said}");
     }
 }
+
+#[test]
+fn a_calculated_field_is_worked_out_from_the_sums() {
+    if engine().is_none() {
+        eprintln!("data worker not built; skipping");
+        return;
+    }
+    let mut s = sample();
+    let html = "<table><tr><th>Branch<th>Month<th>Net sales<th>Cost\
+        <tr><td>Dhaka<td>Jan<td>100<td>50<tr><td>Dhaka<td>Feb<td>300<td>90\
+        <tr><td>Sylhet<td>Jan<td>400<td>300</table>";
+    let r = ok(&mut s, &json!({"cmd": "paste", "html": html}));
+    let name = &r["blocks"][0]["content"]["table"];
+    ok(
+        &mut s,
+        &json!({"cmd": "calc_rename_table", "table": name, "name": "Sold"}),
+    );
+    let fields = json!(["Margin = Profit / Net sales", "Profit = Net Sales - Cost"]);
+    let r = ok(
+        &mut s,
+        &json!({"cmd": "add_pivot", "from": "Sold", "name": "Gain", "rows": ["Branch"],
+            "values": ["Profit", "Margin", "Profit as share of grand total"],
+            "calculated_fields": fields, "totals": "grand", "sort": ["Branch by Margin"]}),
+    );
+    let view = r["view"].clone();
+    assert_eq!(
+        rows(&mut s, &view),
+        json!([
+            [
+                "Branch",
+                "Profit",
+                "Margin",
+                "Profit as share of grand total"
+            ],
+            [
+                ["Dhaka", "260", "0.65", "0.7222222222222222"],
+                ["Sylhet", "100", "0.25", "0.2777777777777778"],
+                ["Total", "360", "0.45", "1"]
+            ]
+        ])
+    );
+    let ask = json!({"cmd": "change_pivot", "pivot": "Gain", "columns": ["Month"],
+        "values": ["Margin"], "total_column": true,
+        "calculated_fields": ["Margin = ROUND((Net sales - Cost) / Net sales * 100, 0)"]});
+    let (told, _) = s.dry_run(serde_json::from_value(ask.clone()).unwrap());
+    let told = serde_json::to_value(told).unwrap().to_string();
+    for words in [
+        "calculated field: Margin = ROUND(",
+        "no more calculated field: Profit = Net Sales - Cost",
+    ] {
+        assert!(told.contains(words), "{words}: {told}");
+    }
+    let before = data(&mut s);
+    ok(&mut s, &ask);
+    assert_eq!(
+        rows(&mut s, &view)[1],
+        json!([
+            ["Dhaka", "50", "70", "65"],
+            ["Sylhet", "25", null, "25"],
+            ["Total", "30", "70", "45"]
+        ])
+    );
+    ok(&mut s, &json!({"cmd": "undo"}));
+    assert_eq!(data(&mut s), before);
+    for (more, why) in [
+        (
+            json!({"calculated_fields": ["Profit = Net sales - Costs"]}),
+            "no column called Costs. Columns with numbers: Net sales, Cost.",
+        ),
+        (
+            json!({"calculated_fields": []}),
+            "Profit is in values, so its formula can't be taken out.",
+        ),
+        (
+            json!({"rows": ["Profit"]}),
+            "Profit is a calculated field, which goes in values only.",
+        ),
+        (
+            json!({"values": ["Average of Profit"]}),
+            "Profit is worked out from sums, so it has no other summary. Write Profit.",
+        ),
+        (
+            json!({"values": ["Margin as running total in Branch"]}),
+            "Margin can't be shown as a running total",
+        ),
+    ] {
+        let mut req = json!({"cmd": "change_pivot", "pivot": "Gain"});
+        req.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let said = refused(&mut s, &req);
+        assert!(said.contains(why), "{req}: {said}");
+    }
+}

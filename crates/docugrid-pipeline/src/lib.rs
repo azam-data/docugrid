@@ -17,6 +17,7 @@ mod arrange;
 mod ast;
 mod compile;
 mod error;
+mod formula;
 mod names;
 mod settings;
 mod source;
@@ -38,6 +39,7 @@ pub use ast::{
 };
 pub use compile::{CompiledQuery, compile, register_view_sql};
 pub use error::PipelineError;
+pub use formula::{Calculated, MAX_FORMULA_CHARS, read_calculated, split_name};
 pub use names::{ColumnName, Id, MAX_COLUMN_NAME_CHARS, MAX_ID_LEN, quote_ident};
 pub use source::{Delimiter, ExternalPath, MAX_PATH_CHARS, Source, SourceKind};
 pub use trust::{LinkedFile, TrustGate};

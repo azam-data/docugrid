@@ -923,6 +923,7 @@ fn data(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
                             "closed",
                             "sort",
                             "conditions",
+                            "calculated",
                         ] {
                             pivot.remove(look);
                         }
@@ -953,6 +954,12 @@ fn data(old: &OpenDoc, new: &OpenDoc) -> Vec<String> {
         let gone = before.iter().filter(|v| !after.contains(v));
         how.extend(gone.map(|v| format!("no longer show {v}")));
         for (was, now, on, off) in [
+            (
+                &was.calculated,
+                &now.calculated,
+                "calculated field",
+                "no more calculated field",
+            ),
             (&was.sort, &now.sort, "in order", "no longer in order"),
             (
                 &was.conditions,

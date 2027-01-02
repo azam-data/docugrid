@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::PipelineError;
 use crate::arrange::Arrange;
+use crate::formula::Calculated;
 use crate::names::{ColumnName, Id};
 use crate::source::Source;
 
@@ -187,6 +188,10 @@ pub struct PivotLayout {
     /// Sum of Amount", "Branch contains Dhaka".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<String>,
+    /// Its calculated fields, each as the pivot commands take it: "Profit =
+    /// Sales - Cost". A summary with the function `formula` names one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calculated: Vec<String>,
 }
 
 /// How a pivot table's row labels stand in the report.
@@ -268,12 +273,14 @@ impl PivotLayout {
             }
             f.keep.iter().try_for_each(|v| v.validate(limits))?;
         }
-        for list in [&self.sort, &self.conditions] {
+        for list in [&self.sort, &self.conditions, &self.calculated] {
             let long = |t: &String| {
                 t.chars().count() > limits.max_text_value_chars || t.chars().any(char::is_control)
             };
             if list.len() > limits.max_list_items || list.iter().any(long) {
-                return Err(bad("its order or conditions are too long"));
+                return Err(bad(
+                    "its order, conditions or calculated fields are too long",
+                ));
             }
         }
         for path in &self.closed {
@@ -298,7 +305,9 @@ impl PivotLayout {
             }
             if let Some(show) = &v.show {
                 let fields: Vec<&ColumnName> = self.rows.iter().chain(&self.columns).collect();
-                show.validate(v.function, &fields, limits)?;
+                // The steps know whether a calculated field adds up.
+                let adds_up = v.function.adds_up() || v.function == Aggregate::Formula;
+                show.validate(adds_up, &fields, limits)?;
             }
         }
         Ok(())
@@ -605,6 +614,9 @@ pub enum Aggregate {
     /// The last non-empty value, in the order of the rows read (needs a
     /// column).
     Last,
+    /// A calculated field of the step, which `column` names: worked out from
+    /// the sums of the columns in its formula, as in Excel.
+    Formula,
 }
 
 impl Aggregate {
@@ -614,7 +626,8 @@ impl Aggregate {
         matches!(self, Self::First | Self::Last)
     }
 
-    /// Whether the summaries of parts add up to that of the whole.
+    /// Whether the summaries of parts add up to that of the whole. Some
+    /// calculated fields do too ([`Calculated::adds_up`]).
     #[must_use]
     pub fn adds_up(self) -> bool {
         matches!(self, Self::Sum | Self::Count)
@@ -709,7 +722,7 @@ impl ShowAs {
 
     fn validate(
         &self,
-        function: Aggregate,
+        adds_up: bool,
         fields: &[&ColumnName],
         limits: &Limits,
     ) -> Result<(), PipelineError> {
@@ -719,8 +732,10 @@ impl ShowAs {
                     "a running total goes along a row field or the pivot column, not {field}"
                 )));
             }
-            if !function.adds_up() {
-                return Err(step_err("a running total is of a sum or a count"));
+            if !adds_up {
+                return Err(step_err(
+                    "a running total is of a sum or a count, or of a formula that adds up",
+                ));
             }
         }
         let Some((field, item)) = self.compared() else {
@@ -948,6 +963,9 @@ pub enum Step {
         /// as the engine gives them (with totals, by their labels).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         arrange: Option<Arrange>,
+        /// The calculated fields that its summaries name; left out, none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        calculated: Vec<Calculated>,
     },
     /// Join another source or pipeline.
     Join {
@@ -1008,6 +1026,9 @@ pub enum Step {
         /// The order of the rows, and which are kept, as in a Group step.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         arrange: Option<Arrange>,
+        /// The calculated fields that its summaries name; left out, none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        calculated: Vec<Calculated>,
     },
     /// Remove duplicate rows.
     Distinct,
@@ -1445,6 +1466,31 @@ fn check_agg(function: Aggregate, column: Option<&ColumnName>) -> Result<(), Pip
     Ok(())
 }
 
+/// The calculated fields of a step: each name once, each a formula of sums.
+fn check_calculated(all: &[Calculated], limits: &Limits) -> Result<(), PipelineError> {
+    check_list(all, "calculated fields", 0, limits)?;
+    check_unique(all.iter().map(|c| &c.name), "calculated fields")?;
+    all.iter().try_for_each(|c| c.validate(limits))
+}
+
+/// Whether a summary adds up; one of a formula must name a field that is there.
+fn check_formula(
+    function: Aggregate,
+    column: Option<&ColumnName>,
+    calculated: &[Calculated],
+) -> Result<bool, PipelineError> {
+    if function != Aggregate::Formula {
+        return Ok(function.adds_up());
+    }
+    let found = column.and_then(|name| calculated.iter().find(|c| c.name == *name));
+    found.map(Calculated::adds_up).ok_or_else(|| {
+        step_err(format!(
+            "the step has no calculated field {}",
+            column.map_or("", ColumnName::as_str)
+        ))
+    })
+}
+
 impl Step {
     pub(crate) fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
         match self {
@@ -1463,8 +1509,10 @@ impl Step {
                 by,
                 aggregates,
                 arrange,
+                calculated,
                 ..
             } => {
+                check_calculated(calculated, limits)?;
                 check_list(by, "group columns", 0, limits)?;
                 check_list(aggregates, "aggregates", 1, limits)?;
                 if let Some(a) = arrange {
@@ -1472,8 +1520,9 @@ impl Step {
                 }
                 for a in aggregates {
                     check_agg(a.function, a.column.as_ref())?;
+                    let adds_up = check_formula(a.function, a.column.as_ref(), calculated)?;
                     if let Some(show) = &a.show {
-                        show.validate(a.function, &by.iter().collect::<Vec<_>>(), limits)?;
+                        show.validate(adds_up, &by.iter().collect::<Vec<_>>(), limits)?;
                     }
                 }
                 check_unique(
@@ -1500,17 +1549,20 @@ impl Step {
                 total_names,
                 show,
                 arrange,
+                calculated,
                 ..
             } => {
+                check_calculated(calculated, limits)?;
                 if let Some(a) = arrange {
                     a.validate(rows, 1 + measures.len(), limits)?;
                 }
                 let fields: Vec<&ColumnName> = rows.iter().chain([pivot_column]).collect();
-                let shows = std::iter::once((*function, show))
-                    .chain(measures.iter().map(|m| (m.function, &m.show)));
-                for (f, s) in shows {
+                let shows = std::iter::once((*function, column, show))
+                    .chain(measures.iter().map(|m| (m.function, &m.column, &m.show)));
+                for (f, c, s) in shows {
+                    let adds_up = check_formula(f, c.as_ref(), calculated)?;
                     let Some(s) = s else { continue };
-                    s.validate(f, &fields, limits)?;
+                    s.validate(adds_up, &fields, limits)?;
                     if let Some((field, item)) = s.compared()
                         && field == pivot_column
                         && !values.iter().any(|v| value_text(&v.value) == item)

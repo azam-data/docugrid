@@ -38,6 +38,7 @@ use crate::ast::{
     Rename, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
     value_text,
 };
+use crate::formula::Calculated;
 use crate::names::{ColumnName, Id};
 
 /// Most lines the Steps Editor reads.
@@ -460,6 +461,7 @@ fn aggregate(f: Aggregate, column: Option<&ColumnName>) -> String {
                 Aggregate::Product => "PRODUCT",
                 Aggregate::First => "FIRST",
                 Aggregate::Last => "LAST",
+                Aggregate::Formula => "FORMULA",
             };
             format!("{word}({})", c.map(name).unwrap_or_default())
         }
@@ -658,6 +660,15 @@ impl Writer<'_> {
 
     /// The step as clauses: joined with spaces they make the one-line form;
     /// a long step puts each clause after the first on its own line.
+    /// The formulas that the summaries name: `CALCULATE Profit = Sales - Cost`.
+    fn calculated(&self, all: &[Calculated]) -> Result<Option<String>, String> {
+        let each = all
+            .iter()
+            .map(|c| Ok(format!("{} = {}", name(&c.name), self.expr(&c.expr)?)));
+        let each = each.collect::<Result<Vec<_>, String>>()?;
+        Ok((!each.is_empty()).then(|| format!("CALCULATE {}", each.join(", "))))
+    }
+
     fn clauses(&self, s: &Step) -> Result<Vec<String>, String> {
         Ok(match s {
             Step::Filter { condition } => {
@@ -690,6 +701,7 @@ impl Writer<'_> {
                 totals,
                 subtotals_on_top,
                 arrange,
+                calculated,
             } => {
                 let head = if by.is_empty() {
                     "GROUP:".to_owned()
@@ -706,6 +718,7 @@ impl Writer<'_> {
                         if i + 1 < n { "," } else { "" }
                     ));
                 }
+                out.extend(self.calculated(calculated)?);
                 out.extend(totals_text(*totals, *subtotals_on_top));
                 out.extend(arrange_text(arrange.as_ref())?);
                 out
@@ -760,6 +773,7 @@ impl Writer<'_> {
                 total_names,
                 show,
                 arrange,
+                calculated,
             } => {
                 let vs = values
                     .iter()
@@ -788,6 +802,7 @@ impl Writer<'_> {
                 if !rows.is_empty() {
                     out.push(format!("ROWS {}", names(rows)));
                 }
+                out.extend(self.calculated(calculated)?);
                 out.extend(totals_text(*totals, *subtotals_on_top));
                 out.extend(arrange_text(arrange.as_ref())?);
                 out
@@ -1201,6 +1216,26 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The formulas that the summaries name, if given.
+    fn calculated(&mut self) -> R<Vec<Calculated>> {
+        let mut out = Vec::new();
+        if self.word("CALCULATE") {
+            loop {
+                let name = self.column()?;
+                self.expect(&Token::Eq)?;
+                let e = self.p.parse_expr().map_err(clean)?;
+                out.push(Calculated {
+                    name,
+                    expr: expr(&e)?,
+                });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The order of the rows and which are kept, if given.
     fn arrange(&mut self) -> R<Option<Arrange>> {
         let mut a = Arrange::default();
@@ -1440,7 +1475,7 @@ impl<'a> Reader<'a> {
                 }
             }
             "SUM" | "AVG" | "AVERAGE" | "MIN" | "MAX" | "MEDIAN" | "STDDEV" | "VARIANCE"
-            | "PRODUCT" | "FIRST" | "LAST" => {
+            | "PRODUCT" | "FIRST" | "LAST" | "FORMULA" => {
                 let f = match fname.as_str() {
                     "SUM" => Aggregate::Sum,
                     "AVG" | "AVERAGE" => Aggregate::Average,
@@ -1451,6 +1486,7 @@ impl<'a> Reader<'a> {
                     "PRODUCT" => Aggregate::Product,
                     "FIRST" => Aggregate::First,
                     "LAST" => Aggregate::Last,
+                    "FORMULA" => Aggregate::Formula,
                     _ => Aggregate::Median,
                 };
                 (f, Some(self.column()?))
@@ -1458,7 +1494,7 @@ impl<'a> Reader<'a> {
             other => {
                 return Err(format!(
                     "{other} is not a summary here; use COUNT, SUM, AVG, MIN, MAX, MEDIAN, \
-                     STDDEV, VARIANCE, PRODUCT, FIRST or LAST"
+                     STDDEV, VARIANCE, PRODUCT, FIRST, LAST or FORMULA"
                 ));
             }
         };
@@ -1584,6 +1620,7 @@ impl<'a> Reader<'a> {
                     break;
                 }
             }
+            let calculated = self.calculated()?;
             let (totals, subtotals_on_top) = self.totals();
             let arrange = self.arrange()?;
             return Ok(Step::Group {
@@ -1592,6 +1629,7 @@ impl<'a> Reader<'a> {
                 totals,
                 subtotals_on_top,
                 arrange,
+                calculated,
             });
         }
         if self.word("JOIN") {
@@ -1691,6 +1729,7 @@ impl<'a> Reader<'a> {
             } else {
                 Vec::new()
             };
+            let calculated = self.calculated()?;
             let (totals, subtotals_on_top) = self.totals();
             let arrange = self.arrange()?;
             return Ok(Step::Pivot {
@@ -1705,6 +1744,7 @@ impl<'a> Reader<'a> {
                 total_names,
                 show,
                 arrange,
+                calculated,
             });
         }
         if self.word("DISTINCT") {
@@ -1986,6 +2026,16 @@ fn literal_value(e: &sql::Expr) -> Option<Value> {
     }
 }
 
+const IF_TAKES: &str = "IF takes a test and one or two values: IF(Sales > 0, Cost / Sales, 0)";
+
+/// Reads one formula and nothing after it.
+pub(crate) fn expr_from_text(text: &str) -> R<Expr> {
+    let mut r = Reader::new(text, &[])?;
+    let e = r.p.parse_expr().map_err(clean)?;
+    r.end()?;
+    expr(&e)
+}
+
 fn expr(e: &sql::Expr) -> R<Expr> {
     if let Some(v) = literal_value(e) {
         return Ok(Expr::Literal { value: v });
@@ -2059,6 +2109,24 @@ fn expr(e: &sql::Expr) -> R<Expr> {
                 );
             }
             let fname = function_word(&f.name)?;
+            // As in Excel: another way to write CASE WHEN.
+            if fname == "IF" {
+                let [test, then, rest @ ..] = &plain_args(f)?[..] else {
+                    return Err(IF_TAKES.into());
+                };
+                let otherwise = match rest {
+                    [] => None,
+                    [e] => Some(Box::new(expr(e)?)),
+                    _ => return Err(IF_TAKES.into()),
+                };
+                return Ok(Expr::Case {
+                    when: vec![CaseBranch {
+                        condition: condition(test)?,
+                        then: expr(then)?,
+                    }],
+                    otherwise,
+                });
+            }
             if fname == SETTING {
                 return match plain_args(f)?.as_slice() {
                     [e] if let Some(Value::Text(name)) = literal_value(e) => {
