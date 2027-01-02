@@ -37,7 +37,14 @@ pub(crate) fn read_fields(
     }
     let mut waiting = Vec::new();
     for text in texts {
-        let read = read_calculated(text, &names)?;
+        let read = read_calculated(text, &names).map_err(|e| {
+            // Most often a name with a space that is no column's.
+            if e.contains("can't be read") {
+                format!("{e}. Columns with numbers: {}.", numbers(columns))
+            } else {
+                e
+            }
+        })?;
         for c in read.columns() {
             let number = columns.iter().find(|(name, _)| name == c).map(|(_, n)| *n);
             let other = names[columns.len()..].iter().any(|n| n == c.as_str());
@@ -160,6 +167,10 @@ mod tests {
                 "no column called Costs. Columns with numbers: Sales, Cost.",
             ),
             (&["P = Sales - Branch"], "Branch doesn't hold numbers"),
+            (
+                &["P = Net Sales - Cost"],
+                "can't stand there. Columns with numbers: Sales, Cost.",
+            ),
             (&["sales = Sales * 2"], "is a column already"),
             (&["P = Sales", "p = Cost"], "is there twice"),
             (&["Count = Sales"], "the name of a summary"),

@@ -595,6 +595,7 @@ holds, and no table may have the same name.
 | `blank_lines` | no | `true`: in the report, a blank line after each group. Default `false` |
 | `sort` | no | the order of its fields: `["Branch by Sum of Balance"]` (largest first), `"Branch by Sum of Balance, smallest first"`, `"Month descending"`. Without it labels go by name, numbers by size, and names of months by the calendar |
 | `conditions` | no | what it keeps: `["Branch top 10 by Sum of Balance"]` (or `bottom`), `"Branch where Sum of Balance > 1000"` (or `between 1000 and 5000`), and by what a column holds: `"Branch contains Dhaka"`, `begins with`, `ends with`, `does not contain`, `"Date >= 2026-01-01"`, `=`, `<>`, `"Balance between 1 and 5"`. Totals and shares still count what `top`, `bottom` and `where` leave out |
+| `calculated_fields` | no | fields worked out from the sums of other columns: `["Profit = Sales - Cost", "Margin = Profit / Sales"]`. A column in a formula stands for its sum, so a margin is right in each total too. `+ - * /`, brackets, numbers, ABS, ROUND, FLOOR, CEIL, COALESCE and IF work; a name with signs in it goes in `[ ]`. Show one in `values`: `{ "column": "Profit", "function": "formula" }` |
 
 In `rows`, `columns`, `filters` and `conditions` a column of dates can be
 grouped: `"Date by year"`, `"Date by quarter"`, `"Date by month"` (*Jan 2026*),

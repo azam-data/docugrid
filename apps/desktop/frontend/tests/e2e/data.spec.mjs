@@ -234,6 +234,23 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#modal-data')).toBeHidden();
   });
 
+  await test.step('a calculated field is worked out from the sums', async () => {
+    await page.click('#btn-edit-pivot');
+    await page.fill('.pb-calc-name', 'Double');
+    await page.fill('.pb-calc-text', 'Amount * 2');
+    await page.click('button[aria-label="Add or change this calculated field"]');
+    await expect(page.locator('#pb-values')).toContainText('Double');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(page.locator('#duckdb-grid-container thead')).toContainText('Total · Double');
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('40');
+    // Taken out again, so that the steps below see the pivot as it was.
+    await page.click('#btn-edit-pivot');
+    await page.click('button[aria-label="Remove the calculated field Double"]');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+  });
+
   await test.step('send the pivot to Calc and use it as a source', async () => {
     await sendToCalc(page, 'SalesPivot');
     await expect(page.locator('#toast-container')).toContainText('Calc table SalesPivot');

@@ -2032,7 +2032,9 @@ const IF_TAKES: &str = "IF takes a test and one or two values: IF(Sales > 0, Cos
 pub(crate) fn expr_from_text(text: &str) -> R<Expr> {
     let mut r = Reader::new(text, &[])?;
     let e = r.p.parse_expr().map_err(clean)?;
-    r.end()?;
+    if r.peek() != Token::EOF {
+        return Err(format!("{} can't stand there", r.found()));
+    }
     expr(&e)
 }
 
