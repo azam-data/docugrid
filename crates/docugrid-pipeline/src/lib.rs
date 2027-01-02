@@ -13,6 +13,7 @@
 //! This crate is pure Rust with no I/O; the sandboxed worker
 //! (`dgd-dataworker`) compiles and runs the queries.
 
+mod arrange;
 mod ast;
 mod compile;
 mod error;
@@ -23,13 +24,17 @@ pub mod sql;
 pub mod steptext;
 mod trust;
 
+pub use arrange::{
+    Arrange, BELOW, FieldOrder, KeepItems, KeepTest, MAX_TOP, OrderBy, month_place, range_label,
+    range_number, range_start,
+};
 pub use ast::{
     Aggregate, AggregateColumn, BinaryOp, Cardinality, CaseBranch, ChangeEntry, CompareOp,
     Condition, DATA_QUERIES_VERSION, DataQueries, DateValue, Expr, Function, GroupTotals, Input,
-    JoinColumn, JoinKey, JoinKind, Limits, MAX_CHANGE_LOG, MAX_LIMIT_ROWS, MAX_LOGGED_SQL_CHARS,
-    MAX_PIPELINE_NAME_CHARS, MAX_RELATIONSHIPS, Pipeline, PivotFilter, PivotLayout, PivotMeasure,
-    PivotSummary, PivotValue, Relationship, Rename, SortKey, Step, TextOp, Value, ValueType,
-    WindowFunction, is_iso_date,
+    JoinColumn, JoinKey, JoinKind, Limits, MAX_CHANGE_LOG, MAX_FORMAT_CHARS, MAX_LIMIT_ROWS,
+    MAX_LOGGED_SQL_CHARS, MAX_PIPELINE_NAME_CHARS, MAX_RELATIONSHIPS, Pipeline, PivotFilter,
+    PivotForm, PivotLayout, PivotMeasure, PivotSummary, PivotValue, Relationship, Rename, ShowAs,
+    SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date, value_text,
 };
 pub use compile::{CompiledQuery, compile, register_view_sql};
 pub use error::PipelineError;

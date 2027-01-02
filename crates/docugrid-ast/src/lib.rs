@@ -33,6 +33,7 @@ mod model;
 mod ownlook;
 mod restyle;
 mod review;
+mod rounding;
 mod settings;
 mod sidebar;
 mod splice;
@@ -68,6 +69,7 @@ pub use model::{
 pub use ownlook::{DocumentLook, StyleChange, TextPart, TypeChange};
 pub use restyle::{CantMove, ListChange, MarksChange, SpacingChange, TextKind};
 pub use review::{ReviewChange, ReviewPlace};
+pub use rounding::{power_of_ten, round_to_show};
 pub use settings::{SETTINGS_TABLE, Setting, SettingValue, date_parts, setting};
 pub use sidebar::{Sidebar, SidebarRun, SidebarSide, SidebarText};
 pub use splice::Spliced;

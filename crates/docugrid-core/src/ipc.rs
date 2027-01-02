@@ -15,7 +15,7 @@ use docugrid_calc::{CellLook, CellRange, FormatChange, MergeChange, NamedRange, 
 use docugrid_charts::{ChartBinding, ChartKind, ChartSpec};
 use docugrid_pipeline::Step as PipelineStep;
 use docugrid_pipeline::Value as PipelineValue;
-use docugrid_pipeline::{Cardinality, GroupTotals, PivotFilter, PivotLayout};
+use docugrid_pipeline::{Cardinality, GroupTotals, PivotFilter, PivotForm, PivotLayout};
 use docugrid_spell::English;
 use docugrid_typeset::theme::{
     Binding, Generated, HeadingSizes, LineNumbers, Margins, MasterPage, Numbering, Orientation,
@@ -1689,34 +1689,68 @@ pub enum Request {
         #[serde(default)]
         values_of: Option<String>,
     },
-    /// Make a pivot table: a Data view that sums up a Calc table or another
-    /// view. The app works out the figures. `rows` and `columns` are columns
-    /// of the table, by name; `values` say what to work out, as in "Sum of
-    /// Amount", "Average of Rate" or "Count". Then `data_send_to_calc`, with its
-    /// `view`, makes a table of it for the report.
+    /// Make a pivot table: a Data view that sums up a table or view.
+    /// `values` say what to work out: "Sum of Amount", "Count". Then
+    /// `data_send_to_calc`, with its `view`, makes a table for the report.
     AddPivot {
-        /// A Calc table or Data view, by name.
+        /// A table or view, by name.
         from: String,
-        /// Its own name; left out, "Pivot of" and the table's.
+        /// Its name.
         #[serde(default)]
         name: Option<String>,
-        /// Columns whose values become the rows.
+        /// Columns whose values become the rows. Groups: "Date by month" (or
+        /// year, quarter, month name, week, day), "Amount by 1000", "Amount
+        /// by 0, 1000, 5000".
         #[serde(default)]
         rows: Vec<String>,
-        /// Columns whose values become columns.
+        /// The same, for columns.
         #[serde(default)]
         columns: Vec<String>,
-        /// Sum, Average, Count, Distinct count, Min, Max or Median, "of" and a
-        /// column. Left out: a count of the rows.
+        /// Sum, Average, Count, Distinct count, Min, Max, Median, Standard
+        /// deviation, Variance, Product, First or Last, "of" and a column.
+        /// After "as", how it is shown: share of grand total (or row, column,
+        /// parent total), difference (or % difference) from Month = Jan, rank,
+        /// rank smallest first, running total in Month.
         #[serde(default)]
         values: Vec<String>,
-        /// Which rows of the table count: a column and the values to `keep`,
-        /// or the document `setting` whose value to keep.
+        /// Rows that count: a column and the values to `keep`, or the
+        /// document `setting` whose value to keep.
         #[serde(default)]
         filters: Vec<PivotFilter>,
-        /// Total rows, when there are no `columns`.
+        /// Total rows: `grand` (at the end) or `subtotals` (in each group
+        /// too).
         #[serde(default)]
         totals: GroupTotals,
+        /// With `subtotals`: each stands above its group, not below it.
+        #[serde(default)]
+        subtotals_on_top: bool,
+        /// With `columns`: a Total column too.
+        #[serde(default)]
+        total_column: bool,
+        /// Number formats: "Count: thousands" (or number, percent, taka,
+        /// accounting, #,##0.0).
+        #[serde(default)]
+        formats: Vec<String>,
+        /// The look in the report: `tabular`, a column for each of `rows`;
+        /// `outline`, with a row for each group's name too; or `compact`, all
+        /// in one column. The Calc table always keeps every row and label.
+        #[serde(default)]
+        form: PivotForm,
+        /// False: a group's label stands only in its first row.
+        #[serde(default = "default_true")]
+        repeat_labels: bool,
+        /// A blank line after each group, in the report.
+        #[serde(default)]
+        blank_lines: bool,
+        /// The order: "Branch by Sum of Amount" (largest first), "Branch by
+        /// Count, smallest first", "Month descending".
+        #[serde(default)]
+        sort: Vec<String>,
+        /// Keep: "Branch top 10 by Count" (or bottom), "Branch where
+        /// Count > 5", "Branch contains Dhaka" (or begins with), "Date >=
+        /// 2026-01-01", "Amount between 1 and 5".
+        #[serde(default)]
+        conditions: Vec<String>,
     },
     /// Change a pivot table; what is left out stays as it is. Charts that read
     /// it follow; a Calc table made from it does with `refresh_all`.
@@ -1729,7 +1763,7 @@ pub enum Request {
         /// A new name.
         #[serde(default)]
         name: Option<String>,
-        /// All its rows, columns, values or filters, as in `add_pivot`.
+        /// All its rows, columns, values, filters or formats, as in `add_pivot`.
         #[serde(default)]
         rows: Option<Vec<String>>,
         #[serde(default)]
@@ -1740,6 +1774,29 @@ pub enum Request {
         filters: Option<Vec<PivotFilter>>,
         #[serde(default)]
         totals: Option<GroupTotals>,
+        #[serde(default)]
+        subtotals_on_top: Option<bool>,
+        #[serde(default)]
+        total_column: Option<bool>,
+        #[serde(default)]
+        formats: Option<Vec<String>>,
+        #[serde(default)]
+        form: Option<PivotForm>,
+        #[serde(default)]
+        repeat_labels: Option<bool>,
+        #[serde(default)]
+        blank_lines: Option<bool>,
+        /// All the groups that are closed in the report, by name: `East`, or
+        /// `East > Gulshan` for a group in a group. They show only their
+        /// subtotal. An empty list opens all.
+        #[serde(default)]
+        closed: Option<Vec<String>>,
+        /// The whole order or all conditions, as in `add_pivot`; an empty list
+        /// takes them off.
+        #[serde(default)]
+        sort: Option<Vec<String>>,
+        #[serde(default)]
+        conditions: Option<Vec<String>>,
     },
     /// Replace a view's name, steps and pivot layout (Edit pivot). Charts
     /// that read the view are refreshed.
@@ -2887,6 +2944,10 @@ pub enum Response {
         /// The merged cells of the table, counted as `LiveCell` counts.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         merges: Vec<SpanView>,
+        /// The groups of the pivot table that fills it, when they can be
+        /// closed and opened.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pivot: Option<CellPivot>,
     },
     /// PDF export refused until these are fixed.
     ExportBlocked {
@@ -3124,6 +3185,9 @@ pub enum Response {
         sql_name: String,
         /// Its columns: the rows' first.
         columns: Vec<String>,
+        /// Those of them that are Total columns.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        total_columns: Vec<String>,
         /// What to know about it, in words.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         notes: Vec<String>,
@@ -3994,6 +4058,19 @@ pub struct RowsView {
     pub rows: Vec<Vec<Option<String>>>,
     pub offset: u64,
     pub total: u64,
+}
+
+/// The pivot table behind a table cell on the pages.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CellPivot {
+    /// Its view.
+    pub view: String,
+    /// The groups that the cell is in, the innermost last, by name.
+    pub groups: Vec<String>,
+    /// All its outermost groups.
+    pub outer: Vec<String>,
+    /// The groups that are closed.
+    pub closed: Vec<String>,
 }
 
 /// A column that a pivot table can use.

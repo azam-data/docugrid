@@ -476,7 +476,7 @@ fn figures() -> Value {
 /// The rows of a Calc table on a sheet of its own, as shown.
 fn cells(s: &mut docugrid_core::Session<Picks>, sheet: &str) -> Vec<Vec<String>> {
     let ask =
-        json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 8, "cols": 4 });
+        json!({ "cmd": "calc_cells", "sheet": sheet, "top": 1, "left": 1, "rows": 9, "cols": 7 });
     let r: Value = serde_json::from_str(&s.call(&ask.to_string())).expect("json");
     let rows = r["cells"].as_array().unwrap_or_else(|| panic!("{r}"));
     let shown = |c: &Value| c["text"].as_str().unwrap_or_default().to_owned();
@@ -629,6 +629,62 @@ fn a_pivot_table_and_a_figure_read_a_setting_filled_in_by_a_field() {
         messages(&report).contains("document.settings"),
         "{}",
         messages(&report)
+    );
+}
+
+#[test]
+fn a_pivot_table_has_totals_and_number_formats() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"] = json!([
+        ["North", "Jan", 100],
+        ["South", "Jan", 2000],
+        ["North", "Feb", 110],
+        ["South", "Feb", 50],
+        ["South", "Feb", 40]
+    ]);
+    t["pivots"]["ByMonth"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [{ "column": "Balance", "function": "average", "format": "#,##0.0" }],
+        "totals": "grand", "total_column": true });
+    t["pivots"]["ByRegion"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [{ "column": "Balance", "function": "sum", "format": "thousands" }],
+        "totals": "subtotals", "subtotals_on_top": true });
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut s = session(Vec::new());
+    s.start_from_template(built.expect("built"))
+        .expect("a report");
+    assert_eq!(
+        cells(&mut s, "ByMonth"),
+        [
+            vec!["Region", "Jan", "Feb", "Total"],
+            vec!["North", "100.0", "110.0", "105.0"],
+            vec!["South", "2,000.0", "45.0", "696.7"],
+            vec!["Total", "1,050.0", "66.7", "460.0"]
+        ]
+    );
+    assert_eq!(
+        cells(&mut s, "ByRegion"),
+        [
+            vec!["Region", "Month", "Sum of Balance"],
+            vec!["North", "Total", "210"],
+            vec!["North", "Jan", "100"],
+            vec!["North", "Feb", "110"],
+            vec!["South", "Total", "2,090"],
+            vec!["South", "Jan", "2,000"],
+            vec!["South", "Feb", "90"],
+            vec!["Total", "Total", "2,300"]
+        ]
+    );
+    // Edit pivot opens it with its totals.
+    let data = call(&mut s, &json!({ "cmd": "data_state" })).to_string();
+    assert!(data.contains("\"total_names\":[\"Total\"]"), "{data}");
+    assert!(data.contains("\"format\":\"thousands\""), "{data}");
+
+    t["pivots"]["ByMonth"]["values"][0]["format"] = json!("pretty");
+    let text = messages(&check(&t).0);
+    assert!(
+        text.contains("pivots.ByMonth: pretty is no number format"),
+        "{text}"
     );
 }
 
@@ -1116,5 +1172,326 @@ fn the_covers_and_flyers_fit_their_frames_and_export() {
             said.all(|w| w.as_str().is_some_and(|w| w.starts_with("contents lists"))),
             "{id}: {r}"
         );
+    }
+}
+
+#[test]
+fn a_pivot_table_shows_shares_differences_and_ranks() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"] = json!([
+        ["North", "Jan", 100],
+        ["South", "Jan", 2000],
+        ["North", "Feb", 110],
+        ["South", "Feb", 50],
+        ["South", "Feb", 40]
+    ]);
+    let sum = |show: Value| json!({ "column": "Balance", "function": "sum", "show": show });
+    let plain = json!({ "column": "Balance", "function": "sum" });
+    t["pivots"]["Shares"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [sum(json!({ "kind": "share_of_grand_total" }))],
+        "totals": "grand", "total_column": true });
+    t["pivots"]["Changes"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [sum(json!({ "kind": "difference_from", "field": "Month", "item": "Jan" }))],
+        "totals": "grand", "total_column": true });
+    t["pivots"]["Parents"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [plain, sum(json!({ "kind": "share_of_parent_total" }))], "totals": "subtotals" });
+    t["pivots"]["Ranks"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [plain, sum(json!({ "kind": "rank" }))], "totals": "subtotals" });
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut s = session(Vec::new());
+    s.start_from_template(built.expect("built"))
+        .expect("a report");
+    // Shares are shown as percentages, worked out from the rows.
+    assert_eq!(
+        cells(&mut s, "Shares"),
+        [
+            vec!["Region", "Jan", "Feb", "Total"],
+            vec!["North", "4.35%", "4.78%", "9.13%"],
+            vec!["South", "86.96%", "3.91%", "90.87%"],
+            vec!["Total", "91.30%", "8.70%", "100.00%"]
+        ]
+    );
+    // Jan itself, and the Total column, have nothing to compare.
+    assert_eq!(
+        cells(&mut s, "Changes"),
+        [
+            vec!["Region", "Jan", "Feb", "Total"],
+            vec!["North", "", "10"],
+            vec!["South", "", "-1910"],
+            vec!["Total", "", "-1900"]
+        ]
+    );
+    assert_eq!(
+        cells(&mut s, "Parents"),
+        [
+            vec![
+                "Region",
+                "Month",
+                "Sum of Balance",
+                "Sum of Balance as share of parent total"
+            ],
+            vec!["North", "Jan", "100", "47.62%"],
+            vec!["North", "Feb", "110", "52.38%"],
+            vec!["North", "Total", "210", "9.13%"],
+            vec!["South", "Jan", "2000", "95.69%"],
+            vec!["South", "Feb", "90", "4.31%"],
+            vec!["South", "Total", "2090", "90.87%"],
+            vec!["Total", "Total", "2300", "100.00%"]
+        ]
+    );
+    // Each among the rows of its group; the grand total has no place.
+    assert_eq!(
+        cells(&mut s, "Ranks"),
+        [
+            vec![
+                "Region",
+                "Month",
+                "Sum of Balance",
+                "Sum of Balance as rank"
+            ],
+            vec!["North", "Jan", "100", "2"],
+            vec!["North", "Feb", "110", "1"],
+            vec!["North", "Total", "210", "2"],
+            vec!["South", "Jan", "2000", "1"],
+            vec!["South", "Feb", "90", "2"],
+            vec!["South", "Total", "2090", "1"],
+            vec!["Total", "Total", "2300"]
+        ]
+    );
+    t["pivots"]["Changes"]["values"][0]["show"]["item"] = json!("Mar");
+    let text = messages(&check(&t).0);
+    assert!(text.contains("isn't a value of \"Month\""), "{text}");
+}
+
+#[test]
+fn a_pivot_table_has_running_totals_and_the_new_summaries() {
+    let mut t = figures();
+    t["tables"]["Deposits"]["rows"] = json!([
+        ["North", "Jan", 100],
+        ["South", "Jan", 2000],
+        ["North", "Feb", 110],
+        ["South", "Feb", 50],
+        ["South", "Mar", 40]
+    ]);
+    let running = |field: &str| {
+        json!({ "column": "Balance", "function": "sum",
+            "show": { "kind": "running_total", "field": field } })
+    };
+    let of = |f: &str| json!({ "column": "Balance", "function": f });
+    t["pivots"]["Across"] = json!({ "from": "Deposits", "rows": ["Region"], "columns": ["Month"],
+        "values": [running("Month")], "totals": "grand", "total_column": true });
+    t["pivots"]["Down"] = json!({ "from": "Deposits", "rows": ["Region", "Month"],
+        "values": [running("Month"), running("Region")], "totals": "subtotals" });
+    t["pivots"]["Spread"] = json!({ "from": "Deposits", "rows": ["Region"],
+        "values": [of("first"), of("last"), of("product"), of("variance"),
+            of("standard_deviation"), { "column": "Month", "function": "last" }],
+        "totals": "grand" });
+    let (report, built) = check(&t);
+    assert!(report.ok(), "{}", messages(&report));
+    let mut s = session(Vec::new());
+    s.start_from_template(built.expect("built"))
+        .expect("a report");
+    // North has no March: its total so far stays. The Total column has none.
+    assert_eq!(
+        cells(&mut s, "Across"),
+        [
+            vec!["Region", "Jan", "Feb", "Mar", "Total"],
+            vec!["North", "100", "210", "210"],
+            vec!["South", "2000", "2050", "2090"],
+            vec!["Total", "2100", "2260", "2300"]
+        ]
+    );
+    // Within each region; and the same month of the regions before.
+    let down = cells(&mut s, "Down");
+    assert_eq!(
+        down[1..],
+        [
+            vec!["North", "Jan", "100", "100"],
+            vec!["North", "Feb", "210", "110"],
+            vec!["North", "Total", "", "210"],
+            vec!["South", "Jan", "2000", "2100"],
+            vec!["South", "Feb", "2050", "160"],
+            vec!["South", "Mar", "2090", "40"],
+            vec!["South", "Total", "", "2300"],
+            vec!["Total", "Total"]
+        ]
+    );
+    let spread = cells(&mut s, "Spread");
+    assert_eq!(spread[1][..5], ["North", "100", "110", "11000", "50"]);
+    assert_eq!(spread[2][..4], ["South", "2000", "40", "4000000"]);
+    assert_eq!(spread[3][1..3], ["100", "40"]);
+    assert_eq!(spread[1][6], "Feb");
+    assert_eq!(spread[2][6], "Mar");
+    t["pivots"]["Down"]["values"][0]["function"] = json!("average");
+    let text = messages(&check(&t).0);
+    assert!(text.contains("doesn't add up"), "{text}");
+}
+
+/// The cells of the pivot table `p` on a table of deposits with dates.
+fn arranged(p: Value) -> Result<Vec<Vec<String>>, String> {
+    let mut t = figures();
+    t["tables"]["Daily"] = json!({
+        "columns": [{ "name": "Region" }, { "name": "Branch" }, { "name": "Date" }, { "name": "Taka" }],
+        "rows": [
+            ["East", "Gulshan", "2026-02-10", 400],
+            ["East", "Banani", "2025-12-31", 50],
+            ["East", "Uttara", "2026-01-04", 300],
+            ["West", "Mirpur", "2026-01-20", 20],
+            ["West", "Savar", "2026-02-01", 30],
+            ["East", "Gulshan", "2026-01-03", 200]
+        ]
+    });
+    let mut p = p;
+    p["from"] = json!("Daily");
+    t["pivots"]["P"] = p;
+    let (report, built) = check(&t);
+    let Some(built) = built.filter(|_| report.ok()) else {
+        return Err(messages(&report));
+    };
+    let mut s = session(Vec::new());
+    s.start_from_template(built).expect("a report");
+    Ok(cells(&mut s, "P").split_off(1))
+}
+
+#[test]
+fn a_pivot_table_groups_dates_and_numbers() {
+    let sum = json!([{ "column": "Taka", "function": "sum" }]);
+    let by = |rows: &str| {
+        arranged(json!({ "rows": [rows], "values": sum, "totals": "grand" })).expect("there")
+    };
+    assert_eq!(
+        by("Date by month"),
+        [
+            ["Dec 2025", "50"],
+            ["Jan 2026", "520"],
+            ["Feb 2026", "430"],
+            ["Total", "1000"]
+        ]
+    );
+    assert_eq!(
+        by("Date by quarter")[..2],
+        [["2025 Q4", "50"], ["2026 Q1", "950"]]
+    );
+    assert_eq!(
+        by("Date by month name")[..3],
+        [["Jan", "520"], ["Feb", "430"], ["Dec", "50"]]
+    );
+    assert_eq!(
+        by("Taka by 100")[..4],
+        [
+            ["0 to 100", "100"],
+            ["200 to 300", "200"],
+            ["300 to 400", "300"],
+            ["400 to 500", "400"]
+        ]
+    );
+    assert_eq!(
+        by("Taka by 50, 300"),
+        [
+            ["Below 50", "50"],
+            ["50 to 300", "250"],
+            ["300 and above", "700"],
+            ["Total", "1000"]
+        ]
+    );
+    // Across, with a running total along them.
+    let running = json!([{ "column": "Taka", "function": "sum",
+        "show": { "kind": "running_total", "field": "Date by month" } }]);
+    let across = json!({ "rows": ["Region"], "columns": ["Date by month"], "values": running });
+    assert_eq!(
+        arranged(across).expect("there"),
+        [
+            vec!["East", "50", "550", "950"],
+            vec!["West", "", "20", "50"]
+        ]
+    );
+    for (p, said) in [
+        (json!({ "rows": ["Date by decade"] }), "Ways: year, quarter"),
+        (
+            json!({ "rows": ["date by month"] }),
+            "write it as \"Date by month\"",
+        ),
+        (
+            json!({ "rows": ["Branch by month"] }),
+            "not all of it is dates",
+        ),
+    ] {
+        let e = arranged(p).expect_err("refused");
+        assert!(e.contains(said), "{e}");
+    }
+}
+
+#[test]
+fn a_pivot_table_is_put_in_order_and_keeps_some_labels() {
+    let make = |more: Value| {
+        let mut p = json!({ "rows": ["Region", "Branch"], "totals": "subtotals",
+            "values": [{ "column": "Taka", "function": "sum" },
+                { "column": "Taka", "function": "sum", "show": { "kind": "share_of_grand_total" } },
+                { "column": "Taka", "function": "sum",
+                  "show": { "kind": "running_total", "field": "Branch" } }] });
+        for (k, v) in more.as_object().expect("there") {
+            p[k] = v.clone();
+        }
+        arranged(p)
+    };
+    // The smaller region first, its largest branch first; each subtotal and
+    // the grand total stay last, and the running total follows.
+    assert_eq!(
+        make(json!({ "sort": ["Region by Sum of Taka, smallest first", "Branch by Sum of Taka"] }))
+            .expect("there"),
+        [
+            vec!["West", "Savar", "30", "3.00%", "30"],
+            vec!["West", "Mirpur", "20", "2.00%", "50"],
+            vec!["West", "Total", "50", "5.00%"],
+            vec!["East", "Gulshan", "600", "60.00%", "600"],
+            vec!["East", "Uttara", "300", "30.00%", "900"],
+            vec!["East", "Banani", "50", "5.00%", "950"],
+            vec!["East", "Total", "950", "95.00%"],
+            vec!["Total", "Total", "1000", "100.00%"]
+        ]
+    );
+    // Totals and shares still count what is left out.
+    assert_eq!(
+        make(json!({ "conditions": ["Branch top 1 by Sum of Taka"] })).expect("there"),
+        [
+            vec!["East", "Gulshan", "600", "60.00%", "650"],
+            vec!["East", "Total", "950", "95.00%"],
+            vec!["West", "Savar", "30", "3.00%", "50"],
+            vec!["West", "Total", "50", "5.00%"],
+            vec!["Total", "Total", "1000", "100.00%"]
+        ]
+    );
+    // A region with no branch left goes too, where its subtotal is on top as well.
+    assert_eq!(
+        make(
+            json!({ "subtotals_on_top": true, "conditions": ["Branch where Sum of Taka >= 300"] })
+        )
+        .expect("there"),
+        [
+            vec!["East", "Total", "950", "95.00%"],
+            vec!["East", "Gulshan", "600", "60.00%", "650"],
+            vec!["East", "Uttara", "300", "30.00%", "950"],
+            vec!["Total", "Total", "1000", "100.00%"]
+        ]
+    );
+    // A condition on a column leaves its rows out before anything is added up.
+    let only =
+        make(json!({ "conditions": ["Date by year >= 2026", "Branch does not contain sh"] }));
+    let only = only.expect("there");
+    assert_eq!(only.last().expect("there")[2], "350");
+    assert_eq!(only.len(), 6, "{only:?}");
+    for (more, said) in [
+        (
+            json!({ "sort": ["Branch by Count"] }),
+            "No value called Count. Values here: Sum of Taka.",
+        ),
+        (
+            json!({ "conditions": ["Town contains a"] }),
+            "Columns here: Region, Branch, Date, Taka",
+        ),
+    ] {
+        let e = make(more).expect_err("refused");
+        assert!(e.contains(said), "{e}");
     }
 }

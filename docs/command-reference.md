@@ -1876,18 +1876,26 @@ A new view on another pipeline's output, with its own name and steps (the pivot 
 
 ### add_pivot
 
-Make a pivot table: a Data view that sums up a Calc table or another view. The app works out the figures. `rows` and `columns` are columns of the table, by name; `values` say what to work out, as in "Sum of Amount", "Average of Rate" or "Count". Then `data_send_to_calc`, with its `view`, makes a table of it for the report.
+Make a pivot table: a Data view that sums up a table or view. `values` say what to work out: "Sum of Amount", "Count". Then `data_send_to_calc`, with its `view`, makes a table for the report.
 
-- **`from`** (text): A Calc table or Data view, by name.
-- `columns` (list of text): Columns whose values become columns.
-- `filters` (list of PivotFilter): Which rows of the table count: a column and the values to `keep`, or the document `setting` whose value to keep.
-- `name` (text): Its own name; left out, "Pivot of" and the table's.
-- `rows` (list of text): Columns whose values become the rows.
-- `totals` (`none`, `grand`, `subtotals`): Total rows, when there are no `columns`.
-- `values` (list of text): Sum, Average, Count, Distinct count, Min, Max or Median, "of" and a column. Left out: a count of the rows.
+- **`from`** (text): A table or view, by name.
+- `blank_lines` (true or false): A blank line after each group, in the report.
+- `columns` (list of text): The same, for columns.
+- `conditions` (list of text): Keep: "Branch top 10 by Count" (or bottom), "Branch where Count > 5", "Branch contains Dhaka" (or begins with), "Date >= 2026-01-01", "Amount between 1 and 5".
+- `filters` (list of PivotFilter): Rows that count: a column and the values to `keep`, or the document `setting` whose value to keep.
+- `form` (`tabular`, `outline`, `compact`): The look in the report: `tabular`, a column for each of `rows`; `outline`, with a row for each group's name too; or `compact`, all in one column. The Calc table always keeps every row and label.
+- `formats` (list of text): Number formats: "Count: thousands" (or number, percent, taka, accounting, #,##0.0).
+- `name` (text): Its name.
+- `repeat_labels` (true or false): False: a group's label stands only in its first row.
+- `rows` (list of text): Columns whose values become the rows. Groups: "Date by month" (or year, quarter, month name, week, day), "Amount by 1000", "Amount by 0, 1000, 5000".
+- `sort` (list of text): The order: "Branch by Sum of Amount" (largest first), "Branch by Count, smallest first", "Month descending".
+- `subtotals_on_top` (true or false): With `subtotals`: each stands above its group, not below it.
+- `total_column` (true or false): With `columns`: a Total column too.
+- `totals` (`none`, `grand`, `subtotals`): Total rows: `grand` (at the end) or `subtotals` (in each group too).
+- `values` (list of text): Sum, Average, Count, Distinct count, Min, Max, Median, Standard deviation, Variance, Product, First or Last, "of" and a column. After "as", how it is shown: share of grand total (or row, column, parent total), difference (or % difference) from Month = Jan, rank, rank smallest first, running total in Month.
 
 ```json
-{"cmd":"add_pivot","from":"Loans","name":"By branch","rows":["Branch"],"values":["Sum of Amount"],"totals":"grand"}
+{"cmd":"add_pivot","from":"Loans","name":"By branch","rows":["Branch"],"values":["Sum of Amount"],"totals":"grand","sort":["Branch by Sum of Amount"]}
 ```
 
 ### change_pivot
@@ -1895,16 +1903,25 @@ Make a pivot table: a Data view that sums up a Calc table or another view. The a
 Change a pivot table; what is left out stays as it is. Charts that read it follow; a Calc table made from it does with `refresh_all`.
 
 - **`pivot`** (text): The pivot table's name.
+- `blank_lines` (true or false)
+- `closed` (list of text): All the groups that are closed in the report, by name: `East`, or `East > Gulshan` for a group in a group. They show only their subtotal. An empty list opens all.
 - `columns` (list of text)
+- `conditions` (list of text)
 - `filters` (list of PivotFilter)
+- `form` (`tabular`, `outline`, `compact`)
+- `formats` (list of text)
 - `from` (text): Another table or view to read.
 - `name` (text): A new name.
-- `rows` (list of text): All its rows, columns, values or filters, as in `add_pivot`.
+- `repeat_labels` (true or false)
+- `rows` (list of text): All its rows, columns, values, filters or formats, as in `add_pivot`.
+- `sort` (list of text): The whole order or all conditions, as in `add_pivot`; an empty list takes them off.
+- `subtotals_on_top` (true or false)
+- `total_column` (true or false)
 - `totals` (`none`, `grand`, `subtotals`)
 - `values` (list of text)
 
 ```json
-{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count"]}
+{"cmd":"change_pivot","pivot":"By branch","values":["Sum of Amount","Count","Sum of Amount as share of grand total","Sum of Amount as running total in Branch"],"formats":["Sum of Amount: thousands"],"form":"compact","conditions":["Branch top 2 by Sum of Amount"]}
 ```
 
 ### data_update_view

@@ -96,6 +96,7 @@ import {
   editPlainText,
   scrollToShow,
   cellStep,
+  pivotGroupItems,
   cellOf,
   addsRow,
   cellAfterEdit,
@@ -1411,13 +1412,22 @@ async function clearCell(cell) {
   if (info && info.input !== '') await commitCell({ cell, info }, '', cell);
 }
 
+/** Most cells that are not on the pages to step over at once. */
+const MAX_CELL_STEPS = 300;
+
 /** Tab or Enter outside the box: the caret goes to the next cell. */
 async function stepCell(cell, key, shift) {
   const info = await call('live_cell', { block: cell.block, row: cell.row, col: cell.col });
   if (info.kind !== 'live_cell') return;
-  const next = cellStep(cell, key, shift, info);
-  if (next) await placeCell({ block: cell.block, ...next });
-  else if (addsRow(cell, key, shift, info)) await tableEdit(cell, info, 'row_below', { row: info.rows + 1, col: 0 });
+  let next = cellStep(cell, key, shift, info);
+  if (next) {
+    // The report may not show every cell of a pivot table (a closed group,
+    // the compact form): on to the next one that it does.
+    for (let i = 0; next && i < MAX_CELL_STEPS; i += 1) {
+      if (await placeCell({ block: cell.block, ...next })) return;
+      next = cellStep(next, key, shift, info);
+    }
+  } else if (addsRow(cell, key, shift, info)) await tableEdit(cell, info, 'row_below', { row: info.rows + 1, col: 0 });
 }
 
 /** Puts the caret at the start of `cell`'s text; the caret, or null when
@@ -1553,6 +1563,18 @@ async function mergeCells(cell, info, how, area) {
   relayout();
 }
 
+/** Closes the groups `closed` of a pivot table and opens the others: one
+ * step to undo. Only the report's table changes, not the one in Calc. */
+async function closeGroups(pivot, closed) {
+  const r = await callInOrder('change_pivot', { pivot: pivot.view, closed });
+  if (r.kind !== 'pivot_table') {
+    toast(r.message, 'error');
+    return;
+  }
+  live.cellTarget = null;
+  relayout();
+}
+
 /** A right-click on the pages: on something underlined, its menu; in a
  * table cell, the cell menu. */
 function onContextMenu(e) {
@@ -1630,10 +1652,12 @@ function cellMenu(cell, info, x, y) {
       title: fromPipeline || (how === 'merge' ? 'The merged cell keeps the text of the first' : null),
     }),
   );
+  const groups = pivotGroupItems(info.pivot).map(([label, closed]) => item(label, () => (live.keys = live.keys.then(() => closeGroups(info.pivot, closed)))));
   const current = editorCommands.tableLook(cell.block);
   const choices = (key, options) => options.map(([value, label]) => item(label, () => setTableLook(cell, { [key]: value }), { checked: current?.[key] === value }));
   fill(
     menu,
+    groups.length ? [groups, h('div', { class: 'menu-sep', role: 'separator' })] : null,
     edits,
     h('div', { class: 'menu-sep', role: 'separator' }),
     merging.length ? [merging, h('div', { class: 'menu-sep', role: 'separator' })] : null,

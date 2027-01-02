@@ -118,6 +118,7 @@ const FUNCTION_LABELS = {
   trim: 'Trim spaces',
   length: 'Length',
   extract_pattern: 'Extract a pattern',
+  week_start: 'Start of the week',
 };
 
 function exprText(e) {
@@ -179,8 +180,21 @@ const WINDOWS = {
   previous: 'Previous row’s value',
   next: 'Next row’s value',
 };
-const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median'];
+const AGGREGATES = ['sum', 'average', 'count', 'count_distinct', 'min', 'max', 'median', 'standard_deviation', 'variance', 'product', 'first', 'last'];
 const TOTALS = { none: 'No totals', grand: 'Grand total row', subtotals: 'Subtotals and grand total' };
+/** How a pivot table stands in the report. */
+const FORMS = { tabular: 'Tabular: a column for each field', outline: 'Outline: a row for each group’s name', compact: 'Compact: all labels in one column' };
+/** The order of a step's rows and what it keeps stay in its form while its row fields do. */
+function keepArrange(step, old, rows) {
+  const named = [...(old?.arrange?.order || []), ...(old?.arrange?.keep || [])].map((x) => x.field);
+  if (named.length && named.every((f) => rows.includes(f))) step.arrange = old.arrange;
+}
+/** What a Group or Pivot step says of its totals and its order. */
+const totalsText = (s) =>
+  [s.totals && s.totals !== 'none' ? TOTALS[s.totals] + (s.subtotals_on_top ? ', subtotals on top' : '') : '', s.total_names && s.total_names.length ? 'Total column' : '', s.arrange?.order ? 'in an order of its own' : '', s.arrange?.keep ? 'some labels left out' : '']
+    .filter(Boolean)
+    .map((t) => ` · ${t}`)
+    .join('');
 
 function inputName(input) {
   if (!input || !data.view) return 'another source';
@@ -204,7 +218,7 @@ function stepText(s) {
     case 'calculated_column':
       return ['Add column', `${s.name} = ${exprText(s.expr)}`];
     case 'group': {
-      const totals = s.totals && s.totals !== 'none' ? ` · ${TOTALS[s.totals]}` : '';
+      const totals = totalsText(s);
       return ['Group', `by ${s.by.join(', ') || '(all)'}: ${s.aggregates.map((a) => `${a.name} = ${a.function}(${a.column || ''})`).join(', ')}${totals}`];
     }
     case 'join':
@@ -219,7 +233,7 @@ function stepText(s) {
     case 'pivot':
       return [
         'Pivot',
-        `${s.pivot_column} → ${s.values.map((v) => v.as).join(', ')} (${s.function}${s.column ? ` of ${s.column}` : ''}${s.measures && s.measures.length ? ` and ${s.measures.length} more` : ''})`,
+        `${s.pivot_column} → ${s.values.map((v) => v.as).join(', ')} (${s.function}${s.column ? ` of ${s.column}` : ''}${s.measures && s.measures.length ? ` and ${s.measures.length} more` : ''})${totalsText(s)}`,
       ];
     case 'unpivot':
       return ['Unpivot', `${s.columns.join(', ')} → ${s.name}, ${s.value}`];
@@ -537,7 +551,7 @@ const STEP_FORMS = {
         caption('Group by'),
         columnSelect('sf-cols', true, s ? s.by : []),
         caption('Summary'),
-        choice('sf-op', Object.fromEntries(AGGREGATES.map((f) => [f, f.replace('_', ' ')])), a ? a.function : 'sum', 'Summary'),
+        choice('sf-op', Object.fromEntries(AGGREGATES.map((f) => [f, f.replaceAll('_', ' ')])), a ? a.function : 'sum', 'Summary'),
         columnSelect('sf-col', false, a ? a.column || '' : ''),
         textBox('sf-name', 'Result column name', a ? a.name : ''),
         choice('sf-totals', TOTALS, s ? s.totals || 'none' : 'none', 'Totals'),
@@ -549,6 +563,8 @@ const STEP_FORMS = {
       if (fn !== 'count') agg.column = $('sf-col').value;
       const step = { op: 'group', by: chosenCols('sf-cols'), aggregates: [agg, ...(s ? s.aggregates.slice(1) : [])] };
       if ($('sf-totals').value !== 'none') step.totals = $('sf-totals').value;
+      if (step.totals === 'subtotals' && s && s.subtotals_on_top) step.subtotals_on_top = true;
+      keepArrange(step, s, step.by);
       return step;
     },
   },
@@ -760,7 +776,7 @@ const STEP_FORMS = {
         h('button', { id: 'sf-find', class: 'btn-subtle btn-xs', type: 'button', onclick: find }, 'Find values'),
         list,
         caption('Fill each cell with'),
-        choice('sf-op', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f])), s ? s.function : 'sum', 'Summary'),
+        choice('sf-op', Object.fromEntries(AGGREGATES.filter((f) => f !== 'count_distinct').map((f) => [f, f.replaceAll('_', ' ')])), s ? s.function : 'sum', 'Summary'),
         columnSelect('sf-col', false, s ? s.column || '' : ''),
       ];
     },
@@ -781,6 +797,13 @@ const STEP_FORMS = {
           step.measures = old.measures;
         } else toast('The other summaries were dropped because the values changed. Build it again with Pivot table to keep several.');
       }
+      // So do the totals; a Total column for each summary that is left.
+      if (old && old.totals && step.rows.length) {
+        step.totals = old.totals;
+        if (old.subtotals_on_top) step.subtotals_on_top = true;
+      }
+      keepArrange(step, old, step.rows || []);
+      if (old && old.total_names && old.total_names.length) step.total_names = old.total_names.slice(0, 1 + (step.measures || []).length);
       return step;
     },
   },
@@ -980,7 +1003,9 @@ function pipelineLabel(p) {
   return s ? s.display_name : p.input;
 }
 
-const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', count_distinct: 'Distinct count', min: 'Min', max: 'Max', median: 'Median' };
+/** Number formats of a value field, by the names that `add_pivot` takes. */
+const PIVOT_FORMATS = { '': 'Format: not set', general: 'General', thousands: '1,234', number: '1,234.56', percent: '12.34%', taka: '৳1,234.56', accounting: '(1,234.56)' };
+const SUMMARY_LABELS = { sum: 'Sum', average: 'Average', count: 'Count', count_distinct: 'Distinct count', min: 'Min', max: 'Max', median: 'Median', standard_deviation: 'Standard deviation', variance: 'Variance', product: 'Product', first: 'First', last: 'Last' };
 // Each area has a letter and a colour: the field list's buttons and the
 // area boxes share them, so a field name keeps the room.
 const AREAS = [
@@ -998,8 +1023,94 @@ function areaButton(key, title, letter, field, run) {
 
 const areaBadge = (key, letter) => h('span', { class: `pb-area-badge pb-area-${key}`, 'aria-hidden': 'true' }, letter);
 
-/** "Sum of Amount", "Count": also how `add_pivot` reads them. */
-const summaryLabel = (v) => (v.fn === 'count' && !v.column ? 'Count' : `${SUMMARY_LABELS[v.fn]} of ${v.column}`);
+/** How a value field's numbers are shown ("Show values as"), by the kind a layout saves. */
+const SHOW_AS = {
+  '': 'Show: as they are',
+  share_of_grand_total: 'Share of grand total',
+  share_of_row_total: 'Share of row total',
+  share_of_column_total: 'Share of column total',
+  share_of_parent_total: 'Share of parent total',
+  difference_from: 'Difference from…',
+  percent_difference_from: '% difference from…',
+  rank: 'Rank, largest first',
+  rank_smallest: 'Rank, smallest first',
+  running_total: 'Running total in…',
+};
+/** How values are shown, in the words that `add_pivot` reads after "as". */
+function showWords(show) {
+  if (!show) return '';
+  const { kind, field, item, smallest_first: smallest } = show;
+  if (kind === 'difference_from') return `difference from ${field} = ${item}`;
+  if (kind === 'percent_difference_from') return `% difference from ${field} = ${item}`;
+  if (kind === 'running_total') return `running total in ${field}`;
+  if (kind === 'rank') return smallest ? 'rank smallest first' : 'rank';
+  return kind.replaceAll('_', ' ');
+}
+/** "Sum of Amount", "Count", "Sum of Amount as rank": also how `add_pivot` reads them. */
+const summaryLabel = (v) => {
+  const base = v.fn === 'count' && !v.column ? 'Count' : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
+  return v.show ? `${base} as ${showWords(v.show)}` : base;
+};
+
+/** How the dates or numbers of a field are put together, as `add_pivot` reads it after "by". */
+const DATE_PARTS = { year: 'Year', quarter: 'Quarter', month: 'Month', 'month name': 'Month, all years', week: 'Week', day: 'Day' };
+/** The tests of a condition, as `add_pivot` reads them; those of a value come after "where". */
+const LABEL_TESTS = {
+  contains: 'contains',
+  'does not contain': 'does not contain',
+  'begins with': 'begins with',
+  'ends with': 'ends with',
+  '=': 'is',
+  '<>': 'is not',
+  '>': 'is more than',
+  '>=': 'is at least',
+  '<': 'is less than',
+  '<=': 'is at most',
+  between: 'is between',
+};
+const VALUE_TESTS = Object.fromEntries(['>', '>=', '<', '<=', '=', '<>', 'between'].map((k) => [k, LABEL_TESTS[k]]));
+
+/** The column that a field of the pivot table is made from: "Date" for "Date by month". */
+function baseField(fields, name) {
+  if (fields.some((f) => f.name === name)) return name;
+  const fits = fields.filter((f) => name.startsWith(`${f.name} by `));
+  return fits.sort((a, b) => b.name.length - a.name.length)[0]?.name || null;
+}
+
+/** A list of how to group a field in Rows or Columns; nothing for plain text. */
+function groupSelect(item, field, picked) {
+  const dates = /DATE|TIMESTAMP/i.test(field.kind);
+  if (!dates && !field.number) return [];
+  const by = item.column === field.name ? '' : item.column.slice(field.name.length + 4);
+  const size = h('input', {
+    type: 'text',
+    class: 'pb-group-size',
+    value: dates ? '' : by,
+    maxlength: 200,
+    placeholder: '1000, or 0, 1000, 5000',
+    'aria-label': `Ranges of ${field.name}`,
+    title: 'The size of each range, such as 1000 or 1 lakh; or the numbers between the ranges, such as 0, 1000, 5000',
+    onchange: (e) => picked(e.target.value.trim()),
+  });
+  const ways = dates ? { '': 'Each date', ...DATE_PARTS } : { '': 'Each number', ranges: 'In ranges of…' };
+  const pick = h(
+    'select',
+    {
+      class: 'pb-group-by',
+      'aria-label': `Group ${field.name}`,
+      onchange: (e) => {
+        if (e.target.value !== 'ranges') picked(e.target.value);
+        else {
+          show(size, true);
+          size.focus();
+        }
+      },
+    },
+    Object.entries(ways).map(([v, l]) => option(v, l, v === (dates || !by ? by : 'ranges'))),
+  );
+  show(size, !dates && Boolean(by));
+  return dates ? [pick] : [pick, size];
+}
 
 /**
  * Pivot table builder, like Excel's field list: pick a source, then put its
@@ -1021,6 +1132,97 @@ function viewAndDependents(id) {
     }
   }
   return out;
+}
+
+/** The number format of a value field: a preset, or a code of one's own. */
+function formatSelect(item, label) {
+  const own = Boolean(item.format) && !(item.format in PIVOT_FORMATS);
+  const code = h('input', {
+    type: 'text',
+    class: 'pb-format-code',
+    value: own ? item.format.trim() : '',
+    maxlength: 100,
+    placeholder: '#,##0.0',
+    'aria-label': `Format code for ${label}`,
+    title: 'A number format code as in Excel, such as #,##0.0 or 0.0%',
+    oninput: (e) => (item.format = e.target.value || ' '),
+  });
+  const pick = h(
+    'select',
+    {
+      class: 'pb-format',
+      'aria-label': `Number format for ${label}`,
+      title: 'How the numbers look in the Calc table and the report. The Data panel shows them as they are.',
+      onchange: (e) => {
+        const typed = e.target.value === 'own';
+        item.format = typed ? code.value || ' ' : e.target.value;
+        show(code, typed);
+        if (typed) code.focus();
+      },
+    },
+    Object.entries(PIVOT_FORMATS).map(([v, l]) => option(v, l, v === (item.format || ''))),
+    option('own', 'Own code…', own),
+  );
+  show(code, own);
+  return [pick, code];
+}
+
+/**
+ * How a value field's numbers are shown: as they are, a share, a difference
+ * from an item of a Rows or Columns field, a rank, or a running total along
+ * such a field. `fields` are those in
+ * Rows and Columns; `items(field)` lists a field's values for the item box.
+ */
+function showSelect(item, label, fields, items, redraw) {
+  const s = item.show;
+  const chosen = !s ? '' : s.kind === 'rank' && s.smallest_first ? 'rank_smallest' : s.kind;
+  const compare = chosen.endsWith('difference_from');
+  const along = chosen === 'running_total';
+  const fieldPick = h(
+    'select',
+    {
+      class: 'pb-show-field',
+      'aria-label': along ? `Field that ${label} adds up along` : `Field to compare ${label} in`,
+      onchange: (e) => {
+        item.show = { ...item.show, field: e.target.value, ...(along ? {} : { item: '' }) };
+        redraw();
+      },
+    },
+    fields.map((f) => option(f, f, s && f === s.field)),
+  );
+  const list = h('datalist', { id: `pb-items-${Math.random().toString(36).slice(2)}` });
+  const itemBox = h('input', {
+    type: 'text',
+    class: 'pb-show-item',
+    value: (s && s.item) || '',
+    list: list.id,
+    maxlength: 200,
+    placeholder: 'Item, such as Jan',
+    'aria-label': `Item to compare ${label} with`,
+    oninput: (e) => (item.show = { ...item.show, item: e.target.value }),
+  });
+  if (compare && s.field) items(s.field).then((names) => fill(list, names.map((n) => h('option', { value: n }))));
+  const pick = h(
+    'select',
+    {
+      class: 'pb-show',
+      'aria-label': `Show ${label} as`,
+      title: 'Show values as: shares and differences are worked out by the app from the rows, in the same query.',
+      onchange: (e) => {
+        const v = e.target.value;
+        if (!v) delete item.show;
+        else if (v === 'rank_smallest') item.show = { kind: 'rank', smallest_first: true };
+        else if (v.endsWith('difference_from')) item.show = { kind: v, field: (s && s.field) || fields[0] || '', item: (s && s.item) || '' };
+        // The field nearest the numbers, as most running totals go along it.
+        else if (v === 'running_total') item.show = { kind: v, field: (s && s.field) || fields.at(-1) || '' };
+        else item.show = { kind: v };
+        redraw();
+      },
+    },
+    Object.entries(SHOW_AS).map(([v, l]) => option(v, l, v === chosen)),
+  );
+  if (along) return [pick, fieldPick];
+  return compare ? [pick, fieldPick, itemBox, list] : [pick];
 }
 
 /** The pipeline whose pivot the Edit pivot button opens, if any. */
@@ -1051,7 +1253,7 @@ async function pivotBuilder(edit = null) {
     return;
   }
   const start = editing ? editing.input : data.pipeline || choices[0].id;
-  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], filters: [], rows: [], cols: [], values: [] };
+  const pb = { source: choices.some((p) => p.id === start) ? start : choices[0].id, fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] };
   // The saved layout, applied once the source's fields are known.
   let layout = editing ? editing.pivot : null;
   const sourceSel = h(
@@ -1063,7 +1265,20 @@ async function pivotBuilder(edit = null) {
   if (editing) nameBox.value = editing.name || '';
   const fieldList = h('div', { id: 'pb-fields', class: 'pb-fields' });
   const boxes = Object.fromEntries(AREAS.map(([key]) => [key, h('div', { id: `pb-${key}`, class: 'pb-chips' })]));
-  const totals = choice('pb-totals', TOTALS, 'grand', 'Totals');
+  const totals = choice('pb-totals', TOTALS, 'grand', 'Total rows');
+  const tick = (id, checked, text) => h('label', { class: 'check-row' }, h('input', { type: 'checkbox', id, checked }), ' ', text);
+  const onTop = tick('pb-subtotals-top', false, 'Subtotals above their group');
+  const totalColumn = tick('pb-total-column', true, 'Total column');
+  const form = choice('pb-form', FORMS, 'tabular', 'Layout in the report');
+  const repeat = tick('pb-repeat-labels', true, 'Repeat labels in every row');
+  const blankLines = tick('pb-blank-lines', false, 'Blank line after each group');
+  const isTicked = (label) => label.querySelector('input').checked;
+  totals.addEventListener('change', () => draw());
+  form.addEventListener('change', () => {
+    // As in Excel: only the tabular form starts with every label.
+    repeat.querySelector('input').checked = form.value === 'tabular';
+    draw();
+  });
   // The values in a field, ticked where `keep` has them (all without it).
   const listValues = async (item, keep = null) => {
     const r = await call('pivot_fields', { from: pb.source, values_of: item.column });
@@ -1075,6 +1290,15 @@ async function pivotBuilder(edit = null) {
     return null;
   };
 
+  // The values of a field, as text, for the item a difference compares with.
+  const itemCache = new Map();
+  const itemsOf = async (column) => {
+    if (!itemCache.has(column)) {
+      const r = await call('pivot_fields', { from: pb.source, values_of: column });
+      itemCache.set(column, r.kind === 'pivot_fields' ? r.values.map(valueText) : []);
+    }
+    return itemCache.get(column);
+  };
   const inArea = (key, column) => pb[key].some((x) => x.column === column);
   const add = async (key, column) => {
     if (key !== 'values' && inArea(key, column)) return;
@@ -1104,10 +1328,116 @@ async function pivotBuilder(edit = null) {
     [list[i], list[k]] = [list[k], list[i]];
     draw();
   };
+  /** Whether a condition keeps the labels of a field in Rows by a value. */
+  const isByValue = (text, field) => text.startsWith(`${field} `) && /^(top|bottom|where) /.test(text.slice(field.length + 1));
   const remove = (key, i) => {
-    pb[key].splice(i, 1);
+    const [gone] = pb[key].splice(i, 1);
+    if (key === 'rows') pb.conditions = pb.conditions.filter((t) => !isByValue(t, gone.column));
     draw();
   };
+
+  // The values as rows are put in order and kept by: without how they are shown.
+  const plainValues = () => [...new Set((pb.values.length ? pb.values : [{ fn: 'count', column: null }]).map((v) => summaryLabel({ ...v, show: null })))];
+  const fieldNames = () => [...pb.rows, ...pb.cols].map((x) => x.column);
+  /** The field that an order is for, the longest that fits. */
+  const sortField = (text) =>
+    fieldNames()
+      .filter((f) => text.startsWith(`${f} `))
+      .sort((a, b) => b.length - a.length)[0];
+
+  /** A list of orders for a field in Rows or Columns; only rows go by a value. */
+  function sortSelect(key, item) {
+    const f = item.column;
+    const now = pb.sort.find((t) => sortField(t) === f) || '';
+    const ways = { '': 'In order: first to last', [`${f} descending`]: 'In order: last to first' };
+    if (key === 'rows') {
+      for (const v of plainValues()) {
+        ways[`${f} by ${v}`] = `${v}, largest first`;
+        ways[`${f} by ${v}, smallest first`] = `${v}, smallest first`;
+      }
+    }
+    return h(
+      'select',
+      {
+        class: 'pb-sort',
+        'aria-label': `Order of ${f}`,
+        title: 'The order of its labels. Names of months go by the calendar. Each subtotal stays with its group.',
+        onchange: (e) => {
+          pb.sort = pb.sort.filter((t) => sortField(t) !== f);
+          if (e.target.value) pb.sort.push(e.target.value);
+        },
+      },
+      Object.entries(ways).map(([v, l]) => option(v, l, v === now)),
+    );
+  }
+
+  // Conditions: each as a line of text with a ✕, and a small form for another.
+  const conditionList = h('div', { id: 'pb-conditions', class: 'pb-chips' });
+  const draft = { field: '', kind: 'top', by: '', test: '>', label: 'contains', a: '', b: '' };
+  function drawConditions() {
+    const rows = pb.rows.map((x) => x.column);
+    const all = [...new Set([...rows, ...pb.cols.map((x) => x.column), ...pb.fields.map((f) => f.name)])];
+    if (!all.includes(draft.field)) draft.field = all[0] || '';
+    const ranked = rows.includes(draft.field);
+    // Only a field in Rows has a top or values of its own. The choice itself stays, for when one is there.
+    const kind = ranked ? draft.kind : 'label';
+    const values = plainValues();
+    if (!values.includes(draft.by)) draft.by = values[0];
+    const pick = (key, entries, label, now = draft[key]) =>
+      h(
+        'select',
+        {
+          class: `pb-cond-${key}`,
+          'aria-label': label,
+          onchange: (e) => {
+            draft[key] = e.target.value;
+            drawConditions();
+          },
+        },
+        entries.map(([v, l]) => option(v, l, v === now)),
+      );
+    const box = (key, label) =>
+      h('input', { type: 'text', class: `pb-cond-${key}`, value: draft[key], maxlength: 200, 'aria-label': label, oninput: (e) => (draft[key] = e.target.value) });
+    const kinds = [...(ranked ? [['top', 'top'], ['bottom', 'bottom'], ['value', 'where a value…']] : []), ['label', 'by its label…']];
+    const parts = [pick('field', all.map((c) => [c, c]), 'Field of the condition'), pick('kind', kinds, 'Kind of condition', kind)];
+    const byValue = () => pick('by', values.map((v) => [v, v]), 'Value of the condition');
+    if (kind === 'label') parts.push(pick('label', Object.entries(LABEL_TESTS), 'Test'), box('a', 'Text, number or date'));
+    else if (kind === 'value') parts.push(byValue(), pick('test', Object.entries(VALUE_TESTS), 'Test'), box('a', 'Number'));
+    else parts.push(box('a', 'How many'), ' by ', byValue());
+    if ((kind === 'label' ? draft.label : kind === 'value' ? draft.test : '') === 'between') parts.push(' and ', box('b', 'The largest'));
+    const addIt = () => {
+      const [a, b] = [draft.a.trim(), draft.b.trim()];
+      const test = kind === 'label' ? draft.label : draft.test;
+      if (!a || (test === 'between' && kind !== 'top' && kind !== 'bottom' && !b)) {
+        toast('Fill in the condition first.', 'error');
+        return;
+      }
+      const ends = test === 'between' ? `between ${a} and ${b}` : `${test} ${a}`;
+      const text =
+        kind === 'label' ? `${draft.field} ${ends}` : kind === 'value' ? `${draft.field} where ${draft.by} ${ends}` : `${draft.field} ${kind} ${a} by ${draft.by}`;
+      if (!pb.conditions.includes(text)) pb.conditions.push(text);
+      Object.assign(draft, { a: '', b: '' });
+      drawConditions();
+    };
+    fill(conditionList, [
+      ...pb.conditions.map((text, i) =>
+        h(
+          'div',
+          { class: 'pb-chip pb-condition' },
+          h(
+            'div',
+            { class: 'pb-chip-head' },
+            h('span', { class: 'pb-chip-name', title: text }, text),
+            stepButton('✕', `Remove the condition ${text}`, () => {
+              pb.conditions.splice(i, 1);
+              drawConditions();
+            }),
+          ),
+        ),
+      ),
+      h('div', { class: 'pb-chip-head pb-new-condition' }, parts, stepButton('Add', 'Add this condition', addIt)),
+    ]);
+  }
 
   function chip(key, title, item, i) {
     const n = pb[key].length;
@@ -1126,7 +1456,28 @@ async function pivotBuilder(edit = null) {
           },
           Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item.fn)),
         ),
+        formatSelect(item, label),
+        showSelect(item, label, [...pb.rows, ...pb.cols].map((x) => x.column), itemsOf, draw),
       );
+    }
+    if (key === 'rows' || key === 'cols') {
+      const field = pb.fields.find((f) => f.name === baseField(pb.fields, item.column));
+      const regroup = (by) => {
+        const name = by ? `${field.name} by ${by}` : field.name;
+        if (name !== item.column && (inArea('rows', name) || inArea('cols', name))) toast(`${name} is there already.`, 'error');
+        else {
+          // What named it follows.
+          const old = item.column;
+          const renamed = (t) => `${name}${t.slice(old.length)}`;
+          pb.sort = pb.sort.map((t) => (sortField(t) === old ? renamed(t) : t));
+          pb.conditions = pb.conditions.map((t) => (isByValue(t, old) ? renamed(t) : t));
+          for (const v of pb.values) if (v.show && v.show.field === old) v.show = { ...v.show, field: name };
+          item.column = name;
+        }
+        draw();
+      };
+      if (field) parts.push(...groupSelect(item, field, regroup));
+      parts.push(sortSelect(key, item));
     }
     parts.push(
       h(
@@ -1197,13 +1548,18 @@ async function pivotBuilder(edit = null) {
     for (const [key, title] of AREAS) {
       fill(boxes[key], pb[key].length ? pb[key].map((item, i) => chip(key, title, item, i)) : h('div', { class: 'muted' }, 'None'));
     }
-    show(totals.parentElement, !pb.cols.length && pb.rows.length > 0);
+    drawConditions();
+    show(totals.parentElement, pb.rows.length > 0);
+    show(onTop, pb.rows.length > 1 && totals.value === 'subtotals');
+    show(totalColumn, pb.cols.length > 0);
+    show(looks, pb.rows.length > 1);
+    show(repeat, form.value !== 'compact');
   }
 
   async function loadFields() {
     const p = data.view.pipelines.find((x) => x.id === pb.source);
     if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : 'data'}`;
-    Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [] });
+    Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] });
     draw();
     const r = await call('pivot_fields', { from: pb.source });
     if (r.kind !== 'pivot_fields') {
@@ -1221,24 +1577,41 @@ async function pivotBuilder(edit = null) {
 
   /** Puts a saved layout back in the areas; fields the source no longer has are left out. */
   async function applyLayout(saved) {
-    const has = (c) => pb.fields.some((f) => f.name === c);
+    const has = (c) => Boolean(baseField(pb.fields, c));
     const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
     pb.rows = saved.rows.filter(has).map((column) => ({ column }));
     pb.cols = saved.columns.filter(has).map((column) => ({ column }));
-    pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
+    pb.values = saved.values
+      .filter((v) => !v.column || has(v.column))
+      .map((v) => ({ column: v.column || null, fn: v.function, format: v.format || '', ...(v.show ? { show: v.show } : {}) }));
     totals.value = saved.totals || 'grand';
+    onTop.querySelector('input').checked = Boolean(saved.subtotals_on_top);
+    totalColumn.querySelector('input').checked = Boolean(saved.total_column);
+    form.value = saved.form || 'tabular';
+    repeat.querySelector('input').checked = !saved.labels_once;
+    blankLines.querySelector('input').checked = Boolean(saved.blank_lines);
     for (const f of saved.filters.filter((x) => has(x.column))) {
       const item = { column: f.column, values: null, ticked: new Set(), more: false, setting: f.setting };
       pb.filters.push(item);
       await listValues(item, f.keep.length ? f.keep : null);
     }
+    for (const text of saved.sort || []) pb.sort.push(text);
+    pb.conditions = [...(saved.conditions || [])];
     if (gone.length) toast(`The source no longer has ${[...new Set(gone)].join(', ')}, so ${gone.length === 1 ? 'it was' : 'they were'} left out.`);
   }
   sourceSel.addEventListener('change', () => {
     pb.source = sourceSel.value;
+    itemCache.clear();
     loadFields();
   });
 
+  const looks = h(
+    'div',
+    { id: 'pb-looks', class: 'pb-totals-row' },
+    h('label', { class: 'pb-totals', title: 'How the table stands in the report, the PDF and the Word copy. The Calc table keeps every row and label.' }, caption('Layout in the report'), form),
+    repeat,
+    blankLines,
+  );
   const body = h(
     'div',
     { class: 'pivot-builder' },
@@ -1255,7 +1628,14 @@ async function pivotBuilder(edit = null) {
         ),
       ),
     ),
-    h('label', { class: 'pb-totals' }, caption('Totals'), totals),
+    h(
+      'div',
+      { class: 'pivot-box', title: 'Top, bottom and “where a value” leave labels out after everything is added up, so totals still count them. “By its label” leaves rows out before.' },
+      h('div', { class: 'panel-label' }, 'Keep only'),
+      conditionList,
+    ),
+    h('div', { class: 'pb-totals-row' }, h('label', { class: 'pb-totals' }, caption('Total rows'), totals), onTop, totalColumn),
+    looks,
   );
 
   async function create(close, thenChart = false) {
@@ -1288,7 +1668,44 @@ async function pivotBuilder(edit = null) {
       const all = f.ticked.size === f.values.length && !f.more;
       filters.push({ column: f.column, keep: all ? [] : [...f.ticked].map((k) => JSON.parse(k)) });
     }
-    const ask = { from: pb.source, name, rows, columns: cols, values: pb.values.map(summaryLabel), filters, totals: totals.value };
+    const unfinished = pb.values.find((v) => v.show && v.show.kind.endsWith('difference_from') && !(v.show.field && v.show.item && v.show.item.trim()));
+    if (unfinished) {
+      toast(`Pick the field and type the item that ${SUMMARY_LABELS[unfinished.fn]} of ${unfinished.column || 'the rows'} is compared with.`, 'error');
+      return;
+    }
+    const lost = pb.values.find((v) => v.show && v.show.kind === 'running_total' && !v.show.field);
+    if (lost) {
+      toast(`Put a field in Rows or Columns for ${SUMMARY_LABELS[lost.fn]} of ${lost.column || 'the rows'} to add up along.`, 'error');
+      return;
+    }
+    const blank = pb.values.find((v) => v.format !== undefined && v.format !== '' && !v.format.trim());
+    if (blank) {
+      toast(`Type the number format of ${summaryLabel(blank)}, or pick another.`, 'error');
+      return;
+    }
+    const ask = {
+      from: pb.source,
+      name,
+      rows,
+      columns: cols,
+      values: pb.values.map(summaryLabel),
+      filters,
+      totals: totals.value,
+      subtotals_on_top: rows.length > 1 && totals.value === 'subtotals' && isTicked(onTop),
+      total_column: cols.length > 0 && isTicked(totalColumn),
+      form: form.value,
+      // The compact form has one label column: none repeats.
+      ...(form.value === 'compact' ? {} : { repeat_labels: isTicked(repeat) }),
+      blank_lines: rows.length > 1 && isTicked(blankLines),
+      formats: pb.values.filter((v) => v.format).map((v) => `${summaryLabel(v)}: ${v.format}`),
+      // One for a value or a field that was taken out goes with it.
+      sort: pb.sort.filter((t) => {
+        const f = sortField(t);
+        const by = f && t.slice(f.length + 1).match(/^by (.*?)(, smallest first)?$/);
+        return f && (!by || (rows.includes(f) && plainValues().includes(by[1])));
+      }),
+      conditions: pb.conditions,
+    };
     const r = editing ? await callInOrder('change_pivot', { pivot: editing.id, ...ask }) : await callInOrder('add_pivot', ask);
     if (r.kind !== 'pivot_table') {
       toast(r.message, 'error');
@@ -1314,7 +1731,7 @@ async function pivotBuilder(edit = null) {
     if (thenChart) {
       // Labels from the first Rows field, a series for every other column.
       const category = rows.find((c) => r.columns.includes(c)) || '';
-      emit('new-chart', { view: id, name, category, values: r.columns.filter((c) => !rows.includes(c)) });
+      emit('new-chart', { view: id, name, category, values: r.columns.filter((c) => !rows.includes(c) && !(r.total_columns || []).includes(c)) });
     }
   }
 
@@ -1749,7 +2166,7 @@ const STEP_WORDS = [
   'on', 'take', 'pivot', 'values', 'using', 'rows', 'distinct', 'sort', 'desc', 'asc', 'limit', 'append', 'source', 'view',
   'unpivot', 'into', 'change', 'type', 'to', 'number', 'whole', 'text', 'date', 'true', 'or', 'false', 'fill', 'down',
   'split', 'at', 'replace', 'with', 'in', 'and', 'not', 'is', 'null', 'as', 'case', 'when', 'then', 'else', 'end', 'over',
-  'partition', 'order', 'grand', 'total', 'subtotals', 'match_case', 'related', 'reverse',
+  'partition', 'order', 'grand', 'total', 'subtotals', 'top', 'match_case', 'related', 'reverse',
 ];
 /** Functions a step line may call (the same list the step forms use). */
 const STEP_FUNCTIONS = [
@@ -1771,6 +2188,7 @@ const STEP_EXAMPLES = [
   '    WITH GRAND TOTAL;',
   'JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss;   APPEND other_view;',
   "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch;",
+  "PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Amount) TOTAL AS (Sum) ROWS Region, Branch WITH SUBTOTALS ON TOP;",
   'UNPIVOT Jan, Feb INTO Month, Amount;   SORT BY Total DESC;   LIMIT 100;   DISTINCT;',
   "CHANGE TYPE Amount TO NUMBER;   FILL DOWN Branch;   SPLIT Code AT '-' INTO Part1, Part2;",
   'REPLACE NULL WITH 0 IN Jan, Feb;',

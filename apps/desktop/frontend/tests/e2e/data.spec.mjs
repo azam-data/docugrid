@@ -178,7 +178,14 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await field('Add Month to Columns').click();
     await field('Add Amount to Values').click();
     await field('Add Amount to Values').click();
-    await page.locator('#pb-values select').nth(1).selectOption('count');
+    await page.locator('#pb-values select[aria-label="Summary for Amount"]').nth(1).selectOption('count');
+    // Totals are on for a new pivot; the sum gets a number format.
+    await expect(page.locator('#pb-totals')).toHaveValue('grand');
+    await expect(page.locator('#pb-subtotals-top')).toBeHidden();
+    // One field in Rows has no groups, so no layout to choose.
+    await expect(page.locator('#pb-form')).toBeHidden();
+    await expect(page.locator('#pb-total-column')).toBeChecked();
+    await page.selectOption('#pb-values select[aria-label="Number format for Sum of Amount"]', 'number');
     await field('Add Branch to Filters').click();
     await page.locator('#pb-filters input[aria-label="Keep Sylhet"]').uncheck();
     await page.locator('#modal-data-card .modal-footer button', { hasText: 'Create pivot table' }).click();
@@ -190,6 +197,41 @@ test('summarise columns, pivot table builder and a Calc table source', async ({ 
     await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
     await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('20');
     await expect(page.locator('#duckdb-grid-container')).not.toContainText('Sylhet');
+    await expect(head).toContainText('Total · Sum of Amount');
+    await expect(page.locator('#duckdb-grid-container tbody tr').last()).toContainText('Total');
+    // Edit pivot opens it with the same choices.
+    await page.click('#btn-edit-pivot');
+    await expect(page.locator('#pb-values select[aria-label="Number format for Sum of Amount"]')).toHaveValue('number');
+    await expect(page.locator('#pb-total-column')).toBeChecked();
+    await expect(page.locator('#pb-totals')).toHaveValue('grand');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Cancel' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    // A running total along the months, and the last amount of each.
+    await page.click('#btn-edit-pivot');
+    await page.locator('#pb-values select[aria-label="Summary for Amount"]').nth(1).selectOption('last');
+    await page.locator('#pb-values .pb-show').first().selectOption('running_total');
+    await expect(page.locator('#pb-values .pb-show-field')).toHaveValue('Month');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(head).toContainText('Jan · Sum of Amount as running total in Month');
+    await expect(head).toContainText('Jan · Last of Amount');
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('30');
+    // January comes before February, the largest branch first, and only the largest.
+    const headers = await head.locator('th').allInnerTexts();
+    expect(headers.findIndex((t) => t.includes('Jan ·'))).toBeLessThan(headers.findIndex((t) => t.includes('Feb ·')));
+    await page.click('#btn-edit-pivot');
+    await page.selectOption('#pb-rows select[aria-label="Order of Branch"]', 'Branch by Sum of Amount');
+    await page.fill('#pb-conditions .pb-cond-a', '1');
+    await page.click('#pb-conditions button[aria-label="Add this condition"]');
+    await expect(page.locator('#pb-conditions .pb-condition')).toHaveText(/Branch top 1 by Sum of Amount/);
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
+    await expect(page.locator('#duckdb-grid-container tbody tr').first()).toContainText('Dhaka');
+    await page.click('#btn-edit-pivot');
+    await expect(page.locator('#pb-rows select[aria-label="Order of Branch"]')).toHaveValue('Branch by Sum of Amount');
+    await page.click('#pb-conditions button[aria-label="Remove the condition Branch top 1 by Sum of Amount"]');
+    await page.locator('#modal-data-card .modal-footer button', { hasText: 'Save pivot' }).click();
+    await expect(page.locator('#modal-data')).toBeHidden();
   });
 
   await test.step('send the pivot to Calc and use it as a source', async () => {

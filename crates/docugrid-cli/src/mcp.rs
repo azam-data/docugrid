@@ -113,9 +113,10 @@ pub const SMALL_COMMANDS: [&str; 13] = [
     "export_pdf",
 ];
 
-/// Fields that only the app's window sends, left out of the tools of
-/// [`ToolSet::Small`]: the commands still take them.
-const WINDOW_FIELDS: [&str; 7] = [
+/// Fields that only the app's window sends, and how a pivot table looks in
+/// the report, left out of the tools of [`ToolSet::Small`]: the commands
+/// still take them.
+const WINDOW_FIELDS: [&str; 12] = [
     "ids",
     "line_after",
     "places",
@@ -123,6 +124,11 @@ const WINDOW_FIELDS: [&str; 7] = [
     "coalesce",
     "rtf",
     "picture_base64",
+    "form",
+    "repeat_labels",
+    "blank_lines",
+    "subtotals_on_top",
+    "total_column",
 ];
 
 /// How the instructions go with [`ToolSet::Small`], before the folders.
@@ -253,7 +259,7 @@ fn instructions(grants: &Grants, set: ToolSet) -> String {
          which fields it asks for; template_create {values: {field: text}} then makes a new report from it in \
          place of the open one, or with add_to: a group's name, a document of the open file. \
          Pivot tables: add_pivot sums up a table by the columns you name (pivot_fields lists them), and \
-         change_pivot changes one. \
+         change_pivot changes one, and closes and opens its groups in the report. \
          Sample figures: a report made from a template can have some (sample_tables and sample_pivots in the \
          state). Put the real figures in those tables with calc_set_cells, then refresh_all; keep_sample_figures \
          {tables} says that some are right as they are. \
@@ -399,7 +405,11 @@ fn plain_field(schema: &Value, defs: &Value, in_list: bool) -> Option<Value> {
     for key in ["description", "format", "minimum", "maximum", "title"] {
         obj.remove(key);
     }
-    if obj.get("default").is_some_and(Value::is_null) {
+    // A default that says nothing: null, or an empty list.
+    if obj
+        .get("default")
+        .is_some_and(|d| d.is_null() || d.as_array().is_some_and(Vec::is_empty))
+    {
         obj.remove("default");
     }
     // Choices of words, each with a text of its own: one list of them.

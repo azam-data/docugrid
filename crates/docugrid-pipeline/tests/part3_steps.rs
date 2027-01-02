@@ -83,6 +83,11 @@ fn bad_new_steps_are_refused() {
             "function": "count", "measures": [{"function": "sum", "column": "v", "names": ["X"]}]}]),
         json!([{"op": "pivot", "rows": [], "pivot_column": "k", "values": [{"value": "x", "as": "x"}],
             "function": "count", "measures": [{"function": "sum", "names": ["y"]}]}]),
+        // One Total name for each summary, unlike the other columns.
+        json!([{"op": "pivot", "rows": [], "pivot_column": "k", "values": [{"value": "x", "as": "x"}],
+            "function": "count", "total_names": ["a", "b"]}]),
+        json!([{"op": "pivot", "rows": [], "pivot_column": "k", "values": [{"value": "x", "as": "x"}],
+            "function": "count", "total_names": ["X"]}]),
     ] {
         assert!(queries(steps.clone()).is_err(), "{steps}");
     }
@@ -128,4 +133,67 @@ fn switched_off_steps_are_skipped() {
         .sql;
     assert!(!s.contains("LIMIT"), "{s}");
     assert!(s.contains("DISTINCT"), "{s}");
+}
+
+/// A pivot with every total: what each part of the SQL is for.
+#[test]
+fn a_pivot_has_total_rows_and_total_columns() {
+    let pivot = |more: serde_json::Value| {
+        let mut step = json!({"op": "pivot", "rows": ["r", "b"], "pivot_column": "k",
+            "values": [{"value": "ZQXa", "as": "a"}, {"value": "ZQXb", "as": "b2"}],
+            "function": "average", "column": "v",
+            "measures": [{"function": "count", "names": ["a n", "b n"]}]});
+        let more = more.as_object().unwrap().clone();
+        step.as_object_mut().unwrap().extend(more);
+        sql(json!([step]))
+    };
+    // Without them the SQL is what it was before they were there.
+    let plain = pivot(json!({}));
+    assert!(plain.contains("GROUP BY \"r\", \"b\""), "{plain}");
+    assert!(
+        !plain.contains("Total") && !plain.contains(" IN ("),
+        "{plain}"
+    );
+
+    let s = pivot(json!({"totals": "grand", "total_names": ["Total", "All"]}));
+    assert!(s.contains("GROUPING SETS ((\"r\", \"b\"), ())"), "{s}");
+    // Worked out again from the rows, with the values bound once.
+    assert!(
+        s.contains("avg(CASE WHEN \"k\" IN ($1, $2) THEN \"v\" END) AS \"Total\""),
+        "{s}"
+    );
+    assert!(
+        s.contains("count(CASE WHEN \"k\" IN ($3, $4) THEN 1 END) AS \"All\""),
+        "{s}"
+    );
+    assert!(!s.contains("ZQX") && !s.contains("$5"), "{s}");
+
+    let below = pivot(json!({"totals": "subtotals"}));
+    assert!(
+        below.contains("ROLLUP (\"r\", \"b\") ORDER BY GROUPING(\"r\"), min(\"r\"), GROUPING(\"b\"), min(\"b\")"),
+        "{below}"
+    );
+    let above = pivot(json!({"totals": "subtotals", "subtotals_on_top": true}));
+    assert!(
+        above.contains("ORDER BY GROUPING(\"r\"), min(\"r\"), GROUPING(\"b\") DESC, min(\"b\")"),
+        "{above}"
+    );
+}
+
+/// A file that uses none of the new settings is written as before, so older
+/// versions of the app still open it.
+#[test]
+fn totals_are_only_written_when_there_are_some() {
+    let q = queries(json!([
+        {"op": "pivot", "rows": ["r"], "pivot_column": "k",
+         "values": [{"value": "x", "as": "x"}], "function": "count"},
+        {"op": "group", "by": ["r"], "totals": "subtotals",
+         "aggregates": [{"name": "n", "function": "count"}]}
+    ]))
+    .unwrap();
+    let text = serde_json::to_string(&q).unwrap();
+    for new in ["subtotals_on_top", "total_names", "total_column", "format"] {
+        assert!(!text.contains(new), "{new}: {text}");
+    }
+    assert_eq!(text.matches("\"totals\"").count(), 1, "{text}");
 }

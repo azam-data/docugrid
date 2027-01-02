@@ -125,6 +125,7 @@ use crate::ipc::{
     SeriesColumn, SheetView, SourceView, TableView, TypeLook, UndoneView,
 };
 use crate::layout::{LayoutInApp, Runners, without_worker};
+use crate::pivot::{as_shown, column_formats, format_columns};
 use crate::recent::RecentFiles;
 use crate::samples::{self, Samples};
 use crate::sql_history::SqlHistory;
@@ -458,7 +459,7 @@ impl OpenDoc {
     }
 
     fn resolved(&mut self) -> ResolvedData {
-        ResolvedData::from_workbook(self.package.document(), &mut self.calc)
+        ResolvedData::from_workbook(self.package.document(), &mut self.calc, &self.queries)
     }
 
     fn external_paths(&self) -> Vec<PathBuf> {
@@ -1629,6 +1630,14 @@ impl<H: Host> Session<H> {
                 values,
                 filters,
                 totals,
+                subtotals_on_top,
+                total_column,
+                formats,
+                form,
+                repeat_labels,
+                blank_lines,
+                sort,
+                conditions,
             } => reply(self.add_pivot(PivotAsk {
                 from: Some(from),
                 name,
@@ -1637,6 +1646,16 @@ impl<H: Host> Session<H> {
                 values: Some(values),
                 filters: Some(filters),
                 totals: Some(totals),
+                subtotals_on_top: Some(subtotals_on_top),
+                total_column: Some(total_column),
+                formats: Some(formats),
+                form: Some(form),
+                // Said only when it is not as usual: no form refuses that.
+                repeat_labels: (!repeat_labels).then_some(false),
+                blank_lines: Some(blank_lines),
+                closed: None,
+                sort: Some(sort),
+                conditions: Some(conditions),
             })?),
             Request::ChangePivot {
                 pivot,
@@ -1647,6 +1666,15 @@ impl<H: Host> Session<H> {
                 values,
                 filters,
                 totals,
+                subtotals_on_top,
+                total_column,
+                formats,
+                form,
+                repeat_labels,
+                blank_lines,
+                closed,
+                sort,
+                conditions,
             } => {
                 let ask = PivotAsk {
                     from,
@@ -1656,6 +1684,15 @@ impl<H: Host> Session<H> {
                     values,
                     filters,
                     totals,
+                    subtotals_on_top,
+                    total_column,
+                    formats,
+                    form,
+                    repeat_labels,
+                    blank_lines,
+                    closed,
+                    sort,
+                    conditions,
                 };
                 reply(self.change_pivot(&pivot, ask)?)
             }
@@ -2854,7 +2891,7 @@ impl<H: Host> Session<H> {
                     steps: p.steps.clone(),
                     off: p.off.clone(),
                     tables: tables_for(&p.id),
-                    pivot: p.pivot.clone(),
+                    pivot: p.pivot.as_ref().map(|l| as_shown(l, &p.steps)),
                 })
                 .collect(),
             trust_pending: linked_views(&self.doc.trust.pending()),
@@ -3306,7 +3343,13 @@ impl<H: Host> Session<H> {
             .map_err(|e| e.to_string())?;
         }
         calc.set_table_source(table, Some(pipeline.to_string()))
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        let made = self.doc.queries.pipeline(pipeline);
+        if let Some((p, layout)) = made.and_then(|p| Some((p, p.pivot.as_ref()?))) {
+            format_columns(calc, table, &column_formats(layout, &p.steps))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     fn refresh_all(&mut self) -> Result<Response> {

@@ -11105,6 +11105,12 @@ export const GUIDE = {
       ],
       [
        {
+        "t": "text",
+        "v": "An exact half is shown rounded away from zero, as in Excel: with one decimal 105.25 shows as 105.3, and -105.25 as -105.3. Only what you see is rounded; formulas use the whole number."
+       }
+      ],
+      [
+       {
         "t": "bold",
         "v": "Bold"
        },
@@ -13531,7 +13537,7 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " add up, count or average by a column, such as total deposits per branch. This turns thousands of rows into a short table."
+        "v": " add up, count or average by a column (or take the first or last value, in the order of the rows), such as total deposits per branch. This turns thousands of rows into a short table."
        }
       ],
       [
@@ -14039,7 +14045,15 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": ". Pick how to work them out next to the field, such as sum or count."
+        "v": ". Pick how to work them out next to the field, such as sum or count: see "
+       },
+       {
+        "t": "bold",
+        "v": "Ways to summarise"
+       },
+       {
+        "t": "text",
+        "v": " below."
        },
        {
         "t": "text",
@@ -14052,6 +14066,148 @@ export const GUIDE = {
        {
         "t": "text",
         "v": " (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a field in Rows or Columns you can also group it and pick its order: see "
+      },
+      {
+       "t": "bold",
+       "v": "Group dates and numbers"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Put the labels in order"
+      },
+      {
+       "t": "text",
+       "v": " below."
+      }
+     ]
+    },
+    {
+     "t": "ol",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "Below the areas, choose the totals:"
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Total rows"
+       },
+       {
+        "t": "text",
+        "v": ": none, a grand total at the end, or a subtotal for each group too. "
+       },
+       {
+        "t": "bold",
+        "v": "Subtotals above their group"
+       },
+       {
+        "t": "text",
+        "v": " puts each one first, before the rows that it adds up."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Total column"
+       },
+       {
+        "t": "text",
+        "v": ": a last column that adds up the others. It is there when a field is in Columns."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "With two or more fields in Rows, choose the "
+       },
+       {
+        "t": "bold",
+        "v": "Layout in the report"
+       },
+       {
+        "t": "text",
+        "v": ":"
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Tabular"
+       },
+       {
+        "t": "text",
+        "v": ": a column for each field. This is the usual one."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Outline"
+       },
+       {
+        "t": "text",
+        "v": ": a column for each field, and a row of its own for each group's name."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Compact"
+       },
+       {
+        "t": "text",
+        "v": ": all the labels in one column, each group's rows moved in under its name."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Repeat labels in every row"
+       },
+       {
+        "t": "text",
+        "v": ": untick it to see each group's label only once."
+       },
+       {
+        "t": "text",
+        "v": " - "
+       },
+       {
+        "t": "bold",
+        "v": "Blank line after each group"
+       },
+       {
+        "t": "text",
+        "v": " sets the groups apart."
        }
       ],
       [
@@ -14106,6 +14262,47 @@ export const GUIDE = {
      "c": [
       {
        "t": "text",
+       "v": "Next to each field in Values you can also pick a "
+      },
+      {
+       "t": "bold",
+       "v": "number format"
+      },
+      {
+       "t": "text",
+       "v": ", such as "
+      },
+      {
+       "t": "italic",
+       "v": "1,234"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "italic",
+       "v": "12.34%"
+      },
+      {
+       "t": "text",
+       "v": ", or "
+      },
+      {
+       "t": "bold",
+       "v": "Own code…"
+      },
+      {
+       "t": "text",
+       "v": " to type one as in Excel. The table in Calc and the report shows the numbers that way, and keeps it when the data is refreshed. The Data Panel shows them as they are."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
        "v": "To change it later, pick it and click "
       },
       {
@@ -14123,6 +14320,948 @@ export const GUIDE = {
       {
        "t": "text",
        "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Ways to summarise"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to each field in Values, pick how its numbers become one. Empty cells never count."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Sum"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Average"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Min"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "bold",
+        "v": "Max"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Median"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Count"
+       },
+       {
+        "t": "text",
+        "v": ": how many cells are filled. "
+       },
+       {
+        "t": "bold",
+        "v": "Distinct count"
+       },
+       {
+        "t": "text",
+        "v": ": how many different values there are."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Standard deviation"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Variance"
+       },
+       {
+        "t": "text",
+        "v": ": how far the numbers spread around their average. They treat the rows as a sample, like STDEV.S and VAR.S in Excel, so one number alone gives an empty cell."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Product"
+       },
+       {
+        "t": "text",
+        "v": ": the numbers multiplied together."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "First"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "bold",
+        "v": "Last"
+       },
+       {
+        "t": "text",
+        "v": ": the first and the last filled value, such as the closing balance of each month. They work for text and dates too."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "First"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Last"
+      },
+      {
+       "t": "text",
+       "v": " go by the order of the rows in the source, from top to bottom, before the pivot table sorts anything. To use another order, such as by date, add a "
+      },
+      {
+       "t": "bold",
+       "v": "Sort"
+      },
+      {
+       "t": "text",
+       "v": " step to the source: rows with the same date keep the order they had. Where the source itself groups, pivots or removes duplicates, its rows are taken in the order of their columns, from left to right, unless a "
+      },
+      {
+       "t": "bold",
+       "v": "Sort"
+      },
+      {
+       "t": "text",
+       "v": " step comes after. A source made with the SQL Editor needs an "
+      },
+      {
+       "t": "code",
+       "v": "ORDER BY"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Total rows and the Total column are worked out from all their rows, not from the numbers shown. So the total of "
+      },
+      {
+       "t": "bold",
+       "v": "Last"
+      },
+      {
+       "t": "text",
+       "v": " is the last value of them all, and the total of a "
+      },
+      {
+       "t": "bold",
+       "v": "Standard deviation"
+      },
+      {
+       "t": "text",
+       "v": " is that of all the rows."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Show values as shares, differences, ranks or running totals"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to each field in Values, the "
+      },
+      {
+       "t": "bold",
+       "v": "Show"
+      },
+      {
+       "t": "text",
+       "v": " list changes what its numbers say. The app works them out from the rows, so a share of an average is of the average of all the rows."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Share of grand total"
+       },
+       {
+        "t": "text",
+        "v": ": each number as a part of the total of everything, such as 12% of all deposits."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Share of row total"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "Share of column total"
+       },
+       {
+        "t": "text",
+        "v": ": as a part of its row's total, or of its column's."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Share of parent total"
+       },
+       {
+        "t": "text",
+        "v": ": as a part of the group it is in, such as a branch's part of its region."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Difference from…"
+       },
+       {
+        "t": "text",
+        "v": ": pick a field in Rows or Columns and type an item, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Month"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "italic",
+        "v": "Jan"
+       },
+       {
+        "t": "text",
+        "v": ". Each number then shows how far it is from Jan's. "
+       },
+       {
+        "t": "bold",
+        "v": "% difference from…"
+       },
+       {
+        "t": "text",
+        "v": " shows it as a percentage. Jan itself, and rows where the field is added up, stay empty."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Rank, largest first"
+       },
+       {
+        "t": "text",
+        "v": " (or smallest first): each number's place among the rows of its group, 1 for the largest. The grand total has no place."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Running total in…"
+       },
+       {
+        "t": "text",
+        "v": ": pick a field in Rows or Columns, such as "
+       },
+       {
+        "t": "italic",
+        "v": "Month"
+       },
+       {
+        "t": "text",
+        "v": ". Each number then adds up everything from the first month to its own, in the order in which the table shows them. Rows where that field is added up, and the Total column when the field is in Columns, stay empty. It works for a "
+       },
+       {
+        "t": "bold",
+        "v": "Sum"
+       },
+       {
+        "t": "text",
+        "v": " and a "
+       },
+       {
+        "t": "bold",
+        "v": "Count"
+       },
+       {
+        "t": "text",
+        "v": ", as averages and the like don't add up."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick "
+      },
+      {
+       "t": "bold",
+       "v": "Share of grand total"
+      },
+      {
+       "t": "text",
+       "v": " for one of them. Its column is then called, for example, "
+      },
+      {
+       "t": "italic",
+       "v": "Sum of Amount as share of grand total"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Group dates and numbers"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a date in Rows or Columns, pick how to put its dates together: "
+      },
+      {
+       "t": "bold",
+       "v": "Year"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Quarter"
+      },
+      {
+       "t": "text",
+       "v": " ("
+      },
+      {
+       "t": "italic",
+       "v": "2026 Q1"
+      },
+      {
+       "t": "text",
+       "v": "), "
+      },
+      {
+       "t": "bold",
+       "v": "Month"
+      },
+      {
+       "t": "text",
+       "v": " ("
+      },
+      {
+       "t": "italic",
+       "v": "Jan 2026"
+      },
+      {
+       "t": "text",
+       "v": "), "
+      },
+      {
+       "t": "bold",
+       "v": "Month, all years"
+      },
+      {
+       "t": "text",
+       "v": " ("
+      },
+      {
+       "t": "italic",
+       "v": "Jan"
+      },
+      {
+       "t": "text",
+       "v": ", with every January together), "
+      },
+      {
+       "t": "bold",
+       "v": "Week"
+      },
+      {
+       "t": "text",
+       "v": " (shown by its first day, a Sunday) or "
+      },
+      {
+       "t": "bold",
+       "v": "Day"
+      },
+      {
+       "t": "text",
+       "v": ". To compare the years month by month, put the date in Columns by "
+      },
+      {
+       "t": "bold",
+       "v": "Year"
+      },
+      {
+       "t": "text",
+       "v": ", and the same date in Rows by "
+      },
+      {
+       "t": "bold",
+       "v": "Month, all years"
+      },
+      {
+       "t": "text",
+       "v": ": add it once in each, and group the first before you add the second."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a number, pick "
+      },
+      {
+       "t": "bold",
+       "v": "In ranges of…"
+      },
+      {
+       "t": "text",
+       "v": " and type either:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "text",
+        "v": "The size of each range, such as "
+       },
+       {
+        "t": "italic",
+        "v": "100000"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "italic",
+        "v": "1 lakh"
+       },
+       {
+        "t": "text",
+        "v": ": the labels are then "
+       },
+       {
+        "t": "italic",
+        "v": "0 to 100,000"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "italic",
+        "v": "100,000 to 200,000"
+       },
+       {
+        "t": "text",
+        "v": " and so on."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "The numbers between the ranges, such as "
+       },
+       {
+        "t": "italic",
+        "v": "0, 100000, 500000"
+       },
+       {
+        "t": "text",
+        "v": ": the labels are then "
+       },
+       {
+        "t": "italic",
+        "v": "Below 0"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "italic",
+        "v": "0 to 100,000"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "italic",
+        "v": "100,000 to 500,000"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "italic",
+        "v": "500,000 and above"
+       },
+       {
+        "t": "text",
+        "v": "."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A number is in the range that starts with it, so 100,000 is in "
+      },
+      {
+       "t": "italic",
+       "v": "100,000 to 200,000"
+      },
+      {
+       "t": "text",
+       "v": ". Dates that are only text work when they are written as "
+      },
+      {
+       "t": "italic",
+       "v": "2026-01-31"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Put the labels in order"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Labels go by name, numbers by size and dates by time. Names of months, such as "
+      },
+      {
+       "t": "italic",
+       "v": "Jan"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "italic",
+       "v": "January 2026"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "italic",
+       "v": "জানুয়ারি"
+      },
+      {
+       "t": "text",
+       "v": ", go by the calendar when everything in the field is a month. A pivot table made before this version keeps its old order until you save it again with "
+      },
+      {
+       "t": "bold",
+       "v": "Edit pivot"
+      },
+      {
+       "t": "text",
+       "v": "."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Next to a field in Rows or Columns, the list "
+      },
+      {
+       "t": "bold",
+       "v": "In order"
+      },
+      {
+       "t": "text",
+       "v": " changes that:"
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Last to first"
+       },
+       {
+        "t": "text",
+        "v": " turns the order round."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "For a field in Rows, "
+       },
+       {
+        "t": "bold",
+        "v": "Sum of Amount, largest first"
+       },
+       {
+        "t": "text",
+        "v": " (or smallest first) puts the largest branch at the top. With two or more fields in Rows, each goes in order within its group. Every subtotal stays with its group, and the grand total stays last."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A running total follows the order that the table shows."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Keep only some labels"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "Under "
+      },
+      {
+       "t": "bold",
+       "v": "Keep only"
+      },
+      {
+       "t": "text",
+       "v": ", pick a field and a test, type the number or text, and click "
+      },
+      {
+       "t": "bold",
+       "v": "Add"
+      },
+      {
+       "t": "text",
+       "v": ". You can add more than one; a label must pass them all."
+      }
+     ]
+    },
+    {
+     "t": "ul",
+     "items": [
+      [
+       {
+        "t": "bold",
+        "v": "Top"
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "bold",
+        "v": "bottom"
+       },
+       {
+        "t": "text",
+        "v": ": such as the 10 branches with the largest "
+       },
+       {
+        "t": "bold",
+        "v": "Sum of Amount"
+       },
+       {
+        "t": "text",
+        "v": ". With a field before it in Rows, it is the top 10 of each group. Two with the same amount share a place, so you can get one more."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "Where a value…"
+       },
+       {
+        "t": "text",
+        "v": ": such as the branches where "
+       },
+       {
+        "t": "bold",
+        "v": "Sum of Amount"
+       },
+       {
+        "t": "text",
+        "v": " is more than 1,000,000. A group with nothing left goes too."
+       }
+      ],
+      [
+       {
+        "t": "bold",
+        "v": "By its label…"
+       },
+       {
+        "t": "text",
+        "v": ": such as the branches whose name begins with "
+       },
+       {
+        "t": "italic",
+        "v": "Dh"
+       },
+       {
+        "t": "text",
+        "v": ", or the dates from "
+       },
+       {
+        "t": "italic",
+        "v": "2026-01-01"
+       },
+       {
+        "t": "text",
+        "v": ". It works for every column of the source, also one that isn't in the table."
+       }
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "bold",
+       "v": "Top"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "bottom"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "where a value"
+      },
+      {
+       "t": "text",
+       "v": " leave labels out after everything is added up. So the totals, and the shares of a total, still count what you no longer see. Say so in the report, so that readers don't look for a mistake. "
+      },
+      {
+       "t": "bold",
+       "v": "By its label"
+      },
+      {
+       "t": "text",
+       "v": " and "
+      },
+      {
+       "t": "bold",
+       "v": "Filters"
+      },
+      {
+       "t": "text",
+       "v": " leave rows out before, so the totals don't count them."
+      }
+     ]
+    },
+    {
+     "t": "h2",
+     "c": [
+      {
+       "t": "text",
+       "v": "Close and open groups"
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "A closed group shows only its subtotal. On the page, right-click a row of the pivot table and pick "
+      },
+      {
+       "t": "bold",
+       "v": "Close group"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Open group"
+      },
+      {
+       "t": "text",
+       "v": ", "
+      },
+      {
+       "t": "bold",
+       "v": "Close all groups"
+      },
+      {
+       "t": "text",
+       "v": " or "
+      },
+      {
+       "t": "bold",
+       "v": "Open all groups"
+      },
+      {
+       "t": "text",
+       "v": ". The table needs two or more fields in Rows, and "
+      },
+      {
+       "t": "bold",
+       "v": "Subtotals and grand total"
+      },
+      {
+       "t": "text",
+       "v": ". The PDF and the Word copy show the groups as they are on the page, and "
+      },
+      {
+       "t": "bold",
+       "v": "Undo"
+      },
+      {
+       "t": "text",
+       "v": " brings them back."
+      }
+     ]
+    },
+    {
+     "t": "p",
+     "c": [
+      {
+       "t": "text",
+       "v": "The layout and closed groups change only what the report shows. The table in Calc keeps every row and every label, so formulas and charts that read it stay right."
       }
      ]
     },
@@ -17284,7 +18423,91 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " makes a pivot table by the names of the columns. The app works out the figures."
+        "v": " makes a pivot table by the names of the columns. The app works out the figures. A value is Sum, Average, Count, Distinct count, Min, Max, Median, Standard deviation, Variance, Product, First or Last, \"of\" and a column; First and Last go by the order of the rows in the source."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "A value can be shown otherwise after \"as\": "
+       },
+       {
+        "t": "code",
+        "v": "\"values\":[\"Sum of Amount\",\"Sum of Amount as share of grand total\"]"
+       },
+       {
+        "t": "text",
+        "v": ". The others are share of row total, share of column total, share of parent total, difference from Month = Jan, % difference from Month = Jan, rank, rank smallest first and running total in Month (of a Sum or a Count). The app works them out; that is then the value's name, in "
+       },
+       {
+        "t": "code",
+        "v": "formats"
+       },
+       {
+        "t": "text",
+        "v": " too."
+       }
+      ],
+      [
+       {
+        "t": "text",
+        "v": "In "
+       },
+       {
+        "t": "code",
+        "v": "rows"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "columns"
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "\"Date by month\""
+       },
+       {
+        "t": "text",
+        "v": " (or year, quarter, month name, week, day) groups dates, and "
+       },
+       {
+        "t": "code",
+        "v": "\"Amount by 100000\""
+       },
+       {
+        "t": "text",
+        "v": " or "
+       },
+       {
+        "t": "code",
+        "v": "\"Amount by 0, 100000, 500000\""
+       },
+       {
+        "t": "text",
+        "v": " puts numbers in ranges. "
+       },
+       {
+        "t": "code",
+        "v": "\"sort\":[\"Branch by Sum of Amount\"]"
+       },
+       {
+        "t": "text",
+        "v": " puts the largest first. "
+       },
+       {
+        "t": "code",
+        "v": "\"conditions\":[\"Branch top 10 by Sum of Amount\",\"Branch contains Dhaka\"]"
+       },
+       {
+        "t": "text",
+        "v": " keeps only those; totals still count what top, bottom and where leave out. Names of months go by the calendar."
        }
       ],
       [
@@ -17294,7 +18517,31 @@ export const GUIDE = {
        },
        {
         "t": "text",
-        "v": " changes one; what is left out stays."
+        "v": " changes one; what is left out stays. "
+       },
+       {
+        "t": "code",
+        "v": "\"form\":\"compact\""
+       },
+       {
+        "t": "text",
+        "v": ", "
+       },
+       {
+        "t": "code",
+        "v": "\"blank_lines\":true"
+       },
+       {
+        "t": "text",
+        "v": " and "
+       },
+       {
+        "t": "code",
+        "v": "\"closed\":[\"East\"]"
+       },
+       {
+        "t": "text",
+        "v": " change only how the report shows it, so they need no refresh; the table in Calc keeps every row."
        }
       ],
       [

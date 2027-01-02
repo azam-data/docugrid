@@ -31,10 +31,12 @@ use sqlparser::dialect::DuckDbDialect;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::Token;
 
+use crate::arrange::{Arrange, FieldOrder, KeepItems, KeepTest, OrderBy};
 use crate::ast::{
     Aggregate, AggregateColumn, BinaryOp, CaseBranch, CompareOp, Condition, DateValue, Expr,
     Function, GroupTotals, Input, JoinColumn, JoinKey, JoinKind, Limits, PivotMeasure, PivotValue,
-    Rename, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
+    Rename, ShowAs, SortKey, Step, TextOp, Value, ValueType, WindowFunction, is_iso_date,
+    value_text,
 };
 use crate::names::{ColumnName, Id};
 
@@ -133,6 +135,7 @@ const SQL_WORDS: &[&str] = &[
     "INNER",
     "LEFT",
     "RIGHT",
+    "KEEP",
     "FULL",
     "ASOF",
     "CAST",
@@ -155,6 +158,77 @@ fn reads_as_column(s: &str) -> bool {
 // ---------------------------------------------------------------------------
 // Writing
 // ---------------------------------------------------------------------------
+
+/// The total rows of a Group or Pivot step; they only go on top when there
+/// are subtotals.
+fn totals_text(totals: GroupTotals, on_top: bool) -> Option<String> {
+    let text = match (totals, on_top) {
+        (GroupTotals::None, _) => return None,
+        (GroupTotals::Grand, _) => "WITH GRAND TOTAL",
+        (GroupTotals::Subtotals, false) => "WITH SUBTOTALS",
+        (GroupTotals::Subtotals, true) => "WITH SUBTOTALS ON TOP",
+    };
+    Some(text.to_owned())
+}
+
+/// The order of the rows and which are kept: `ORDER Branch BY SUMMARY 1 DESC`,
+/// `KEEP Branch TOP 10 BY SUMMARY 1, Branch WHERE SUMMARY 1 > 1000`.
+fn arrange_text(arrange: Option<&Arrange>) -> Result<Vec<String>, String> {
+    let Some(a) = arrange else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let order = a.order.iter().map(|o| {
+        let by = match o.by {
+            OrderBy::Label => "LABEL".to_owned(),
+            OrderBy::Calendar => "CALENDAR".to_owned(),
+            OrderBy::Ranges => "RANGES".to_owned(),
+            OrderBy::Summary(n) => format!("SUMMARY {n}"),
+        };
+        let last = if o.descending { " DESC" } else { "" };
+        format!("{} BY {by}{last}", name(&o.field))
+    });
+    let order: Vec<String> = order.collect();
+    if !order.is_empty() {
+        out.push(format!("ORDER {}", order.join(", ")));
+    }
+    let keep = a.keep.iter().map(|k| {
+        let (field, n) = (name(&k.field), k.summary);
+        Ok(match &k.test {
+            KeepTest::Top(count) => format!("{field} TOP {count} BY SUMMARY {n}"),
+            KeepTest::Bottom(count) => format!("{field} BOTTOM {count} BY SUMMARY {n}"),
+            KeepTest::Is { op, value: v } => format!(
+                "{field} WHERE SUMMARY {n} {} {}",
+                compare_sign(*op),
+                value(&Value::Float(*v))?
+            ),
+            KeepTest::Between { from, to } => format!(
+                "{field} WHERE SUMMARY {n} BETWEEN {} AND {}",
+                value(&Value::Float(*from))?,
+                value(&Value::Float(*to))?
+            ),
+        })
+    });
+    let keep: Vec<String> = keep.collect::<Result<_, String>>()?;
+    if !keep.is_empty() {
+        out.push(format!("KEEP {}", keep.join(", ")));
+    }
+    Ok(out)
+}
+
+const COMPARE_SIGNS: [(CompareOp, &str); 6] = [
+    (CompareOp::Eq, "="),
+    (CompareOp::Ne, "<>"),
+    (CompareOp::Lt, "<"),
+    (CompareOp::Le, "<="),
+    (CompareOp::Gt, ">"),
+    (CompareOp::Ge, ">="),
+];
+
+fn compare_sign(op: CompareOp) -> &'static str {
+    let found = COMPARE_SIGNS.iter().find(|(o, _)| *o == op);
+    found.map_or("=", |(_, sign)| sign)
+}
 
 /// Longest step kept on one line when written; a longer one puts each
 /// clause after the first on its own line.
@@ -301,6 +375,8 @@ fn function_name(f: Function) -> &'static str {
         Function::MonthName => "MONTH_NAME",
         Function::WeekdayName => "WEEKDAY_NAME",
         Function::ExtractPattern => "EXTRACT_PATTERN",
+        Function::WeekStart => "WEEK_START",
+        Function::NumberRange => "NUMBER_RANGE",
     }
 }
 
@@ -329,6 +405,8 @@ const ALL_FUNCTIONS: &[Function] = &[
     Function::MonthName,
     Function::WeekdayName,
     Function::ExtractPattern,
+    Function::WeekStart,
+    Function::NumberRange,
 ];
 
 fn function_by_name(upper: &str) -> Option<Function> {
@@ -377,10 +455,48 @@ fn aggregate(f: Aggregate, column: Option<&ColumnName>) -> String {
                 Aggregate::Min => "MIN",
                 Aggregate::Max => "MAX",
                 Aggregate::Median => "MEDIAN",
+                Aggregate::StandardDeviation => "STDDEV",
+                Aggregate::Variance => "VARIANCE",
+                Aggregate::Product => "PRODUCT",
+                Aggregate::First => "FIRST",
+                Aggregate::Last => "LAST",
             };
             format!("{word}({})", c.map(name).unwrap_or_default())
         }
     }
+}
+
+/// A summary with how its values are shown: `SUM(Taka) SHOW RANK`.
+fn shown(f: Aggregate, column: Option<&ColumnName>, show: Option<&ShowAs>) -> W {
+    let mut out = aggregate(f, column);
+    let Some(show) = show else {
+        return Ok(out);
+    };
+    let words = match show {
+        ShowAs::ShareOfGrandTotal => "SHARE OF GRAND TOTAL".to_owned(),
+        ShowAs::ShareOfRowTotal => "SHARE OF ROW TOTAL".to_owned(),
+        ShowAs::ShareOfColumnTotal => "SHARE OF COLUMN TOTAL".to_owned(),
+        ShowAs::ShareOfParentTotal => "SHARE OF PARENT TOTAL".to_owned(),
+        ShowAs::DifferenceFrom { field, item } => format!(
+            "DIFFERENCE FROM {} = {}",
+            name(field),
+            value(&Value::Text(item.clone()))?
+        ),
+        ShowAs::PercentDifferenceFrom { field, item } => format!(
+            "PERCENT DIFFERENCE FROM {} = {}",
+            name(field),
+            value(&Value::Text(item.clone()))?
+        ),
+        ShowAs::Rank {
+            smallest_first: false,
+        } => "RANK".to_owned(),
+        ShowAs::Rank {
+            smallest_first: true,
+        } => "RANK SMALLEST FIRST".to_owned(),
+        ShowAs::RunningTotal { field } => format!("RUNNING TOTAL IN {}", name(field)),
+    };
+    let _ = write!(out, " SHOW {words}");
+    Ok(out)
 }
 
 fn sort_keys(keys: &[SortKey]) -> String {
@@ -572,6 +688,8 @@ impl Writer<'_> {
                 by,
                 aggregates,
                 totals,
+                subtotals_on_top,
+                arrange,
             } => {
                 let head = if by.is_empty() {
                     "GROUP:".to_owned()
@@ -583,16 +701,13 @@ impl Writer<'_> {
                 for (i, a) in aggregates.iter().enumerate() {
                     out.push(format!(
                         "{} AS {}{}",
-                        aggregate(a.function, a.column.as_ref()),
+                        shown(a.function, a.column.as_ref(), a.show.as_ref())?,
                         name(&a.name),
                         if i + 1 < n { "," } else { "" }
                     ));
                 }
-                match totals {
-                    GroupTotals::None => {}
-                    GroupTotals::Grand => out.push("WITH GRAND TOTAL".into()),
-                    GroupTotals::Subtotals => out.push("WITH SUBTOTALS".into()),
-                }
+                out.extend(totals_text(*totals, *subtotals_on_top));
+                out.extend(arrange_text(arrange.as_ref())?);
                 out
             }
             Step::Join {
@@ -640,17 +755,25 @@ impl Writer<'_> {
                 function,
                 column,
                 measures,
+                totals,
+                subtotals_on_top,
+                total_names,
+                show,
+                arrange,
             } => {
                 let vs = values
                     .iter()
                     .map(|v| Ok(format!("{} AS {}", value(&v.value)?, name(&v.alias))))
                     .collect::<Result<Vec<_>, String>>()?;
-                let mut using = format!("USING {}", aggregate(*function, column.as_ref()));
+                let mut using = format!(
+                    "USING {}",
+                    shown(*function, column.as_ref(), show.as_ref())?
+                );
                 for m in measures {
                     let _ = write!(
                         using,
                         ", {} AS ({})",
-                        aggregate(m.function, m.column.as_ref()),
+                        shown(m.function, m.column.as_ref(), m.show.as_ref())?,
                         names(&m.names)
                     );
                 }
@@ -659,9 +782,14 @@ impl Writer<'_> {
                     format!("VALUES ({})", vs.join(", ")),
                     using,
                 ];
+                if !total_names.is_empty() {
+                    out.push(format!("TOTAL AS ({})", names(total_names)));
+                }
                 if !rows.is_empty() {
                     out.push(format!("ROWS {}", names(rows)));
                 }
+                out.extend(totals_text(*totals, *subtotals_on_top));
+                out.extend(arrange_text(arrange.as_ref())?);
                 out
             }
             Step::Window {
@@ -1062,6 +1190,117 @@ impl<'a> Reader<'a> {
         true
     }
 
+    /// The total rows asked for, and whether subtotals go on top.
+    fn totals(&mut self) -> (GroupTotals, bool) {
+        if self.words(&["WITH", "GRAND", "TOTAL"]) {
+            (GroupTotals::Grand, false)
+        } else if self.words(&["WITH", "SUBTOTALS"]) {
+            (GroupTotals::Subtotals, self.words(&["ON", "TOP"]))
+        } else {
+            (GroupTotals::None, false)
+        }
+    }
+
+    /// The order of the rows and which are kept, if given.
+    fn arrange(&mut self) -> R<Option<Arrange>> {
+        let mut a = Arrange::default();
+        if self.word("ORDER") {
+            loop {
+                let field = self.column()?;
+                self.expect_word("BY")?;
+                let by = if self.word("LABEL") {
+                    OrderBy::Label
+                } else if self.word("CALENDAR") {
+                    OrderBy::Calendar
+                } else if self.word("RANGES") {
+                    OrderBy::Ranges
+                } else {
+                    OrderBy::Summary(self.summary()?)
+                };
+                let descending = self.word("DESC");
+                a.order.push(FieldOrder {
+                    field,
+                    by,
+                    descending,
+                });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        if self.word("KEEP") {
+            loop {
+                let field = self.column()?;
+                let few: Option<fn(u32) -> KeepTest> = if self.word("TOP") {
+                    Some(KeepTest::Top)
+                } else if self.word("BOTTOM") {
+                    Some(KeepTest::Bottom)
+                } else {
+                    None
+                };
+                let (summary, test) = if let Some(few) = few {
+                    let count = self.amount()?;
+                    self.expect_word("BY")?;
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let count = count.clamp(0.0, f64::from(u32::MAX)) as u32;
+                    (self.summary()?, few(count))
+                } else {
+                    self.expect_word("WHERE")?;
+                    let summary = self.summary()?;
+                    let test = if self.word("BETWEEN") {
+                        let from = self.amount()?;
+                        self.expect_word("AND")?;
+                        KeepTest::Between {
+                            from,
+                            to: self.amount()?,
+                        }
+                    } else {
+                        let op = match self.p.next_token().token {
+                            Token::Eq => CompareOp::Eq,
+                            Token::Neq => CompareOp::Ne,
+                            Token::Lt => CompareOp::Lt,
+                            Token::LtEq => CompareOp::Le,
+                            Token::Gt => CompareOp::Gt,
+                            Token::GtEq => CompareOp::Ge,
+                            t => return Err(format!("expected a sign such as >, found \"{t}\"")),
+                        };
+                        KeepTest::Is {
+                            op,
+                            value: self.amount()?,
+                        }
+                    };
+                    (summary, test)
+                };
+                a.keep.push(KeepItems {
+                    field,
+                    summary,
+                    test,
+                });
+                if !self.token(&Token::Comma) {
+                    break;
+                }
+            }
+        }
+        Ok((!a.is_empty()).then_some(a))
+    }
+
+    /// `SUMMARY 2`: one of the step's summaries.
+    fn summary(&mut self) -> R<usize> {
+        self.expect_word("SUMMARY")?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Ok(self.amount()?.max(0.0) as usize)
+    }
+
+    /// A number.
+    #[allow(clippy::cast_precision_loss)]
+    fn amount(&mut self) -> R<f64> {
+        match self.literal()? {
+            Value::Int(n) => Ok(n as f64),
+            Value::Float(n) => Ok(n),
+            _ => Err("expected a number".into()),
+        }
+    }
+
     fn expect_word(&mut self, w: &str) -> R<()> {
         if self.word(w) {
             Ok(())
@@ -1200,24 +1439,83 @@ impl<'a> Reader<'a> {
                     (Aggregate::Count, Some(self.column()?))
                 }
             }
-            "SUM" | "AVG" | "AVERAGE" | "MIN" | "MAX" | "MEDIAN" => {
+            "SUM" | "AVG" | "AVERAGE" | "MIN" | "MAX" | "MEDIAN" | "STDDEV" | "VARIANCE"
+            | "PRODUCT" | "FIRST" | "LAST" => {
                 let f = match fname.as_str() {
                     "SUM" => Aggregate::Sum,
                     "AVG" | "AVERAGE" => Aggregate::Average,
                     "MIN" => Aggregate::Min,
                     "MAX" => Aggregate::Max,
+                    "STDDEV" => Aggregate::StandardDeviation,
+                    "VARIANCE" => Aggregate::Variance,
+                    "PRODUCT" => Aggregate::Product,
+                    "FIRST" => Aggregate::First,
+                    "LAST" => Aggregate::Last,
                     _ => Aggregate::Median,
                 };
                 (f, Some(self.column()?))
             }
             other => {
                 return Err(format!(
-                    "{other} is not a summary here; use COUNT, SUM, AVG, MIN, MAX or MEDIAN"
+                    "{other} is not a summary here; use COUNT, SUM, AVG, MIN, MAX, MEDIAN, \
+                     STDDEV, VARIANCE, PRODUCT, FIRST or LAST"
                 ));
             }
         };
         self.expect(&Token::RParen)?;
         Ok(out)
+    }
+
+    /// `SHOW ...` after a summary, if it is there.
+    fn show(&mut self) -> R<Option<ShowAs>> {
+        if !self.word("SHOW") {
+            return Ok(None);
+        }
+        if self.words(&["SHARE", "OF"]) {
+            let show = if self.words(&["GRAND", "TOTAL"]) {
+                ShowAs::ShareOfGrandTotal
+            } else if self.words(&["ROW", "TOTAL"]) {
+                ShowAs::ShareOfRowTotal
+            } else if self.words(&["COLUMN", "TOTAL"]) {
+                ShowAs::ShareOfColumnTotal
+            } else if self.words(&["PARENT", "TOTAL"]) {
+                ShowAs::ShareOfParentTotal
+            } else {
+                return Err(format!(
+                    "after SHARE OF, say GRAND TOTAL, ROW TOTAL, COLUMN TOTAL or PARENT TOTAL; \
+                     found {}",
+                    self.found()
+                ));
+            };
+            return Ok(Some(show));
+        }
+        let percent = self.word("PERCENT");
+        if self.words(&["DIFFERENCE", "FROM"]) {
+            let field = self.column()?;
+            self.expect(&Token::Eq)?;
+            let item = value_text(&self.literal()?);
+            return Ok(Some(if percent {
+                ShowAs::PercentDifferenceFrom { field, item }
+            } else {
+                ShowAs::DifferenceFrom { field, item }
+            }));
+        }
+        if !percent && self.word("RANK") {
+            let smallest_first = self.words(&["SMALLEST", "FIRST"]);
+            if !smallest_first {
+                self.words(&["LARGEST", "FIRST"]);
+            }
+            return Ok(Some(ShowAs::Rank { smallest_first }));
+        }
+        if !percent && self.words(&["RUNNING", "TOTAL", "IN"]) {
+            let field = self.column()?;
+            return Ok(Some(ShowAs::RunningTotal { field }));
+        }
+        Err(format!(
+            "after SHOW, say SHARE OF, DIFFERENCE FROM, PERCENT DIFFERENCE FROM, RANK or \
+             RUNNING TOTAL IN; found {}",
+            self.found()
+        ))
     }
 
     fn step(&mut self) -> R<Step> {
@@ -1273,28 +1571,27 @@ impl<'a> Reader<'a> {
             let mut aggregates = Vec::new();
             loop {
                 let (function, column) = self.aggregate()?;
+                let show = self.show()?;
                 self.expect_word("AS")?;
                 let name = self.column()?;
                 aggregates.push(AggregateColumn {
                     name,
                     function,
                     column,
+                    show,
                 });
                 if !self.token(&Token::Comma) {
                     break;
                 }
             }
-            let totals = if self.words(&["WITH", "GRAND", "TOTAL"]) {
-                GroupTotals::Grand
-            } else if self.words(&["WITH", "SUBTOTALS"]) {
-                GroupTotals::Subtotals
-            } else {
-                GroupTotals::None
-            };
+            let (totals, subtotals_on_top) = self.totals();
+            let arrange = self.arrange()?;
             return Ok(Step::Group {
                 by,
                 aggregates,
                 totals,
+                subtotals_on_top,
+                arrange,
             });
         }
         if self.word("JOIN") {
@@ -1365,9 +1662,11 @@ impl<'a> Reader<'a> {
             self.expect(&Token::RParen)?;
             self.expect_word("USING")?;
             let (function, column) = self.aggregate()?;
+            let show = self.show()?;
             let mut measures = Vec::new();
             while self.token(&Token::Comma) {
                 let (function, column) = self.aggregate()?;
+                let measure_show = self.show()?;
                 self.expect_word("AS")?;
                 self.expect(&Token::LParen)?;
                 let names = self.columns()?;
@@ -1376,13 +1675,24 @@ impl<'a> Reader<'a> {
                     function,
                     column,
                     names,
+                    show: measure_show,
                 });
             }
+            let total_names = if self.words(&["TOTAL", "AS"]) {
+                self.expect(&Token::LParen)?;
+                let names = self.columns()?;
+                self.expect(&Token::RParen)?;
+                names
+            } else {
+                Vec::new()
+            };
             let rows = if self.word("ROWS") {
                 self.columns()?
             } else {
                 Vec::new()
             };
+            let (totals, subtotals_on_top) = self.totals();
+            let arrange = self.arrange()?;
             return Ok(Step::Pivot {
                 rows,
                 pivot_column,
@@ -1390,6 +1700,11 @@ impl<'a> Reader<'a> {
                 function,
                 column,
                 measures,
+                totals,
+                subtotals_on_top,
+                total_names,
+                show,
+                arrange,
             });
         }
         if self.word("DISTINCT") {
@@ -2012,6 +2327,9 @@ GROUP BY \"শাখা\", Region: SUM(Taka) AS Total, COUNT(*) AS Rows, COUNT(D
 GROUP: MEDIAN(Total) AS Mid, COUNT(Total) AS N WITH GRAND TOTAL;
 PIVOT Month VALUES ('Jan' AS Jan, 2 AS Feb, DATE '2024-03-01' AS Mar) USING SUM(Taka), MAX(Taka) AS (JanMax, FebMax, MarMax) ROWS Region;
 PIVOT Month VALUES ('Jan' AS Jan) USING COUNT(*);
+PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Taka), COUNT(*) AS (N) TOTAL AS (\"Total\", \"All\") ROWS Region, Code WITH SUBTOTALS ON TOP;
+PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Taka) ROWS Region WITH GRAND TOTAL;
+GROUP BY Region, Code: SUM(Taka) AS T WITH SUBTOTALS ON TOP;
 DISTINCT;
 LIMIT 50;
 UNPIVOT Jan, Feb INTO Month, Amount;
@@ -2025,7 +2343,7 @@ RELATED link1 TAKE Region, Manager AS Boss;
 RELATED link2 REVERSE TAKE \"Related\";
 ";
         let got = round_trip(text);
-        assert_eq!(got.steps.len(), 33);
+        assert_eq!(got.steps.len(), 36);
         assert_eq!(got.off, vec![13]);
         assert!(matches!(
             got.steps[13],

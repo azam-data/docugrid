@@ -27,6 +27,59 @@ fn unzip(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// One table, moved in as a compact pivot table is.
+struct Compact;
+
+impl docugrid_typeset::DocumentData for Compact {
+    fn pill(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn series(&self, _: &str) -> Option<Vec<f64>> {
+        None
+    }
+    fn table(&self, _: &str) -> Option<docugrid_typeset::TableData> {
+        let style = docugrid_typeset::CellStyle {
+            indent: 1,
+            ..Default::default()
+        };
+        Some(docugrid_typeset::TableData {
+            columns: vec![docugrid_typeset::TableColumn {
+                header: "Region / Branch".into(),
+                align: docugrid_typeset::ColumnAlign::Start,
+            }],
+            rows: vec![vec!["East".into()], vec!["Gulshan".into()]],
+            styles: vec![vec![Default::default()], vec![style]],
+            places: Some(vec![vec![Some((1, 0))], vec![None]]),
+            ..Default::default()
+        })
+    }
+}
+
+#[test]
+fn a_cell_is_moved_in_on_paper_and_in_word() {
+    let document = serde_json::from_value(serde_json::json!({
+        "schema_version": 1, "title": "T",
+        "sections": [{"id": "s", "master_page": "report-body", "blocks": [
+            {"id": "t1", "content": {"type": "table", "table": "P"}}
+        ]}],
+    }))
+    .unwrap();
+    let (store, _) = assets();
+    let (theme, charts) = (Theme::default(), docugrid_charts::ChartSet::default());
+    let input = Input {
+        document: &document,
+        theme: &theme,
+        data: &Compact,
+        charts: &charts,
+        assets: &store,
+        preset: ExportPreset::Digital,
+        fonts: docugrid_typeset::pcfonts::DocFonts::none(),
+    };
+    let parts = unzip(&export(input).unwrap().bytes);
+    let word = String::from_utf8(parts["word/document.xml"].clone()).unwrap();
+    assert_eq!(word.matches("<w:ind w:left=\"227\"/>").count(), 1, "{word}");
+}
+
 #[test]
 fn report_becomes_a_word_file() {
     let (store, names) = assets();

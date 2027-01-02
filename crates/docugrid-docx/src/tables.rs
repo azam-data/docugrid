@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 
 use docugrid_ast::{Color, Lang, Marks, TableLines};
 use docugrid_typeset::{
-    CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellVAlign, ColumnAlign, TableData,
+    CellAlign, CellEdge, CellEdges, CellLine, CellSpan, CellVAlign, ColumnAlign, INDENT_MM,
+    TableData,
 };
 
 use super::{Writer, hex, twips};
@@ -71,6 +72,12 @@ impl Writer<'_> {
             (Some(CellAlign::Right), _) | (None, ColumnAlign::End) => "<w:jc w:val=\"end\"/>",
             (Some(CellAlign::Left), _) | (None, ColumnAlign::Start) => "",
         };
+        let ind = if style.indent > 0 {
+            let by = twips(f64::from(style.indent) * INDENT_MM);
+            format!("<w:ind w:left=\"{by}\"/>")
+        } else {
+            String::new()
+        };
         let mut props = String::new();
         if span.cols > 1 {
             let _ = write!(props, "<w:gridSpan w:val=\"{}\"/>", span.cols);
@@ -104,7 +111,7 @@ impl Writer<'_> {
             Some(CellVAlign::Top) | None => "",
         });
         format!(
-            "<w:tc><w:tcPr>{props}</w:tcPr><w:p><w:pPr><w:pStyle w:val=\"TableText\"/>{jc}</w:pPr>{}</w:p></w:tc>",
+            "<w:tc><w:tcPr>{props}</w:tcPr><w:p><w:pPr><w:pStyle w:val=\"TableText\"/>{ind}{jc}</w:pPr>{}</w:p></w:tc>",
             self.text_run(text, &marks, lang)
         )
     }

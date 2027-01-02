@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::PipelineError;
+use crate::arrange::Arrange;
 use crate::names::{ColumnName, Id};
 use crate::source::Source;
 
@@ -154,9 +155,59 @@ pub struct PivotLayout {
     /// Fields in Values, each with its summary.
     #[serde(default)]
     pub values: Vec<PivotSummary>,
-    /// Totals asked for (used when there are rows and no columns).
+    /// Total rows asked for (used when there are rows).
     #[serde(default)]
     pub totals: GroupTotals,
+    /// Each subtotal stands above its group; the grand total stays last.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub subtotals_on_top: bool,
+    /// A Total column after the columns of each summary (used when there are
+    /// columns).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub total_column: bool,
+    /// How the rows stand in the report. This and the fields below change
+    /// only the report's table, never the rows that the steps give.
+    #[serde(default, skip_serializing_if = "PivotForm::is_tabular")]
+    pub form: PivotForm,
+    /// A group's label stands only in its first row, not in each.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub labels_once: bool,
+    /// An empty line after each group.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blank_lines: bool,
+    /// The closed groups, which show only their subtotal: each as its label,
+    /// after those of the groups that it is in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<Vec<String>>,
+    /// The order of its fields, each as the pivot commands take it: "Branch
+    /// by Sum of Amount", "Month descending".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sort: Vec<String>,
+    /// What is kept, each as the pivot commands take it: "Branch top 10 by
+    /// Sum of Amount", "Branch contains Dhaka".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<String>,
+}
+
+/// How a pivot table's row labels stand in the report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum PivotForm {
+    /// A column for each field, with a group's label beside its first row.
+    #[default]
+    Tabular,
+    /// A column for each field, with a row for each group's name.
+    Outline,
+    /// One column for all fields, each group's rows moved in under its name.
+    Compact,
+}
+
+impl PivotForm {
+    #[allow(clippy::trivially_copy_pass_by_ref)] // as serde calls it
+    fn is_tabular(&self) -> bool {
+        *self == Self::Tabular
+    }
 }
 
 /// A field in a pivot layout's Filters.
@@ -184,7 +235,18 @@ pub struct PivotSummary {
     pub column: Option<ColumnName>,
     /// How it is summarised.
     pub function: Aggregate,
+    /// The number format of its columns in a Calc table made from the pivot:
+    /// a preset (`thousands`) or a code as in Excel (`#,##0.0`). Left out,
+    /// the table's own stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    /// How its values are shown; left out, as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<ShowAs>,
 }
+
+/// Longest number format, in characters.
+pub const MAX_FORMAT_CHARS: usize = 100;
 
 impl PivotLayout {
     fn validate(&self, limits: &Limits) -> Result<(), PipelineError> {
@@ -194,6 +256,7 @@ impl PivotLayout {
             (self.rows.len(), "too many row fields"),
             (self.columns.len(), "too many column fields"),
             (self.values.len(), "too many value fields"),
+            (self.closed.len(), "too many closed groups"),
         ] {
             if len > limits.max_list_items {
                 return Err(bad(what));
@@ -205,9 +268,38 @@ impl PivotLayout {
             }
             f.keep.iter().try_for_each(|v| v.validate(limits))?;
         }
+        for list in [&self.sort, &self.conditions] {
+            let long = |t: &String| {
+                t.chars().count() > limits.max_text_value_chars || t.chars().any(char::is_control)
+            };
+            if list.len() > limits.max_list_items || list.iter().any(long) {
+                return Err(bad("its order or conditions are too long"));
+            }
+        }
+        for path in &self.closed {
+            if path.is_empty()
+                || path.len() >= self.rows.len().max(1)
+                || path
+                    .iter()
+                    .any(|l| l.chars().count() > limits.max_text_value_chars)
+            {
+                return Err(bad("a closed group is no group of its rows"));
+            }
+        }
         for v in &self.values {
             check_agg(v.function, v.column.as_ref())
                 .map_err(|_| bad("a summary needs a column"))?;
+            if let Some(f) = &v.format
+                && (f.trim().is_empty()
+                    || f.chars().count() > MAX_FORMAT_CHARS
+                    || f.chars().any(char::is_control))
+            {
+                return Err(bad("a number format has 1 to 100 characters"));
+            }
+            if let Some(show) = &v.show {
+                let fields: Vec<&ColumnName> = self.rows.iter().chain(&self.columns).collect();
+                show.validate(v.function, &fields, limits)?;
+            }
         }
         Ok(())
     }
@@ -411,6 +503,12 @@ pub enum Function {
     /// The part of a text that matches a pattern; the second argument is a
     /// text literal (RE2 regular expression). Empty when nothing matches.
     ExtractPattern,
+    /// The Sunday that a date's week starts with (1 argument).
+    WeekStart,
+    /// The range that a number is in, as "100 to 200": from the first number
+    /// up to the second, without it. The second argument is the size of the
+    /// ranges, a number above 0.
+    NumberRange,
 }
 
 /// A scalar expression (calculated columns, conditions).
@@ -495,6 +593,32 @@ pub enum Aggregate {
     Max,
     /// Median (needs a column).
     Median,
+    /// Standard deviation of a sample (needs a column and two numbers).
+    StandardDeviation,
+    /// Variance of a sample (needs a column and two numbers).
+    Variance,
+    /// The numbers multiplied together (needs a column).
+    Product,
+    /// The first non-empty value, in the order of the rows read (needs a
+    /// column).
+    First,
+    /// The last non-empty value, in the order of the rows read (needs a
+    /// column).
+    Last,
+}
+
+impl Aggregate {
+    /// Whether the order of the rows decides the result.
+    #[must_use]
+    pub fn needs_order(self) -> bool {
+        matches!(self, Self::First | Self::Last)
+    }
+
+    /// Whether the summaries of parts add up to that of the whole.
+    #[must_use]
+    pub fn adds_up(self) -> bool {
+        matches!(self, Self::Sum | Self::Count)
+    }
 }
 
 /// One aggregate output column of a Group step.
@@ -509,6 +633,124 @@ pub struct AggregateColumn {
     /// Input column (omit only for `count`).
     #[serde(default)]
     pub column: Option<ColumnName>,
+    /// How its values are shown; left out, as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<ShowAs>,
+}
+
+/// How the values of a summary are shown (Excel's "Show values as"): worked
+/// out by the data engine from the summary, in the same query. A share is a
+/// fraction (0.25 for 25%), its divisor summed up from the rows themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum ShowAs {
+    /// Each value as a share of the grand total.
+    ShareOfGrandTotal,
+    /// Each value as a share of its row's total (of all its columns).
+    ShareOfRowTotal,
+    /// Each value as a share of its column's grand total.
+    ShareOfColumnTotal,
+    /// Each value as a share of the group that it is in (the grand total
+    /// for the first row field).
+    ShareOfParentTotal,
+    /// Each value less the value of `item` in `field`, the other fields the
+    /// same. Empty for `item` itself and where `field` is summed up.
+    DifferenceFrom {
+        /// A row field, or the column whose values became columns.
+        field: ColumnName,
+        /// The item compared with, as text.
+        item: String,
+    },
+    /// The same difference as a share of the value of `item`.
+    PercentDifferenceFrom {
+        /// A row field, or the column whose values became columns.
+        field: ColumnName,
+        /// The item compared with, as text.
+        item: String,
+    },
+    /// Each value's place among the rows of its group, 1 for the largest.
+    Rank {
+        /// 1 for the smallest.
+        #[serde(default, skip_serializing_if = "is_false")]
+        smallest_first: bool,
+    },
+    /// Each value added to those of the items of `field` before it, the other
+    /// fields the same (for a sum or a count). Empty where `field` is summed up.
+    RunningTotal {
+        /// A row field, or the column whose values became columns.
+        field: ColumnName,
+    },
+}
+
+impl ShowAs {
+    /// The field whose items it goes along: for a difference and a running
+    /// total.
+    #[must_use]
+    pub fn field(&self) -> Option<&ColumnName> {
+        match self {
+            Self::DifferenceFrom { field, .. }
+            | Self::PercentDifferenceFrom { field, .. }
+            | Self::RunningTotal { field } => Some(field),
+            _ => None,
+        }
+    }
+
+    /// The field and item compared with, for a difference.
+    #[must_use]
+    pub fn compared(&self) -> Option<(&ColumnName, &str)> {
+        match self {
+            Self::DifferenceFrom { field, item } | Self::PercentDifferenceFrom { field, item } => {
+                Some((field, item))
+            }
+            _ => None,
+        }
+    }
+
+    fn validate(
+        &self,
+        function: Aggregate,
+        fields: &[&ColumnName],
+        limits: &Limits,
+    ) -> Result<(), PipelineError> {
+        if let Self::RunningTotal { field } = self {
+            if !fields.contains(&field) {
+                return Err(step_err(format!(
+                    "a running total goes along a row field or the pivot column, not {field}"
+                )));
+            }
+            if !function.adds_up() {
+                return Err(step_err("a running total is of a sum or a count"));
+            }
+        }
+        let Some((field, item)) = self.compared() else {
+            return Ok(());
+        };
+        if !fields.contains(&field) {
+            return Err(step_err(format!(
+                "a difference is from an item of a row field or of the pivot column, not of {field}"
+            )));
+        }
+        if item.chars().count() > limits.max_text_value_chars || item.contains('\0') {
+            return Err(PipelineError::Value(
+                "the item compared with is too long".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A value as its text: what an item compared with is matched against.
+#[must_use]
+pub fn value_text(v: &Value) -> String {
+    match v {
+        Value::Null(()) => String::new(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(n) => n.to_string(),
+        Value::Float(n) => n.to_string(),
+        Value::Text(t) => t.clone(),
+        Value::Date(d) => d.date.clone(),
+    }
 }
 
 /// Join kinds.
@@ -640,6 +882,9 @@ pub struct PivotMeasure {
     pub column: Option<ColumnName>,
     /// One output column name per pivot value.
     pub names: Vec<ColumnName>,
+    /// How its values are shown; left out, as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<ShowAs>,
 }
 
 /// One sort key.
@@ -695,6 +940,14 @@ pub enum Step {
         /// Grand total or subtotal rows.
         #[serde(default, skip_serializing_if = "is_no_totals")]
         totals: GroupTotals,
+        /// A subtotal stands above its group, not below it; the grand total
+        /// stays last.
+        #[serde(default, skip_serializing_if = "is_false")]
+        subtotals_on_top: bool,
+        /// The order of the rows, and which are kept; left out, all of them
+        /// as the engine gives them (with totals, by their labels).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arrange: Option<Arrange>,
     },
     /// Join another source or pipeline.
     Join {
@@ -737,6 +990,24 @@ pub enum Step {
         /// Further summaries (Excel's several Values fields).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         measures: Vec<PivotMeasure>,
+        /// Grand total or subtotal rows (used when there are row labels).
+        #[serde(default, skip_serializing_if = "is_no_totals")]
+        totals: GroupTotals,
+        /// A subtotal stands above its group, not below it; the grand total
+        /// stays last.
+        #[serde(default, skip_serializing_if = "is_false")]
+        subtotals_on_top: bool,
+        /// The names of the Total columns, one for each summary (the step's
+        /// own first); empty for none. A Total column sums up the rows of all
+        /// the values above together.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        total_names: Vec<ColumnName>,
+        /// How the first summary's values are shown; left out, as they are.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        show: Option<ShowAs>,
+        /// The order of the rows, and which are kept, as in a Group step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arrange: Option<Arrange>,
     },
     /// Remove duplicate rows.
     Distinct,
@@ -1130,7 +1401,7 @@ impl Pipeline {
     }
 }
 
-fn step_err(reason: impl Into<String>) -> PipelineError {
+pub(crate) fn step_err(reason: impl Into<String>) -> PipelineError {
     PipelineError::Step {
         pipeline: String::new(),
         step: 0,
@@ -1153,7 +1424,7 @@ fn check_list<T>(
     Ok(())
 }
 
-fn check_unique<'a>(
+pub(crate) fn check_unique<'a>(
     names: impl IntoIterator<Item = &'a ColumnName>,
     what: &str,
 ) -> Result<(), PipelineError> {
@@ -1188,11 +1459,22 @@ impl Step {
                 check_unique(renames.iter().map(|r| &r.to), "new names")
             }
             Step::CalculatedColumn { expr, .. } => expr.validate(limits),
-            Step::Group { by, aggregates, .. } => {
+            Step::Group {
+                by,
+                aggregates,
+                arrange,
+                ..
+            } => {
                 check_list(by, "group columns", 0, limits)?;
                 check_list(aggregates, "aggregates", 1, limits)?;
+                if let Some(a) = arrange {
+                    a.validate(by, aggregates.len(), limits)?;
+                }
                 for a in aggregates {
                     check_agg(a.function, a.column.as_ref())?;
+                    if let Some(show) = &a.show {
+                        show.validate(a.function, &by.iter().collect::<Vec<_>>(), limits)?;
+                    }
                 }
                 check_unique(
                     by.iter().chain(aggregates.iter().map(|a| &a.name)),
@@ -1210,12 +1492,34 @@ impl Step {
             }
             Step::Pivot {
                 rows,
+                pivot_column,
                 values,
                 function,
                 column,
                 measures,
+                total_names,
+                show,
+                arrange,
                 ..
             } => {
+                if let Some(a) = arrange {
+                    a.validate(rows, 1 + measures.len(), limits)?;
+                }
+                let fields: Vec<&ColumnName> = rows.iter().chain([pivot_column]).collect();
+                let shows = std::iter::once((*function, show))
+                    .chain(measures.iter().map(|m| (m.function, &m.show)));
+                for (f, s) in shows {
+                    let Some(s) = s else { continue };
+                    s.validate(f, &fields, limits)?;
+                    if let Some((field, item)) = s.compared()
+                        && field == pivot_column
+                        && !values.iter().any(|v| value_text(&v.value) == item)
+                    {
+                        return Err(step_err(format!(
+                            "{item:?} is none of the values that became columns"
+                        )));
+                    }
+                }
                 check_list(rows, "row columns", 0, limits)?;
                 check_list(values, "pivot values", 1, limits)?;
                 check_list(measures, "pivot summaries", 0, limits)?;
@@ -1234,13 +1538,17 @@ impl Step {
                         ));
                     }
                 }
-                if values.len() * (1 + measures.len()) > limits.max_list_items {
+                if !total_names.is_empty() && total_names.len() != 1 + measures.len() {
+                    return Err(step_err("a pivot needs one Total name per summary"));
+                }
+                if values.len() * (1 + measures.len()) + total_names.len() > limits.max_list_items {
                     return Err(step_err("this pivot makes too many columns"));
                 }
                 check_unique(
                     rows.iter()
                         .chain(values.iter().map(|v| &v.alias))
-                        .chain(measures.iter().flat_map(|m| m.names.iter())),
+                        .chain(measures.iter().flat_map(|m| m.names.iter()))
+                        .chain(total_names),
                     "output columns",
                 )
             }
@@ -1469,6 +1777,11 @@ impl Expr {
                         }
                     }
                 }
+                if *function == Function::NumberRange && range_size(args).is_none() {
+                    return Err(step_err(
+                        "Number range's second argument is a number above 0",
+                    ));
+                }
                 args.iter().try_for_each(|a| a.walk(b, depth + 1))
             }
             Expr::Case { when, otherwise } => {
@@ -1483,12 +1796,27 @@ impl Expr {
     }
 }
 
+/// The size of the ranges that a Number range function is asked for.
+#[allow(clippy::cast_precision_loss)]
+pub(crate) fn range_size(args: &[Expr]) -> Option<f64> {
+    let size = match args.get(1) {
+        Some(Expr::Literal {
+            value: Value::Int(n),
+        }) => *n as f64,
+        Some(Expr::Literal {
+            value: Value::Float(n),
+        }) => *n,
+        _ => return None,
+    };
+    (size.is_finite() && size > 0.0).then_some(size)
+}
+
 impl Function {
     /// Minimum and maximum argument counts.
     #[must_use]
     pub fn arity(self) -> (usize, usize) {
         match self {
-            Function::Round | Function::ExtractPattern => (2, 2),
+            Function::Round | Function::ExtractPattern | Function::NumberRange => (2, 2),
             Function::Concat | Function::Coalesce => (1, 32),
             _ => (1, 1),
         }

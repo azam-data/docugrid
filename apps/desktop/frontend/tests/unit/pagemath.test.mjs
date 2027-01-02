@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, cellAfterEdit, cellMenuEdits, cellMenuMerges, cellChanges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, figureAfter, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
+import { PX_PER_PT, toPoints, caretStyle, shadeStyle, boxesByPage, isTypingKey, pagesWanting, caretKey, keepsGoal, isCopyKey, isSelectAllKey, isCutKey, undoKey, scrollToShow, formatKey, editPlainText, isInputMethodKey, firstLetterLength, cellStep, cellOf, addsRow, pivotGroupItems, cellAfterEdit, cellMenuEdits, cellMenuMerges, cellChanges, editFrom, marginAt, runningToText, textToRunning, sameRunning, dateChoices, draggedWidth, resizedEdges, figureAfter, fitZoom, pageUnder, pageShown, thumbSize, thumbStep, PAGE_GAP, ZOOMS } from '../../src/pagemath.js';
 
 test('a click is turned into points on the page, kept on the page', () => {
   const rect = { left: 100, top: 50, width: 595 * PX_PER_PT, height: 842 * PX_PER_PT };
@@ -312,4 +312,19 @@ test('thumbnails keep the page shape and step by key', () => {
   assert.equal(thumbStep('End', 0, 9), 8);
   assert.equal(thumbStep('a', 0, 9), null);
   assert.equal(thumbStep('Home', 0, 0), null);
+});
+
+test('the cell menu closes and opens the groups of a pivot table', () => {
+  const pivot = { view: 'view_2', groups: ['East', 'East > Gulshan'], outer: ['East', 'West'], closed: ['West'] };
+  assert.deepEqual(pivotGroupItems(pivot), [
+    ['Close group East > Gulshan', ['West', 'East > Gulshan']],
+    ['Close group East', ['West', 'East']],
+    ['Close all groups', ['West', 'East']],
+    ['Open all groups', []],
+  ]);
+  assert.deepEqual(pivotGroupItems({ ...pivot, groups: ['West'], closed: ['West', 'East'] }), [
+    ['Open group West', ['East']],
+    ['Open all groups', []],
+  ]);
+  assert.deepEqual(pivotGroupItems(undefined), []);
 });

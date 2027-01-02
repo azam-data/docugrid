@@ -208,3 +208,26 @@ fn sparklines_render() {
     };
     assert!(bad.svg().is_err());
 }
+
+#[test]
+fn data_labels_round_a_half_up_as_excel_does() {
+    for kind in [
+        ChartKind::Bar,
+        ChartKind::HorizontalBar,
+        ChartKind::Line,
+        ChartKind::Waterfall,
+    ] {
+        let mut s = spec(kind);
+        s.series = vec![series("Term", &[105.25, 20.35, 88.65, 60.5])];
+        let out = render(&s).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+        for label in [">105.3<", ">20.4<", ">88.7<", ">60.5<"] {
+            assert!(out.svg.contains(label), "{kind:?} has no {label}");
+        }
+    }
+    let mut s = spec(ChartKind::Bar);
+    s.series = vec![series("Term", &[0.125, -105.255, 0.5, 1.005])];
+    let out = render(&s).unwrap_or_else(|e| panic!("{e}"));
+    for label in [">0.13<", ">-105.26<", ">0.5<", ">1.01<"] {
+        assert!(out.svg.contains(label), "no {label}");
+    }
+}

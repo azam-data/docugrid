@@ -63,7 +63,8 @@ jobs:
           Get-NetFirewallProfile | Format-Table Name, Enabled
 
       - name: Tests (incl. Phase 2 sandbox gate, Phase 3 render/spellcheck, Phase 4 app core and Phase 5 layers/Word tests)
-        run: cargo test --workspace --locked
+        # Every test program runs, so one run shows all the failures.
+        run: cargo test --workspace --locked --no-fail-fast
 
   windows-release:
     name: Windows release build & gate checks
@@ -338,7 +339,7 @@ jobs:
 
       - name: Tests
         run: >-
-          cargo test --locked -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
+          cargo test --locked --no-fail-fast -p docugrid-pipeline -p dgd-dataworker -p docugrid-calc
           -p docugrid-core -p docugrid-harness -p docugrid-renderworker -p dgd-sandbox
           -p docugrid-redteam -p docugrid-cli
 

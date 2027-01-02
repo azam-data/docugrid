@@ -9,7 +9,9 @@ use std::fmt::Write as _;
 use docugrid_ast::{Block, Inline, TableLayout, TableLines};
 
 use super::{CompileError, Ctx, MAX_TABLE_CELLS, is_hex_colour, needs_landscape, num, rgb};
-use crate::data::{CellAlign, CellEdge, CellLine, CellSpan, CellVAlign, ColumnAlign, TableData};
+use crate::data::{
+    CellAlign, CellEdge, CellLine, CellSpan, CellVAlign, ColumnAlign, INDENT_MM, TableData,
+};
 use crate::theme::{MasterPage, Orientation};
 
 impl Ctx<'_> {
@@ -70,7 +72,7 @@ impl Ctx<'_> {
             .enumerate()
             .filter(|(k, _)| !data.merges.covers(0, *k))
             .map(|(k, c)| {
-                let body = self.cell_text(&c.header, &block.id, 0, k);
+                let body = self.cell_text(&c.header, &block.id, Some((0, k)));
                 self.styled_cell(body, &data, (0, k), lines)
             })
             .collect();
@@ -82,7 +84,7 @@ impl Ctx<'_> {
                     continue;
                 }
                 let cell = row.get(k).map_or("", String::as_str);
-                let cell = self.cell_text(cell, &block.id, r + 1, k);
+                let cell = self.cell_text(cell, &block.id, data.place(r + 1, k));
                 let body = if col.align == ColumnAlign::End {
                     format!("#text(number-width: \"tabular\")[{cell}]")
                 } else {
@@ -137,6 +139,10 @@ impl Ctx<'_> {
             }
             if let Some(c) = st.color.as_deref().filter(|c| is_hex_colour(c)) {
                 body = format!("#text(fill: {})[{body}]", rgb(c));
+            }
+            if st.indent > 0 {
+                let by = num(f64::from(st.indent) * INDENT_MM);
+                body = format!("#pad(left: {by}mm)[{body}]");
             }
             if let Some(fill) = st.fill.as_deref().filter(|f| is_hex_colour(f)) {
                 args.push(format!("fill: {}", rgb(fill)));

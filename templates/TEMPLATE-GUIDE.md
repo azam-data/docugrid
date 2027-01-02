@@ -585,16 +585,36 @@ holds, and no table may have the same name.
 | `from` | yes | a key of `tables` |
 | `rows` | no | columns whose values become the rows, such as `["Region"]` |
 | `columns` | no | columns whose values become columns, such as `["Month"]` |
-| `values` | no | what is worked out: a list of `{"column": "Balance", "function": "sum"}`. `function`: `"sum"`, `"average"`, `"count"`, `"count_distinct"`, `"min"`, `"max"` or `"median"`. `count` needs no `column`; it is also what you get when `values` is left out |
+| `values` | no | what is worked out: a list of `{"column": "Balance", "function": "sum"}`. `function`: `"sum"`, `"average"`, `"count"`, `"count_distinct"`, `"min"`, `"max"`, `"median"`, `"standard_deviation"` or `"variance"` (of a sample, as Excel's STDEV.S and VAR.S), `"product"`, `"first"` or `"last"` (the first or last filled value, in the order of the table's rows; text too). `count` needs no `column`; it is also what you get when `values` is left out. `format` (optional): the number format of its columns, `"general"`, `"number"`, `"thousands"`, `"percent"`, `"taka"`, `"accounting"` or a code as in Excel, such as `"#,##0.0"`. `show` (optional): how its numbers are shown, worked out from the rows: `{"kind": "share_of_grand_total"}`, `"share_of_row_total"`, `"share_of_column_total"`, `"share_of_parent_total"`, `{"kind": "difference_from", "field": "Month", "item": "Jan"}`, the same with `"percent_difference_from"` (`field` is one of `rows`, or the one column in `columns`; `item` is one of its values), `{"kind": "rank"}` (add `"smallest_first": true` for 1 as the smallest), or `{"kind": "running_total", "field": "Month"}` (for `"sum"` and `"count"`; adds up along `field`, one of `rows` or the one column in `columns`). Shares are shown as percentages unless `format` says otherwise |
 | `filters` | no | which rows it reads: `[{"column": "Region", "keep": ["Dhaka", "Sylhet"]}]`. A date is `{"date": "2026-03-31"}` |
-| `totals` | no | with no `columns`: `"none"` (the usual), `"grand"` (a last row, Total) or `"subtotals"` (one for each group too) |
+| `totals` | no | total rows, when there are `rows`: `"none"` (the usual), `"grand"` (a last row, Total) or `"subtotals"` (one for each group too) |
+| `subtotals_on_top` | no | `true`, with `"subtotals"`: each stands above its group, not below it. Default `false` |
+| `total_column` | no | `true`, with `columns`: a last column, Total, for each of `values`. Default `false` |
+| `form` | no | how the report shows it, with two or more `rows`: `"tabular"` (the usual: a column for each), `"outline"` (with a row for each group's name too) or `"compact"` (all labels in one column). Calc keeps every row and label |
+| `repeat_labels` | no | `false`: in the report, a group's label stands only in its first row. Default `true` |
+| `blank_lines` | no | `true`: in the report, a blank line after each group. Default `false` |
+| `sort` | no | the order of its fields: `["Branch by Sum of Balance"]` (largest first), `"Branch by Sum of Balance, smallest first"`, `"Month descending"`. Without it labels go by name, numbers by size, and names of months by the calendar |
+| `conditions` | no | what it keeps: `["Branch top 10 by Sum of Balance"]` (or `bottom`), `"Branch where Sum of Balance > 1000"` (or `between 1000 and 5000`), and by what a column holds: `"Branch contains Dhaka"`, `begins with`, `ends with`, `does not contain`, `"Date >= 2026-01-01"`, `=`, `<>`, `"Balance between 1 and 5"`. Totals and shares still count what `top`, `bottom` and `where` leave out |
+
+In `rows`, `columns`, `filters` and `conditions` a column of dates can be
+grouped: `"Date by year"`, `"Date by quarter"`, `"Date by month"` (*Jan 2026*),
+`"Date by month name"` (*Jan*, all years together), `"Date by week"` (from
+Sunday) or `"Date by day"`. A column of numbers goes in ranges: `"Balance by
+1000"` for ranges of that size, or `"Balance by 0, 1000, 5000"` for those
+between these numbers, below and above them. A number is in the range that
+starts with it.
 
 It needs at least one of `rows`, `columns` and `values`. The result has the
 `rows` columns first. Then, with no `columns`, one column for each of `values`,
 named `Sum of Balance`, `Average of Balance`, `Distinct count of Branch`, `Min of
-…`, `Max of …`, `Median of …`, `Count of …` or `Count`. With `columns`, one
+…`, `Max of …`, `Median of …`, `Standard deviation of …`, `Variance of …`, `Product of …`, `First
+of …`, `Last of …`, `Count of …` or `Count`. With `columns`, one
 column for each value found, named after it (`Jan`), and with several `values`
-`Jan · Sum of Balance`. Charts name those columns.
+`Jan · Sum of Balance`. A Total column is named `Total`, or with several
+`values` `Total · Sum of Balance`. A value with `show` has it after "as" in
+its name: `Sum of Balance as share of grand total`, `Sum of Balance as rank`,
+`Sum of Balance as running total in Month`.
+Charts name those columns.
 
 ### Document settings
 

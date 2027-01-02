@@ -1503,6 +1503,15 @@ input.cell-ref-box { width: 120px; min-width: 0; }
 .pb-chip .value-list { margin-top: 4px; max-height: 100px; }
 .pb-totals { display: flex; align-items: center; gap: 8px; }
 .pb-totals select { width: auto; }
+.pb-totals-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.pb-chip .pb-format-code { width: 84px; }
+.pb-chip .pb-show-item { width: 84px; }
+.pb-chip-head { flex-wrap: wrap; }
+.pb-chip .pb-group-size { width: 130px; }
+.pb-chip .pb-sort { max-width: 190px; }
+.pb-condition .pb-chip-head { flex-wrap: nowrap; }
+.pb-new-condition select { width: auto; max-width: 180px; }
+.pb-new-condition input { width: 110px; }
 .data-toolbar { flex-wrap: wrap; row-gap: 4px; }
 .pb-group { font-size: 11px; font-weight: 600; color: var(--text-secondary); padding: 6px 0 2px; border-bottom: 1px solid var(--border); }
 

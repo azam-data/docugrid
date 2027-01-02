@@ -470,6 +470,182 @@ fn part_3_steps_run_against_duckdb() {
     assert_eq!(cols, ["Gulshan · A", "Gulshan · B", "n GA", "n GB"]);
     assert_eq!(rows, [["100", "50", "1", "1"]], "{rows:?}");
 
+    // Total rows and Total columns of a pivot (Phase 18).
+    e.import_text(
+        &id("deals"),
+        "Region\tBranch\tMonth\tAmount\nEast\t9\tJan\t10\nEast\t9\tJan\t30\nEast\t10\tFeb\t5\n\
+         West\t2\tJan\t7\nWest\t2\tMar\t100\n",
+        Delimiter::Auto,
+        None,
+    )
+    .unwrap();
+    let pivot = |more: serde_json::Value| {
+        let mut step = json!({"op": "pivot", "rows": ["Region", "Branch"], "pivot_column": "Month",
+            "values": [{"value": "Jan", "as": "Jan"}, {"value": "Feb", "as": "Feb"}],
+            "function": "average", "column": "Amount", "total_names": ["Total"]});
+        let more = more.as_object().unwrap().clone();
+        step.as_object_mut().unwrap().extend(more);
+        json!([step])
+    };
+    let (cols, rows) = run_steps(&mut e, pivot(json!({"totals": "subtotals"})));
+    assert_eq!(cols, ["Region", "Branch", "Jan", "Feb", "Total"]);
+    // Averages of the rows, not of the cells; March is not among the columns.
+    // Branch 9 stands before 10.
+    let (a, b, east) = (
+        ["East", "9", "20", "", "20"],
+        ["East", "10", "", "5", "5"],
+        ["East", "Total", "20", "5", "15"],
+    );
+    let (c, west, all) = (
+        ["West", "2", "7", "", "7"],
+        ["West", "Total", "7", "", "7"],
+        ["Total", "Total", "15.666666666666666", "5", "13"],
+    );
+    assert_eq!(rows, [a, b, east, c, west, all], "{rows:?}");
+    let on_top = json!({"totals": "subtotals", "subtotals_on_top": true});
+    let (_, rows) = run_steps(&mut e, pivot(on_top));
+    assert_eq!(rows, [east, a, b, west, c, all], "{rows:?}");
+    let (_, rows) = run_steps(&mut e, pivot(json!({"totals": "grand"})));
+    assert_eq!(rows, [a, b, c, all], "{rows:?}");
+
+    // The order of the rows and which are kept: a subtotal stays with its
+    // group, and totals still count what is left out.
+    let by_total = json!({"totals": "subtotals", "arrange": {
+        "order": [{"field": "Region", "by": {"summary": 1}},
+            {"field": "Branch", "by": {"summary": 1}}],
+        "keep": [{"field": "Branch", "summary": 1, "test": {"bottom": 1}}]}});
+    let (_, rows) = run_steps(&mut e, pivot(by_total));
+    assert_eq!(rows, [c, west, b, east, all], "{rows:?}");
+    let few = json!({"totals": "subtotals", "arrange": {
+        "keep": [{"field": "Branch", "summary": 1, "test": {"is": {"op": "gt", "value": 10.0}}}]}});
+    let (_, rows) = run_steps(&mut e, pivot(few));
+    assert_eq!(rows, [a, east, all], "{rows:?}");
+    let call = |function: &str, more: &[serde_json::Value]| {
+        let mut args = vec![json!({"kind": "column", "name": "Amount"})];
+        args.extend_from_slice(more);
+        json!({"op": "calculated_column", "name": "New",
+            "expr": {"kind": "call", "function": function, "args": args}})
+    };
+    let in_order = |by: &str, field: &str| {
+        json!({"op": "group", "by": [field], "totals": "grand",
+            "aggregates": [{"name": "N", "function": "count"}],
+            "arrange": {"order": [{"field": field, "by": by}]}})
+    };
+    let (_, rows) = run_steps(&mut e, json!([in_order("calendar", "Month")]));
+    assert_eq!(
+        rows,
+        [["Jan", "3"], ["Feb", "1"], ["Mar", "1"], ["Total", "5"]]
+    );
+    let (_, rows) = run_steps(&mut e, json!([in_order("label", "Branch")]));
+    assert_eq!(rows, [["2", "2"], ["9", "2"], ["10", "1"], ["Total", "5"]]);
+    for (size, labels) in [
+        (json!(5), ["5 to 10", "10 to 15", "30 to 35", "100 to 105"]),
+        (
+            json!(0.5),
+            ["5.0 to 5.5", "7.0 to 7.5", "10.0 to 10.5", "30.0 to 30.5"],
+        ),
+    ] {
+        let range = call("number_range", &[json!({"kind": "literal", "value": size})]);
+        let (_, rows) = run_steps(&mut e, json!([range, in_order("ranges", "New")]));
+        let shown: Vec<&str> = rows.iter().map(|r| r[0].as_str()).take(4).collect();
+        assert_eq!(shown, labels, "{rows:?}");
+    }
+    let day = |d: &str| json!({"kind": "literal", "value": {"date": d}});
+    let week = json!({"op": "calculated_column", "name": "New",
+        "expr": {"kind": "call", "function": "week_start", "args": [day("2026-02-07")]}});
+    let (_, rows) = run_steps(&mut e, json!([week, {"op": "limit", "count": 1}]));
+    assert_eq!(rows[0].last().unwrap(), "2026-02-01", "the Sunday before");
+
+    // The summaries that go by the spread or by the order of the rows.
+    let by_region = |before: serde_json::Value, functions: &[&str], column: &str| {
+        let each = functions
+            .iter()
+            .map(|f| json!({"name": f, "function": f, "column": column}));
+        let mut steps = before.as_array().unwrap().clone();
+        steps.push(json!({"op": "group", "by": ["Region"], "totals": "grand",
+            "aggregates": each.collect::<Vec<_>>()}));
+        serde_json::Value::Array(steps)
+    };
+    let all = ["first", "last", "product", "variance", "standard_deviation"];
+    let (_, rows) = run_steps(&mut e, by_region(json!([]), &all, "Amount"));
+    assert_eq!(rows[0][..5], ["East", "10", "5", "1500", "175"], "{rows:?}");
+    assert!(rows[0][5].starts_with("13.2287"), "{rows:?}");
+    assert_eq!(
+        rows[1][..5],
+        ["West", "7", "100", "700", "4324.5"],
+        "{rows:?}"
+    );
+    assert_eq!(rows[2][..4], ["Total", "10", "100", "1050000"], "{rows:?}");
+    // A single number has no spread.
+    let (_, rows) = run_steps(
+        &mut e,
+        json!([{"op": "group", "by": ["Month"], "aggregates": [
+                    {"name": "V", "function": "variance", "column": "Amount"}]},
+               {"op": "sort", "by": [{"column": "Month"}]}]),
+    );
+    assert_eq!(rows[0], ["Feb", ""], "{rows:?}");
+    // The order is certain after every kind of step: East's first and last,
+    // and West's.
+    let other = json!([{"column": "Amount", "as": "Other"}]);
+    for (before, column, want) in [
+        (
+            json!([{"op": "select", "columns": ["Region", "Amount"]},
+                   {"op": "sort", "by": [{"column": "Amount", "descending": true}]}]),
+            "Amount",
+            ["30", "5", "100", "7"],
+        ),
+        (
+            json!([{"op": "append", "right": {"source": "deals"}}, {"op": "limit", "count": 6}]),
+            "Amount",
+            ["10", "10", "7", "100"],
+        ),
+        (
+            json!([{"op": "fill_down", "columns": ["Region"]}, {"op": "distinct"}]),
+            "Amount",
+            ["10", "5", "7", "100"],
+        ),
+        (
+            json!([{"op": "unpivot", "columns": ["Amount", "Branch"], "name": "F", "value": "V"}]),
+            "V",
+            ["10", "10", "7", "2"],
+        ),
+        (
+            json!([{"op": "join", "right": {"source": "deals"}, "how": "left",
+                    "on": [{"left": "Region", "right": "Region"}], "columns": other}]),
+            "Other",
+            ["5", "30", "7", "100"],
+        ),
+    ] {
+        let (_, rows) = run_steps(
+            &mut e,
+            by_region(before.clone(), &["first", "last"], column),
+        );
+        let got = [&rows[0][1], &rows[0][2], &rows[1][1], &rows[1][2]];
+        assert_eq!(got, want, "{before}");
+    }
+    // In a pivot, each cell's own first; the Total column's is of the row.
+    let first = json!({"function": "first", "totals": "grand"});
+    let (_, rows) = run_steps(&mut e, pivot(first));
+    assert_eq!(rows[0], ["East", "9", "10", "", "10"], "{rows:?}");
+    assert_eq!(rows[3], ["Total", "Total", "10", "5", "10"], "{rows:?}");
+
+    // Running totals along a row field, in the order of the rows, and along
+    // the columns.
+    let along = |field: &str| {
+        json!({"function": "sum", "totals": "subtotals",
+            "show": {"kind": "running_total", "field": field}})
+    };
+    let (_, rows) = run_steps(&mut e, pivot(along("Branch")));
+    assert_eq!(rows[0], ["East", "9", "40", "", "40"], "{rows:?}");
+    assert_eq!(rows[1], ["East", "10", "40", "5", "45"], "{rows:?}");
+    assert_eq!(rows[2], ["East", "Total", "", "", ""], "{rows:?}");
+    let (_, rows) = run_steps(&mut e, pivot(along("Region")));
+    assert_eq!(rows[2], ["East", "Total", "40", "5", "45"], "{rows:?}");
+    assert_eq!(rows[4], ["West", "Total", "47", "5", "52"], "{rows:?}");
+    let (_, rows) = run_steps(&mut e, pivot(along("Month")));
+    assert_eq!(rows[0], ["East", "9", "40", "40", ""], "{rows:?}");
+    assert_eq!(rows[2], ["East", "Total", "40", "45", ""], "{rows:?}");
+
     // Append matches columns by name; a switched-off step is skipped.
     let q = queries(json!({
         "version": 1,
@@ -483,7 +659,8 @@ fn part_3_steps_run_against_duckdb() {
         ]}]
     }));
     let rows = e.preview(&q, &id("p"), 0, 100).unwrap();
-    assert_eq!(rows.rows.len(), 4);
+    // The five deals of the pivots above, and the one row of "more".
+    assert_eq!(rows.rows.len(), 6);
 }
 
 /// Part 4b-7d: a Related columns step reads the linked table through the

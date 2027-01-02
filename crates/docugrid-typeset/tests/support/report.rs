@@ -106,6 +106,7 @@ fn looks() -> TableData {
         styles: vec![plain, bottom, row(total, None, None)],
         header_styles: row(names, None, Some("#0B3D6B")),
         merges: Merges::default(),
+        places: None,
     }
 }
 
@@ -217,6 +218,7 @@ pub fn fixture() -> Fixture {
                 4
             ],
             merges: Merges::default(),
+            places: None,
         },
     );
     f.tables.insert("Looks".into(), looks());
@@ -247,6 +249,7 @@ pub fn fixture() -> Fixture {
             styles: Vec::new(),
             header_styles: Vec::new(),
             merges: Merges::default(),
+            places: None,
         },
     );
     f

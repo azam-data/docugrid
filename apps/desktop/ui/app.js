@@ -18368,6 +18368,15 @@
     const cell = caret && caret.slot && caret.slot.cell;
     return cell ? { block: caret.block, row: cell.row, col: cell.col } : null;
   }
+  function pivotGroupItems(pivot) {
+    if (!pivot) return [];
+    const { groups, outer, closed } = pivot;
+    const items = groups.map((g) => closed.includes(g) ? [`Open group ${g}`, closed.filter((c) => c !== g)] : [`Close group ${g}`, [...closed, g]]);
+    items.reverse();
+    if (outer.some((g) => !closed.includes(g))) items.push(["Close all groups", [.../* @__PURE__ */ new Set([...closed, ...outer])]]);
+    if (closed.length) items.push(["Open all groups", []]);
+    return items;
+  }
   function addsRow(cell, key3, shift2, size) {
     return key3 === "Tab" && !shift2 && !cellStep(cell, key3, shift2, size);
   }
@@ -19672,12 +19681,17 @@
     const info = await cellInCalc(cell);
     if (info && info.input !== "") await commitCell({ cell, info }, "", cell);
   }
+  var MAX_CELL_STEPS = 300;
   async function stepCell(cell, key3, shift2) {
     const info = await call("live_cell", { block: cell.block, row: cell.row, col: cell.col });
     if (info.kind !== "live_cell") return;
-    const next2 = cellStep(cell, key3, shift2, info);
-    if (next2) await placeCell({ block: cell.block, ...next2 });
-    else if (addsRow(cell, key3, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
+    let next2 = cellStep(cell, key3, shift2, info);
+    if (next2) {
+      for (let i2 = 0; next2 && i2 < MAX_CELL_STEPS; i2 += 1) {
+        if (await placeCell({ block: cell.block, ...next2 })) return;
+        next2 = cellStep(next2, key3, shift2, info);
+      }
+    } else if (addsRow(cell, key3, shift2, info)) await tableEdit(cell, info, "row_below", { row: info.rows + 1, col: 0 });
   }
   async function placeCell(cell) {
     live.cellTarget = null;
@@ -19786,6 +19800,15 @@
     live.cellTarget = { block: cell.block, row: area.row, col: area.col };
     relayout();
   }
+  async function closeGroups(pivot, closed) {
+    const r = await callInOrder("change_pivot", { pivot: pivot.view, closed });
+    if (r.kind !== "pivot_table") {
+      toast(r.message, "error");
+      return;
+    }
+    live.cellTarget = null;
+    relayout();
+  }
   function onContextMenu(e) {
     if (!e.target.closest(".live-page")) return;
     e.preventDefault();
@@ -19856,10 +19879,12 @@
         title: fromPipeline || (how === "merge" ? "The merged cell keeps the text of the first" : null)
       })
     );
+    const groups = pivotGroupItems(info.pivot).map(([label2, closed]) => item2(label2, () => live.keys = live.keys.then(() => closeGroups(info.pivot, closed))));
     const current6 = editorCommands.tableLook(cell.block);
     const choices2 = (key3, options2) => options2.map(([value2, label2]) => item2(label2, () => setTableLook(cell, { [key3]: value2 }), { checked: current6?.[key3] === value2 }));
     fill(
       menu,
+      groups.length ? [groups, h("div", { class: "menu-sep", role: "separator" })] : null,
       edits,
       h("div", { class: "menu-sep", role: "separator" }),
       merging.length ? [merging, h("div", { class: "menu-sep", role: "separator" })] : null,
@@ -25733,7 +25758,8 @@
     lower: "lower case",
     trim: "Trim spaces",
     length: "Length",
-    extract_pattern: "Extract a pattern"
+    extract_pattern: "Extract a pattern",
+    week_start: "Start of the week"
   };
   function exprText(e) {
     if (!e) return "";
@@ -25792,8 +25818,14 @@
     previous: "Previous row’s value",
     next: "Next row’s value"
   };
-  var AGGREGATES = ["sum", "average", "count", "count_distinct", "min", "max", "median"];
+  var AGGREGATES = ["sum", "average", "count", "count_distinct", "min", "max", "median", "standard_deviation", "variance", "product", "first", "last"];
   var TOTALS = { none: "No totals", grand: "Grand total row", subtotals: "Subtotals and grand total" };
+  var FORMS = { tabular: "Tabular: a column for each field", outline: "Outline: a row for each group’s name", compact: "Compact: all labels in one column" };
+  function keepArrange(step2, old, rows2) {
+    const named2 = [...old?.arrange?.order || [], ...old?.arrange?.keep || []].map((x) => x.field);
+    if (named2.length && named2.every((f) => rows2.includes(f))) step2.arrange = old.arrange;
+  }
+  var totalsText = (s) => [s.totals && s.totals !== "none" ? TOTALS[s.totals] + (s.subtotals_on_top ? ", subtotals on top" : "") : "", s.total_names && s.total_names.length ? "Total column" : "", s.arrange?.order ? "in an order of its own" : "", s.arrange?.keep ? "some labels left out" : ""].filter(Boolean).map((t) => ` · ${t}`).join("");
   function inputName(input2) {
     if (!input2 || !data.view) return "another source";
     const id = input2.pipeline || input2.source;
@@ -25815,7 +25847,7 @@
       case "calculated_column":
         return ["Add column", `${s.name} = ${exprText(s.expr)}`];
       case "group": {
-        const totals = s.totals && s.totals !== "none" ? ` · ${TOTALS[s.totals]}` : "";
+        const totals = totalsText(s);
         return ["Group", `by ${s.by.join(", ") || "(all)"}: ${s.aggregates.map((a) => `${a.name} = ${a.function}(${a.column || ""})`).join(", ")}${totals}`];
       }
       case "join":
@@ -25830,7 +25862,7 @@
       case "pivot":
         return [
           "Pivot",
-          `${s.pivot_column} → ${s.values.map((v) => v.as).join(", ")} (${s.function}${s.column ? ` of ${s.column}` : ""}${s.measures && s.measures.length ? ` and ${s.measures.length} more` : ""})`
+          `${s.pivot_column} → ${s.values.map((v) => v.as).join(", ")} (${s.function}${s.column ? ` of ${s.column}` : ""}${s.measures && s.measures.length ? ` and ${s.measures.length} more` : ""})${totalsText(s)}`
         ];
       case "unpivot":
         return ["Unpivot", `${s.columns.join(", ")} → ${s.name}, ${s.value}`];
@@ -26117,7 +26149,7 @@
           caption("Group by"),
           columnSelect("sf-cols", true, s ? s.by : []),
           caption("Summary"),
-          choice("sf-op", Object.fromEntries(AGGREGATES.map((f) => [f, f.replace("_", " ")])), a ? a.function : "sum", "Summary"),
+          choice("sf-op", Object.fromEntries(AGGREGATES.map((f) => [f, f.replaceAll("_", " ")])), a ? a.function : "sum", "Summary"),
           columnSelect("sf-col", false, a ? a.column || "" : ""),
           textBox("sf-name", "Result column name", a ? a.name : ""),
           choice("sf-totals", TOTALS, s ? s.totals || "none" : "none", "Totals")
@@ -26129,6 +26161,8 @@
         if (fn !== "count") agg.column = $("sf-col").value;
         const step2 = { op: "group", by: chosenCols("sf-cols"), aggregates: [agg, ...s ? s.aggregates.slice(1) : []] };
         if ($("sf-totals").value !== "none") step2.totals = $("sf-totals").value;
+        if (step2.totals === "subtotals" && s && s.subtotals_on_top) step2.subtotals_on_top = true;
+        keepArrange(step2, s, step2.by);
         return step2;
       }
     },
@@ -26337,7 +26371,7 @@
           h("button", { id: "sf-find", class: "btn-subtle btn-xs", type: "button", onclick: find2 }, "Find values"),
           list2,
           caption("Fill each cell with"),
-          choice("sf-op", Object.fromEntries(AGGREGATES.filter((f) => f !== "count_distinct").map((f) => [f, f])), s ? s.function : "sum", "Summary"),
+          choice("sf-op", Object.fromEntries(AGGREGATES.filter((f) => f !== "count_distinct").map((f) => [f, f.replaceAll("_", " ")])), s ? s.function : "sum", "Summary"),
           columnSelect("sf-col", false, s ? s.column || "" : "")
         ];
       },
@@ -26356,6 +26390,12 @@
             step2.measures = old.measures;
           } else toast("The other summaries were dropped because the values changed. Build it again with Pivot table to keep several.");
         }
+        if (old && old.totals && step2.rows.length) {
+          step2.totals = old.totals;
+          if (old.subtotals_on_top) step2.subtotals_on_top = true;
+        }
+        keepArrange(step2, old, step2.rows || []);
+        if (old && old.total_names && old.total_names.length) step2.total_names = old.total_names.slice(0, 1 + (step2.measures || []).length);
         return step2;
       }
     },
@@ -26529,7 +26569,8 @@
     const s = sourceOf(p);
     return s ? s.display_name : p.input;
   }
-  var SUMMARY_LABELS = { sum: "Sum", average: "Average", count: "Count", count_distinct: "Distinct count", min: "Min", max: "Max", median: "Median" };
+  var PIVOT_FORMATS = { "": "Format: not set", general: "General", thousands: "1,234", number: "1,234.56", percent: "12.34%", taka: "৳1,234.56", accounting: "(1,234.56)" };
+  var SUMMARY_LABELS = { sum: "Sum", average: "Average", count: "Count", count_distinct: "Distinct count", min: "Min", max: "Max", median: "Median", standard_deviation: "Standard deviation", variance: "Variance", product: "Product", first: "First", last: "Last" };
   var AREAS = [
     ["filters", "Filters", "F"],
     ["rows", "Rows", "R"],
@@ -26542,7 +26583,84 @@
     return b;
   }
   var areaBadge = (key3, letter) => h("span", { class: `pb-area-badge pb-area-${key3}`, "aria-hidden": "true" }, letter);
-  var summaryLabel = (v) => v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
+  var SHOW_AS = {
+    "": "Show: as they are",
+    share_of_grand_total: "Share of grand total",
+    share_of_row_total: "Share of row total",
+    share_of_column_total: "Share of column total",
+    share_of_parent_total: "Share of parent total",
+    difference_from: "Difference from…",
+    percent_difference_from: "% difference from…",
+    rank: "Rank, largest first",
+    rank_smallest: "Rank, smallest first",
+    running_total: "Running total in…"
+  };
+  function showWords(show3) {
+    if (!show3) return "";
+    const { kind, field, item: item2, smallest_first: smallest } = show3;
+    if (kind === "difference_from") return `difference from ${field} = ${item2}`;
+    if (kind === "percent_difference_from") return `% difference from ${field} = ${item2}`;
+    if (kind === "running_total") return `running total in ${field}`;
+    if (kind === "rank") return smallest ? "rank smallest first" : "rank";
+    return kind.replaceAll("_", " ");
+  }
+  var summaryLabel = (v) => {
+    const base2 = v.fn === "count" && !v.column ? "Count" : `${SUMMARY_LABELS[v.fn]} of ${v.column}`;
+    return v.show ? `${base2} as ${showWords(v.show)}` : base2;
+  };
+  var DATE_PARTS = { year: "Year", quarter: "Quarter", month: "Month", "month name": "Month, all years", week: "Week", day: "Day" };
+  var LABEL_TESTS = {
+    contains: "contains",
+    "does not contain": "does not contain",
+    "begins with": "begins with",
+    "ends with": "ends with",
+    "=": "is",
+    "<>": "is not",
+    ">": "is more than",
+    ">=": "is at least",
+    "<": "is less than",
+    "<=": "is at most",
+    between: "is between"
+  };
+  var VALUE_TESTS = Object.fromEntries([">", ">=", "<", "<=", "=", "<>", "between"].map((k) => [k, LABEL_TESTS[k]]));
+  function baseField(fields, name) {
+    if (fields.some((f) => f.name === name)) return name;
+    const fits = fields.filter((f) => name.startsWith(`${f.name} by `));
+    return fits.sort((a, b) => b.name.length - a.name.length)[0]?.name || null;
+  }
+  function groupSelect(item2, field, picked3) {
+    const dates = /DATE|TIMESTAMP/i.test(field.kind);
+    if (!dates && !field.number) return [];
+    const by = item2.column === field.name ? "" : item2.column.slice(field.name.length + 4);
+    const size = h("input", {
+      type: "text",
+      class: "pb-group-size",
+      value: dates ? "" : by,
+      maxlength: 200,
+      placeholder: "1000, or 0, 1000, 5000",
+      "aria-label": `Ranges of ${field.name}`,
+      title: "The size of each range, such as 1000 or 1 lakh; or the numbers between the ranges, such as 0, 1000, 5000",
+      onchange: (e) => picked3(e.target.value.trim())
+    });
+    const ways = dates ? { "": "Each date", ...DATE_PARTS } : { "": "Each number", ranges: "In ranges of…" };
+    const pick2 = h(
+      "select",
+      {
+        class: "pb-group-by",
+        "aria-label": `Group ${field.name}`,
+        onchange: (e) => {
+          if (e.target.value !== "ranges") picked3(e.target.value);
+          else {
+            show(size, true);
+            size.focus();
+          }
+        }
+      },
+      Object.entries(ways).map(([v, l]) => option(v, l, v === (dates || !by ? by : "ranges")))
+    );
+    show(size, !dates && Boolean(by));
+    return dates ? [pick2] : [pick2, size];
+  }
   function viewAndDependents(id) {
     const out = /* @__PURE__ */ new Set([id]);
     let grew = true;
@@ -26556,6 +26674,87 @@
       }
     }
     return out;
+  }
+  function formatSelect(item2, label2) {
+    const own = Boolean(item2.format) && !(item2.format in PIVOT_FORMATS);
+    const code2 = h("input", {
+      type: "text",
+      class: "pb-format-code",
+      value: own ? item2.format.trim() : "",
+      maxlength: 100,
+      placeholder: "#,##0.0",
+      "aria-label": `Format code for ${label2}`,
+      title: "A number format code as in Excel, such as #,##0.0 or 0.0%",
+      oninput: (e) => item2.format = e.target.value || " "
+    });
+    const pick2 = h(
+      "select",
+      {
+        class: "pb-format",
+        "aria-label": `Number format for ${label2}`,
+        title: "How the numbers look in the Calc table and the report. The Data panel shows them as they are.",
+        onchange: (e) => {
+          const typed2 = e.target.value === "own";
+          item2.format = typed2 ? code2.value || " " : e.target.value;
+          show(code2, typed2);
+          if (typed2) code2.focus();
+        }
+      },
+      Object.entries(PIVOT_FORMATS).map(([v, l]) => option(v, l, v === (item2.format || ""))),
+      option("own", "Own code…", own)
+    );
+    show(code2, own);
+    return [pick2, code2];
+  }
+  function showSelect(item2, label2, fields, items, redraw2) {
+    const s = item2.show;
+    const chosen = !s ? "" : s.kind === "rank" && s.smallest_first ? "rank_smallest" : s.kind;
+    const compare = chosen.endsWith("difference_from");
+    const along = chosen === "running_total";
+    const fieldPick = h(
+      "select",
+      {
+        class: "pb-show-field",
+        "aria-label": along ? `Field that ${label2} adds up along` : `Field to compare ${label2} in`,
+        onchange: (e) => {
+          item2.show = { ...item2.show, field: e.target.value, ...along ? {} : { item: "" } };
+          redraw2();
+        }
+      },
+      fields.map((f) => option(f, f, s && f === s.field))
+    );
+    const list2 = h("datalist", { id: `pb-items-${Math.random().toString(36).slice(2)}` });
+    const itemBox = h("input", {
+      type: "text",
+      class: "pb-show-item",
+      value: s && s.item || "",
+      list: list2.id,
+      maxlength: 200,
+      placeholder: "Item, such as Jan",
+      "aria-label": `Item to compare ${label2} with`,
+      oninput: (e) => item2.show = { ...item2.show, item: e.target.value }
+    });
+    if (compare && s.field) items(s.field).then((names) => fill(list2, names.map((n) => h("option", { value: n }))));
+    const pick2 = h(
+      "select",
+      {
+        class: "pb-show",
+        "aria-label": `Show ${label2} as`,
+        title: "Show values as: shares and differences are worked out by the app from the rows, in the same query.",
+        onchange: (e) => {
+          const v = e.target.value;
+          if (!v) delete item2.show;
+          else if (v === "rank_smallest") item2.show = { kind: "rank", smallest_first: true };
+          else if (v.endsWith("difference_from")) item2.show = { kind: v, field: s && s.field || fields[0] || "", item: s && s.item || "" };
+          else if (v === "running_total") item2.show = { kind: v, field: s && s.field || fields.at(-1) || "" };
+          else item2.show = { kind: v };
+          redraw2();
+        }
+      },
+      Object.entries(SHOW_AS).map(([v, l]) => option(v, l, v === chosen))
+    );
+    if (along) return [pick2, fieldPick];
+    return compare ? [pick2, fieldPick, itemBox, list2] : [pick2];
   }
   function editablePivot() {
     const p = currentPipeline();
@@ -26578,7 +26777,7 @@
       return;
     }
     const start2 = editing ? editing.input : data.pipeline || choices2[0].id;
-    const pb = { source: choices2.some((p) => p.id === start2) ? start2 : choices2[0].id, fields: [], filters: [], rows: [], cols: [], values: [] };
+    const pb = { source: choices2.some((p) => p.id === start2) ? start2 : choices2[0].id, fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] };
     let layout = editing ? editing.pivot : null;
     const sourceSel = h(
       "select",
@@ -26589,7 +26788,19 @@
     if (editing) nameBox.value = editing.name || "";
     const fieldList = h("div", { id: "pb-fields", class: "pb-fields" });
     const boxes = Object.fromEntries(AREAS.map(([key3]) => [key3, h("div", { id: `pb-${key3}`, class: "pb-chips" })]));
-    const totals = choice("pb-totals", TOTALS, "grand", "Totals");
+    const totals = choice("pb-totals", TOTALS, "grand", "Total rows");
+    const tick = (id, checked, text) => h("label", { class: "check-row" }, h("input", { type: "checkbox", id, checked }), " ", text);
+    const onTop = tick("pb-subtotals-top", false, "Subtotals above their group");
+    const totalColumn = tick("pb-total-column", true, "Total column");
+    const form = choice("pb-form", FORMS, "tabular", "Layout in the report");
+    const repeat = tick("pb-repeat-labels", true, "Repeat labels in every row");
+    const blankLines = tick("pb-blank-lines", false, "Blank line after each group");
+    const isTicked = (label2) => label2.querySelector("input").checked;
+    totals.addEventListener("change", () => draw10());
+    form.addEventListener("change", () => {
+      repeat.querySelector("input").checked = form.value === "tabular";
+      draw10();
+    });
     const listValues = async (item2, keep = null) => {
       const r = await call("pivot_fields", { from: pb.source, values_of: item2.column });
       if (r.kind !== "pivot_fields") return r.message || "Could not list the values.";
@@ -26598,6 +26809,14 @@
       item2.more = !!r.more;
       item2.ticked = new Set(r.values.map((v) => JSON.stringify(v)).filter((k) => !kept2 || kept2.has(k)));
       return null;
+    };
+    const itemCache = /* @__PURE__ */ new Map();
+    const itemsOf = async (column) => {
+      if (!itemCache.has(column)) {
+        const r = await call("pivot_fields", { from: pb.source, values_of: column });
+        itemCache.set(column, r.kind === "pivot_fields" ? r.values.map(valueText) : []);
+      }
+      return itemCache.get(column);
     };
     const inArea = (key3, column) => pb[key3].some((x) => x.column === column);
     const add = async (key3, column) => {
@@ -26627,10 +26846,101 @@
       [list2[i2], list2[k]] = [list2[k], list2[i2]];
       draw10();
     };
+    const isByValue = (text, field) => text.startsWith(`${field} `) && /^(top|bottom|where) /.test(text.slice(field.length + 1));
     const remove5 = (key3, i2) => {
-      pb[key3].splice(i2, 1);
+      const [gone] = pb[key3].splice(i2, 1);
+      if (key3 === "rows") pb.conditions = pb.conditions.filter((t) => !isByValue(t, gone.column));
       draw10();
     };
+    const plainValues = () => [...new Set((pb.values.length ? pb.values : [{ fn: "count", column: null }]).map((v) => summaryLabel({ ...v, show: null })))];
+    const fieldNames = () => [...pb.rows, ...pb.cols].map((x) => x.column);
+    const sortField = (text) => fieldNames().filter((f) => text.startsWith(`${f} `)).sort((a, b) => b.length - a.length)[0];
+    function sortSelect(key3, item2) {
+      const f = item2.column;
+      const now = pb.sort.find((t) => sortField(t) === f) || "";
+      const ways = { "": "In order: first to last", [`${f} descending`]: "In order: last to first" };
+      if (key3 === "rows") {
+        for (const v of plainValues()) {
+          ways[`${f} by ${v}`] = `${v}, largest first`;
+          ways[`${f} by ${v}, smallest first`] = `${v}, smallest first`;
+        }
+      }
+      return h(
+        "select",
+        {
+          class: "pb-sort",
+          "aria-label": `Order of ${f}`,
+          title: "The order of its labels. Names of months go by the calendar. Each subtotal stays with its group.",
+          onchange: (e) => {
+            pb.sort = pb.sort.filter((t) => sortField(t) !== f);
+            if (e.target.value) pb.sort.push(e.target.value);
+          }
+        },
+        Object.entries(ways).map(([v, l]) => option(v, l, v === now))
+      );
+    }
+    const conditionList = h("div", { id: "pb-conditions", class: "pb-chips" });
+    const draft = { field: "", kind: "top", by: "", test: ">", label: "contains", a: "", b: "" };
+    function drawConditions() {
+      const rows2 = pb.rows.map((x) => x.column);
+      const all2 = [.../* @__PURE__ */ new Set([...rows2, ...pb.cols.map((x) => x.column), ...pb.fields.map((f) => f.name)])];
+      if (!all2.includes(draft.field)) draft.field = all2[0] || "";
+      const ranked = rows2.includes(draft.field);
+      const kind = ranked ? draft.kind : "label";
+      const values = plainValues();
+      if (!values.includes(draft.by)) draft.by = values[0];
+      const pick2 = (key3, entries, label2, now = draft[key3]) => h(
+        "select",
+        {
+          class: `pb-cond-${key3}`,
+          "aria-label": label2,
+          onchange: (e) => {
+            draft[key3] = e.target.value;
+            drawConditions();
+          }
+        },
+        entries.map(([v, l]) => option(v, l, v === now))
+      );
+      const box3 = (key3, label2) => h("input", { type: "text", class: `pb-cond-${key3}`, value: draft[key3], maxlength: 200, "aria-label": label2, oninput: (e) => draft[key3] = e.target.value });
+      const kinds = [...ranked ? [["top", "top"], ["bottom", "bottom"], ["value", "where a value…"]] : [], ["label", "by its label…"]];
+      const parts = [pick2("field", all2.map((c) => [c, c]), "Field of the condition"), pick2("kind", kinds, "Kind of condition", kind)];
+      const byValue = () => pick2("by", values.map((v) => [v, v]), "Value of the condition");
+      if (kind === "label") parts.push(pick2("label", Object.entries(LABEL_TESTS), "Test"), box3("a", "Text, number or date"));
+      else if (kind === "value") parts.push(byValue(), pick2("test", Object.entries(VALUE_TESTS), "Test"), box3("a", "Number"));
+      else parts.push(box3("a", "How many"), " by ", byValue());
+      if ((kind === "label" ? draft.label : kind === "value" ? draft.test : "") === "between") parts.push(" and ", box3("b", "The largest"));
+      const addIt = () => {
+        const [a, b] = [draft.a.trim(), draft.b.trim()];
+        const test = kind === "label" ? draft.label : draft.test;
+        if (!a || test === "between" && kind !== "top" && kind !== "bottom" && !b) {
+          toast("Fill in the condition first.", "error");
+          return;
+        }
+        const ends = test === "between" ? `between ${a} and ${b}` : `${test} ${a}`;
+        const text = kind === "label" ? `${draft.field} ${ends}` : kind === "value" ? `${draft.field} where ${draft.by} ${ends}` : `${draft.field} ${kind} ${a} by ${draft.by}`;
+        if (!pb.conditions.includes(text)) pb.conditions.push(text);
+        Object.assign(draft, { a: "", b: "" });
+        drawConditions();
+      };
+      fill(conditionList, [
+        ...pb.conditions.map(
+          (text, i2) => h(
+            "div",
+            { class: "pb-chip pb-condition" },
+            h(
+              "div",
+              { class: "pb-chip-head" },
+              h("span", { class: "pb-chip-name", title: text }, text),
+              stepButton("✕", `Remove the condition ${text}`, () => {
+                pb.conditions.splice(i2, 1);
+                drawConditions();
+              })
+            )
+          )
+        ),
+        h("div", { class: "pb-chip-head pb-new-condition" }, parts, stepButton("Add", "Add this condition", addIt))
+      ]);
+    }
     function chip(key3, title, item2, i2) {
       const n = pb[key3].length;
       const label2 = key3 === "values" ? summaryLabel(item2) : item2.column;
@@ -26647,8 +26957,28 @@
               }
             },
             Object.entries(SUMMARY_LABELS).map(([v, l]) => option(v, l, v === item2.fn))
-          )
+          ),
+          formatSelect(item2, label2),
+          showSelect(item2, label2, [...pb.rows, ...pb.cols].map((x) => x.column), itemsOf, draw10)
         );
+      }
+      if (key3 === "rows" || key3 === "cols") {
+        const field = pb.fields.find((f) => f.name === baseField(pb.fields, item2.column));
+        const regroup = (by) => {
+          const name = by ? `${field.name} by ${by}` : field.name;
+          if (name !== item2.column && (inArea("rows", name) || inArea("cols", name))) toast(`${name} is there already.`, "error");
+          else {
+            const old = item2.column;
+            const renamed = (t) => `${name}${t.slice(old.length)}`;
+            pb.sort = pb.sort.map((t) => sortField(t) === old ? renamed(t) : t);
+            pb.conditions = pb.conditions.map((t) => isByValue(t, old) ? renamed(t) : t);
+            for (const v of pb.values) if (v.show && v.show.field === old) v.show = { ...v.show, field: name };
+            item2.column = name;
+          }
+          draw10();
+        };
+        if (field) parts.push(...groupSelect(item2, field, regroup));
+        parts.push(sortSelect(key3, item2));
       }
       parts.push(
         h(
@@ -26718,12 +27048,17 @@
       for (const [key3, title] of AREAS) {
         fill(boxes[key3], pb[key3].length ? pb[key3].map((item2, i2) => chip(key3, title, item2, i2)) : h("div", { class: "muted" }, "None"));
       }
-      show(totals.parentElement, !pb.cols.length && pb.rows.length > 0);
+      drawConditions();
+      show(totals.parentElement, pb.rows.length > 0);
+      show(onTop, pb.rows.length > 1 && totals.value === "subtotals");
+      show(totalColumn, pb.cols.length > 0);
+      show(looks, pb.rows.length > 1);
+      show(repeat, form.value !== "compact");
     }
     async function loadFields() {
       const p = data.view.pipelines.find((x) => x.id === pb.source);
       if (!layout) nameBox.value = `Pivot of ${p ? pipelineLabel(p) : "data"}`;
-      Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [] });
+      Object.assign(pb, { fields: [], filters: [], rows: [], cols: [], values: [], sort: [], conditions: [] });
       draw10();
       const r = await call("pivot_fields", { from: pb.source });
       if (r.kind !== "pivot_fields") {
@@ -26739,23 +27074,38 @@
       draw10();
     }
     async function applyLayout(saved) {
-      const has = (c) => pb.fields.some((f) => f.name === c);
+      const has = (c) => Boolean(baseField(pb.fields, c));
       const gone = [...saved.rows, ...saved.columns, ...saved.filters.map((f) => f.column), ...saved.values.map((v) => v.column).filter(Boolean)].filter((c) => !has(c));
       pb.rows = saved.rows.filter(has).map((column) => ({ column }));
       pb.cols = saved.columns.filter(has).map((column) => ({ column }));
-      pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function }));
+      pb.values = saved.values.filter((v) => !v.column || has(v.column)).map((v) => ({ column: v.column || null, fn: v.function, format: v.format || "", ...v.show ? { show: v.show } : {} }));
       totals.value = saved.totals || "grand";
+      onTop.querySelector("input").checked = Boolean(saved.subtotals_on_top);
+      totalColumn.querySelector("input").checked = Boolean(saved.total_column);
+      form.value = saved.form || "tabular";
+      repeat.querySelector("input").checked = !saved.labels_once;
+      blankLines.querySelector("input").checked = Boolean(saved.blank_lines);
       for (const f of saved.filters.filter((x) => has(x.column))) {
         const item2 = { column: f.column, values: null, ticked: /* @__PURE__ */ new Set(), more: false, setting: f.setting };
         pb.filters.push(item2);
         await listValues(item2, f.keep.length ? f.keep : null);
       }
+      for (const text of saved.sort || []) pb.sort.push(text);
+      pb.conditions = [...saved.conditions || []];
       if (gone.length) toast(`The source no longer has ${[...new Set(gone)].join(", ")}, so ${gone.length === 1 ? "it was" : "they were"} left out.`);
     }
     sourceSel.addEventListener("change", () => {
       pb.source = sourceSel.value;
+      itemCache.clear();
       loadFields();
     });
+    const looks = h(
+      "div",
+      { id: "pb-looks", class: "pb-totals-row" },
+      h("label", { class: "pb-totals", title: "How the table stands in the report, the PDF and the Word copy. The Calc table keeps every row and label." }, caption("Layout in the report"), form),
+      repeat,
+      blankLines
+    );
     const body = h(
       "div",
       { class: "pivot-builder" },
@@ -26772,7 +27122,14 @@
           )
         )
       ),
-      h("label", { class: "pb-totals" }, caption("Totals"), totals)
+      h(
+        "div",
+        { class: "pivot-box", title: "Top, bottom and “where a value” leave labels out after everything is added up, so totals still count them. “By its label” leaves rows out before." },
+        h("div", { class: "panel-label" }, "Keep only"),
+        conditionList
+      ),
+      h("div", { class: "pb-totals-row" }, h("label", { class: "pb-totals" }, caption("Total rows"), totals), onTop, totalColumn),
+      looks
     );
     async function create(close7, thenChart = false) {
       const name = nameBox.value.trim();
@@ -26803,7 +27160,44 @@
         const all2 = f.ticked.size === f.values.length && !f.more;
         filters.push({ column: f.column, keep: all2 ? [] : [...f.ticked].map((k) => JSON.parse(k)) });
       }
-      const ask = { from: pb.source, name, rows: rows2, columns: cols, values: pb.values.map(summaryLabel), filters, totals: totals.value };
+      const unfinished = pb.values.find((v) => v.show && v.show.kind.endsWith("difference_from") && !(v.show.field && v.show.item && v.show.item.trim()));
+      if (unfinished) {
+        toast(`Pick the field and type the item that ${SUMMARY_LABELS[unfinished.fn]} of ${unfinished.column || "the rows"} is compared with.`, "error");
+        return;
+      }
+      const lost = pb.values.find((v) => v.show && v.show.kind === "running_total" && !v.show.field);
+      if (lost) {
+        toast(`Put a field in Rows or Columns for ${SUMMARY_LABELS[lost.fn]} of ${lost.column || "the rows"} to add up along.`, "error");
+        return;
+      }
+      const blank = pb.values.find((v) => v.format !== void 0 && v.format !== "" && !v.format.trim());
+      if (blank) {
+        toast(`Type the number format of ${summaryLabel(blank)}, or pick another.`, "error");
+        return;
+      }
+      const ask = {
+        from: pb.source,
+        name,
+        rows: rows2,
+        columns: cols,
+        values: pb.values.map(summaryLabel),
+        filters,
+        totals: totals.value,
+        subtotals_on_top: rows2.length > 1 && totals.value === "subtotals" && isTicked(onTop),
+        total_column: cols.length > 0 && isTicked(totalColumn),
+        form: form.value,
+        // The compact form has one label column: none repeats.
+        ...form.value === "compact" ? {} : { repeat_labels: isTicked(repeat) },
+        blank_lines: rows2.length > 1 && isTicked(blankLines),
+        formats: pb.values.filter((v) => v.format).map((v) => `${summaryLabel(v)}: ${v.format}`),
+        // One for a value or a field that was taken out goes with it.
+        sort: pb.sort.filter((t) => {
+          const f = sortField(t);
+          const by = f && t.slice(f.length + 1).match(/^by (.*?)(, smallest first)?$/);
+          return f && (!by || rows2.includes(f) && plainValues().includes(by[1]));
+        }),
+        conditions: pb.conditions
+      };
       const r = editing ? await callInOrder("change_pivot", { pivot: editing.id, ...ask }) : await callInOrder("add_pivot", ask);
       if (r.kind !== "pivot_table") {
         toast(r.message, "error");
@@ -26828,7 +27222,7 @@
       }
       if (thenChart) {
         const category = rows2.find((c) => r.columns.includes(c)) || "";
-        emit("new-chart", { view: id, name, category, values: r.columns.filter((c) => !rows2.includes(c)) });
+        emit("new-chart", { view: id, name, category, values: r.columns.filter((c) => !rows2.includes(c) && !(r.total_columns || []).includes(c)) });
       }
     }
     dataDialog(
@@ -27282,6 +27676,7 @@
     "grand",
     "total",
     "subtotals",
+    "top",
     "match_case",
     "related",
     "reverse"
@@ -27339,6 +27734,7 @@
     "    WITH GRAND TOTAL;",
     "JOIN LEFT branches ON Branch = Code TAKE Region, Manager AS Boss;   APPEND other_view;",
     "PIVOT Month VALUES ('Jan' AS Jan, 'Feb' AS Feb) USING SUM(Amount) ROWS Branch;",
+    "PIVOT Month VALUES ('Jan' AS Jan) USING SUM(Amount) TOTAL AS (Sum) ROWS Region, Branch WITH SUBTOTALS ON TOP;",
     "UNPIVOT Jan, Feb INTO Month, Amount;   SORT BY Total DESC;   LIMIT 100;   DISTINCT;",
     "CHANGE TYPE Amount TO NUMBER;   FILL DOWN Branch;   SPLIT Code AT '-' INTO Part1, Part2;",
     "REPLACE NULL WITH 0 IN Jan, Feb;",
@@ -41942,6 +42338,12 @@
               ],
               [
                 {
+                  "t": "text",
+                  "v": "An exact half is shown rounded away from zero, as in Excel: with one decimal 105.25 shows as 105.3, and -105.25 as -105.3. Only what you see is rounded; formulas use the whole number."
+                }
+              ],
+              [
+                {
                   "t": "bold",
                   "v": "Bold"
                 },
@@ -44368,7 +44770,7 @@
                 },
                 {
                   "t": "text",
-                  "v": " add up, count or average by a column, such as total deposits per branch. This turns thousands of rows into a short table."
+                  "v": " add up, count or average by a column (or take the first or last value, in the order of the rows), such as total deposits per branch. This turns thousands of rows into a short table."
                 }
               ],
               [
@@ -44876,7 +45278,15 @@
                 },
                 {
                   "t": "text",
-                  "v": ". Pick how to work them out next to the field, such as sum or count."
+                  "v": ". Pick how to work them out next to the field, such as sum or count: see "
+                },
+                {
+                  "t": "bold",
+                  "v": "Ways to summarise"
+                },
+                {
+                  "t": "text",
+                  "v": " below."
                 },
                 {
                   "t": "text",
@@ -44889,6 +45299,148 @@
                 {
                   "t": "text",
                   "v": " (Filters): a column to limit the rows, such as only some branches. Untick the values to leave out."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to a field in Rows or Columns you can also group it and pick its order: see "
+              },
+              {
+                "t": "bold",
+                "v": "Group dates and numbers"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "bold",
+                "v": "Put the labels in order"
+              },
+              {
+                "t": "text",
+                "v": " below."
+              }
+            ]
+          },
+          {
+            "t": "ol",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "Below the areas, choose the totals:"
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Total rows"
+                },
+                {
+                  "t": "text",
+                  "v": ": none, a grand total at the end, or a subtotal for each group too. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Subtotals above their group"
+                },
+                {
+                  "t": "text",
+                  "v": " puts each one first, before the rows that it adds up."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Total column"
+                },
+                {
+                  "t": "text",
+                  "v": ": a last column that adds up the others. It is there when a field is in Columns."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "With two or more fields in Rows, choose the "
+                },
+                {
+                  "t": "bold",
+                  "v": "Layout in the report"
+                },
+                {
+                  "t": "text",
+                  "v": ":"
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Tabular"
+                },
+                {
+                  "t": "text",
+                  "v": ": a column for each field. This is the usual one."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Outline"
+                },
+                {
+                  "t": "text",
+                  "v": ": a column for each field, and a row of its own for each group's name."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Compact"
+                },
+                {
+                  "t": "text",
+                  "v": ": all the labels in one column, each group's rows moved in under its name."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Repeat labels in every row"
+                },
+                {
+                  "t": "text",
+                  "v": ": untick it to see each group's label only once."
+                },
+                {
+                  "t": "text",
+                  "v": " - "
+                },
+                {
+                  "t": "bold",
+                  "v": "Blank line after each group"
+                },
+                {
+                  "t": "text",
+                  "v": " sets the groups apart."
                 }
               ],
               [
@@ -44943,6 +45495,47 @@
             "c": [
               {
                 "t": "text",
+                "v": "Next to each field in Values you can also pick a "
+              },
+              {
+                "t": "bold",
+                "v": "number format"
+              },
+              {
+                "t": "text",
+                "v": ", such as "
+              },
+              {
+                "t": "italic",
+                "v": "1,234"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "italic",
+                "v": "12.34%"
+              },
+              {
+                "t": "text",
+                "v": ", or "
+              },
+              {
+                "t": "bold",
+                "v": "Own code…"
+              },
+              {
+                "t": "text",
+                "v": " to type one as in Excel. The table in Calc and the report shows the numbers that way, and keeps it when the data is refreshed. The Data Panel shows them as they are."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
                 "v": "To change it later, pick it and click "
               },
               {
@@ -44960,6 +45553,948 @@
               {
                 "t": "text",
                 "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Ways to summarise"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to each field in Values, pick how its numbers become one. Empty cells never count."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Sum"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Average"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Min"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "bold",
+                  "v": "Max"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Median"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Count"
+                },
+                {
+                  "t": "text",
+                  "v": ": how many cells are filled. "
+                },
+                {
+                  "t": "bold",
+                  "v": "Distinct count"
+                },
+                {
+                  "t": "text",
+                  "v": ": how many different values there are."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Standard deviation"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Variance"
+                },
+                {
+                  "t": "text",
+                  "v": ": how far the numbers spread around their average. They treat the rows as a sample, like STDEV.S and VAR.S in Excel, so one number alone gives an empty cell."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Product"
+                },
+                {
+                  "t": "text",
+                  "v": ": the numbers multiplied together."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "First"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "bold",
+                  "v": "Last"
+                },
+                {
+                  "t": "text",
+                  "v": ": the first and the last filled value, such as the closing balance of each month. They work for text and dates too."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "First"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "bold",
+                "v": "Last"
+              },
+              {
+                "t": "text",
+                "v": " go by the order of the rows in the source, from top to bottom, before the pivot table sorts anything. To use another order, such as by date, add a "
+              },
+              {
+                "t": "bold",
+                "v": "Sort"
+              },
+              {
+                "t": "text",
+                "v": " step to the source: rows with the same date keep the order they had. Where the source itself groups, pivots or removes duplicates, its rows are taken in the order of their columns, from left to right, unless a "
+              },
+              {
+                "t": "bold",
+                "v": "Sort"
+              },
+              {
+                "t": "text",
+                "v": " step comes after. A source made with the SQL Editor needs an "
+              },
+              {
+                "t": "code",
+                "v": "ORDER BY"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Total rows and the Total column are worked out from all their rows, not from the numbers shown. So the total of "
+              },
+              {
+                "t": "bold",
+                "v": "Last"
+              },
+              {
+                "t": "text",
+                "v": " is the last value of them all, and the total of a "
+              },
+              {
+                "t": "bold",
+                "v": "Standard deviation"
+              },
+              {
+                "t": "text",
+                "v": " is that of all the rows."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Show values as shares, differences, ranks or running totals"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to each field in Values, the "
+              },
+              {
+                "t": "bold",
+                "v": "Show"
+              },
+              {
+                "t": "text",
+                "v": " list changes what its numbers say. The app works them out from the rows, so a share of an average is of the average of all the rows."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Share of grand total"
+                },
+                {
+                  "t": "text",
+                  "v": ": each number as a part of the total of everything, such as 12% of all deposits."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Share of row total"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "Share of column total"
+                },
+                {
+                  "t": "text",
+                  "v": ": as a part of its row's total, or of its column's."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Share of parent total"
+                },
+                {
+                  "t": "text",
+                  "v": ": as a part of the group it is in, such as a branch's part of its region."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Difference from…"
+                },
+                {
+                  "t": "text",
+                  "v": ": pick a field in Rows or Columns and type an item, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Month"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "italic",
+                  "v": "Jan"
+                },
+                {
+                  "t": "text",
+                  "v": ". Each number then shows how far it is from Jan's. "
+                },
+                {
+                  "t": "bold",
+                  "v": "% difference from…"
+                },
+                {
+                  "t": "text",
+                  "v": " shows it as a percentage. Jan itself, and rows where the field is added up, stay empty."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Rank, largest first"
+                },
+                {
+                  "t": "text",
+                  "v": " (or smallest first): each number's place among the rows of its group, 1 for the largest. The grand total has no place."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Running total in…"
+                },
+                {
+                  "t": "text",
+                  "v": ": pick a field in Rows or Columns, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "Month"
+                },
+                {
+                  "t": "text",
+                  "v": ". Each number then adds up everything from the first month to its own, in the order in which the table shows them. Rows where that field is added up, and the Total column when the field is in Columns, stay empty. It works for a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Sum"
+                },
+                {
+                  "t": "text",
+                  "v": " and a "
+                },
+                {
+                  "t": "bold",
+                  "v": "Count"
+                },
+                {
+                  "t": "text",
+                  "v": ", as averages and the like don't add up."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Shares show as percentages unless you pick another format. To see the amount and its share side by side, put the field in Values twice and pick "
+              },
+              {
+                "t": "bold",
+                "v": "Share of grand total"
+              },
+              {
+                "t": "text",
+                "v": " for one of them. Its column is then called, for example, "
+              },
+              {
+                "t": "italic",
+                "v": "Sum of Amount as share of grand total"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Group dates and numbers"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to a date in Rows or Columns, pick how to put its dates together: "
+              },
+              {
+                "t": "bold",
+                "v": "Year"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Quarter"
+              },
+              {
+                "t": "text",
+                "v": " ("
+              },
+              {
+                "t": "italic",
+                "v": "2026 Q1"
+              },
+              {
+                "t": "text",
+                "v": "), "
+              },
+              {
+                "t": "bold",
+                "v": "Month"
+              },
+              {
+                "t": "text",
+                "v": " ("
+              },
+              {
+                "t": "italic",
+                "v": "Jan 2026"
+              },
+              {
+                "t": "text",
+                "v": "), "
+              },
+              {
+                "t": "bold",
+                "v": "Month, all years"
+              },
+              {
+                "t": "text",
+                "v": " ("
+              },
+              {
+                "t": "italic",
+                "v": "Jan"
+              },
+              {
+                "t": "text",
+                "v": ", with every January together), "
+              },
+              {
+                "t": "bold",
+                "v": "Week"
+              },
+              {
+                "t": "text",
+                "v": " (shown by its first day, a Sunday) or "
+              },
+              {
+                "t": "bold",
+                "v": "Day"
+              },
+              {
+                "t": "text",
+                "v": ". To compare the years month by month, put the date in Columns by "
+              },
+              {
+                "t": "bold",
+                "v": "Year"
+              },
+              {
+                "t": "text",
+                "v": ", and the same date in Rows by "
+              },
+              {
+                "t": "bold",
+                "v": "Month, all years"
+              },
+              {
+                "t": "text",
+                "v": ": add it once in each, and group the first before you add the second."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to a number, pick "
+              },
+              {
+                "t": "bold",
+                "v": "In ranges of…"
+              },
+              {
+                "t": "text",
+                "v": " and type either:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "text",
+                  "v": "The size of each range, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "100000"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "italic",
+                  "v": "1 lakh"
+                },
+                {
+                  "t": "text",
+                  "v": ": the labels are then "
+                },
+                {
+                  "t": "italic",
+                  "v": "0 to 100,000"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "italic",
+                  "v": "100,000 to 200,000"
+                },
+                {
+                  "t": "text",
+                  "v": " and so on."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "The numbers between the ranges, such as "
+                },
+                {
+                  "t": "italic",
+                  "v": "0, 100000, 500000"
+                },
+                {
+                  "t": "text",
+                  "v": ": the labels are then "
+                },
+                {
+                  "t": "italic",
+                  "v": "Below 0"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "italic",
+                  "v": "0 to 100,000"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "italic",
+                  "v": "100,000 to 500,000"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "italic",
+                  "v": "500,000 and above"
+                },
+                {
+                  "t": "text",
+                  "v": "."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A number is in the range that starts with it, so 100,000 is in "
+              },
+              {
+                "t": "italic",
+                "v": "100,000 to 200,000"
+              },
+              {
+                "t": "text",
+                "v": ". Dates that are only text work when they are written as "
+              },
+              {
+                "t": "italic",
+                "v": "2026-01-31"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Put the labels in order"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Labels go by name, numbers by size and dates by time. Names of months, such as "
+              },
+              {
+                "t": "italic",
+                "v": "Jan"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "italic",
+                "v": "January 2026"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "italic",
+                "v": "জানুয়ারি"
+              },
+              {
+                "t": "text",
+                "v": ", go by the calendar when everything in the field is a month. A pivot table made before this version keeps its old order until you save it again with "
+              },
+              {
+                "t": "bold",
+                "v": "Edit pivot"
+              },
+              {
+                "t": "text",
+                "v": "."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Next to a field in Rows or Columns, the list "
+              },
+              {
+                "t": "bold",
+                "v": "In order"
+              },
+              {
+                "t": "text",
+                "v": " changes that:"
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Last to first"
+                },
+                {
+                  "t": "text",
+                  "v": " turns the order round."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "For a field in Rows, "
+                },
+                {
+                  "t": "bold",
+                  "v": "Sum of Amount, largest first"
+                },
+                {
+                  "t": "text",
+                  "v": " (or smallest first) puts the largest branch at the top. With two or more fields in Rows, each goes in order within its group. Every subtotal stays with its group, and the grand total stays last."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A running total follows the order that the table shows."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Keep only some labels"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "Under "
+              },
+              {
+                "t": "bold",
+                "v": "Keep only"
+              },
+              {
+                "t": "text",
+                "v": ", pick a field and a test, type the number or text, and click "
+              },
+              {
+                "t": "bold",
+                "v": "Add"
+              },
+              {
+                "t": "text",
+                "v": ". You can add more than one; a label must pass them all."
+              }
+            ]
+          },
+          {
+            "t": "ul",
+            "items": [
+              [
+                {
+                  "t": "bold",
+                  "v": "Top"
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "bold",
+                  "v": "bottom"
+                },
+                {
+                  "t": "text",
+                  "v": ": such as the 10 branches with the largest "
+                },
+                {
+                  "t": "bold",
+                  "v": "Sum of Amount"
+                },
+                {
+                  "t": "text",
+                  "v": ". With a field before it in Rows, it is the top 10 of each group. Two with the same amount share a place, so you can get one more."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "Where a value…"
+                },
+                {
+                  "t": "text",
+                  "v": ": such as the branches where "
+                },
+                {
+                  "t": "bold",
+                  "v": "Sum of Amount"
+                },
+                {
+                  "t": "text",
+                  "v": " is more than 1,000,000. A group with nothing left goes too."
+                }
+              ],
+              [
+                {
+                  "t": "bold",
+                  "v": "By its label…"
+                },
+                {
+                  "t": "text",
+                  "v": ": such as the branches whose name begins with "
+                },
+                {
+                  "t": "italic",
+                  "v": "Dh"
+                },
+                {
+                  "t": "text",
+                  "v": ", or the dates from "
+                },
+                {
+                  "t": "italic",
+                  "v": "2026-01-01"
+                },
+                {
+                  "t": "text",
+                  "v": ". It works for every column of the source, also one that isn't in the table."
+                }
+              ]
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "bold",
+                "v": "Top"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "bottom"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "bold",
+                "v": "where a value"
+              },
+              {
+                "t": "text",
+                "v": " leave labels out after everything is added up. So the totals, and the shares of a total, still count what you no longer see. Say so in the report, so that readers don't look for a mistake. "
+              },
+              {
+                "t": "bold",
+                "v": "By its label"
+              },
+              {
+                "t": "text",
+                "v": " and "
+              },
+              {
+                "t": "bold",
+                "v": "Filters"
+              },
+              {
+                "t": "text",
+                "v": " leave rows out before, so the totals don't count them."
+              }
+            ]
+          },
+          {
+            "t": "h2",
+            "c": [
+              {
+                "t": "text",
+                "v": "Close and open groups"
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "A closed group shows only its subtotal. On the page, right-click a row of the pivot table and pick "
+              },
+              {
+                "t": "bold",
+                "v": "Close group"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Open group"
+              },
+              {
+                "t": "text",
+                "v": ", "
+              },
+              {
+                "t": "bold",
+                "v": "Close all groups"
+              },
+              {
+                "t": "text",
+                "v": " or "
+              },
+              {
+                "t": "bold",
+                "v": "Open all groups"
+              },
+              {
+                "t": "text",
+                "v": ". The table needs two or more fields in Rows, and "
+              },
+              {
+                "t": "bold",
+                "v": "Subtotals and grand total"
+              },
+              {
+                "t": "text",
+                "v": ". The PDF and the Word copy show the groups as they are on the page, and "
+              },
+              {
+                "t": "bold",
+                "v": "Undo"
+              },
+              {
+                "t": "text",
+                "v": " brings them back."
+              }
+            ]
+          },
+          {
+            "t": "p",
+            "c": [
+              {
+                "t": "text",
+                "v": "The layout and closed groups change only what the report shows. The table in Calc keeps every row and every label, so formulas and charts that read it stay right."
               }
             ]
           },
@@ -48121,7 +49656,91 @@
                 },
                 {
                   "t": "text",
-                  "v": " makes a pivot table by the names of the columns. The app works out the figures."
+                  "v": ' makes a pivot table by the names of the columns. The app works out the figures. A value is Sum, Average, Count, Distinct count, Min, Max, Median, Standard deviation, Variance, Product, First or Last, "of" and a column; First and Last go by the order of the rows in the source.'
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": 'A value can be shown otherwise after "as": '
+                },
+                {
+                  "t": "code",
+                  "v": '"values":["Sum of Amount","Sum of Amount as share of grand total"]'
+                },
+                {
+                  "t": "text",
+                  "v": ". The others are share of row total, share of column total, share of parent total, difference from Month = Jan, % difference from Month = Jan, rank, rank smallest first and running total in Month (of a Sum or a Count). The app works them out; that is then the value's name, in "
+                },
+                {
+                  "t": "code",
+                  "v": "formats"
+                },
+                {
+                  "t": "text",
+                  "v": " too."
+                }
+              ],
+              [
+                {
+                  "t": "text",
+                  "v": "In "
+                },
+                {
+                  "t": "code",
+                  "v": "rows"
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": "columns"
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": '"Date by month"'
+                },
+                {
+                  "t": "text",
+                  "v": " (or year, quarter, month name, week, day) groups dates, and "
+                },
+                {
+                  "t": "code",
+                  "v": '"Amount by 100000"'
+                },
+                {
+                  "t": "text",
+                  "v": " or "
+                },
+                {
+                  "t": "code",
+                  "v": '"Amount by 0, 100000, 500000"'
+                },
+                {
+                  "t": "text",
+                  "v": " puts numbers in ranges. "
+                },
+                {
+                  "t": "code",
+                  "v": '"sort":["Branch by Sum of Amount"]'
+                },
+                {
+                  "t": "text",
+                  "v": " puts the largest first. "
+                },
+                {
+                  "t": "code",
+                  "v": '"conditions":["Branch top 10 by Sum of Amount","Branch contains Dhaka"]'
+                },
+                {
+                  "t": "text",
+                  "v": " keeps only those; totals still count what top, bottom and where leave out. Names of months go by the calendar."
                 }
               ],
               [
@@ -48131,7 +49750,31 @@
                 },
                 {
                   "t": "text",
-                  "v": " changes one; what is left out stays."
+                  "v": " changes one; what is left out stays. "
+                },
+                {
+                  "t": "code",
+                  "v": '"form":"compact"'
+                },
+                {
+                  "t": "text",
+                  "v": ", "
+                },
+                {
+                  "t": "code",
+                  "v": '"blank_lines":true'
+                },
+                {
+                  "t": "text",
+                  "v": " and "
+                },
+                {
+                  "t": "code",
+                  "v": '"closed":["East"]'
+                },
+                {
+                  "t": "text",
+                  "v": " change only how the report shows it, so they need no refresh; the table in Calc keeps every row."
                 }
               ],
               [
