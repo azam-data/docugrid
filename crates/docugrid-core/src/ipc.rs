@@ -1707,14 +1707,13 @@ pub enum Request {
         #[serde(default)]
         columns: Vec<String>,
         /// Sum, Average, Count, Distinct count, Min, Max, Median, Standard
-        /// deviation, Variance, Product, First or Last, "of" and a column.
-        /// Left out: a count of the rows. First and Last go by the order of
-        /// the rows in `from`. After "as", how its values are shown: share of
-        /// grand total, share of row total, share of column total, share of
-        /// parent total, difference from Month = Jan, % difference from
-        /// Month = Jan, rank, rank smallest first, or running total in Month,
-        /// as in "Sum of Amount as share of grand total". That is then its
-        /// name.
+        /// deviation, Variance, Product, First or Last (by row order), "of"
+        /// and a column. Left out: a count of the rows. After "as", how its
+        /// values are shown: share of grand total (or row total, column
+        /// total, parent total), difference from Month = Jan, % difference
+        /// from Month = Jan, rank, rank smallest first, or running total in
+        /// Month, as in "Sum of Amount as share of grand total". That is then
+        /// its name.
         #[serde(default)]
         values: Vec<String>,
         /// Which rows of the table count: a column and the values to `keep`,

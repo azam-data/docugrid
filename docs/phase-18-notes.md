@@ -137,6 +137,9 @@ session. How to run the tests: `phase-13-notes.md`. The 10 rules: `CLAUDE.md`. T
 - Charts still tell total rows by the word Total (`is_total` in `session.rs`).
 - **Session 5:** sorting by a value, top N and value filters must keep each subtotal last or first in its group and the grand total last, or
   `read_tree` can't read the groups and the report falls back to the plain table. Number labels in old Group steps with totals: still open.
+- **Session 5:** the texts of the tools for a small AI model have about 30 bytes left of their 16,000
+  (`small_tools_are_few_short_and_flat` in `docugrid-cli/tests/mcp.rs`; run it after any change to the doc comments of `AddPivot` in
+  `ipc.rs`, then `dgd reference`). New fields of `add_pivot` need a shorter text elsewhere, or to be left out of the small set.
 - **Session 5:** a running total goes in the order of the labels (`ShowAs::RunningTotal` in `shown`, and in `Shows` of
   `template/pivot.rs`). If rows or columns get another order, such as by value, it must follow that one. Month names in the order of the
   year would help it most: now Feb comes before Jan.

@@ -1890,7 +1890,7 @@ Make a pivot table: a Data view that sums up a Calc table or another view. The a
 - `subtotals_on_top` (true or false): With `subtotals`: each stands above its group, not below it.
 - `total_column` (true or false): With `columns`: a Total column too.
 - `totals` (`none`, `grand`, `subtotals`): Total rows: `grand` for one at the end, `subtotals` for one in each group too.
-- `values` (list of text): Sum, Average, Count, Distinct count, Min, Max, Median, Standard deviation, Variance, Product, First or Last, "of" and a column. Left out: a count of the rows. First and Last go by the order of the rows in `from`. After "as", how its values are shown: share of grand total, share of row total, share of column total, share of parent total, difference from Month = Jan, % difference from Month = Jan, rank, rank smallest first, or running total in Month, as in "Sum of Amount as share of grand total". That is then its name.
+- `values` (list of text): Sum, Average, Count, Distinct count, Min, Max, Median, Standard deviation, Variance, Product, First or Last (by row order), "of" and a column. Left out: a count of the rows. After "as", how its values are shown: share of grand total (or row total, column total, parent total), difference from Month = Jan, % difference from Month = Jan, rank, rank smallest first, or running total in Month, as in "Sum of Amount as share of grand total". That is then its name.
 
 ```json
 {"cmd":"add_pivot","from":"Loans","name":"By branch","rows":["Branch"],"values":["Sum of Amount"],"totals":"grand"}
